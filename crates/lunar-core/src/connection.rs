@@ -1,6 +1,7 @@
 //! Vehicle connection on top of a [`Link`]: GCS heartbeat, vehicle discovery,
 //! loss detection (SPEC 2.1) and telemetry rate requests (SPEC 2.3).
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use mavlink::dialects::ardupilotmega::{
@@ -10,7 +11,10 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
-use crate::link::{Frame, Link, LinkConfig, LinkError, LinkSender, LinkStats, MavMessage};
+use crate::link::{
+    Frame, Incoming, Link, LinkConfig, LinkError, LinkOptions, LinkSender, LinkStats, MavMessage,
+    RejectReason, RejectedFrame,
+};
 
 /// Timing knobs. Defaults follow SPEC 2.1; tests shorten them.
 #[derive(Debug, Clone)]
@@ -67,10 +71,55 @@ pub enum ConnectionEvent {
     VehicleConnected(VehicleIdentity),
     /// No HEARTBEAT from the vehicle within `vehicle_timeout`.
     VehicleLost { system_id: u8, silent_for: Duration },
-    /// Every decoded frame, including heartbeats.
+    /// Every accepted frame, including heartbeats.
     Message(Box<Frame>),
+    /// Packets refused by the signing policy (throttled per source and reason).
+    SecurityAlert(SecurityAlert),
     /// The transport closed (e.g. TCP peer disconnected). No more events follow.
     LinkClosed,
+}
+
+/// "Someone is talking on this link without our key." Raised on the first rejected packet from a
+/// source, then at most every [`ALERT_REPEAT`] while it continues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecurityAlert {
+    pub system_id: u32,
+    pub component_id: u8,
+    pub reason: RejectReason,
+    /// Rejected packets from this source/reason since the previous alert (≥ 1).
+    pub count: u64,
+    /// Last rejected message id, e.g. 0 = HEARTBEAT, 76 = COMMAND_LONG.
+    pub last_message_id: u32,
+}
+
+/// Minimum spacing between repeated alerts for the same source and reason.
+pub const ALERT_REPEAT: Duration = Duration::from_secs(5);
+
+/// Throttles rejected-packet reports into [`SecurityAlert`]s.
+#[derive(Debug, Default)]
+struct AlertThrottle {
+    sources: HashMap<(u32, u8, RejectReason), (Option<Instant>, u64)>,
+}
+
+impl AlertThrottle {
+    fn on_rejected(&mut self, r: &RejectedFrame, now: Instant) -> Option<SecurityAlert> {
+        let key = (r.header.system_id, r.header.component_id, r.reason);
+        let (last, count) = self.sources.entry(key).or_insert((None, 0));
+        *count += 1;
+        if last.is_some_and(|t| now.duration_since(t) < ALERT_REPEAT) {
+            return None;
+        }
+        *last = Some(now);
+        let alert = SecurityAlert {
+            system_id: r.header.system_id,
+            component_id: r.header.component_id,
+            reason: r.reason,
+            count: *count,
+            last_message_id: r.message_id,
+        };
+        *count = 0;
+        Some(alert)
+    }
 }
 
 /// A running connection. Dropping it closes the link.
@@ -86,8 +135,22 @@ pub struct Connection {
 
 impl Connection {
     pub async fn open(config: LinkConfig, options: ConnectionOptions) -> Result<Self, LinkError> {
-        let link = Link::open(config.clone()).await?;
+        Self::open_with(config, LinkOptions::default(), options).await
+    }
+
+    /// Open with link options, e.g. a signing key.
+    pub async fn open_with(
+        config: LinkConfig,
+        link_options: LinkOptions,
+        options: ConnectionOptions,
+    ) -> Result<Self, LinkError> {
+        let link = Link::open_with(config, link_options).await?;
         Ok(Self::start(link, options))
+    }
+
+    /// Whether outgoing packets are signed and unsigned incoming ones rejected.
+    pub fn is_signing(&self) -> bool {
+        self.sender.is_signing()
     }
 
     /// Run on an already opened link.
@@ -208,6 +271,7 @@ async fn run(
     let mut heartbeat = interval(options.heartbeat_interval);
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut vehicle: Option<VehicleTrack> = None;
+    let mut alerts = AlertThrottle::default();
 
     loop {
         let lost_deadline = vehicle
@@ -216,10 +280,22 @@ async fn run(
             .map(|v| v.last_heartbeat + options.vehicle_timeout);
 
         tokio::select! {
-            frame = link.recv() => {
-                let Some(frame) = frame else {
-                    let _ = events.send(ConnectionEvent::LinkClosed).await;
-                    return;
+            incoming = link.recv() => {
+                let frame = match incoming {
+                    None => {
+                        let _ = events.send(ConnectionEvent::LinkClosed).await;
+                        return;
+                    }
+                    Some(Incoming::Rejected(rejected)) => {
+                        if let Some(alert) = alerts.on_rejected(&rejected, Instant::now()) {
+                            tracing::warn!(?alert, "packet rejected by signing policy");
+                            if events.send(ConnectionEvent::SecurityAlert(alert)).await.is_err() {
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                    Some(Incoming::Frame(frame)) => *frame,
                 };
                 let now = Instant::now();
                 if let MavMessage::HEARTBEAT(hb) = &frame.message
@@ -342,6 +418,7 @@ mod tests {
         socket: UdpSocket,
         gcs: std::net::SocketAddr,
         seq: u8,
+        signer: Option<crate::security::Signer>,
     }
 
     impl FakeVehicle {
@@ -350,6 +427,7 @@ mod tests {
                 socket: UdpSocket::bind("127.0.0.1:0").await.unwrap(),
                 gcs,
                 seq: 0,
+                signer: None,
             }
         }
 
@@ -360,8 +438,29 @@ mod tests {
                 sequence: self.seq,
             };
             self.seq = self.seq.wrapping_add(1);
-            let bytes = encode_v2(header, msg).unwrap();
+            let bytes = match &self.signer {
+                Some(s) => crate::link::encode_v2_signed(header, msg, s).unwrap(),
+                None => encode_v2(header, msg).unwrap(),
+            };
             self.socket.send_to(&bytes, self.gcs).await.unwrap();
+        }
+
+        /// Signature check results of everything the GCS sends us for `dur`.
+        async fn collect_checked(
+            &self,
+            dur: Duration,
+        ) -> Vec<Result<crate::security::Signature, RejectReason>> {
+            let mut out = Vec::new();
+            let mut buf = vec![0u8; 2048];
+            let deadline = Instant::now() + dur;
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await
+            {
+                for raw in crate::link::codec_raw_packets_for_tests(&buf[..n]) {
+                    out.push(crate::security::check(&raw, self.signer.as_ref()));
+                }
+            }
+            out
         }
 
         /// Collect everything the GCS sends us for `dur`.
@@ -515,5 +614,107 @@ mod tests {
         assert_eq!(s.rx_packets, 2);
         assert_eq!(s.lost_packets, 2);
         assert!(s.tx_packets >= 1);
+    }
+
+    use crate::security::{Signature, Signer, SigningKey};
+
+    async fn open_signed(passphrase: &str) -> Connection {
+        let key = SigningKey::from_passphrase(passphrase).unwrap();
+        Connection::open_with(
+            "udp:127.0.0.1:0".parse().unwrap(),
+            LinkOptions {
+                signer: Some(Signer::new(&key, 0)),
+            },
+            fast_options(),
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn signed_link_rejects_unsigned_vehicle_and_alerts() {
+        let mut conn = open_signed("team").await;
+        assert!(conn.is_signing());
+        let mut vehicle = FakeVehicle::new(conn.local_addr().unwrap()).await;
+        for _ in 0..3 {
+            vehicle.send(&vehicle_heartbeat()).await;
+        }
+        match next_non_message(&mut conn).await {
+            ConnectionEvent::SecurityAlert(a) => {
+                assert_eq!(a.reason, RejectReason::Unsigned);
+                assert_eq!(a.system_id, 1);
+                assert_eq!(a.last_message_id, 0);
+            }
+            other => panic!("expected SecurityAlert, got {other:?}"),
+        }
+        // Throttled: the next two packets do not raise new alerts, and the vehicle never "connects".
+        let next = tokio::time::timeout(Duration::from_millis(400), conn.next_event()).await;
+        assert!(next.is_err(), "unexpected event {next:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(conn.stats().rejected_unsigned, 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn signed_link_rejects_wrong_key() {
+        let mut conn = open_signed("team").await;
+        let mut vehicle = FakeVehicle::new(conn.local_addr().unwrap()).await;
+        vehicle.signer = Some(Signer::new(
+            &SigningKey::from_passphrase("attacker").unwrap(),
+            0,
+        ));
+        vehicle.send(&vehicle_heartbeat()).await;
+        match next_non_message(&mut conn).await {
+            ConnectionEvent::SecurityAlert(a) => assert_eq!(a.reason, RejectReason::BadSignature),
+            other => panic!("expected SecurityAlert, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn signed_link_with_matching_key_connects_and_signs_outgoing() {
+        let mut conn = open_signed("team").await;
+        let mut vehicle = FakeVehicle::new(conn.local_addr().unwrap()).await;
+        vehicle.signer = Some(Signer::new(
+            &SigningKey::from_passphrase("team").unwrap(),
+            7,
+        ));
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+        let checked = vehicle.collect_checked(Duration::from_millis(200)).await;
+        assert!(!checked.is_empty());
+        assert!(
+            checked.iter().all(|c| *c == Ok(Signature::Verified)),
+            "every GCS packet must carry a valid signature: {checked:?}"
+        );
+    }
+
+    #[test]
+    fn alert_throttle_counts_between_alerts() {
+        let rejected = RejectedFrame {
+            header: MavHeader {
+                system_id: 9,
+                component_id: 190,
+                sequence: 0,
+            },
+            message_id: 76,
+            version: mavlink::MavlinkVersion::V2,
+            reason: RejectReason::Unsigned,
+        };
+        let mut t = AlertThrottle::default();
+        let t0 = Instant::now();
+        assert_eq!(t.on_rejected(&rejected, t0).map(|a| a.count), Some(1));
+        assert!(
+            t.on_rejected(&rejected, t0 + Duration::from_secs(1))
+                .is_none()
+        );
+        assert!(
+            t.on_rejected(&rejected, t0 + Duration::from_secs(2))
+                .is_none()
+        );
+        let again = t.on_rejected(&rejected, t0 + ALERT_REPEAT).unwrap();
+        assert_eq!(again.count, 3);
+        assert_eq!(again.last_message_id, 76);
     }
 }

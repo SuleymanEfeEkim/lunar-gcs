@@ -6,6 +6,7 @@
 
 pub mod connection;
 pub mod link;
+pub mod security;
 
 /// Version of the core crate, reported to the UI and to plugins (`core_api`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

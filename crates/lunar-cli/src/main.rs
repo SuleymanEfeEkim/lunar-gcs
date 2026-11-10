@@ -1,24 +1,98 @@
 //! Terminal test tool for `lunar-core` (no UI).
 //!
 //! ```text
-//! lunar-cli udp:0.0.0.0:14550     # listen like a GCS (SITL --serial2=udpclient:127.0.0.1:14550)
-//! lunar-cli tcp:127.0.0.1:5762    # SITL spare TCP port
+//! lunar-cli udp:0.0.0.0:14550                 # listen like a GCS (SITL --serial2=udpclient:127.0.0.1:14550)
+//! lunar-cli tcp:127.0.0.1:5762 --key team     # enforce MAVLink 2 signing with stored key "team"
+//! lunar-cli ports                             # serial ports, autopilots first
+//! lunar-cli key new team                      # random key in ~/.lunaruav/keys/team.key
+//! lunar-cli key install serial:auto team      # load the key into the flight controller (USB)
+//! lunar-cli key remove serial:auto team       # disable signing on the vehicle
 //! ```
 
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
-use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions};
-use lunar_core::link::{LinkConfig, LinkStats, MavMessage, usb_ids};
+use anyhow::{Context, bail};
+use clap::{Parser, Subcommand};
+use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions, VehicleIdentity};
+use lunar_core::link::{
+    LinkConfig, LinkOptions, LinkStats, MavMessage, MavlinkVersion, Signature, usb_ids,
+};
+use lunar_core::security::{self, KeyStore, RejectReason, Signer, SigningKey};
 
 /// Console print rate for high-rate messages (ATTITUDE comes at 20 Hz).
 const PRINT_EVERY: Duration = Duration::from_millis(500);
 const STATS_EVERY: Duration = Duration::from_secs(5);
+const VEHICLE_WAIT: Duration = Duration::from_secs(8);
 
-const USAGE: &str = "usage: lunar-cli <udp:IP:PORT | udpout:HOST:PORT | tcp:HOST:PORT | \
-                     serial:PORT[:BAUD] | serial:auto[:BAUD]>\n       \
-                     lunar-cli --list-ports\n       \
-                     lunar-cli --version";
+#[derive(Parser)]
+#[command(
+    name = "lunar-cli",
+    version,
+    about = "LunarUAV core test tool",
+    args_conflicts_with_subcommands = true
+)]
+struct Cli {
+    /// Link: udp:IP:PORT | udpout:HOST:PORT | tcp:HOST:PORT | serial:PORT[:BAUD] | serial:auto[:BAUD]
+    link: Option<String>,
+    #[command(flatten)]
+    key: KeyArgs,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Args, Clone, Default)]
+struct KeyArgs {
+    /// Enforce MAVLink 2 signing with this stored key (~/.lunaruav/keys/NAME.key).
+    #[arg(long, conflicts_with = "passphrase")]
+    key: Option<String>,
+    /// Enforce MAVLink 2 signing with SHA-256(passphrase), compatible with Mission Planner / QGC.
+    #[arg(long)]
+    passphrase: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// List serial ports (flight controllers first).
+    Ports,
+    /// Manage MAVLink 2 signing keys.
+    #[command(subcommand)]
+    Key(KeyCommand),
+}
+
+#[derive(Subcommand)]
+enum KeyCommand {
+    /// Create a key: random, or derived from --passphrase.
+    New {
+        name: String,
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Overwrite an existing key file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// List stored keys with their fingerprints.
+    List,
+    /// Load a key into the vehicle (SETUP_SIGNING) and verify it signs back.
+    Install {
+        link: String,
+        name: String,
+        /// Allow sending the key over a non-USB link (it travels in clear text!).
+        #[arg(long)]
+        insecure_link: bool,
+    },
+    /// Disable signing on the vehicle (sends an all-zero key, signed with the current key).
+    Remove {
+        link: String,
+        /// Key the vehicle currently uses.
+        #[arg(required_unless_present = "from_zero_key")]
+        name: Option<String>,
+        #[arg(long)]
+        insecure_link: bool,
+        /// Recover a vehicle stuck on an all-zero key (bad "disable" from another GCS).
+        #[arg(long, conflicts_with = "name")]
+        from_zero_key: bool,
+    },
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -30,48 +104,73 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let arg = std::env::args().nth(1);
-    let config: LinkConfig = match arg.as_deref() {
-        Some("--version" | "-V") => {
-            println!(
-                "lunar-cli {} (lunar-core {})",
-                env!("CARGO_PKG_VERSION"),
-                lunar_core::VERSION
-            );
-            return Ok(());
-        }
-        Some("--help" | "-h") | None => {
-            println!("{USAGE}");
-            return Ok(());
-        }
-        Some("--list-ports") => {
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::Ports) => {
             list_ports();
-            return Ok(());
+            Ok(())
         }
-        Some(addr) if addr.starts_with("serial:auto") => {
-            let baud = addr
-                .rsplit_once(':')
-                .and_then(|(_, b)| b.parse().ok())
-                .unwrap_or(usb_ids::USB_DEFAULT_BAUD);
-            let port = usb_ids::find_autopilot_port()
-                .context("no flight controller found on USB (run --list-ports)")?;
-            println!(
-                "[serial] auto-detected {} ({})",
-                port.name,
-                port.autopilot.unwrap_or("?")
-            );
-            LinkConfig::Serial {
-                port: port.name,
-                baud,
-            }
+        Some(Command::Key(cmd)) => key_command(cmd).await,
+        None => {
+            let Some(link) = cli.link else {
+                bail!("missing link address (see --help)");
+            };
+            let config = parse_link(&link)?;
+            let signer = load_signer(&cli.key)?;
+            monitor(config, signer).await
         }
-        Some(addr) => addr.parse()?,
-    };
+    }
+}
 
-    let mut conn = Connection::open(config.clone(), ConnectionOptions::default())
-        .await
-        .with_context(|| format!("cannot open {config}"))?;
-    println!("[link] {config} open — waiting for vehicle HEARTBEAT (Ctrl+C to quit)");
+fn parse_link(s: &str) -> anyhow::Result<LinkConfig> {
+    if let Some(rest) = s.strip_prefix("serial:auto") {
+        let baud = rest
+            .strip_prefix(':')
+            .map(str::parse)
+            .transpose()
+            .context("invalid baud")?
+            .unwrap_or(usb_ids::USB_DEFAULT_BAUD);
+        let port = usb_ids::find_autopilot_port()
+            .context("no flight controller found on USB (run `lunar-cli ports`)")?;
+        println!(
+            "[serial] auto-detected {} ({})",
+            port.name,
+            port.autopilot.unwrap_or("?")
+        );
+        return Ok(LinkConfig::Serial {
+            port: port.name,
+            baud,
+        });
+    }
+    Ok(s.parse()?)
+}
+
+fn load_signer(args: &KeyArgs) -> anyhow::Result<Option<Signer>> {
+    let key = match (&args.key, &args.passphrase) {
+        (Some(name), _) => KeyStore::default_location()
+            .load(name)
+            .with_context(|| format!("cannot load key '{name}'"))?,
+        (None, Some(p)) => SigningKey::from_passphrase(p)?,
+        (None, None) => return Ok(None),
+    };
+    Ok(Some(Signer::new(&key, 0)))
+}
+
+async fn monitor(config: LinkConfig, signer: Option<Signer>) -> anyhow::Result<()> {
+    let signing = signer.as_ref().map_or_else(
+        || "OFF".to_owned(),
+        |s| format!("ON (key {})", s.fingerprint()),
+    );
+    let mut conn = Connection::open_with(
+        config.clone(),
+        LinkOptions { signer },
+        ConnectionOptions::default(),
+    )
+    .await
+    .with_context(|| format!("cannot open {config}"))?;
+    println!(
+        "[link] {config} open, signing {signing} — waiting for vehicle HEARTBEAT (Ctrl+C to quit)"
+    );
 
     let mut printer = Printer::default();
     loop {
@@ -88,6 +187,202 @@ async fn main() -> anyhow::Result<()> {
         }
         printer.maybe_stats(conn.stats());
     }
+    Ok(())
+}
+
+async fn key_command(cmd: KeyCommand) -> anyhow::Result<()> {
+    let store = KeyStore::default_location();
+    match cmd {
+        KeyCommand::New {
+            name,
+            passphrase,
+            force,
+        } => {
+            let key = match passphrase {
+                Some(p) => SigningKey::from_passphrase(&p)?,
+                None => SigningKey::generate()?,
+            };
+            let path = store.save(&name, &key, force)?;
+            println!(
+                "key '{name}' saved to {} (fingerprint {})",
+                path.display(),
+                key.fingerprint()
+            );
+            println!("keep this file private; anyone with it can command the vehicle");
+            Ok(())
+        }
+        KeyCommand::List => {
+            let names = store.list()?;
+            if names.is_empty() {
+                println!("no keys in {}", store.dir().display());
+            }
+            for name in names {
+                match store.load(&name) {
+                    Ok(k) => println!("{name:<24} {}", k.fingerprint()),
+                    Err(e) => println!("{name:<24} unreadable: {e}"),
+                }
+            }
+            Ok(())
+        }
+        KeyCommand::Install {
+            link,
+            name,
+            insecure_link,
+        } => {
+            let key = store
+                .load(&name)
+                .with_context(|| format!("cannot load key '{name}'"))?;
+            let config = parse_link(&link)?;
+            guard_insecure(&config, insecure_link)?;
+            install_key(config, &key).await
+        }
+        KeyCommand::Remove {
+            link,
+            name,
+            insecure_link,
+            from_zero_key,
+        } => {
+            let signer = match (name, from_zero_key) {
+                (_, true) => Signer::zero_key_recovery(0),
+                (Some(name), false) => {
+                    let key = store
+                        .load(&name)
+                        .with_context(|| format!("cannot load key '{name}'"))?;
+                    Signer::new(&key, 0)
+                }
+                (None, false) => bail!("key name required"),
+            };
+            let config = parse_link(&link)?;
+            guard_insecure(&config, insecure_link)?;
+            remove_key(config, signer).await
+        }
+    }
+}
+
+/// The key travels in clear text inside SETUP_SIGNING: only over a wire unless explicitly allowed.
+fn guard_insecure(config: &LinkConfig, allowed: bool) -> anyhow::Result<()> {
+    if matches!(config, LinkConfig::Serial { .. }) || allowed {
+        if !matches!(config, LinkConfig::Serial { .. }) {
+            println!(
+                "WARNING: sending the signing key over {config} in clear text (--insecure-link)"
+            );
+        }
+        return Ok(());
+    }
+    bail!(
+        "refusing to send the signing key over {config}: it travels unencrypted. \
+         Use the USB cable (serial:auto), or pass --insecure-link for SITL/bench tests"
+    )
+}
+
+/// Wait for the vehicle's HEARTBEAT; returns its identity and the signature state of that heartbeat.
+async fn wait_vehicle(conn: &mut Connection) -> anyhow::Result<(VehicleIdentity, Signature)> {
+    let deadline = tokio::time::Instant::now() + VEHICLE_WAIT;
+    let mut identity = None;
+    loop {
+        let ev = tokio::time::timeout_at(deadline, conn.next_event())
+            .await
+            .map_err(|_| anyhow::anyhow!("no vehicle HEARTBEAT within {VEHICLE_WAIT:?}"))?;
+        match ev {
+            Some(ConnectionEvent::VehicleConnected(v)) => identity = Some(v),
+            Some(ConnectionEvent::Message(f)) if matches!(f.message, MavMessage::HEARTBEAT(_)) => {
+                if let Some(v) = identity
+                    .clone()
+                    .filter(|v| u32::from(v.system_id) == f.header.system_id)
+                {
+                    return Ok((v, f.signature));
+                }
+            }
+            Some(ConnectionEvent::SecurityAlert(a)) => {
+                println!(
+                    "[security] rejected {:?} from sysid {} ({} packet(s))",
+                    a.reason, a.system_id, a.count
+                );
+            }
+            Some(ConnectionEvent::LinkClosed) | None => bail!("link closed"),
+            _ => {}
+        }
+    }
+}
+
+async fn send_setup_signing(
+    conn: &Connection,
+    v: &VehicleIdentity,
+    key: Option<&SigningKey>,
+) -> anyhow::Result<()> {
+    // SETUP_SIGNING has no acknowledgement; send it a few times, then verify by listening.
+    for _ in 0..3 {
+        conn.sender()
+            .send(&security::setup_signing_message(
+                v.system_id,
+                v.component_id,
+                key,
+            ))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Ok(())
+}
+
+async fn install_key(config: LinkConfig, key: &SigningKey) -> anyhow::Result<()> {
+    // 1) Unsigned connection: the vehicle must accept SETUP_SIGNING (no key yet, or the USB port).
+    {
+        let mut conn = Connection::open(config.clone(), ConnectionOptions::default()).await?;
+        let (v, sig) = wait_vehicle(&mut conn).await?;
+        println!(
+            "[key] vehicle sysid {} found (heartbeat signature: {sig:?}), sending key {}",
+            v.system_id,
+            key.fingerprint()
+        );
+        send_setup_signing(&conn, &v, Some(key)).await?;
+    } // drop: frees the port for the verification link
+
+    // 2) Signed connection: success only if the vehicle now answers with valid signatures.
+    let signer = Signer::new(key, 0);
+    let mut conn = Connection::open_with(
+        config.clone(),
+        LinkOptions {
+            signer: Some(signer),
+        },
+        ConnectionOptions::default(),
+    )
+    .await?;
+    let (v, sig) = wait_vehicle(&mut conn)
+        .await
+        .context("vehicle did not answer with signed packets — key not accepted (ArduPilot refuses SETUP_SIGNING while armed)")?;
+    if sig != Signature::Verified {
+        bail!("vehicle heartbeat not verified ({sig:?})");
+    }
+    println!(
+        "[key] OK: vehicle sysid {} signs with key {} — unsigned traffic is now rejected on its telemetry ports",
+        v.system_id,
+        key.fingerprint()
+    );
+    Ok(())
+}
+
+async fn remove_key(config: LinkConfig, signer: Signer) -> anyhow::Result<()> {
+    {
+        let mut conn = Connection::open_with(
+            config.clone(),
+            LinkOptions {
+                signer: Some(signer),
+            },
+            ConnectionOptions::default(),
+        )
+        .await?;
+        let (v, _) = wait_vehicle(&mut conn)
+            .await
+            .context("vehicle not reachable with this key")?;
+        println!("[key] disabling signing on vehicle sysid {}", v.system_id);
+        send_setup_signing(&conn, &v, None).await?;
+    }
+    let mut conn = Connection::open(config, ConnectionOptions::default()).await?;
+    let (v, sig) = wait_vehicle(&mut conn).await?;
+    if sig != Signature::None {
+        bail!("vehicle still signs its packets ({sig:?})");
+    }
+    println!("[key] signing disabled on vehicle sysid {}", v.system_id);
     Ok(())
 }
 
@@ -129,6 +424,14 @@ fn due(last: &mut Option<Instant>, every: Duration) -> bool {
     }
 }
 
+fn reason_text(r: RejectReason) -> &'static str {
+    match r {
+        RejectReason::Unsigned => "UNSIGNED (no key / foreign GCS)",
+        RejectReason::BadSignature => "BAD SIGNATURE (wrong key, tampered or replayed)",
+        RejectReason::MavlinkV1 => "MAVLINK1 (cannot be signed)",
+    }
+}
+
 impl Printer {
     fn handle(&mut self, ev: ConnectionEvent) {
         match ev {
@@ -143,21 +446,30 @@ impl Printer {
                 "[vehicle] LINK LOST — bağlantı koptu (sysid={system_id}, no HEARTBEAT for {:.1}s)",
                 silent_for.as_secs_f32()
             ),
+            ConnectionEvent::SecurityAlert(a) => println!(
+                "[SECURITY] rejected {} from sysid={} compid={} msg={} ×{}",
+                reason_text(a.reason),
+                a.system_id,
+                a.component_id,
+                a.last_message_id,
+                a.count
+            ),
             ConnectionEvent::LinkClosed => {}
             ConnectionEvent::Message(frame) => match &frame.message {
                 MavMessage::HEARTBEAT(hb) if due(&mut self.last_hb, Duration::from_secs(2)) => {
                     let armed = hb.base_mode.bits() & 0x80 != 0;
+                    let version = if frame.version == MavlinkVersion::V2 {
+                        2
+                    } else {
+                        1
+                    };
                     println!(
-                        "[HEARTBEAT] sysid={} custom_mode={} armed={} status={:?} mav{}",
+                        "[HEARTBEAT] sysid={} custom_mode={} armed={} status={:?} mav{version} signature={:?}",
                         frame.header.system_id,
                         hb.custom_mode,
                         armed,
                         hb.system_status,
-                        if matches!(frame.version, lunar_core::link::MavlinkVersion::V2) {
-                            2
-                        } else {
-                            1
-                        }
+                        frame.signature
                     );
                 }
                 MavMessage::ATTITUDE(a) if due(&mut self.last_attitude, PRINT_EVERY) => println!(
@@ -200,8 +512,13 @@ impl Printer {
     fn maybe_stats(&mut self, s: LinkStats) {
         if due(&mut self.last_stats, STATS_EVERY) && s.rx_packets > 0 {
             println!(
-                "[link] rx={} tx={} lost={} ({:.1}%) {:.0} B/s",
-                s.rx_packets, s.tx_packets, s.lost_packets, s.loss_percent, s.rx_bytes_per_sec
+                "[link] rx={} tx={} lost={} ({:.1}%) {:.0} B/s rejected={}",
+                s.rx_packets,
+                s.tx_packets,
+                s.lost_packets,
+                s.loss_percent,
+                s.rx_bytes_per_sec,
+                s.rejected_total()
             );
         }
     }

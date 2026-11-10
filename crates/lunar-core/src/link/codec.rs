@@ -3,16 +3,14 @@ use std::time::Instant;
 use mavlink::{MAVLinkMessageRaw, MavHeader, MavlinkReader, MavlinkVersion, Message};
 
 use super::{Frame, LinkError, MavMessage};
+use crate::security::{self, Signature, Signer};
 
 /// GCS identity (SPEC 2.1).
 pub const GCS_SYSTEM_ID: u8 = 255;
 /// `MAV_COMP_ID_MISSIONPLANNER` — what ArduPilot expects from a GCS.
 pub const GCS_COMPONENT_ID: u8 = 190;
 
-/// MAVLink 2 incompatibility flag: packet carries a signature.
-const IFLAG_SIGNED: u8 = 0x01;
-
-/// Serialise one message as a MAVLink 2 frame.
+/// Serialise one message as an unsigned MAVLink 2 frame.
 pub fn encode_v2(header: MavHeader, message: &MavMessage) -> Result<Vec<u8>, LinkError> {
     let mut buf = Vec::with_capacity(64);
     mavlink::write_v2_msg(&mut buf, header, message)
@@ -20,26 +18,47 @@ pub fn encode_v2(header: MavHeader, message: &MavMessage) -> Result<Vec<u8>, Lin
     Ok(buf)
 }
 
-/// Turn a CRC-validated raw packet into a [`Frame`]. `None` if the payload does not parse
+/// Serialise one message as a signed MAVLink 2 frame.
+pub fn encode_v2_signed(
+    header: MavHeader,
+    message: &MavMessage,
+    signer: &Signer,
+) -> Result<Vec<u8>, LinkError> {
+    let mut buf = Vec::with_capacity(80);
+    mavlink::write_v2_msg_signed(&mut buf, header, message, Some(signer.data()))
+        .map_err(|e| LinkError::Encode(e.to_string()))?;
+    Ok(buf)
+}
+
+pub(crate) fn header_of(raw: &MAVLinkMessageRaw) -> MavHeader {
+    MavHeader {
+        system_id: raw.system_id(),
+        component_id: raw.component_id(),
+        sequence: raw.sequence(),
+    }
+}
+
+pub(crate) fn version_of(raw: &MAVLinkMessageRaw) -> MavlinkVersion {
+    match raw {
+        MAVLinkMessageRaw::V1(_) => MavlinkVersion::V1,
+        MAVLinkMessageRaw::V2(_) => MavlinkVersion::V2,
+    }
+}
+
+/// Turn an accepted raw packet into a [`Frame`]. `None` if the payload does not parse
 /// (unknown message id or malformed payload).
-pub(crate) fn frame_from_raw(raw: &MAVLinkMessageRaw, received_at: Instant) -> Option<Frame> {
-    let (version, signed) = match raw {
-        MAVLinkMessageRaw::V1(_) => (MavlinkVersion::V1, false),
-        MAVLinkMessageRaw::V2(v2) => (
-            MavlinkVersion::V2,
-            v2.incompatibility_flags() & IFLAG_SIGNED != 0,
-        ),
-    };
+pub(crate) fn frame_from_raw(
+    raw: &MAVLinkMessageRaw,
+    signature: Signature,
+    received_at: Instant,
+) -> Option<Frame> {
+    let version = version_of(raw);
     let message = MavMessage::parse(version, raw.message_id(), raw.payload()).ok()?;
     Some(Frame {
-        header: MavHeader {
-            system_id: raw.system_id(),
-            component_id: raw.component_id(),
-            sequence: raw.sequence(),
-        },
+        header: header_of(raw),
         message,
         version,
-        signed,
+        signature,
         received_at,
     })
 }
@@ -52,21 +71,26 @@ pub(crate) fn raw_len(raw: &MAVLinkMessageRaw) -> usize {
     }
 }
 
-/// Decode every CRC-valid packet in one datagram. Garbage between packets is skipped.
-/// Returns the decoded frames plus the raw packets (for sequence tracking of
-/// messages this dialect cannot parse).
-pub fn decode_datagram(buf: &[u8], received_at: Instant) -> Vec<(MavHeader, Option<Frame>)> {
+/// Every CRC-valid packet in one datagram. Garbage between packets is skipped.
+pub(crate) fn raw_packets(buf: &[u8]) -> Vec<MAVLinkMessageRaw> {
     let mut reader = MavlinkReader::new(buf);
     let mut out = Vec::new();
     while let Ok(raw) = reader.read_any_raw_message::<MavMessage>() {
-        let header = MavHeader {
-            system_id: raw.system_id(),
-            component_id: raw.component_id(),
-            sequence: raw.sequence(),
-        };
-        out.push((header, frame_from_raw(&raw, received_at)));
+        out.push(raw);
     }
     out
+}
+
+/// Decode a datagram without any signing policy (tools and tests).
+/// Each entry is the packet header plus the frame if its payload parsed.
+pub fn decode_datagram(buf: &[u8], received_at: Instant) -> Vec<(MavHeader, Option<Frame>)> {
+    raw_packets(buf)
+        .iter()
+        .map(|raw| {
+            let signature = security::check(raw, None).unwrap_or(Signature::None);
+            (header_of(raw), frame_from_raw(raw, signature, received_at))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -101,7 +125,7 @@ mod tests {
         assert_eq!(*h, header);
         let frame = frame.as_ref().unwrap();
         assert_eq!(frame.version, MavlinkVersion::V2);
-        assert!(!frame.signed);
+        assert_eq!(frame.signature, Signature::None);
         assert!(matches!(
             &frame.message,
             MavMessage::HEARTBEAT(hb) if hb.custom_mode == 4

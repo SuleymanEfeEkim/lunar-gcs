@@ -3,14 +3,15 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mavlink::{AsyncMavlinkReader, MavHeader};
+use mavlink::{AsyncMavlinkReader, MAVLinkMessageRaw, MavHeader};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::codec::{self, GCS_COMPONENT_ID, GCS_SYSTEM_ID};
-use super::{Frame, LinkConfig, LinkError, LinkStats, MavMessage, StatsTracker};
+use super::{Incoming, LinkConfig, LinkError, LinkStats, MavMessage, RejectedFrame, StatsTracker};
+use crate::security::{self, Signer};
 
 const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const CHANNEL_DEPTH: usize = 1024;
@@ -26,14 +27,22 @@ fn with_stats<T>(stats: &SharedStats, f: impl FnOnce(&mut StatsTracker) -> T) ->
     f(&mut guard)
 }
 
+/// Per-link options.
+#[derive(Debug, Clone, Default)]
+pub struct LinkOptions {
+    /// `Some` ⇒ sign everything we send and reject anything not signed with this key.
+    pub signer: Option<Signer>,
+}
+
 /// An open MAVLink transport. Dropping it stops its background tasks.
 #[derive(Debug)]
 pub struct Link {
     config: LinkConfig,
     local_addr: Option<SocketAddr>,
-    incoming: mpsc::Receiver<Frame>,
+    incoming: mpsc::Receiver<Incoming>,
     sender: LinkSender,
     stats: SharedStats,
+    signing: bool,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -43,6 +52,7 @@ pub struct Link {
 pub struct LinkSender {
     outgoing: mpsc::Sender<Vec<u8>>,
     sequence: Arc<AtomicU8>,
+    signer: Option<Signer>,
 }
 
 impl LinkSender {
@@ -52,19 +62,76 @@ impl LinkSender {
             component_id: GCS_COMPONENT_ID,
             sequence: self.sequence.fetch_add(1, Ordering::Relaxed),
         };
-        let bytes = codec::encode_v2(header, message)?;
+        let bytes = match &self.signer {
+            Some(signer) => codec::encode_v2_signed(header, message, signer)?,
+            None => codec::encode_v2(header, message)?,
+        };
         self.outgoing
             .send(bytes)
             .await
             .map_err(|_| LinkError::Closed)
     }
+
+    /// Whether outgoing packets are signed.
+    pub fn is_signing(&self) -> bool {
+        self.signer.is_some()
+    }
+}
+
+/// Shared receive path: statistics, signing policy, decoding.
+#[derive(Clone)]
+struct RxContext {
+    in_tx: mpsc::Sender<Incoming>,
+    stats: SharedStats,
+    signer: Option<Signer>,
+}
+
+impl RxContext {
+    /// Returns `false` when the consumer is gone and the reader should stop.
+    async fn deliver(&self, raw: &MAVLinkMessageRaw, wire_len: usize, now: Instant) -> bool {
+        with_stats(&self.stats, |s| {
+            s.on_rx(
+                raw.system_id(),
+                raw.component_id(),
+                raw.sequence(),
+                wire_len,
+                now,
+            );
+        });
+        let item = match security::check(raw, self.signer.as_ref()) {
+            Ok(signature) => match codec::frame_from_raw(raw, signature, now) {
+                Some(frame) => Incoming::Frame(Box::new(frame)),
+                None => return true, // unknown/malformed payload: counted, not delivered
+            },
+            Err(reason) => {
+                with_stats(&self.stats, |s| s.on_rejected(reason));
+                Incoming::Rejected(RejectedFrame {
+                    header: codec::header_of(raw),
+                    message_id: raw.message_id(),
+                    version: codec::version_of(raw),
+                    reason,
+                })
+            }
+        };
+        self.in_tx.send(item).await.is_ok()
+    }
 }
 
 impl Link {
+    /// Open without signing.
     pub async fn open(config: LinkConfig) -> Result<Self, LinkError> {
+        Self::open_with(config, LinkOptions::default()).await
+    }
+
+    pub async fn open_with(config: LinkConfig, options: LinkOptions) -> Result<Self, LinkError> {
         let stats: SharedStats = Arc::new(Mutex::new(StatsTracker::new()));
         let (in_tx, incoming) = mpsc::channel(CHANNEL_DEPTH);
         let (outgoing, out_rx) = mpsc::channel(CHANNEL_DEPTH);
+        let rx = RxContext {
+            in_tx,
+            stats: stats.clone(),
+            signer: options.signer.clone(),
+        };
 
         let (local_addr, tasks) = match &config {
             LinkConfig::Udp { bind } => {
@@ -72,7 +139,7 @@ impl Link {
                 let local = socket.local_addr()?;
                 (
                     Some(local),
-                    spawn_udp(socket, None, in_tx, out_rx, stats.clone()),
+                    spawn_udp(socket, None, rx, out_rx, stats.clone()),
                 )
             }
             LinkConfig::UdpClient { remote } => {
@@ -85,7 +152,7 @@ impl Link {
                 let local = socket.local_addr()?;
                 (
                     Some(local),
-                    spawn_udp(socket, Some(*remote), in_tx, out_rx, stats.clone()),
+                    spawn_udp(socket, Some(*remote), rx, out_rx, stats.clone()),
                 )
             }
             LinkConfig::Tcp { remote } => {
@@ -94,21 +161,19 @@ impl Link {
                     .map_err(|_| LinkError::ConnectTimeout(remote.to_string()))??;
                 stream.set_nodelay(true)?;
                 let local = stream.local_addr()?;
-                (
-                    Some(local),
-                    spawn_stream(stream, in_tx, out_rx, stats.clone()),
-                )
+                (Some(local), spawn_stream(stream, rx, out_rx, stats.clone()))
             }
             LinkConfig::Serial { port, baud } => {
                 use tokio_serial::SerialPortBuilderExt;
                 let stream = tokio_serial::new(port, *baud)
                     .open_native_async()
                     .map_err(|e| LinkError::Serial(format!("{port}: {e}")))?;
-                (None, spawn_stream(stream, in_tx, out_rx, stats.clone()))
+                (None, spawn_stream(stream, rx, out_rx, stats.clone()))
             }
         };
 
-        tracing::info!(link = %config, ?local_addr, "link opened");
+        let signing = options.signer.is_some();
+        tracing::info!(link = %config, ?local_addr, signing, key = ?options.signer, "link opened");
         Ok(Self {
             config,
             local_addr,
@@ -116,8 +181,10 @@ impl Link {
             sender: LinkSender {
                 outgoing,
                 sequence: Arc::new(AtomicU8::new(0)),
+                signer: options.signer,
             },
             stats,
+            signing,
             tasks,
         })
     }
@@ -131,8 +198,13 @@ impl Link {
         self.local_addr
     }
 
-    /// Next decoded frame. `None` once the transport has closed (e.g. TCP peer gone).
-    pub async fn recv(&mut self) -> Option<Frame> {
+    /// Whether this link enforces MAVLink 2 signing.
+    pub fn is_signing(&self) -> bool {
+        self.signing
+    }
+
+    /// Next accepted frame or rejected-packet report. `None` once the transport has closed.
+    pub async fn recv(&mut self) -> Option<Incoming> {
         self.incoming.recv().await
     }
 
@@ -156,17 +228,17 @@ impl Drop for Link {
 fn spawn_udp(
     socket: Arc<UdpSocket>,
     fixed_peer: Option<SocketAddr>,
-    in_tx: mpsc::Sender<Frame>,
+    rx: RxContext,
     mut out_rx: mpsc::Receiver<Vec<u8>>,
     stats: SharedStats,
 ) -> Vec<JoinHandle<()>> {
     // In listen mode replies go to whoever spoke last (same behaviour as other GCSs).
+    // Signing protects the vehicle; peer hijacking is a later security step (foreign GCS detection).
     let peer = Arc::new(Mutex::new(fixed_peer));
 
     let reader = {
         let socket = socket.clone();
         let peer = peer.clone();
-        let stats = stats.clone();
         tokio::spawn(async move {
             let mut buf = vec![0u8; MAX_DATAGRAM];
             loop {
@@ -188,22 +260,11 @@ fn spawn_udp(
                     }
                 }
                 let now = Instant::now();
-                let packets = codec::decode_datagram(&buf[..len], now);
+                let packets = codec::raw_packets(&buf[..len]);
                 // Spread the datagram size over its packets for the byte counter.
                 let per_packet = len / packets.len().max(1);
-                for (header, frame) in packets {
-                    with_stats(&stats, |s| {
-                        s.on_rx(
-                            header.system_id,
-                            header.component_id,
-                            header.sequence,
-                            per_packet,
-                            now,
-                        );
-                    });
-                    if let Some(frame) = frame
-                        && in_tx.send(frame).await.is_err()
-                    {
+                for raw in &packets {
+                    if !rx.deliver(raw, per_packet, now).await {
                         return;
                     }
                 }
@@ -233,7 +294,7 @@ fn spawn_udp(
 /// Byte-stream transports (TCP, serial): one reader task, one writer task.
 fn spawn_stream<S>(
     stream: S,
-    in_tx: mpsc::Sender<Frame>,
+    rx: RxContext,
     mut out_rx: mpsc::Receiver<Vec<u8>>,
     stats: SharedStats,
 ) -> Vec<JoinHandle<()>>
@@ -242,38 +303,23 @@ where
 {
     let (read_half, mut write_half) = tokio::io::split(stream);
 
-    let reader = {
-        let stats = stats.clone();
-        tokio::spawn(async move {
-            let mut reader = AsyncMavlinkReader::new(read_half);
-            loop {
-                match reader.read_any_raw_message::<MavMessage>().await {
-                    Ok(raw) => {
-                        let now = Instant::now();
-                        with_stats(&stats, |s| {
-                            s.on_rx(
-                                raw.system_id(),
-                                raw.component_id(),
-                                raw.sequence(),
-                                codec::raw_len(&raw),
-                                now,
-                            );
-                        });
-                        if let Some(frame) = codec::frame_from_raw(&raw, now)
-                            && in_tx.send(frame).await.is_err()
-                        {
-                            return;
-                        }
+    let reader = tokio::spawn(async move {
+        let mut reader = AsyncMavlinkReader::new(read_half);
+        loop {
+            match reader.read_any_raw_message::<MavMessage>().await {
+                Ok(raw) => {
+                    if !rx.deliver(&raw, codec::raw_len(&raw), Instant::now()).await {
+                        return;
                     }
-                    Err(mavlink::error::MessageReadError::Io(err)) => {
-                        tracing::warn!(%err, "stream link closed");
-                        return; // dropping in_tx makes Link::recv return None
-                    }
-                    Err(err) => tracing::debug!(%err, "stream parse error"),
                 }
+                Err(mavlink::error::MessageReadError::Io(err)) => {
+                    tracing::warn!(%err, "stream link closed");
+                    return; // dropping the sender makes Link::recv return None
+                }
+                Err(err) => tracing::debug!(%err, "stream parse error"),
             }
-        })
-    };
+        }
+    });
 
     let writer = tokio::spawn(async move {
         while let Some(bytes) = out_rx.recv().await {

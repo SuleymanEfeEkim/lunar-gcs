@@ -15,6 +15,16 @@ pub struct LinkStats {
     /// `lost / (received + lost)` in percent; 0 when nothing was received.
     pub loss_percent: f32,
     pub last_rx: Option<Instant>,
+    /// Packets refused by the signing policy (included in `rx_packets`).
+    pub rejected_unsigned: u64,
+    pub rejected_bad_signature: u64,
+    pub rejected_mavlink1: u64,
+}
+
+impl LinkStats {
+    pub fn rejected_total(&self) -> u64 {
+        self.rejected_unsigned + self.rejected_bad_signature + self.rejected_mavlink1
+    }
 }
 
 /// Window for the byte-rate figure.
@@ -57,6 +67,15 @@ impl StatsTracker {
 
         self.rx_window.push_back((now, bytes));
         self.prune(now);
+    }
+
+    pub fn on_rejected(&mut self, reason: crate::security::RejectReason) {
+        use crate::security::RejectReason;
+        match reason {
+            RejectReason::Unsigned => self.stats.rejected_unsigned += 1,
+            RejectReason::BadSignature => self.stats.rejected_bad_signature += 1,
+            RejectReason::MavlinkV1 => self.stats.rejected_mavlink1 += 1,
+        }
     }
 
     pub fn on_tx(&mut self, bytes: usize) {
