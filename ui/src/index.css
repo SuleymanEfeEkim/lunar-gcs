@@ -29,22 +29,26 @@
   --spacing-touch: 44px;
 }
 
+/*
+ * Dark: neutral graphite (not blue-black), three clearly separated layers
+ * (bg < surface < surface-2), and status colours bright enough to read at a glance.
+ */
 [data-theme='dark'] {
-  --color-bg: #0e1116;
-  --color-surface: #161b22;
-  --color-surface-2: #1f2630;
-  --color-border: #3a4350;
-  --color-fg: #f2f4f7;
-  --color-fg-muted: #a9b2bf;
+  --color-bg: #17191c;
+  --color-surface: #212428;
+  --color-surface-2: #2c3036;
+  --color-border: #41464e;
+  --color-fg: #eceef1;
+  --color-fg-muted: #a3a9b2;
 
-  --color-ok: #4ade80;
-  --color-ok-bg: #12301d;
-  --color-warn: #facc15;
-  --color-warn-bg: #3a300a;
-  --color-danger: #f87171;
-  --color-danger-bg: #3d1416;
-  --color-info: #7aa7ff;
-  --color-info-bg: #142546;
+  --color-ok: #5ad17f;
+  --color-ok-bg: #1d3a27;
+  --color-warn: #f2c94c;
+  --color-warn-bg: #43391a;
+  --color-danger: #ff7a7a;
+  --color-danger-bg: #4d1f22;
+  --color-info: #8ab4ff;
+  --color-info-bg: #22385e;
 }
 
 html,

@@ -1,16 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAppInfo, type AppInfo } from '@/lib/tauri'
+import { applyTheme, loadTheme, type Theme } from '@/lib/theme'
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation()
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    if (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark') {
-      return 'dark'
-    }
-    return 'light'
-  })
+  const [theme, setTheme] = useState<Theme>(loadTheme)
 
   useEffect(() => {
     let mounted = true
@@ -37,11 +33,9 @@ export function SettingsPage() {
     }
   }
 
-  const handleThemeChange = (newTheme: 'light' | 'dark') => {
+  const handleThemeChange = (newTheme: Theme) => {
     setTheme(newTheme)
-    if (typeof document !== 'undefined') {
-      document.documentElement.dataset.theme = newTheme
-    }
+    applyTheme(newTheme)
   }
 
   const currentLanguage = i18n.resolvedLanguage ?? i18n.language ?? 'tr'
@@ -75,7 +69,7 @@ export function SettingsPage() {
           <select
             id="theme-select"
             value={theme}
-            onChange={(e) => handleThemeChange(e.target.value as 'light' | 'dark')}
+            onChange={(e) => handleThemeChange(e.target.value === 'dark' ? 'dark' : 'light')}
             className="min-h-touch px-3 py-2 bg-bg border border-border rounded text-sm text-fg outline-none focus:border-info"
           >
             <option value="light">{t('settings.themes.light')}</option>
