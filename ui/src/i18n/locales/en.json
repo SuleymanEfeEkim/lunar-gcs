@@ -29,7 +29,9 @@
     "battery": "Battery",
     "gps": "GPS",
     "linkQuality": "Link quality",
-    "warnings": "Warnings"
+    "warnings": "Warnings",
+    "editLayout": "Edit layout",
+    "connectionMenu": "Connection menu"
   },
   "pages": {
     "comingInStage": "This screen arrives in stage {{stage}}.",
@@ -91,7 +93,9 @@
     "signingKey": "Signing key",
     "unsignedNoKey": "Unsigned (no key)",
     "connect": "Connect",
+    "reconnect": "Reconnect",
     "disconnect": "Disconnect",
+    "settings": "Connection settings…",
     "statusLabel": "Status",
     "status": {
       "idle": "Not connected",
@@ -219,11 +223,14 @@
   "widgets": {
     "edit": "Edit",
     "done": "Done",
+    "editingPill": "Editing",
+    "fitToScreen": "Fit to screen",
     "add": "Add widget",
     "remove": "Remove",
     "closeCatalog": "Close catalog",
     "resetConfirm": "Are you sure you want to reset the widget layout to default?",
     "profiles": {
+      "title": "Layout Profile",
       "default": "Default",
       "teknofest": "TEKNOFEST mission",
       "test": "Test flight",

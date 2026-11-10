@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import { Rnd } from 'react-rnd'
-import { Check, Edit3 } from 'lucide-react'
 import {
   clampIntoLayer,
   fromAnchored,
   toAnchored,
   useLayout,
   type LayerSize,
-  type ProfileId,
 } from '@/store/layout'
 import { WIDGET_CATALOG } from './registry'
 import { WidgetFrame } from './WidgetFrame'
@@ -23,16 +20,11 @@ import { useConnection } from '@/store/connection'
 import { cn } from '@/lib/utils'
 
 export function WidgetLayer() {
-  const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   const isEditing = useLayout((s) => s.isEditing)
   const setEditing = useLayout((s) => s.setEditing)
-  const toggleEditing = useLayout((s) => s.toggleEditing)
   const activeProfile = useLayout((s) => s.activeProfile)
-  const setProfile = useLayout((s) => s.setProfile)
-  const resetToDefault = useLayout((s) => s.resetToDefault)
-  const fitToScreen = useLayout((s) => s.fitToScreen)
   const profiles = useLayout((s) => s.profiles)
   const removeWidget = useLayout((s) => s.removeWidget)
   const updateWidget = useLayout((s) => s.updateWidget)
@@ -104,64 +96,11 @@ export function WidgetLayer() {
 
   const widgets = profiles[activeProfile] || []
 
-  const handleProfileChange = (val: string) => {
-    if (val === '__fit__') {
-      fitToScreen(layerSize)
-    } else if (val === '__reset__') {
-      if (window.confirm(t('widgets.resetConfirm'))) {
-        resetToDefault()
-      }
-    } else {
-      setProfile(val as ProfileId)
-    }
-  }
-
   return (
     <div
       ref={containerRef}
       className="absolute inset-0 pointer-events-none overflow-hidden select-none z-20"
     >
-      {/* Top-Right Profile Selector + Edit Mode Toggle */}
-      <div className="absolute top-3 right-3 z-40 flex items-center gap-2 pointer-events-auto">
-        <select
-          value={activeProfile}
-          onChange={(e) => handleProfileChange(e.target.value)}
-          aria-label="Widget Profili"
-          className="h-9 px-3 rounded-md text-xs font-semibold bg-surface/90 backdrop-blur-md border border-border shadow-md text-fg focus:outline-none focus:ring-2 focus:ring-info cursor-pointer min-h-touch"
-        >
-          <option value="default">{t('widgets.profiles.default')}</option>
-          <option value="teknofest">{t('widgets.profiles.teknofest')}</option>
-          <option value="test">{t('widgets.profiles.test')}</option>
-          <option value="__fit__">Ekrana sığdır</option>
-          <option value="__reset__">── {t('widgets.profiles.reset')} ──</option>
-        </select>
-
-        <button
-          type="button"
-          onClick={toggleEditing}
-          aria-pressed={isEditing}
-          title={isEditing ? t('widgets.done') : t('widgets.edit')}
-          className={cn(
-            'h-9 px-3.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-md border transition-colors cursor-pointer min-h-touch focus-visible:ring-2 focus-visible:ring-info',
-            isEditing
-              ? 'bg-info text-white border-info'
-              : 'bg-surface/90 backdrop-blur-md text-fg border-border hover:bg-surface-2 hover:text-info',
-          )}
-        >
-          {isEditing ? (
-            <>
-              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{t('widgets.done')}</span>
-            </>
-          ) : (
-            <>
-              <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{t('widgets.edit')}</span>
-            </>
-          )}
-        </button>
-      </div>
-
       {/* Render Widgets via Rnd with Anchored Positioning */}
       {widgets.map((widget) => {
         // connection widget shown only while not connected

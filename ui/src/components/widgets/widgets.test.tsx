@@ -38,11 +38,8 @@ describe('Widget system', () => {
   })
 
   it('edit mode shows the catalog and adding a valueTile increases tile count', () => {
+    useLayout.getState().setEditing(true)
     render(<WidgetLayer />)
-
-    const editBtn = screen.getByRole('button', { name: tr.widgets.edit })
-    fireEvent.click(editBtn)
-    expect(editBtn).toHaveAttribute('aria-pressed', 'true')
 
     const catalog = screen.getByRole('dialog', { name: tr.widgets.catalog.title })
     expect(catalog).toBeInTheDocument()
@@ -58,10 +55,8 @@ describe('Widget system', () => {
   })
 
   it('removing a widget hides it', () => {
+    useLayout.getState().setEditing(true)
     render(<WidgetLayer />)
-
-    const editBtn = screen.getByRole('button', { name: tr.widgets.edit })
-    fireEvent.click(editBtn)
 
     const catalog = screen.getByRole('dialog', { name: tr.widgets.catalog.title })
     expect(catalog).toBeInTheDocument()

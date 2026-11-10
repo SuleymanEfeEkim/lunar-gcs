@@ -93,7 +93,10 @@ interface ConnectionState {
   homeLon: number | null
   homeAltM: number | null
   allowBlockedArm: boolean
+  lastLink: string | null
+  lastKeyName: string | null
   connect: (link: string, keyName: string | null) => Promise<void>
+  reconnect: () => Promise<void>
   disconnect: () => Promise<void>
   clearAlerts: () => void
   setAllowBlockedArm: (allow: boolean) => Promise<void>
@@ -128,11 +131,38 @@ function loadAllowBlockedArm(): boolean {
   }
 }
 
+const LAST_LINK_KEY = 'lunaruav.connection.lastLink'
+const LAST_KEY_NAME_KEY = 'lunaruav.connection.lastKeyName'
+
+function loadLastConnection(): { lastLink: string | null; lastKeyName: string | null } {
+  try {
+    return {
+      lastLink: localStorage.getItem(LAST_LINK_KEY),
+      lastKeyName: localStorage.getItem(LAST_KEY_NAME_KEY),
+    }
+  } catch {
+    return { lastLink: null, lastKeyName: null }
+  }
+}
+
 export const useConnection = create<ConnectionState>((set, get) => {
+  const savedConn = loadLastConnection()
+
   const onEvent = (e: UiEvent): void => {
     switch (e.type) {
       case 'linkOpened':
-        set({ status: 'waiting', link: e.link, signing: e.signing, keyFingerprint: e.keyFingerprint })
+        set({
+          status: 'waiting',
+          link: e.link,
+          signing: e.signing,
+          keyFingerprint: e.keyFingerprint,
+          lastLink: e.link,
+        })
+        try {
+          if (e.link) localStorage.setItem(LAST_LINK_KEY, e.link)
+        } catch {
+          // ignore
+        }
         break
       case 'linkClosed':
         set({ ...initialLinkState })
@@ -210,6 +240,8 @@ export const useConnection = create<ConnectionState>((set, get) => {
     statusTexts: [],
     error: null,
     allowBlockedArm: loadAllowBlockedArm(),
+    lastLink: savedConn.lastLink,
+    lastKeyName: savedConn.lastKeyName,
 
     connect: async (link, keyName) => {
       if (!isTauri()) {
@@ -228,6 +260,14 @@ export const useConnection = create<ConnectionState>((set, get) => {
         // so it applies to this connection even after an app restart.
         await apiSetAllowBlockedArm(get().allowBlockedArm).catch(() => undefined)
         await connectLink(link, keyName, onEvent)
+        set({ lastLink: link, lastKeyName: keyName })
+        try {
+          if (link) localStorage.setItem(LAST_LINK_KEY, link)
+          if (keyName) localStorage.setItem(LAST_KEY_NAME_KEY, keyName)
+          else localStorage.removeItem(LAST_KEY_NAME_KEY)
+        } catch {
+          // ignore
+        }
       } catch (err) {
         set({
           ...initialLinkState,
@@ -235,6 +275,13 @@ export const useConnection = create<ConnectionState>((set, get) => {
             ? err
             : { code: 'unknown', messageTr: 'Bağlantı açılamadı', detail: String(err) },
         })
+      }
+    },
+
+    reconnect: async () => {
+      const { lastLink, lastKeyName, connect } = get()
+      if (lastLink) {
+        await connect(lastLink, lastKeyName)
       }
     },
 

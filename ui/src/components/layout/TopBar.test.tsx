@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { TopBar } from './TopBar'
 import { useConnection } from '@/store/connection'
+import { useLayout } from '@/store/layout'
 import i18n from '@/i18n'
 
 describe('TopBar Responsive Layout', () => {
@@ -10,6 +11,7 @@ describe('TopBar Responsive Layout', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('tr')
     useConnection.setState(useConnection.getInitialState())
+    useLayout.getState().setEditing(false)
   })
 
   afterEach(() => {
@@ -62,5 +64,136 @@ describe('TopBar Responsive Layout', () => {
     expect(screen.getByTestId('topbar-popover')).toBeInTheDocument()
     expect(screen.getByText('Link kalitesi')).toBeInTheDocument()
     expect(screen.getByText('Uyarılar')).toBeInTheDocument()
+  })
+})
+
+describe('TopBar LayoutMenu (Pencil Button)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('tr')
+    useLayout.getState().setEditing(false)
+  })
+
+  afterEach(() => {
+    useLayout.getState().setEditing(false)
+  })
+
+  it('pencil only visible on fly tab', () => {
+    const { unmount } = render(<TopBar activeTab="plan" />)
+    expect(screen.queryByLabelText('Düzeni düzenle')).not.toBeInTheDocument()
+    unmount()
+
+    const { unmount: unmountUndefined } = render(<TopBar />)
+    expect(screen.queryByLabelText('Düzeni düzenle')).not.toBeInTheDocument()
+    unmountUndefined()
+
+    render(<TopBar activeTab="fly" />)
+    expect(screen.getByLabelText('Düzeni düzenle')).toBeInTheDocument()
+  })
+
+  it('toggles edit mode and shows editing pill and handles Esc', () => {
+    render(<TopBar activeTab="fly" />)
+
+    const pencilBtn = screen.getByLabelText('Düzeni düzenle')
+    expect(pencilBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByTestId('layout-editing-pill')).not.toBeInTheDocument()
+
+    // Open popover
+    fireEvent.click(pencilBtn)
+    expect(screen.getByTestId('layout-menu-popover')).toBeInTheDocument()
+
+    // Toggle edit mode
+    const toggleBtn = screen.getByTestId('layout-toggle-edit-button')
+    fireEvent.click(toggleBtn)
+
+    expect(useLayout.getState().isEditing).toBe(true)
+    expect(pencilBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('layout-editing-pill')).toBeInTheDocument()
+
+    // Esc closes popover
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('layout-menu-popover')).not.toBeInTheDocument()
+    expect(useLayout.getState().isEditing).toBe(true)
+
+    // Second Esc exits edit mode
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useLayout.getState().isEditing).toBe(false)
+    expect(pencilBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByTestId('layout-editing-pill')).not.toBeInTheDocument()
+  })
+})
+
+describe('TopBar ConnectionMenu', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('tr')
+    useConnection.setState(useConnection.getInitialState())
+  })
+
+  afterEach(() => {
+    useConnection.setState(useConnection.getInitialState())
+  })
+
+  it('connection menu shows disconnect when connected', () => {
+    useConnection.setState({
+      status: 'connected',
+      link: 'udp:0.0.0.0:14550',
+      stats: {
+        rxPackets: 100,
+        txPackets: 50,
+        lostPackets: 2,
+        lossPercent: 2.0,
+        rxBytesPerSec: 1500,
+        rejectedUnsigned: 0,
+        rejectedBadSignature: 0,
+        rejectedMavlink1: 0,
+      },
+    })
+
+    render(<TopBar />)
+
+    const trigger = screen.getByTestId('connection-menu-trigger')
+    fireEvent.click(trigger)
+
+    expect(screen.getByTestId('connection-menu-popover')).toBeInTheDocument()
+    expect(screen.getByTestId('connection-disconnect-button')).toBeInTheDocument()
+    expect(screen.queryByTestId('connection-reconnect-button')).not.toBeInTheDocument()
+  })
+
+  it('connection menu shows reconnect when idle with a last link', () => {
+    useConnection.setState({
+      status: 'idle',
+      lastLink: 'udp:0.0.0.0:14550',
+      lastKeyName: null,
+    })
+
+    render(<TopBar />)
+
+    const trigger = screen.getByTestId('connection-menu-trigger')
+    fireEvent.click(trigger)
+
+    expect(screen.getByTestId('connection-menu-popover')).toBeInTheDocument()
+    expect(screen.getByTestId('connection-reconnect-button')).toBeInTheDocument()
+    expect(screen.queryByTestId('connection-disconnect-button')).not.toBeInTheDocument()
+  })
+
+  it('opens connection settings modal and closes on Esc', () => {
+    useConnection.setState({
+      status: 'idle',
+      lastLink: null,
+    })
+
+    render(<TopBar />)
+
+    const trigger = screen.getByTestId('connection-menu-trigger')
+    fireEvent.click(trigger)
+
+    expect(screen.queryByTestId('connection-reconnect-button')).not.toBeInTheDocument()
+    const settingsBtn = screen.getByTestId('connection-settings-button')
+    fireEvent.click(settingsBtn)
+
+    expect(screen.getByTestId('connection-settings-modal')).toBeInTheDocument()
+
+    // Esc closes modal
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('connection-settings-modal')).not.toBeInTheDocument()
   })
 })

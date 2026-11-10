@@ -4,8 +4,6 @@ import {
   AlertTriangle,
   Battery,
   Compass,
-  Lock,
-  LockOpen,
   MoreHorizontal,
   Satellite,
   Shield,
@@ -14,11 +12,16 @@ import {
 import { useConnection } from '@/store/connection'
 import { getGpsFixShort } from '@/components/fly/format'
 import { cn } from '@/lib/utils'
+import type { TabId } from './TabNav'
+import { ConnectionMenu } from './ConnectionMenu'
+import { LayoutMenu } from './LayoutMenu'
 
-export function TopBar() {
+export interface TopBarProps {
+  activeTab?: TabId
+}
+
+export function TopBar({ activeTab }: TopBarProps = {}) {
   const { t } = useTranslation()
-  const status = useConnection((s) => s.status)
-  const signing = useConnection((s) => s.signing)
   const telemetry = useConnection((s) => s.telemetry)
   const stats = useConnection((s) => s.stats)
   const alertCount = useConnection((s) => s.alerts.length)
@@ -53,59 +56,6 @@ export function TopBar() {
   const mode =
     telemetry?.modeName ?? (telemetry?.customMode != null ? String(telemetry.customMode) : null)
   const armed = telemetry?.armed ?? null
-
-  const renderConnectionBadge = () => {
-    switch (status) {
-      case 'idle':
-        return (
-          <span className="text-fg-muted bg-surface-2 px-2 py-0.5 rounded text-xs font-semibold">
-            {t('topbar.notConnected')}
-          </span>
-        )
-      case 'connecting':
-        return (
-          <span className="text-warn bg-warn-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.connecting')}
-          </span>
-        )
-      case 'waiting':
-        return (
-          <span className="text-warn bg-warn-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.waiting')}
-          </span>
-        )
-      case 'connected':
-        return (
-          <span className="text-ok bg-ok-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.connected')}
-          </span>
-        )
-      case 'lost':
-        return (
-          <span className="text-danger bg-danger-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.lost')}
-          </span>
-        )
-    }
-  }
-
-  const renderSigningIcon = () => {
-    if (status === 'idle') return null
-    if (signing) {
-      return (
-        <Lock
-          className="w-3.5 h-3.5 text-ok shrink-0"
-          aria-label={t('link.signing.signed', { fingerprint: '' })}
-        />
-      )
-    }
-    return (
-      <LockOpen
-        className="w-3.5 h-3.5 text-warn shrink-0"
-        aria-label={t('link.signing.unsigned')}
-      />
-    )
-  }
 
   const renderBattery = () => {
     const v = telemetry?.batteryVoltageV
@@ -206,8 +156,7 @@ export function TopBar() {
                 {t('topbar.connection')}
               </span>
             )}
-            {renderConnectionBadge()}
-            {renderSigningIcon()}
+            <ConnectionMenu />
           </div>
 
           {/* 2. Mode */}
@@ -329,52 +278,56 @@ export function TopBar() {
         </div>
       </div>
 
-      {/* Overflow '…' popover button when width < 1100 px */}
-      {hideLinkQuality && (
-        <div className="relative shrink-0 ml-2" ref={popoverRef}>
-          <button
-            type="button"
-            data-testid="topbar-more-button"
-            onClick={() => setPopoverOpen((v) => !v)}
-            title={t('topbar.more', 'Daha fazla')}
-            aria-label={t('topbar.more', 'Daha fazla')}
-            className="relative p-1.5 rounded hover:bg-surface-2 text-fg-muted hover:text-fg transition-colors flex items-center justify-center cursor-pointer min-h-touch min-w-[36px]"
-          >
-            <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
-            {alertCount > 0 && (
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-danger ring-2 ring-surface" />
-            )}
-          </button>
-          {popoverOpen && (
-            <div
-              data-testid="topbar-popover"
-              className="absolute right-0 top-full mt-1.5 z-50 bg-surface border border-border rounded-lg shadow-xl p-3 flex flex-col gap-2.5 min-w-[200px] text-xs"
+      {/* Right side controls: LayoutMenu (only on Fly tab) + Overflow '…' popover button when width < 1100 px */}
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        {activeTab === 'fly' && <LayoutMenu />}
+
+        {hideLinkQuality && (
+          <div className="relative shrink-0 ml-1" ref={popoverRef}>
+            <button
+              type="button"
+              data-testid="topbar-more-button"
+              onClick={() => setPopoverOpen((v) => !v)}
+              title={t('topbar.more', 'Daha fazla')}
+              aria-label={t('topbar.more', 'Daha fazla')}
+              className="relative p-1.5 rounded hover:bg-surface-2 text-fg-muted hover:text-fg transition-colors flex items-center justify-center cursor-pointer min-h-touch min-w-[36px]"
             >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-fg-muted uppercase tracking-wider text-[11px] font-medium flex items-center gap-1.5">
-                  <Wifi className="w-3.5 h-3.5 shrink-0" />
-                  {t('topbar.linkQuality')}
-                </span>
-                {renderLinkQuality()}
-              </div>
-              <div className="h-px bg-border/60" />
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-fg-muted uppercase tracking-wider text-[11px] font-medium flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  {t('topbar.warnings')}
-                </span>
-                {alertCount > 0 ? (
-                  <span className="text-danger bg-danger-bg px-2 py-0.5 rounded text-xs font-semibold font-mono">
-                    {alertCount}
+              <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+              {alertCount > 0 && (
+                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-danger ring-2 ring-surface" />
+              )}
+            </button>
+            {popoverOpen && (
+              <div
+                data-testid="topbar-popover"
+                className="absolute right-0 top-full mt-1.5 z-50 bg-surface border border-border rounded-lg shadow-xl p-3 flex flex-col gap-2.5 min-w-[200px] text-xs"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-fg-muted uppercase tracking-wider text-[11px] font-medium flex items-center gap-1.5">
+                    <Wifi className="w-3.5 h-3.5 shrink-0" />
+                    {t('topbar.linkQuality')}
                   </span>
-                ) : (
-                  <span className="text-fg-muted font-mono">0</span>
-                )}
+                  {renderLinkQuality()}
+                </div>
+                <div className="h-px bg-border/60" />
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-fg-muted uppercase tracking-wider text-[11px] font-medium flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    {t('topbar.warnings')}
+                  </span>
+                  {alertCount > 0 ? (
+                    <span className="text-danger bg-danger-bg px-2 py-0.5 rounded text-xs font-semibold font-mono">
+                      {alertCount}
+                    </span>
+                  ) : (
+                    <span className="text-fg-muted font-mono">0</span>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        )}
+      </div>
     </header>
   )
 }

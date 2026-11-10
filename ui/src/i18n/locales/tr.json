@@ -29,7 +29,9 @@
     "battery": "Batarya",
     "gps": "GPS",
     "linkQuality": "Link kalitesi",
-    "warnings": "Uyarılar"
+    "warnings": "Uyarılar",
+    "editLayout": "Düzeni düzenle",
+    "connectionMenu": "Bağlantı menüsü"
   },
   "pages": {
     "comingInStage": "Bu ekran Aşama {{stage}} kapsamında gelecektir.",
@@ -91,7 +93,9 @@
     "signingKey": "İmzalama anahtarı",
     "unsignedNoKey": "İmzasız (anahtar yok)",
     "connect": "Bağlan",
+    "reconnect": "Yeniden bağlan",
     "disconnect": "Bağlantıyı Kes",
+    "settings": "Bağlantı ayarları…",
     "statusLabel": "Durum",
     "status": {
       "idle": "Bağlı değil",
@@ -219,11 +223,14 @@
   "widgets": {
     "edit": "Düzenle",
     "done": "Bitti",
+    "editingPill": "Düzenleniyor",
+    "fitToScreen": "Ekrana sığdır",
     "add": "Widget ekle",
     "remove": "Kaldır",
     "closeCatalog": "Kataloğu kapat",
     "resetConfirm": "Widget düzenini varsayılana sıfırlamak istediğinize emin misiniz?",
     "profiles": {
+      "title": "Düzen Profili",
       "default": "Varsayılan",
       "teknofest": "TEKNOFEST görev",
       "test": "Test uçuşu",

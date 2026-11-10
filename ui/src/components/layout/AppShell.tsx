@@ -35,7 +35,7 @@ export function AppShell() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-bg text-fg">
-      <TopBar />
+      <TopBar activeTab={activeTab} />
       <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden">
         <TabNav activeTab={activeTab} onSelectTab={setActiveTab} />
         <main

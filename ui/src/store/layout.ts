@@ -114,13 +114,11 @@ export function getDefaultReservedZones(layerSize: LayerSize): Rect[] {
   const abX = Math.round((pfdWidth + 12 + maxAbRight - abWidth) / 2)
 
   return [
-    // 1. Top-right controls (profile select + edit button)
-    { x: Math.max(0, width - 240), y: 0, w: 240, h: 52 },
-    // 2. PFD (bottom-left)
+    // 1. PFD (bottom-left)
     { x: 0, y: Math.max(0, height - pfdHeight - 16), w: pfdWidth + 16, h: pfdHeight + 16 },
-    // 3. Map controls (top-left, vertical) — the widget column owns the right edge
+    // 2. Map controls (top-left, vertical) — the widget column owns the right edge
     { x: 0, y: 0, w: 76, h: 300 },
-    // 4. Action bar (bottom-center between PFD and right column)
+    // 3. Action bar (bottom-center between PFD and right column)
     {
       x: abX,
       y: Math.max(0, height - 68),
@@ -294,8 +292,8 @@ export function computeDefaultLayout(
   const topReserved = reservedList.filter((r) => r.y < 100 && r.x + r.w > colX)
   const topOffset =
     topReserved.length > 0
-      ? Math.max(56, Math.max(...topReserved.map((r) => r.y + r.h)) + gap)
-      : 56
+      ? Math.max(12, Math.max(...topReserved.map((r) => r.y + r.h)) + gap)
+      : 12
 
   // 2x2 Value tiles
   const tileH = height < 600 ? 76 : 88
@@ -479,7 +477,7 @@ export function reflowWidgetsToScreen(
   const tiles = widgets.filter((w) => w.type === 'valueTile')
   const cards = widgets.filter((w) => w.type !== 'valueTile')
 
-  const topOffset = 56
+  const topOffset = 12
   const tileH = height < 600 ? 76 : 88
 
   const updatedTiles = tiles.map((tile, i) => {
@@ -817,7 +815,7 @@ export const createLayoutStore = () => {
           anchorX: 'right',
           anchorY: 'top',
           offsetX: 180 + cascadeOffset,
-          offsetY: 56 + cascadeOffset,
+          offsetY: 12 + cascadeOffset,
           w,
           h,
           field: assignedField,
