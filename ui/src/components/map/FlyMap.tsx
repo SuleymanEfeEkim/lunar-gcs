@@ -22,6 +22,7 @@ import {
   updateVehicleMarkerElement,
 } from './vehicleIcon'
 import { cn } from '@/lib/utils'
+import { classifyWheel } from './gestures'
 
 function isValidCoordinate(lat: number | null | undefined, lon: number | null | undefined): boolean {
   if (lat == null || lon == null) return false
@@ -85,7 +86,8 @@ export function FlyMap() {
       style: MAP_BASE_STYLE,
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
-      maxZoom: 19,
+      maxZoom: 21,
+      scrollZoom: false,
       dragRotate: false,
       touchPitch: false,
       cooperativeGestures: false,
@@ -95,6 +97,8 @@ export function FlyMap() {
       attributionControl: { compact: true },
     })
 
+    map.scrollZoom.disable()
+    map.keyboard.enable()
     map.touchZoomRotate.disableRotation()
 
     mapRef.current = map
@@ -107,6 +111,48 @@ export function FlyMap() {
     map.on('dragstart', () => {
       setUserLocked(false)
     })
+
+    // Warn once on tile error, keep showing parent tiles
+    let tileWarned = false
+    map.on('error', (e) => {
+      const isTileErr =
+        Boolean((e as { sourceId?: string }).sourceId) ||
+        Boolean(e.error && /tile|source|404|fetch|load/i.test(e.error.message))
+      if (isTileErr && !tileWarned) {
+        tileWarned = true
+        console.warn('Map tile error, keeping parent tiles:', e.error?.message ?? e.error)
+      }
+    })
+
+    const container = containerRef.current
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      setUserLocked(false)
+      const rect = container.getBoundingClientRect()
+      const x = e.clientX - rect.left
+      const y = e.clientY - rect.top
+      const around = map.unproject([x, y])
+      const kind = classifyWheel(e)
+
+      if (kind === 'pinch') {
+        map.zoomTo(map.getZoom() - e.deltaY * 0.01, { around, duration: 0 })
+      } else if (kind === 'mouseWheel') {
+        const delta = e.deltaY < 0 ? 0.5 : -0.5
+        map.easeTo({ zoom: map.getZoom() + delta, around, duration: 120 })
+      } else {
+        map.panBy([e.deltaX, e.deltaY], { duration: 0 })
+      }
+    }
+    container.addEventListener('wheel', handleWheel, { passive: false })
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '+', '=', '-', '_'].includes(e.key)
+      ) {
+        setUserLocked(false)
+      }
+    }
+    container.addEventListener('keydown', handleKeyDown)
 
     map.on('load', () => {
       // First position zoom if telemetry arrived before map load
@@ -146,6 +192,8 @@ export function FlyMap() {
     })
 
     return () => {
+      container.removeEventListener('wheel', handleWheel)
+      container.removeEventListener('keydown', handleKeyDown)
       map.remove()
       mapRef.current = null
     }
@@ -258,10 +306,12 @@ export function FlyMap() {
   }, [trackPoints])
 
   const handleZoomIn = () => {
+    setUserLocked(false)
     mapRef.current?.zoomIn()
   }
 
   const handleZoomOut = () => {
+    setUserLocked(false)
     mapRef.current?.zoomOut()
   }
 
@@ -280,7 +330,9 @@ export function FlyMap() {
       <div
         ref={containerRef}
         data-testid="fly-map-container"
-        className="absolute inset-0 w-full h-full bg-[#e2ecd9] dark:bg-[#151b1f]"
+        tabIndex={0}
+        style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
+        className="absolute inset-0 w-full h-full bg-[#e2ecd9] dark:bg-[#151b1f] touch-none overscroll-contain outline-none"
       >
         {isTestEnv && (
           <div

@@ -1,7 +1,13 @@
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { type AlertSeverity, type SecurityAlertEntry, useConnection } from '@/store/connection'
+import { cn } from '@/lib/utils'
 import { formatTime } from './format'
+
+export interface SecurityAlertsProps {
+  hideTitle?: boolean
+  framed?: boolean
+}
 
 const severityStyles: Record<AlertSeverity, { border: string; bg: string; text: string }> = {
   danger: {
@@ -162,38 +168,52 @@ function renderAlertContent(
   }
 }
 
-export function SecurityAlerts({ hideTitle }: { hideTitle?: boolean } = {}) {
+export function SecurityAlerts({ hideTitle, framed }: SecurityAlertsProps = {}) {
   const { t } = useTranslation()
   const alerts = useConnection((s) => s.alerts)
   const clearAlerts = useConnection((s) => s.clearAlerts)
 
   return (
-    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-3 text-fg shadow-xs h-full w-full overflow-auto">
-      <div className="flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2">
-          {!hideTitle && (
-            <h2 className="text-base font-semibold tracking-tight text-fg">{t('security.title')}</h2>
-          )}
-          <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
-            {alerts.length}
-          </span>
+    <div
+      className={cn(
+        'flex flex-col text-fg h-full w-full',
+        framed
+          ? 'p-2.5 bg-transparent overflow-hidden'
+          : 'bg-surface border border-border rounded-lg p-5 gap-3 shadow-xs overflow-auto',
+      )}
+    >
+      {!framed && (
+        <div className="flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2">
+            {!hideTitle && (
+              <h2 className="text-base font-semibold tracking-tight text-fg">{t('security.title')}</h2>
+            )}
+            <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
+              {alerts.length}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={clearAlerts}
+            disabled={alerts.length === 0}
+            className="min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-info"
+          >
+            {t('security.clear')}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={clearAlerts}
-          disabled={alerts.length === 0}
-          className="min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-info"
-        >
-          {t('security.clear')}
-        </button>
-      </div>
+      )}
 
       {alerts.length === 0 ? (
-        <div className="py-6 text-center text-xs text-fg-muted bg-surface-2/20 rounded border border-dashed border-border/60">
+        <div
+          className={cn(
+            'text-center text-xs text-fg-muted bg-surface-2/20 rounded border border-dashed border-border/60',
+            framed ? 'flex-1 flex items-center justify-center p-4' : 'py-6',
+          )}
+        >
           {t('security.empty')}
         </div>
       ) : (
-        <div className="max-h-64 overflow-y-auto flex flex-col gap-2 pr-1">
+        <div className={cn('overflow-y-auto flex flex-col gap-2 pr-1', framed ? 'flex-1 min-h-0' : 'max-h-64')}>
           {alerts.map((alert) => {
             const { severity, title, hint, meta } = renderAlertContent(alert, t)
             const style = severityStyles[severity]

@@ -4,13 +4,28 @@ import type { ValueTileField } from '@/store/layout'
 import { cn } from '@/lib/utils'
 import { VALUE_TILE_FIELDS } from './fields'
 
+function getGpsFixShort(fix: string | null | undefined): string {
+  if (!fix) return 'YOK'
+  const upper = fix.toUpperCase()
+  if (upper.includes('RTK')) return 'RTK'
+  if (upper.includes('3D') || upper.includes('DGPS')) return '3D'
+  if (upper.includes('2D')) return '2D'
+  return 'YOK'
+}
+
 export interface ValueTileProps {
   field?: ValueTileField
   isEditing?: boolean
+  framed?: boolean
   onFieldChange?: (field: ValueTileField) => void
 }
 
-export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: ValueTileProps) {
+export function ValueTile({
+  field = 'altRelM',
+  isEditing,
+  framed = false,
+  onFieldChange,
+}: ValueTileProps) {
   const { t } = useTranslation()
   const telemetry = useConnection((s) => s.telemetry)
   const stats = useConnection((s) => s.stats)
@@ -22,7 +37,7 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
         return {
           label: t('widgets.fields.altRelM'),
           unit: 'm',
-          formatted: val != null ? String(val) : '—',
+          formatted: val != null ? val.toFixed(1) : '—',
           sub: undefined,
         }
       }
@@ -31,7 +46,7 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
         return {
           label: t('widgets.fields.groundspeedMs'),
           unit: 'm/s',
-          formatted: val != null ? String(val) : '—',
+          formatted: val != null ? val.toFixed(1) : '—',
           sub: val != null ? `${(val * 3.6).toFixed(1)} km/h` : undefined,
         }
       }
@@ -55,11 +70,14 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
       }
       case 'satellites': {
         const val = telemetry?.satellites
+        const fixShort = getGpsFixShort(telemetry?.gpsFix)
+        const hdopStr = telemetry?.hdop != null ? `HDOP: ${telemetry.hdop.toFixed(2)}` : null
+        const sub = [fixShort, hdopStr].filter(Boolean).join(' · ')
         return {
           label: t('widgets.fields.satellites'),
-          unit: telemetry?.gpsFix ? String(telemetry.gpsFix).replace('_FIX', '') : '',
-          formatted: val != null ? String(val) : '—',
-          sub: telemetry?.hdop != null ? `HDOP: ${telemetry.hdop.toFixed(1)}` : undefined,
+          unit: fixShort !== 'YOK' ? fixShort : '',
+          formatted: val != null ? String(Math.round(val)) : '—',
+          sub: sub || undefined,
         }
       }
       case 'hdop': {
@@ -76,7 +94,7 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
         return {
           label: t('widgets.fields.batteryVoltageV'),
           unit: 'V',
-          formatted: val != null ? val.toFixed(1) : '—',
+          formatted: val != null ? val.toFixed(2) : '—',
           sub: undefined,
         }
       }
@@ -97,7 +115,7 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
           formatted: val != null ? String(Math.round(val)) : '—',
           sub:
             telemetry?.batteryVoltageV != null
-              ? `${telemetry.batteryVoltageV.toFixed(1)}V`
+              ? `${telemetry.batteryVoltageV.toFixed(2)}V`
               : undefined,
         }
       }
@@ -125,17 +143,24 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
   const { label, unit, formatted, sub } = getFieldInfo()
 
   return (
-    <div className="flex flex-col justify-between h-full p-2.5 select-none overflow-hidden">
-      <div className="flex items-center justify-between gap-1 min-w-0">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-fg-muted truncate">
-          {label}
-        </span>
-        {isEditing && (
+    <div className="@container flex flex-col justify-between h-full p-2.5 select-none overflow-hidden">
+      {/* If not framed, show field label header */}
+      {!framed && (
+        <div className="flex items-center justify-between gap-1 min-w-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-fg-muted truncate">
+            {label}
+          </span>
+        </div>
+      )}
+
+      {/* Field selector dropdown in edit mode */}
+      {isEditing && (
+        <div className="flex justify-end pb-0.5">
           <select
             value={field}
             onChange={(e) => onFieldChange?.(e.target.value as ValueTileField)}
             aria-label="Değer Kutucuğu Alanı"
-            className="text-[10px] bg-surface-2 border border-border rounded px-1 py-0.5 text-fg focus:outline-none focus:ring-1 focus:ring-info cursor-pointer max-w-[90px] truncate"
+            className="text-[10px] bg-surface-2 border border-border rounded px-1.5 py-0.5 text-fg focus:outline-none focus:ring-1 focus:ring-info cursor-pointer max-w-[120px] truncate"
           >
             {VALUE_TILE_FIELDS.map((f) => (
               <option key={f} value={f}>
@@ -143,13 +168,15 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
               </option>
             ))}
           </select>
-        )}
-      </div>
+        </div>
+      )}
 
-      <div className="flex items-baseline gap-1.5 my-0.5 min-w-0">
+      {/* Big Value Display: never ellipsize numbers, shrink font clamped 20-40px */}
+      <div className="flex items-baseline gap-1.5 my-auto min-w-0 overflow-visible">
         <span
+          style={{ fontSize: 'clamp(20px, min(36cqh, 24cqi), 40px)' }}
           className={cn(
-            'font-mono text-2xl font-bold tabular-nums truncate',
+            'font-mono font-bold tabular-nums whitespace-nowrap leading-none shrink-0',
             formatted === '—' ? 'text-fg-muted font-normal' : 'text-fg',
           )}
         >
@@ -162,10 +189,11 @@ export function ValueTile({ field = 'altRelM', isEditing, onFieldChange }: Value
         )}
       </div>
 
+      {/* Sublabel */}
       {sub ? (
         <span className="text-[10px] text-fg-muted font-mono truncate">{sub}</span>
       ) : (
-        <div className="h-3" />
+        <div className="h-2.5" />
       )}
     </div>
   )

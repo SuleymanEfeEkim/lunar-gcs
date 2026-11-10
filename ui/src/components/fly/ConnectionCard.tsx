@@ -5,7 +5,12 @@ import { useConnection } from '@/store/connection'
 import { getConnectionStatusInfo } from './format'
 import { cn } from '@/lib/utils'
 
-export function ConnectionCard({ hideTitle }: { hideTitle?: boolean } = {}) {
+export interface ConnectionCardProps {
+  hideTitle?: boolean
+  framed?: boolean
+}
+
+export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) {
   const { t } = useTranslation()
   const status = useConnection((s) => s.status)
   const vehicle = useConnection((s) => s.vehicle)
@@ -43,9 +48,14 @@ export function ConnectionCard({ hideTitle }: { hideTitle?: boolean } = {}) {
   const isConnected = status === 'connected'
 
   return (
-    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-4 text-fg shadow-xs h-full w-full overflow-auto">
+    <div
+      className={cn(
+        'flex flex-col gap-4 text-fg h-full w-full overflow-auto',
+        framed ? 'p-3 bg-transparent' : 'bg-surface border border-border rounded-lg p-5 shadow-xs',
+      )}
+    >
       <div className="flex items-center justify-between gap-4 shrink-0">
-        {!hideTitle && (
+        {!framed && !hideTitle && (
           <h2 className="text-base font-semibold tracking-tight text-fg">{t('connection.title')}</h2>
         )}
         <div className="flex items-center gap-2">

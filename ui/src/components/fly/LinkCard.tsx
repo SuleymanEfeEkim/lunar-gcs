@@ -3,7 +3,12 @@ import { useConnection } from '@/store/connection'
 import { formatPercent, formatRateKb } from './format'
 import { cn } from '@/lib/utils'
 
-export function LinkCard({ hideTitle }: { hideTitle?: boolean } = {}) {
+export interface LinkCardProps {
+  hideTitle?: boolean
+  framed?: boolean
+}
+
+export function LinkCard({ hideTitle, framed }: LinkCardProps = {}) {
   const { t } = useTranslation()
   const signing = useConnection((s) => s.signing)
   const keyFingerprint = useConnection((s) => s.keyFingerprint)
@@ -44,8 +49,13 @@ export function LinkCard({ hideTitle }: { hideTitle?: boolean } = {}) {
     : null
 
   return (
-    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-4 text-fg shadow-xs h-full w-full overflow-auto">
-      {!hideTitle && (
+    <div
+      className={cn(
+        'flex flex-col gap-4 text-fg h-full w-full overflow-auto',
+        framed ? 'p-3 bg-transparent' : 'bg-surface border border-border rounded-lg p-5 shadow-xs',
+      )}
+    >
+      {!framed && !hideTitle && (
         <h2 className="text-base font-semibold tracking-tight text-fg shrink-0">{t('link.title')}</h2>
       )}
 

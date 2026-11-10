@@ -15,7 +15,12 @@ import {
 } from './format'
 import { cn } from '@/lib/utils'
 
-export function TelemetryCard({ hideTitle }: { hideTitle?: boolean } = {}) {
+export interface TelemetryCardProps {
+  hideTitle?: boolean
+  framed?: boolean
+}
+
+export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
   const { t } = useTranslation()
   const telemetry = useConnection((s) => s.telemetry)
 
@@ -41,8 +46,13 @@ export function TelemetryCard({ hideTitle }: { hideTitle?: boolean } = {}) {
   }
 
   return (
-    <div className="@container w-full h-full bg-surface border border-border rounded-lg p-3 sm:p-4 flex flex-col gap-3 text-fg shadow-xs overflow-auto">
-      {!hideTitle && (
+    <div
+      className={cn(
+        '@container w-full h-full flex flex-col gap-3 text-fg overflow-auto',
+        framed ? 'p-2.5 bg-transparent' : 'bg-surface border border-border rounded-lg p-3 sm:p-4 shadow-xs',
+      )}
+    >
+      {!framed && !hideTitle && (
         <h2 className="text-base font-semibold tracking-tight text-fg shrink-0">
           {t('telemetry.title')}
         </h2>

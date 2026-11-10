@@ -24,7 +24,7 @@ export const MAP_BASE_STYLE: StyleSpecification = {
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       ],
       tileSize: 256,
-      maxzoom: 19,
+      maxzoom: 17,
       attribution: 'Esri, Maxar, Earthstar Geographics',
     },
     [STREET_SOURCE_ID]: {
@@ -43,7 +43,6 @@ export const MAP_BASE_STYLE: StyleSpecification = {
       type: 'raster',
       source: SATELLITE_SOURCE_ID,
       minzoom: 0,
-      maxzoom: 19,
       layout: {
         visibility: 'visible',
       },
@@ -53,7 +52,6 @@ export const MAP_BASE_STYLE: StyleSpecification = {
       type: 'raster',
       source: STREET_SOURCE_ID,
       minzoom: 0,
-      maxzoom: 19,
       layout: {
         visibility: 'none',
       },

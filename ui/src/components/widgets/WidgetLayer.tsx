@@ -1,8 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Rnd } from 'react-rnd'
 import { Check, Edit3 } from 'lucide-react'
-import { useLayout, snapOutOfReservedZones, type ProfileId } from '@/store/layout'
+import {
+  fromAnchored,
+  toAnchored,
+  useLayout,
+  type LayerSize,
+  type ProfileId,
+} from '@/store/layout'
 import { WIDGET_CATALOG } from './registry'
 import { WidgetFrame } from './WidgetFrame'
 import { WidgetCatalog } from './WidgetCatalog'
@@ -29,10 +35,47 @@ export function WidgetLayer() {
   const removeWidget = useLayout((s) => s.removeWidget)
   const updateWidget = useLayout((s) => s.updateWidget)
   const updateWidgetField = useLayout((s) => s.updateWidgetField)
-  const clampWidgets = useLayout((s) => s.clampWidgets)
 
   const status = useConnection((s) => s.status)
   const isIdle = status === 'idle'
+
+  const [layerSize, setLayerSize] = useState<LayerSize>(() => ({
+    width: typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 800,
+  }))
+
+  // Track layer size for anchored layout math
+  useEffect(() => {
+    const updateSize = () => {
+      if (!containerRef.current) return
+      const w = containerRef.current.clientWidth
+      const h = containerRef.current.clientHeight
+      if (w > 0 && h > 0) {
+        setLayerSize({ width: w, height: h })
+      }
+    }
+
+    window.addEventListener('resize', updateSize)
+    updateSize()
+
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const { width, height } = entry.contentRect
+          if (width > 0 && height > 0) {
+            setLayerSize({ width, height })
+          }
+        }
+      })
+      ro.observe(containerRef.current)
+    }
+
+    return () => {
+      window.removeEventListener('resize', updateSize)
+      ro?.disconnect()
+    }
+  }, [])
 
   // Escape key exits edit mode
   useEffect(() => {
@@ -44,22 +87,6 @@ export function WidgetLayer() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isEditing, setEditing])
-
-  // Window resize: clamp widgets
-  useEffect(() => {
-    const handleResize = () => {
-      if (!containerRef.current) return
-      const width = containerRef.current.clientWidth
-      const height = containerRef.current.clientHeight
-      if (width > 0 && height > 0) {
-        clampWidgets(width, height)
-      }
-    }
-
-    window.addEventListener('resize', handleResize)
-    handleResize()
-    return () => window.removeEventListener('resize', handleResize)
-  }, [clampWidgets])
 
   const widgets = profiles[activeProfile] || []
 
@@ -118,7 +145,7 @@ export function WidgetLayer() {
         </button>
       </div>
 
-      {/* Render Widgets via Rnd */}
+      {/* Render Widgets via Rnd with Anchored Positioning */}
       {widgets.map((widget) => {
         // connection widget shown only while not connected
         // (when idle, render ConnectionCard centred as today instead of as a widget)
@@ -133,6 +160,8 @@ export function WidgetLayer() {
         const catalogItem = WIDGET_CATALOG[widget.type]
         if (!catalogItem) return null
 
+        const rect = fromAnchored(widget, layerSize)
+
         return (
           <Rnd
             key={widget.id}
@@ -141,39 +170,26 @@ export function WidgetLayer() {
             resizeGrid={[8, 8]}
             minWidth={catalogItem.minWidth}
             minHeight={catalogItem.minHeight}
-            position={{ x: widget.x, y: widget.y }}
-            size={{ width: widget.width, height: widget.height }}
+            position={{ x: rect.x, y: rect.y }}
+            size={{ width: rect.w, height: rect.h }}
             disableDragging={!isEditing}
             enableResizing={isEditing ? { bottomRight: true } : false}
             dragHandleClassName="widget-drag-handle"
             onDragStop={(_e, d) => {
-              const el = containerRef.current
-              const w = el?.clientWidth ?? 0
-              const h = el?.clientHeight ?? 0
-              const snapped = snapOutOfReservedZones(
-                { x: d.x, y: d.y, width: widget.width, height: widget.height },
-                w,
-                h,
+              const anchored = toAnchored(
+                { x: d.x, y: d.y, w: widget.w, h: widget.h },
+                layerSize,
               )
-              updateWidget(widget.id, { x: snapped.x, y: snapped.y })
+              updateWidget(widget.id, anchored)
             }}
             onResizeStop={(_e, _dir, ref, _delta, pos) => {
-              const el = containerRef.current
-              const cw = el?.clientWidth ?? 0
-              const ch = el?.clientHeight ?? 0
               const newW = ref.offsetWidth
               const newH = ref.offsetHeight
-              const snapped = snapOutOfReservedZones(
-                { x: pos.x, y: pos.y, width: newW, height: newH },
-                cw,
-                ch,
+              const anchored = toAnchored(
+                { x: pos.x, y: pos.y, w: newW, h: newH },
+                layerSize,
               )
-              updateWidget(widget.id, {
-                width: newW,
-                height: newH,
-                x: snapped.x,
-                y: snapped.y,
-              })
+              updateWidget(widget.id, anchored)
             }}
             className={cn('pointer-events-auto', isEditing ? 'z-30' : 'z-20')}
           >
@@ -185,16 +201,17 @@ export function WidgetLayer() {
             >
               {widget.type === 'valueTile' && (
                 <ValueTile
-                  field={widget.field}
+                  field={widget.field ?? widget.config?.field}
                   isEditing={isEditing}
+                  framed
                   onFieldChange={(f) => updateWidgetField(widget.id, f)}
                 />
               )}
-              {widget.type === 'telemetry' && <TelemetryCard hideTitle />}
-              {widget.type === 'link' && <LinkCard hideTitle />}
-              {widget.type === 'security' && <SecurityAlerts hideTitle />}
-              {widget.type === 'statusText' && <StatusTextLog hideTitle />}
-              {widget.type === 'connection' && <ConnectionCard hideTitle />}
+              {widget.type === 'telemetry' && <TelemetryCard framed hideTitle />}
+              {widget.type === 'link' && <LinkCard framed hideTitle />}
+              {widget.type === 'security' && <SecurityAlerts framed hideTitle />}
+              {widget.type === 'statusText' && <StatusTextLog framed hideTitle />}
+              {widget.type === 'connection' && <ConnectionCard framed hideTitle />}
             </WidgetFrame>
           </Rnd>
         )

@@ -3,7 +3,12 @@ import { useConnection } from '@/store/connection'
 import { formatTime } from './format'
 import { cn } from '@/lib/utils'
 
-export function StatusTextLog({ hideTitle }: { hideTitle?: boolean } = {}) {
+export interface StatusTextLogProps {
+  hideTitle?: boolean
+  framed?: boolean
+}
+
+export function StatusTextLog({ hideTitle, framed }: StatusTextLogProps = {}) {
   const { t } = useTranslation()
   const statusTexts = useConnection((s) => s.statusTexts)
 
@@ -32,22 +37,41 @@ export function StatusTextLog({ hideTitle }: { hideTitle?: boolean } = {}) {
   }
 
   return (
-    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-3 text-fg shadow-xs h-full w-full overflow-auto">
-      <div className="flex items-center justify-between gap-2 shrink-0">
-        {!hideTitle && (
-          <h2 className="text-base font-semibold tracking-tight text-fg">{t('statustext.title')}</h2>
-        )}
-        <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
-          {statusTexts.length}
-        </span>
-      </div>
+    <div
+      className={cn(
+        'flex flex-col text-fg h-full w-full',
+        framed
+          ? 'p-2.5 bg-transparent overflow-hidden'
+          : 'bg-surface border border-border rounded-lg p-5 gap-3 shadow-xs overflow-auto',
+      )}
+    >
+      {!framed && (
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          {!hideTitle && (
+            <h2 className="text-base font-semibold tracking-tight text-fg">{t('statustext.title')}</h2>
+          )}
+          <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
+            {statusTexts.length}
+          </span>
+        </div>
+      )}
 
       {statusTexts.length === 0 ? (
-        <div className="py-6 text-center text-xs text-fg-muted bg-surface-2/20 rounded border border-dashed border-border/60">
+        <div
+          className={cn(
+            'text-center text-xs text-fg-muted bg-surface-2/20 rounded border border-dashed border-border/60',
+            framed ? 'flex-1 flex items-center justify-center p-4' : 'py-6',
+          )}
+        >
           {t('statustext.empty')}
         </div>
       ) : (
-        <div className="max-h-64 overflow-y-auto flex flex-col gap-1 pr-1 font-mono text-xs">
+        <div
+          className={cn(
+            'overflow-y-auto flex flex-col gap-1 pr-1 font-mono text-xs',
+            framed ? 'flex-1 min-h-0' : 'max-h-64',
+          )}
+        >
           {statusTexts.map((item) => (
             <div
               key={item.id}
