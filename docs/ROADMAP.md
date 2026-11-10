@@ -332,6 +332,6 @@ Gerekçe: 2023 TEKNOFEST'te başka bir ekip telemetri üzerinden araca bağlanı
 - Mimari etkisi şimdiden: komut kaynağı (kim gönderdi), izinler ve log yapısı uzaktan erişim düşünülerek kurulur.
 
 ### 8.5 AI iş bölümü
-- **Claude Code**: mimari, Rust çekirdek, protokoller (MAVLink, parametre, görev, imzalama), güvenlik, plugin host, bağımlılık çözücü, kod incelemesi ve entegrasyon. Gemini'ye iş dağıtır ve sonucunu denetler.
-- **Gemini (Gemini CLI üzerinden, alt agent)**: basit/tekrarlı işler — arayüz bileşen iskeletleri, stil, i18n metinleri, doküman taslakları, basit test iskeletleri. Ayrıntı: repo kökündeki `CLAUDE.md` → "Gemini'ye iş devretme".
+- **Claude Code** (güncelleme 10 Kasım 2026): mimari kararlar, görev dosyaları, kod incelemesi, test/SITL doğrulaması, entegrasyon. Neredeyse hiç kod yazmaz.
+- **Gemini (Antigravity CLI `agy`, alt agent)**: kodun neredeyse tamamı — arayüz, Rust çekirdek, protokoller, güvenlik dahil — görev dosyasına göre. Ayrıntı: `CLAUDE.md` → "Gemini'ye (agy) iş devretme".
 - Agent'ların projeyi anlaması için: `CLAUDE.md`, `AGENTS.md`, `docs/`. Kod oluştuktan sonra (Aşama 1+) Graphify (MIT, ücretsiz çekirdek) veya CodeGraph ile kod bilgi grafiği eklenebilir.

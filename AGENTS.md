@@ -7,8 +7,8 @@ Sen bu projede **yardımcı (alt) agent'sın**. Mimariyi ve çekirdeği Claude C
 
 ## Kurallar
 1. **Sadece görev dosyasında izin verilen dosyalara dokun.** Başka dosya gerekirse dokunma; çıktında "şu dosyada şu değişiklik gerekli" diye not düş.
-2. Şunlara asla dokunma: `crates/lunar-core/`, `crates/lunar-plugin-host/`, MAVLink/imzalama/güvenlik kodu, komut gönderen kod, `Cargo.toml` bağımlılıkları, CI ayarları.
-3. Yeni bağımlılık ekleme (npm/cargo). Gerekirse not düş.
+2. Çekirdek (`crates/`), güvenlik ve komut gönderen koda **sadece görev dosyası izin verirse** dokun. Bu kodlarda: `unwrap()`/`expect()` yok (testler hariç), `thiserror` + `tracing`, her yeni davranış için birim test.
+3. Yeni bağımlılık (npm/cargo) ve CI değişikliği sadece görev dosyası açıkça isterse. Gerekirse not düş.
 4. Arayüzde sahte veri, sahte onay, "Pre-arm PASSED" gibi uydurma metin yok. Veri yoksa "veri yok / bağlı değil" göster.
 5. Arayüz kuralları (`docs/SPEC.md` bölüm 6): açık tema varsayılan, yüksek kontrast; yeşil=iyi, sarı=dikkat, kırmızı=tehlike, mavi=bilgi; dokunmatik hedef ≥ 44 px; tüm metinler `tr` ve `en` dil dosyalarında.
 6. Mission Planner / QGroundControl kodundan kopyalama yok (lisans).

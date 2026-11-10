@@ -1,0 +1,124 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import i18n from '@/i18n'
+import tr from '@/i18n/locales/tr.json'
+import { useConnection } from '@/store/connection'
+import { ConnectionCard } from './ConnectionCard'
+import { TelemetryCard } from './TelemetryCard'
+import { SecurityAlerts } from './SecurityAlerts'
+import { TopBar } from '@/components/layout/TopBar'
+
+describe('Fly demo panels', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('tr')
+  })
+
+  afterEach(() => {
+    useConnection.setState(useConnection.getInitialState())
+  })
+
+  it('idle: ConnectionCard shows Connect button and "Bağlı değil"', () => {
+    useConnection.setState(useConnection.getInitialState())
+    render(<ConnectionCard />)
+
+    expect(screen.getByRole('button', { name: tr.connection.connect })).toBeInTheDocument()
+    expect(screen.getByText(/Bağlı değil/)).toBeInTheDocument()
+  })
+
+  it('connected with telemetry: TelemetryCard shows GUIDED, DISARMED, 10; TopBar shows GUIDED', () => {
+    useConnection.setState({
+      status: 'connected',
+      telemetry: {
+        systemId: 1,
+        armed: false,
+        customMode: 4,
+        modeName: 'GUIDED',
+        heartbeatSignature: 'verified',
+        rollDeg: 1.2,
+        pitchDeg: -0.5,
+        yawDeg: 120.0,
+        lat: 41.0082376,
+        lon: 28.9783589,
+        altRelM: 15.4,
+        headingDeg: 120,
+        groundspeedMs: 5.2,
+        climbMs: 0.1,
+        gpsFix: '3D_FIX',
+        satellites: 10,
+        hdop: 0.85,
+        batteryVoltageV: 16.2,
+        batteryCurrentA: 12.4,
+        batteryRemainingPct: 82,
+      },
+    })
+
+    const { unmount: unmountTel } = render(<TelemetryCard />)
+    expect(screen.getByText('GUIDED')).toBeInTheDocument()
+    expect(screen.getByText('DISARMED')).toBeInTheDocument()
+    expect(screen.getByText('10')).toBeInTheDocument()
+    unmountTel()
+
+    const { unmount: unmountTop } = render(<TopBar />)
+    expect(screen.getByText('GUIDED')).toBeInTheDocument()
+    unmountTop()
+  })
+
+  it('null telemetry fields render "—" (not 0)', () => {
+    useConnection.setState({
+      status: 'connected',
+      telemetry: {
+        systemId: null,
+        armed: null,
+        customMode: null,
+        modeName: null,
+        heartbeatSignature: null,
+        rollDeg: null,
+        pitchDeg: null,
+        yawDeg: null,
+        lat: null,
+        lon: null,
+        altRelM: null,
+        headingDeg: null,
+        groundspeedMs: null,
+        climbMs: null,
+        gpsFix: null,
+        satellites: null,
+        hdop: null,
+        batteryVoltageV: null,
+        batteryCurrentA: null,
+        batteryRemainingPct: null,
+      },
+    })
+
+    render(<TelemetryCard />)
+
+    const dashes = screen.getAllByText('—')
+    expect(dashes.length).toBeGreaterThanOrEqual(10)
+    expect(screen.queryByText('0')).not.toBeInTheDocument()
+    expect(screen.queryByText('0.0')).not.toBeInTheDocument()
+  })
+
+  it('one unsigned alert renders "İmzasız paket reddedildi" and the TopBar warnings count 1', () => {
+    useConnection.setState({
+      alerts: [
+        {
+          id: 1,
+          at: Date.now(),
+          systemId: 1,
+          componentId: 1,
+          reason: 'unsigned',
+          count: 1,
+          messageId: 76,
+        },
+      ],
+    })
+
+    const { unmount: unmountAlerts } = render(<SecurityAlerts />)
+    expect(screen.getByText('İmzasız paket reddedildi')).toBeInTheDocument()
+    unmountAlerts()
+
+    const { unmount: unmountTop } = render(<TopBar />)
+    expect(screen.getByText('1')).toBeInTheDocument()
+    unmountTop()
+  })
+})

@@ -65,5 +65,103 @@
       "appVersion": "Uygulama sürümü",
       "coreVersion": "Çekirdek sürümü"
     }
+  },
+  "fly": {
+    "title": "Uçuş"
+  },
+  "connection": {
+    "title": "Bağlantı",
+    "linkAddress": "Bağlantı adresi",
+    "linkAddressPlaceholder": "udp:0.0.0.0:14550",
+    "formatsHelp": "Desteklenen biçimler: udp:IP:PORT, tcp:HOST:PORT, serial:PORT:BAUD (örn. serial:COM5:115200 veya serial:auto)",
+    "quickPickSitlUdp": "SITL UDP 14550",
+    "quickPickSitlTcp": "SITL TCP 5762",
+    "signingKey": "İmzalama anahtarı",
+    "unsignedNoKey": "İmzasız (anahtar yok)",
+    "connect": "Bağlan",
+    "disconnect": "Bağlantıyı Kes",
+    "statusLabel": "Durum",
+    "status": {
+      "idle": "Bağlı değil",
+      "connecting": "Bağlanıyor…",
+      "waiting": "Araç bekleniyor…",
+      "connected": "Bağlı",
+      "lost": "Bağlantı koptu"
+    },
+    "vehicle": "sysid {{systemId}} · {{vehicleType}} · {{autopilot}}"
+  },
+  "link": {
+    "title": "Link & İmzalama",
+    "signing": {
+      "title": "İmzalama durumu",
+      "signed": "İmzalı (anahtar {{fingerprint}})",
+      "unsigned": "İmzasız bağlantı",
+      "unsignedHint": "Araca komut gönderilmeden önce imzalı bağlantı önerilir."
+    },
+    "signature": {
+      "title": "Son heartbeat imzası",
+      "verified": "Doğrulandı",
+      "unverified": "İmzalı ama doğrulanamadı (anahtar yok)",
+      "none": "İmzasız"
+    },
+    "stats": {
+      "title": "Link istatistikleri",
+      "received": "Alınan paket",
+      "sent": "Gönderilen paket",
+      "lost": "Kayıp paket",
+      "loss": "Paket kaybı",
+      "rate": "Veri hızı",
+      "rejected": "Reddedilen paket"
+    }
+  },
+  "telemetry": {
+    "title": "Telemetri",
+    "mode": "Uçuş modu",
+    "armed": "Arm durumu",
+    "roll": "Roll",
+    "pitch": "Pitch",
+    "yaw": "Yaw",
+    "altitudeRel": "Bağıl irtifa",
+    "heading": "Yönelim",
+    "groundspeed": "Yer hızı",
+    "climb": "Tırmanma hızı",
+    "lat": "Enlem (Lat)",
+    "lon": "Boylam (Lon)",
+    "gpsFix": "GPS durumu",
+    "satellites": "Uydu sayısı",
+    "hdop": "HDOP",
+    "batteryVoltage": "Batarya gerilimi",
+    "batteryCurrent": "Batarya akımı",
+    "batteryRemaining": "Kalan batarya"
+  },
+  "security": {
+    "title": "Güvenlik uyarıları",
+    "clear": "Temizle",
+    "empty": "Uyarı yok",
+    "reasons": {
+      "unsigned": "İmzasız paket reddedildi",
+      "badSignature": "Geçersiz imza reddedildi",
+      "mavlink1": "MAVLink1 paketi reddedildi"
+    },
+    "hints": {
+      "unsigned": "Yabancı GCS veya anahtarsız araç",
+      "badSignature": "Yanlış anahtar, değiştirilmiş veya tekrar gönderilmiş paket",
+      "mavlink1": "MAVLink1 imzalanamaz"
+    },
+    "meta": "sysid {{systemId}} / compid {{componentId}} · msg {{messageId}} · ×{{count}}"
+  },
+  "statustext": {
+    "title": "Araç mesajları",
+    "empty": "Araç mesajı yok",
+    "severity": {
+      "0": "EMERGENCY",
+      "1": "ALERT",
+      "2": "CRITICAL",
+      "3": "ERROR",
+      "4": "WARNING",
+      "5": "NOTICE",
+      "6": "INFO",
+      "7": "DEBUG"
+    }
   }
 }

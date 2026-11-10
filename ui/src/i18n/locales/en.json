@@ -65,5 +65,103 @@
       "appVersion": "App version",
       "coreVersion": "Core version"
     }
+  },
+  "fly": {
+    "title": "Fly"
+  },
+  "connection": {
+    "title": "Connection",
+    "linkAddress": "Link address",
+    "linkAddressPlaceholder": "udp:0.0.0.0:14550",
+    "formatsHelp": "Supported formats: udp:IP:PORT, tcp:HOST:PORT, serial:PORT:BAUD (e.g. serial:COM5:115200 or serial:auto)",
+    "quickPickSitlUdp": "SITL UDP 14550",
+    "quickPickSitlTcp": "SITL TCP 5762",
+    "signingKey": "Signing key",
+    "unsignedNoKey": "Unsigned (no key)",
+    "connect": "Connect",
+    "disconnect": "Disconnect",
+    "statusLabel": "Status",
+    "status": {
+      "idle": "Not connected",
+      "connecting": "Connecting…",
+      "waiting": "Waiting for vehicle…",
+      "connected": "Connected",
+      "lost": "Connection lost"
+    },
+    "vehicle": "sysid {{systemId}} · {{vehicleType}} · {{autopilot}}"
+  },
+  "link": {
+    "title": "Link & Signing",
+    "signing": {
+      "title": "Signing state",
+      "signed": "Signed (key {{fingerprint}})",
+      "unsigned": "Unsigned connection",
+      "unsignedHint": "Signed connection is recommended before sending commands to the vehicle."
+    },
+    "signature": {
+      "title": "Last heartbeat signature",
+      "verified": "Verified",
+      "unverified": "Signed but unverified (no key)",
+      "none": "Unsigned"
+    },
+    "stats": {
+      "title": "Link statistics",
+      "received": "Received packets",
+      "sent": "Sent packets",
+      "lost": "Lost packets",
+      "loss": "Packet loss",
+      "rate": "Data rate",
+      "rejected": "Rejected packets"
+    }
+  },
+  "telemetry": {
+    "title": "Telemetry",
+    "mode": "Flight mode",
+    "armed": "Armed state",
+    "roll": "Roll",
+    "pitch": "Pitch",
+    "yaw": "Yaw",
+    "altitudeRel": "Relative altitude",
+    "heading": "Heading",
+    "groundspeed": "Ground speed",
+    "climb": "Climb rate",
+    "lat": "Latitude (Lat)",
+    "lon": "Longitude (Lon)",
+    "gpsFix": "GPS fix",
+    "satellites": "Satellites",
+    "hdop": "HDOP",
+    "batteryVoltage": "Battery voltage",
+    "batteryCurrent": "Battery current",
+    "batteryRemaining": "Battery remaining"
+  },
+  "security": {
+    "title": "Security alerts",
+    "clear": "Clear",
+    "empty": "No alerts",
+    "reasons": {
+      "unsigned": "Unsigned packet rejected",
+      "badSignature": "Invalid signature rejected",
+      "mavlink1": "MAVLink1 packet rejected"
+    },
+    "hints": {
+      "unsigned": "Foreign GCS or vehicle without key",
+      "badSignature": "Wrong key, tampered or replayed packet",
+      "mavlink1": "MAVLink1 cannot be signed"
+    },
+    "meta": "sysid {{systemId}} / compid {{componentId}} · msg {{messageId}} · ×{{count}}"
+  },
+  "statustext": {
+    "title": "Vehicle messages",
+    "empty": "No vehicle messages",
+    "severity": {
+      "0": "EMERGENCY",
+      "1": "ALERT",
+      "2": "CRITICAL",
+      "3": "ERROR",
+      "4": "WARNING",
+      "5": "NOTICE",
+      "6": "INFO",
+      "7": "DEBUG"
+    }
   }
 }

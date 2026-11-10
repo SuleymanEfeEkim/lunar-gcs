@@ -30,11 +30,11 @@ Bu repo, Süleyman Efe Ekim'in (LUNAR UAV) yer kontrol istasyonu (GCS) projesidi
 - Kullanıcıyla Türkçe konuş; kod, commit mesajı ve kod içi yorumlar İngilizce olabilir.
 - Cube Orange şu an kullanıcıda değil: donanım gerektiren adımları (firmware, USB algılama, gerçek kalibrasyon, ESC/motor) "donanım bekliyor" diye işaretle, atla.
 
-## Gemini'ye iş devretme (alt agent)
-Kullanıcının Gemini hesapları var. Basit işleri Gemini CLI'ye devrederek Claude kullanımını idareli harca.
+## Gemini'ye (agy) iş devretme — varsayılan çalışma şekli
+Kullanıcının çok sayıda Gemini Pro hesabı var; Claude kotası derslere lazım (karar: 10 Kasım 2026). **Claude neredeyse hiç kod yazmaz.** Kodu (arayüz, Rust çekirdek, protokoller, güvenlik dahil) agy yazar; Claude görev dosyasını tasarlar, sonucu denetler, test eder, SITL'de doğrular ve sadece denetimde çıkan küçük düzeltmeleri kendisi yapar.
 
-**Gemini'ye verilebilecek işler:** arayüz bileşen iskeletleri ve stil, i18n metin dosyaları, README/doküman taslakları, basit test iskeletleri, tekrar eden boilerplate.
-**Gemini'ye ASLA verilmeyecek işler:** `crates/lunar-core` (link, bus, vehicle, params, mission, calibration, firmware), MAVLink imzalama ve tüm güvenlik kodu, plugin host / bağımlılık çözücü, komut gönderen her kod, mimari kararlar.
+**Claude'da kalanlar:** mimari kararlar, görev dosyaları (arayüzler, dosya izin listesi, kabul testleri), kod incelemesi, derleme/test/SITL doğrulaması, commit.
+**Güvenlik açısından kritik kod** (imzalama, araca komut gönderen kod, arm, failsafe, kalibrasyon yazma): agy yazabilir, ama Claude satır satır inceler ve SITL testi geçmeden commit atılmaz.
 
 **Akış:**
 1. Görev dosyası yaz: `docs/tasks/NNN-kisa-ad.md` — amaç, dokunabileceği dosyalar (dışına çıkmak yasak), kabul kriterleri, uyulacak kurallar (AGENTS.md).
