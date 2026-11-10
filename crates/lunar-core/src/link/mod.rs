@@ -34,7 +34,9 @@ pub struct Frame {
 pub enum LinkError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("invalid link address '{0}' (expected udp:IP:PORT, udpout:HOST:PORT, tcp:HOST:PORT or serial:PORT[:BAUD])")]
+    #[error(
+        "invalid link address '{0}' (expected udp:IP:PORT, udpout:HOST:PORT, tcp:HOST:PORT or serial:PORT[:BAUD])"
+    )]
     InvalidAddress(String),
     #[error("connection to {0} timed out")]
     ConnectTimeout(String),
