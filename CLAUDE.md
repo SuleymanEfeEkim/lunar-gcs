@@ -38,7 +38,10 @@ Kullanıcının Gemini hesapları var. Basit işleri Gemini CLI'ye devrederek Cl
 
 **Akış:**
 1. Görev dosyası yaz: `docs/tasks/NNN-kisa-ad.md` — amaç, dokunabileceği dosyalar (dışına çıkmak yasak), kabul kriterleri, uyulacak kurallar (AGENTS.md).
-2. Gemini CLI'yi etkileşimsiz çalıştır, örneğin: `gemini -p "AGENTS.md ve docs/tasks/NNN-kisa-ad.md dosyalarını oku ve görevi uygula. Sadece görev dosyasında izin verilen dosyalara dokun."` (Gemini CLI kurulu değilse kullanıcıya sor; kurulum: `npm install -g @google/gemini-cli`. Model ve hesap seçimini kullanıcıya bırak.)
+2. Antigravity CLI'yi (`agy`, `%LOCALAPPDATA%\agy\bin\agy.exe`) etkileşimsiz çalıştır:
+   `agy -p "Read AGENTS.md and docs/tasks/NNN-kisa-ad.md, then implement the task. Do NOT run any terminal commands; only read/write the files the task allows. Print a short summary." --mode accept-edits --print-timeout 900s`
+   - Headless modda terminal komutu izni yok; komut çalıştırmaya kalkarsa çıktısız durur. Bu yüzden komut yasağını prompt'ta açıkça yaz; derleme/test/lint'i Claude çalıştırır.
+   - `--dangerously-skip-permissions` kullanma. Model ve hesap seçimini kullanıcıya bırak.
 3. Sonucu **mutlaka denetle**: `git diff`, derleme, testler, lint, kurallara uygunluk. İzin dışı dosyaya dokunduysa veya kural çiğnediyse geri al ve düzelt ya da kendin yap.
 4. Ancak denetim geçerse commit at (mesajda `[gemini]` etiketi).
 

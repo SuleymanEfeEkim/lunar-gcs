@@ -1,0 +1,62 @@
+@import 'tailwindcss';
+
+/*
+ * LunarUAV design tokens (docs/SPEC.md section 6).
+ * Light theme is the default (sunlight readability); dark is opt-in via [data-theme="dark"].
+ * Semantic colours are fixed: ok = green, warn = yellow, danger = red (danger / link lost ONLY),
+ * info = blue (info / selected). Never use them decoratively.
+ */
+@theme {
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-2: #eef0f3;
+  --color-border: #c9ced6;
+  --color-fg: #0b0f14;
+  --color-fg-muted: #4a5361;
+
+  --color-ok: #127a2e;
+  --color-ok-bg: #e3f5e8;
+  --color-warn: #8a6100;
+  --color-warn-bg: #fff4cc;
+  --color-danger: #b3141b;
+  --color-danger-bg: #fde5e6;
+  --color-info: #0b57d0;
+  --color-info-bg: #e3edff;
+
+  --font-sans: 'Segoe UI', 'Inter', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  --spacing-touch: 44px;
+}
+
+[data-theme='dark'] {
+  --color-bg: #0e1116;
+  --color-surface: #161b22;
+  --color-surface-2: #1f2630;
+  --color-border: #3a4350;
+  --color-fg: #f2f4f7;
+  --color-fg-muted: #a9b2bf;
+
+  --color-ok: #4ade80;
+  --color-ok-bg: #12301d;
+  --color-warn: #facc15;
+  --color-warn-bg: #3a300a;
+  --color-danger: #f87171;
+  --color-danger-bg: #3d1416;
+  --color-info: #7aa7ff;
+  --color-info-bg: #142546;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

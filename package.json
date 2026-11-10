@@ -1,0 +1,18 @@
+{
+  "name": "lunaruav-gcs",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "ui"
+  ],
+  "scripts": {
+    "tauri": "tauri",
+    "dev:ui": "npm --workspace ui run dev",
+    "build:ui": "npm --workspace ui run build",
+    "lint": "npm --workspace ui run lint",
+    "test:ui": "npm --workspace ui run test"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4"
+  }
+}
