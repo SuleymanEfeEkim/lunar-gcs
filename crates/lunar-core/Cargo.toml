@@ -18,6 +18,7 @@ mavlink = { version = "0.21.0", default-features = false, features = [
     "mav2-message-signing",
 ] }
 quick-xml = "0.42.0"
+serde.workspace = true
 sha2 = "0.11"
 thiserror.workspace = true
 tokio = { version = "1.54.1", features = ["net", "time", "sync", "rt", "macros", "io-util"] }

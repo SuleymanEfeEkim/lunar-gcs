@@ -40,7 +40,7 @@ Kullanıcının çok sayıda Gemini Pro hesabı var; Claude kotası derslere laz
 1. Görev dosyası yaz: `docs/tasks/NNN-kisa-ad.md` — amaç, dokunabileceği dosyalar (dışına çıkmak yasak), kabul kriterleri, uyulacak kurallar (AGENTS.md).
 2. Başlatmadan önce `git commit` ile kayıt noktası al (çalışma ağacı temiz olsun).
 3. Antigravity CLI'yi (`agy`, `%LOCALAPPDATA%\agy\bin\agy.exe`) güncel PATH ile çalıştır (karar 11 Kasım 2026):
-   `agy -p "<görev>" --model claude-sonnet-4-6 --mode accept-edits --settings .agents/agy-settings.json --print-timeout 3000s`
+   `agy -p "<görev>" --model gemini-3.8-flash-high --mode accept-edits --settings .agents/agy-settings.json --print-timeout 3000s` (izin kuralları sadece Gemini modellerinde çalışıyor; Sonnet'te her komut reddediliyor — ölçüldü 11 Kasım 2026). Görevden önce `docs/tasks/_files.txt` dosya listesini yenile (agy'nin klasör listeleme aracı yok).
    - `.agents/agy-settings.json` sadece **tam eşleşen** doğrulama komutlarına izin verir (`cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `npm --workspace ui run typecheck|lint|test|build` …). agy joker karakter (`*`) desteklemez. Prompt'ta bu komutları birebir kullanmasını, başka komut çalıştırmamasını söyle; izin dışı komut oturumu kapatır.
    - `--dangerously-skip-permissions` **kullanılmaz** (Claude Code güvenlik sistemi de engelliyor).
    - Basit arayüz işleri için `--model gemini-3.8-flash-high` da olur. Bu CLI'de Gemini Pro yok.

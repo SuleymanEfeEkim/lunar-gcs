@@ -330,6 +330,7 @@
       "allGood": "Tüm kritik failsafe parametreleri güvenli ve yapılandırılmış durumda.",
       "dangerBadge": "Tehlike",
       "warnBadge": "Uyarı",
+      "infoBadge": "Bilgi",
       "currentValue": "Mevcut değer",
       "viewParam": "Parametreyi Gör"
     },

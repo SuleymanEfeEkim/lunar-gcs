@@ -47,9 +47,7 @@ async fn sitl_params_pull_set_and_failsafe_check() {
     let params_client = conn.params();
 
     // Spawn event pump to process incoming PARAM_VALUE frames
-    let event_pump = tokio::spawn(async move {
-        while let Some(_ev) = conn.next_event().await {}
-    });
+    let event_pump = tokio::spawn(async move { while let Some(_ev) = conn.next_event().await {} });
 
     println!("Pulling all parameters from SITL...");
     let pull_res = tokio::time::timeout(Duration::from_secs(45), params_client.pull_all()).await;
@@ -71,32 +69,37 @@ async fn sitl_params_pull_set_and_failsafe_check() {
         other => panic!("expected Complete pull status, got {other:?}"),
     }
 
-    // 2. Test reading and modifying RTL_ALT
-    let rtl_alt_orig = params_client
-        .get("RTL_ALT")
-        .await
-        .expect("RTL_ALT should exist on SITL ArduCopter")
-        .value;
-    println!("Original RTL_ALT: {rtl_alt_orig}");
+    // 2. Test reading and modifying RTL altitude (handles RTL_ALT_M in 4.8+ and RTL_ALT in <=4.6)
+    let floats = params_client.get_all_floats().await;
+    let (rtl_param_name, rtl_alt_orig) =
+        lunar_core::params::alias::resolve(&floats, &["RTL_ALT_M", "RTL_ALT"]).expect(
+            "RTL altitude parameter (RTL_ALT_M or RTL_ALT) should exist on SITL ArduCopter",
+        );
+    println!("Original {rtl_param_name}: {rtl_alt_orig}");
 
-    let test_val = rtl_alt_orig + 100.0;
-    println!("Setting RTL_ALT to {test_val}...");
+    let delta = if rtl_param_name == "RTL_ALT" {
+        100.0
+    } else {
+        1.0
+    };
+    let test_val = rtl_alt_orig + delta;
+    println!("Setting {rtl_param_name} to {test_val}...");
     let set_res = params_client
-        .set("RTL_ALT", test_val, true)
+        .set(rtl_param_name, test_val, true)
         .await
-        .expect("set RTL_ALT should succeed");
+        .expect("set RTL altitude should succeed");
     assert_eq!(set_res.value, test_val);
 
     // Verify readback matches test_val
-    let current_val = params_client.get("RTL_ALT").await.unwrap().value;
+    let current_val = params_client.get(rtl_param_name).await.unwrap().value;
     assert_eq!(current_val, test_val);
 
-    // Restore original RTL_ALT
-    println!("Restoring original RTL_ALT to {rtl_alt_orig}...");
+    // Restore original RTL altitude
+    println!("Restoring original {rtl_param_name} to {rtl_alt_orig}...");
     let restore_res = params_client
-        .set("RTL_ALT", rtl_alt_orig, true)
+        .set(rtl_param_name, rtl_alt_orig, true)
         .await
-        .expect("restoring RTL_ALT should succeed");
+        .expect("restoring RTL altitude should succeed");
     assert_eq!(restore_res.value, rtl_alt_orig);
 
     // 3. Evaluate failsafe issues on default SITL parameters and print them

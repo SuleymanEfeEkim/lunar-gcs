@@ -37,8 +37,6 @@ export function WidgetLayer() {
   const removeWidget = useLayout((s) => s.removeWidget)
   const updateWidget = useLayout((s) => s.updateWidget)
   const updateWidgetField = useLayout((s) => s.updateWidgetField)
-  const clampWidgets = useLayout((s) => s.clampWidgets)
-
   const status = useConnection((s) => s.status)
   const isIdle = status === 'idle'
 
@@ -68,7 +66,7 @@ export function WidgetLayer() {
           const { width, height } = entry.contentRect
           if (width > 0 && height > 0) {
             setLayerSize({ width, height })
-            clampWidgets(width, height)
+            useLayout.getState().clampWidgets(width, height)
           }
         }
       })

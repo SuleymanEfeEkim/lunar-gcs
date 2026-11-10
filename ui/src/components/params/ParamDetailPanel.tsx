@@ -1,15 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
   Clock,
   Lock,
   RotateCcw,
-  Shield,
   X,
 } from 'lucide-react'
-import { formatParamValue } from '@/lib/params'
 import { useParamsStore } from '@/store/params'
 import { cn } from '@/lib/utils'
 

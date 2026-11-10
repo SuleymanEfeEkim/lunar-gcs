@@ -126,6 +126,7 @@ describe('Fly demo panels', () => {
 
     const { unmount: unmountTop } = render(<TopBar />)
     expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.getByTitle('Uyarılar')).toBeInTheDocument()
     unmountTop()
   })
 

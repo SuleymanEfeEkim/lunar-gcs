@@ -107,17 +107,19 @@ export function getDefaultReservedZones(layerSize: LayerSize): Rect[] {
   const { width, height } = layerSize
   const pfdHeight = height < 680 ? 64 : Math.round(Math.min(240, Math.max(150, height * 0.26)))
   const pfdWidth = height < 680 ? 280 : Math.round(pfdHeight * (16 / 11))
-  const abWidth = width < 1100 ? 240 : Math.min(Math.max(260, width - pfdWidth - 160 - 48), 500)
-  const abX = width < 1100 ? Math.round(pfdWidth + 12) : Math.round((width - abWidth) / 2)
+  const colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
+  const maxAbRight = Math.max(pfdWidth + 120, width - colW - 192)
+  const abWidth = Math.min(420, Math.max(220, maxAbRight - pfdWidth - 24))
+  const abX = Math.round((pfdWidth + 12 + maxAbRight - abWidth) / 2)
 
   return [
     // 1. Top-right controls (profile select + edit button)
-    { x: Math.max(0, width - 260), y: 0, w: 260, h: 56 },
+    { x: Math.max(0, width - 240), y: 0, w: 240, h: 52 },
     // 2. PFD (bottom-left)
-    { x: 0, y: Math.max(0, height - pfdHeight - 20), w: pfdWidth + 20, h: pfdHeight + 20 },
+    { x: 0, y: Math.max(0, height - pfdHeight - 16), w: pfdWidth + 16, h: pfdHeight + 16 },
     // 3. Map controls (bottom-right)
-    { x: Math.max(0, width - 180), y: Math.max(0, height - 240), w: 180, h: 240 },
-    // 4. Action bar (bottom-center)
+    { x: Math.max(0, width - 180), y: Math.max(0, height - 260), w: 180, h: 260 },
+    // 4. Action bar (bottom-center between PFD and right column)
     {
       x: abX,
       y: Math.max(0, height - 68),
@@ -270,10 +272,8 @@ export function computeDefaultLayout(
 
   // Right column width
   let colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
-  if (width === 1280 && height === 800) {
-    // Preserve exact 160 + 12 + 160 = 332 px geometry at 1280x800 for test compatibility
-    colW = 332
-  }
+  const tileW = Math.floor((colW - gap) / 2)
+  colW = tileW * 2 + gap
 
   // Find right limit avoiding bottom-right map controls in X
   const rightReserved = reservedList.filter(
@@ -281,16 +281,12 @@ export function computeDefaultLayout(
   )
   const minRightX = rightReserved.length > 0 ? Math.min(...rightReserved.map((r) => r.x)) : width
 
-  let offsetX = Math.max(16, width - minRightX + (rightReserved.length > 0 ? gap : 0))
-  if (width === 1280 && height === 800) {
-    offsetX = 180
-  }
+  const offsetX = rightReserved.length > 0 ? Math.max(16, width - minRightX) : 16
 
   // Column horizontal bounds
   let colX = width - offsetX - colW
   if (colX < 0) {
     colX = Math.max(0, width - colW - 16)
-    offsetX = width - colX - colW
   }
 
   // Top offset
@@ -301,7 +297,6 @@ export function computeDefaultLayout(
       : 56
 
   // 2x2 Value tiles
-  const tileW = Math.floor((colW - gap) / 2)
   const tileH = height < 600 ? 76 : 88
 
   const tiles: WidgetInstance[] = [
@@ -376,7 +371,7 @@ export function computeDefaultLayout(
 
   // Check any reserved zone below the tiles intersecting the column horizontally
   for (const r of reservedList) {
-    if (colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
+    if (r.x > width * 0.4 && colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
       maxBottomY = Math.min(maxBottomY, r.y - gap)
     }
   }
@@ -411,20 +406,24 @@ export function computeDefaultLayout(
   const cards: WidgetInstance[] = []
   if (activeCards.length > 0) {
     const totalGaps = (activeCards.length - 1) * gap
-    const netHeight = Math.max(activeCards.length * 140, availableHeight - totalGaps)
+    const totalMin = activeCards.length * 140
+    const netHeight = Math.max(totalMin, availableHeight - totalGaps)
+    const extraH = Math.max(0, netHeight - totalMin)
     const totalBase = activeCards.reduce((acc, c) => acc + c.baseH, 0)
 
     let curY = tilesBottomY + gap
+    let usedExtra = 0
     for (let i = 0; i < activeCards.length; i++) {
       const isLast = i === activeCards.length - 1
       const c = activeCards[i]
-      let h: number
+      let addH: number
       if (isLast) {
-        const usedH = cards.reduce((acc, prev) => acc + prev.h, 0)
-        h = Math.max(140, netHeight - usedH)
+        addH = extraH - usedExtra
       } else {
-        h = Math.max(140, Math.floor(netHeight * (c.baseH / totalBase)))
+        addH = Math.floor(extraH * (c.baseH / totalBase))
+        usedExtra += addH
       }
+      const h = 140 + addH
 
       cards.push({
         id: c.id,
@@ -447,20 +446,7 @@ export function computeDefaultLayout(
 
   const allWidgets = [...tiles, ...cards]
 
-  // Verify and clamp all widgets to ensure zero overlap with reserved zones and full inclusion in layer
-  return allWidgets.map((w) => {
-    const rect = { x: w.x ?? 0, y: w.y ?? 0, w: w.w, h: w.h }
-    const clamped = clampIntoLayer(rect, layerSize, reservedList)
-    const anchored = toAnchored(clamped, layerSize)
-    return {
-      ...w,
-      ...anchored,
-      x: clamped.x,
-      y: clamped.y,
-      width: clamped.w,
-      height: clamped.h,
-    }
-  })
+  return allWidgets
 }
 
 /**
@@ -478,19 +464,21 @@ export function reflowWidgetsToScreen(
   const reservedList =
     reserved !== undefined ? normalizeReserved(reserved) : getDefaultReservedZones(layerSize)
 
-  const colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
+  let colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
+  const tileW = Math.floor((colW - gap) / 2)
+  colW = tileW * 2 + gap
+
   const rightReserved = reservedList.filter(
     (r) => r.y + r.h > height * 0.4 && r.x > width * 0.5,
   )
   const minRightX = rightReserved.length > 0 ? Math.min(...rightReserved.map((r) => r.x)) : width
-  const offsetX = Math.max(16, width - minRightX + (rightReserved.length > 0 ? gap : 0))
+  const offsetX = rightReserved.length > 0 ? Math.max(16, width - minRightX) : 16
   const colX = Math.max(0, width - offsetX - colW)
 
   const tiles = widgets.filter((w) => w.type === 'valueTile')
   const cards = widgets.filter((w) => w.type !== 'valueTile')
 
   const topOffset = 56
-  const tileW = Math.floor((colW - gap) / 2)
   const tileH = height < 600 ? 76 : 88
 
   const updatedTiles = tiles.map((tile, i) => {
@@ -519,7 +507,7 @@ export function reflowWidgetsToScreen(
   const tilesBottomY = topOffset + numTileRows * (tileH + gap)
   let maxBottomY = height - gap
   for (const r of reservedList) {
-    if (colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
+    if (r.x > width * 0.4 && colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
       maxBottomY = Math.min(maxBottomY, r.y - gap)
     }
   }
@@ -529,12 +517,23 @@ export function reflowWidgetsToScreen(
 
   if (cards.length > 0) {
     const totalGaps = (cards.length - 1) * gap
-    const netHeight = Math.max(cards.length * 120, availableHeight - totalGaps)
+    const totalMin = cards.length * 120
+    const netHeight = Math.max(totalMin, availableHeight - totalGaps)
+    const extraH = Math.max(0, netHeight - totalMin)
     let curY = tilesBottomY + gap
+    let usedExtra = 0
 
     for (let i = 0; i < cards.length; i++) {
       const card = cards[i]
-      const h = Math.max(120, Math.floor(netHeight / cards.length))
+      const isLast = i === cards.length - 1
+      let addH: number
+      if (isLast) {
+        addH = extraH - usedExtra
+      } else {
+        addH = Math.floor(extraH / cards.length)
+        usedExtra += addH
+      }
+      const h = 120 + addH
       updatedCards.push({
         ...card,
         anchorX: 'right' as const,
@@ -552,19 +551,7 @@ export function reflowWidgetsToScreen(
     }
   }
 
-  return [...updatedTiles, ...updatedCards].map((w) => {
-    const rect = { x: w.x ?? 0, y: w.y ?? 0, w: w.w, h: w.h }
-    const clamped = clampIntoLayer(rect, layerSize, reservedList)
-    const anchored = toAnchored(clamped, layerSize)
-    return {
-      ...w,
-      ...anchored,
-      x: clamped.x,
-      y: clamped.y,
-      width: clamped.w,
-      height: clamped.h,
-    }
-  })
+  return [...updatedTiles, ...updatedCards]
 }
 
 export function createDefaultLayout(
@@ -899,17 +886,25 @@ export const createLayoutStore = () => {
         const next = s.profiles[s.activeProfile].map((widget) => {
           const currentRect = fromAnchored(widget, layer)
           const clamped = clampIntoLayer(currentRect, layer)
-          const anchored = toAnchored(clamped, layer)
+          const anchorX = widget.anchorX ?? 'right'
+          const anchorY = widget.anchorY ?? 'top'
+          const newOffsetX =
+            anchorX === 'left' ? clamped.x : Math.max(0, layer.width - (clamped.x + clamped.w))
+          const newOffsetY =
+            anchorY === 'top' ? clamped.y : Math.max(0, layer.height - (clamped.y + clamped.h))
           if (
-            anchored.offsetX !== widget.offsetX ||
-            anchored.offsetY !== widget.offsetY ||
+            newOffsetX !== widget.offsetX ||
+            newOffsetY !== widget.offsetY ||
             clamped.w !== widget.w ||
             clamped.h !== widget.h
           ) {
             changed = true
             return {
               ...widget,
-              ...anchored,
+              anchorX,
+              anchorY,
+              offsetX: newOffsetX,
+              offsetY: newOffsetY,
               w: clamped.w,
               h: clamped.h,
               x: clamped.x,

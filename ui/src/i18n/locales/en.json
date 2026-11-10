@@ -330,6 +330,7 @@
       "allGood": "All critical failsafe parameters are secure and properly configured.",
       "dangerBadge": "Danger",
       "warnBadge": "Warning",
+      "infoBadge": "Info",
       "currentValue": "Current value",
       "viewParam": "View Parameter"
     },

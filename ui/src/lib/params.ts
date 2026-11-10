@@ -32,7 +32,7 @@ export type ParamPullStatus =
   | { status: 'complete'; total: number }
   | { status: 'incomplete'; received: number; total: number; missing: number[] }
 
-export type FailsafeSeverity = 'danger' | 'warn'
+export type FailsafeSeverity = 'danger' | 'warn' | 'info'
 
 export interface FailsafeIssue {
   param: string

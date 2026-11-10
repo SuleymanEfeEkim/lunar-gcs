@@ -47,10 +47,13 @@ pub fn parse_param_file(content: &str) -> Result<HashMap<String, f64>, ParamFile
         };
 
         let name = name.trim().to_uppercase();
-        let val = val_str.trim().parse::<f64>().map_err(|_| ParamFileError::InvalidLine {
-            line_no,
-            line: trimmed.to_string(),
-        })?;
+        let val = val_str
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| ParamFileError::InvalidLine {
+                line_no,
+                line: trimmed.to_string(),
+            })?;
 
         map.insert(name, val);
     }

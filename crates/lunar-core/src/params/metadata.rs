@@ -73,79 +73,14 @@ pub fn parse_pdef_xml(xml: &str) -> Result<HashMap<String, ParamMetadata>, Metad
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => {
-                let tag_name = e.name().as_ref().to_vec();
-                match tag_name.as_slice() {
-                    b"param" => {
-                        let mut meta = ParamMetadata::default();
-                        for attr in e.attributes().flatten() {
-                            let key = attr.key.as_ref();
-                            let val = String::from_utf8_lossy(&attr.value).to_string();
-                            match key {
-                                b"name" => {
-                                    let clean_name = if let Some((_, rest)) = val.split_once(':') {
-                                        rest.to_string()
-                                    } else {
-                                        val
-                                    };
-                                    meta.name = clean_name;
-                                }
-                                b"humanName" => {
-                                    meta.human_name = Some(val);
-                                }
-                                b"documentation" => {
-                                    meta.documentation = Some(val);
-                                }
-                                b"user" => {
-                                    meta.user = Some(val);
-                                }
-                                _ => {}
-                            }
-                        }
-                        current_param = Some(meta);
-                    }
-                    b"field" => {
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"name" {
-                                current_field_name =
-                                    Some(String::from_utf8_lossy(&attr.value).to_string());
-                            }
-                        }
-                    }
-                    b"value" => {
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"code" {
-                                if let Ok(code) =
-                                    String::from_utf8_lossy(&attr.value).trim().parse::<f64>()
-                                {
-                                    current_value_code = Some(code);
-                                }
-                            }
-                        }
-                    }
-                    b"bit" => {
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"code" {
-                                if let Ok(code) =
-                                    String::from_utf8_lossy(&attr.value).trim().parse::<u32>()
-                                {
-                                    current_bit_code = Some(code);
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Ok(Event::Empty(e)) => {
-                let tag_name = e.name().as_ref().to_vec();
-                if tag_name.as_slice() == b"param" {
+            Ok(Event::Start(e)) => match e.name().as_ref() {
+                "param" => {
                     let mut meta = ParamMetadata::default();
                     for attr in e.attributes().flatten() {
                         let key = attr.key.as_ref();
-                        let val = String::from_utf8_lossy(&attr.value).to_string();
+                        let val = attr.value.to_string();
                         match key {
-                            b"name" => {
+                            "name" => {
                                 let clean_name = if let Some((_, rest)) = val.split_once(':') {
                                     rest.to_string()
                                 } else {
@@ -153,13 +88,69 @@ pub fn parse_pdef_xml(xml: &str) -> Result<HashMap<String, ParamMetadata>, Metad
                                 };
                                 meta.name = clean_name;
                             }
-                            b"humanName" => {
+                            "humanName" => {
                                 meta.human_name = Some(val);
                             }
-                            b"documentation" => {
+                            "documentation" => {
                                 meta.documentation = Some(val);
                             }
-                            b"user" => {
+                            "user" => {
+                                meta.user = Some(val);
+                            }
+                            _ => {}
+                        }
+                    }
+                    current_param = Some(meta);
+                }
+                "field" => {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == "name" {
+                            current_field_name = Some(attr.value.to_string());
+                        }
+                    }
+                }
+                "value" => {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == "code"
+                            && let Ok(code) = attr.value.trim().parse::<f64>()
+                        {
+                            current_value_code = Some(code);
+                        }
+                    }
+                }
+                "bit" => {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == "code"
+                            && let Ok(code) = attr.value.trim().parse::<u32>()
+                        {
+                            current_bit_code = Some(code);
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::Empty(e)) => {
+                if e.name().as_ref() == "param" {
+                    let mut meta = ParamMetadata::default();
+                    for attr in e.attributes().flatten() {
+                        let key = attr.key.as_ref();
+                        let val = attr.value.to_string();
+                        match key {
+                            "name" => {
+                                let clean_name = if let Some((_, rest)) = val.split_once(':') {
+                                    rest.to_string()
+                                } else {
+                                    val
+                                };
+                                meta.name = clean_name;
+                            }
+                            "humanName" => {
+                                meta.human_name = Some(val);
+                            }
+                            "documentation" => {
+                                meta.documentation = Some(val);
+                            }
+                            "user" => {
                                 meta.user = Some(val);
                             }
                             _ => {}
@@ -171,7 +162,7 @@ pub fn parse_pdef_xml(xml: &str) -> Result<HashMap<String, ParamMetadata>, Metad
                 }
             }
             Ok(Event::Text(e)) => {
-                let text = String::from_utf8_lossy(e.as_ref()).to_string();
+                let text = e.as_ref().to_string();
                 if let Some(param) = current_param.as_mut() {
                     if let Some(field_name) = current_field_name.as_deref() {
                         match field_name {
@@ -180,12 +171,11 @@ pub fn parse_pdef_xml(xml: &str) -> Result<HashMap<String, ParamMetadata>, Metad
                             }
                             "Range" => {
                                 let parts: Vec<&str> = text.split_whitespace().collect();
-                                if parts.len() >= 2 {
-                                    if let (Ok(low), Ok(high)) =
+                                if parts.len() >= 2
+                                    && let (Ok(low), Ok(high)) =
                                         (parts[0].parse::<f64>(), parts[1].parse::<f64>())
-                                    {
-                                        param.range = Some((low, high));
-                                    }
+                                {
+                                    param.range = Some((low, high));
                                 }
                             }
                             "RebootRequired" => {
@@ -203,28 +193,25 @@ pub fn parse_pdef_xml(xml: &str) -> Result<HashMap<String, ParamMetadata>, Metad
                     }
                 }
             }
-            Ok(Event::End(e)) => {
-                let tag_name = e.name().as_ref().to_vec();
-                match tag_name.as_slice() {
-                    b"param" => {
-                        if let Some(param) = current_param.take() {
-                            if !param.name.is_empty() {
-                                map.insert(param.name.clone(), param);
-                            }
-                        }
+            Ok(Event::End(e)) => match e.name().as_ref() {
+                "param" => {
+                    if let Some(param) = current_param.take()
+                        && !param.name.is_empty()
+                    {
+                        map.insert(param.name.clone(), param);
                     }
-                    b"field" => {
-                        current_field_name = None;
-                    }
-                    b"value" => {
-                        current_value_code = None;
-                    }
-                    b"bit" => {
-                        current_bit_code = None;
-                    }
-                    _ => {}
                 }
-            }
+                "field" => {
+                    current_field_name = None;
+                }
+                "value" => {
+                    current_value_code = None;
+                }
+                "bit" => {
+                    current_bit_code = None;
+                }
+                _ => {}
+            },
             Ok(Event::Eof) => break,
             Err(err) => return Err(MetadataError::Xml(err.to_string())),
             _ => {}

@@ -333,7 +333,9 @@ fn map_param_error(err: lunar_core::params::ParamError) -> UiError {
             actual,
         } => UiError::new(
             "mismatch",
-            format!("'{name}' için yazılan değer doğrulanamadı (istenen: {requested}, okunan: {actual})"),
+            format!(
+                "'{name}' için yazılan değer doğrulanamadı (istenen: {requested}, okunan: {actual})"
+            ),
             format!("requested {requested}, actual {actual}"),
         ),
         lunar_core::params::ParamError::Timeout(name) => UiError::new(
@@ -590,9 +592,7 @@ pub fn get_arm_blockers(state: tauri::State<'_, BridgeState>) -> Result<Vec<Stri
                 "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi".to_string()
             }
             ArmBlocker::LinkDegraded => "Bağlantı kalitesi bozuk (yüksek paket kaybı)".to_string(),
-            ArmBlocker::ParamsNotLoaded => {
-                "Parametreler henüz tam olarak indirilmedi".to_string()
-            }
+            ArmBlocker::ParamsNotLoaded => "Parametreler henüz tam olarak indirilmedi".to_string(),
             ArmBlocker::FailsafeMisconfigured => {
                 "Kritik failsafe ayarları hatalı veya devre dışı".to_string()
             }
@@ -978,8 +978,13 @@ pub async fn params_diff_cache(
         .identity()
         .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected"))?
         .system_id;
-    let cached_params = lunar_core::params::load_cache(sysid)
-        .map_err(|e| UiError::new("cacheError", "Önbellek dosyası okunamadı veya bulunamadı", e))?;
+    let cached_params = lunar_core::params::load_cache(sysid).map_err(|e| {
+        UiError::new(
+            "cacheError",
+            "Önbellek dosyası okunamadı veya bulunamadı",
+            e,
+        )
+    })?;
     let param_client = get_params(&state)?;
     let current = param_client.get_all_floats().await;
     Ok(lunar_core::params::diff_params(&current, &cached_params))

@@ -6,11 +6,9 @@ import {
   Download,
   FileDown,
   FileUp,
-  Filter,
   Loader2,
   Lock,
   Search,
-  Upload,
   X,
 } from 'lucide-react'
 import { useParamsStore, type ParamFilter } from '@/store/params'

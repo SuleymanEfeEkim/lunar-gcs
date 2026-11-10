@@ -330,10 +330,10 @@ async fn execute_param_command(
                 received,
                 total,
             }) = ev
+                && total > 0
+                && (received % 50 == 0 || received == total)
             {
-                if total > 0 && (received % 50 == 0 || received == total) {
-                    println!("[params] progress: {received}/{total}");
-                }
+                println!("[params] progress: {received}/{total}");
             }
         }
     });
@@ -786,6 +786,23 @@ impl Printer {
                 a.count
             ),
             ConnectionEvent::Security(e) => println!("[SECURITY] {e:?}"),
+            ConnectionEvent::Param(e) => match e {
+                lunar_core::params::ParamEvent::ParamChanged {
+                    name,
+                    old,
+                    new,
+                    source,
+                } => {
+                    println!("[PARAM] {name} changed: {old:?} -> {new} ({source:?})");
+                }
+                lunar_core::params::ParamEvent::ExternalParamChange {
+                    name,
+                    is_protected: true,
+                } => {
+                    println!("[SECURITY] external change on protected parameter: {name}");
+                }
+                _ => {}
+            },
             ConnectionEvent::LinkClosed => {}
             ConnectionEvent::Message(frame) => match &frame.message {
                 MavMessage::HEARTBEAT(hb) if due(&mut self.last_hb, Duration::from_secs(2)) => {

@@ -93,11 +93,16 @@ export function FlyMap() {
 
   const [prevIsIdle, setPrevIsIdle] = useState(isIdle)
 
-  // Reset user lock when transitioning to idle (disconnected)
+  // Reset user lock and gotoMenu when transitioning to idle (disconnected)
   if (isIdle !== prevIsIdle) {
     setPrevIsIdle(isIdle)
-    if (isIdle && userLocked) {
-      setUserLocked(false)
+    if (isIdle) {
+      if (userLocked) {
+        setUserLocked(false)
+      }
+      if (gotoMenu !== null) {
+        setGotoMenu(null)
+      }
     }
   }
 
@@ -309,6 +314,15 @@ export function FlyMap() {
     }
   }, [activeLayer])
 
+  // Reset first-fix flag on every new connection / reconnect
+  const prevStatusRef = useRef(status)
+  useEffect(() => {
+    if (status === 'connected' && prevStatusRef.current !== 'connected') {
+      hasFlownToVehicleRef.current = false
+    }
+    prevStatusRef.current = status
+  }, [status])
+
   // Reset markers on disconnect
   useEffect(() => {
     if (isIdle) {
@@ -326,7 +340,6 @@ export function FlyMap() {
         targetMarkerRef.current = null
       }
       activeTargetRef.current = null
-      setGotoMenu(null)
     }
   }, [isIdle])
 
@@ -471,11 +484,16 @@ export function FlyMap() {
         )}
       </div>
 
-      {/* Adjust MapLibre Scale Control position above PFD */}
+      {/* Adjust MapLibre Scale Control position above PFD and Attribution above map controls */}
       <style>{`
         .maplibregl-ctrl-bottom-left {
           bottom: calc(clamp(150px, 26vh, 240px) + 28px) !important;
           left: 20px !important;
+          margin: 0 !important;
+        }
+        .maplibregl-ctrl-bottom-right {
+          bottom: 236px !important;
+          right: 24px !important;
           margin: 0 !important;
         }
         .maplibregl-ctrl-scale {

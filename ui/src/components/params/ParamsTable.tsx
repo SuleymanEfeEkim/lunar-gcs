@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react'
-import { formatParamValue, type UiParam } from '@/lib/params'
+import { formatParamValue } from '@/lib/params'
 import { useParamsStore } from '@/store/params'
 import { cn } from '@/lib/utils'
 
@@ -20,6 +20,12 @@ const OVERSCAN = 6
 export function ParamsTable() {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
 
   const params = useParamsStore((s) => s.params)
   const draftValues = useParamsStore((s) => s.draftValues)
@@ -139,7 +145,7 @@ export function ParamsTable() {
                 rebootRequiredParams.includes(p.name) || p.metadata?.rebootRequired
               const externalChangeAt = externalChanges[p.name]
               const isRecentExternal =
-                externalChangeAt && Date.now() - externalChangeAt < 5000
+                Boolean(externalChangeAt && now - externalChangeAt < 5000)
 
               const hasEnum = (p.metadata?.values?.length ?? 0) > 0
               const hasBitmask = (p.metadata?.bitmask?.length ?? 0) > 0

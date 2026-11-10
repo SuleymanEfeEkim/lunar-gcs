@@ -47,7 +47,7 @@ export function TopBar() {
   }, [popoverOpen])
 
   const hideLabels = windowWidth < 1280
-  const hideLinkAndWarnings = windowWidth < 1100
+  const hideLinkQuality = windowWidth < 1100
   const hideLogoText = windowWidth < 1100
 
   const mode =
@@ -289,7 +289,7 @@ export function TopBar() {
           </div>
 
           {/* 6. Link Quality (visible when >= 1100 px) */}
-          {!hideLinkAndWarnings && (
+          {!hideLinkQuality && (
             <div
               className="flex items-center gap-1.5 shrink-0"
               title={hideLabels ? t('topbar.linkQuality') : undefined}
@@ -305,33 +305,32 @@ export function TopBar() {
             </div>
           )}
 
-          {/* 7. Warnings (visible when >= 1100 px) */}
-          {!hideLinkAndWarnings && (
-            <div
-              className="flex items-center gap-1.5 shrink-0"
-              title={hideLabels ? t('topbar.warnings') : undefined}
-            >
-              {!hideLabels ? (
-                <span className="text-fg-muted uppercase tracking-wider text-[11px] font-medium">
-                  {t('topbar.warnings')}
-                </span>
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
-              )}
-              {alertCount > 0 ? (
-                <span className="text-danger bg-danger-bg px-2 py-0.5 rounded text-xs font-semibold font-mono">
-                  {alertCount}
-                </span>
-              ) : (
-                <span className="text-fg-muted font-mono">0</span>
-              )}
-            </div>
-          )}
+          {/* 7. Warnings (count always visible; label hidden when < 1280 px) */}
+          <div
+            className="flex items-center gap-1.5 shrink-0"
+            title={t('topbar.warnings')}
+            aria-label={t('topbar.warnings')}
+          >
+            {!hideLabels ? (
+              <span className="text-fg-muted uppercase tracking-wider text-[11px] font-medium">
+                {t('topbar.warnings')}
+              </span>
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 text-fg-muted shrink-0" aria-hidden="true" />
+            )}
+            {alertCount > 0 ? (
+              <span className="text-danger bg-danger-bg px-2 py-0.5 rounded text-xs font-semibold font-mono">
+                {alertCount}
+              </span>
+            ) : (
+              <span className="text-fg-muted font-mono">0</span>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Overflow '…' popover button when width < 1100 px */}
-      {hideLinkAndWarnings && (
+      {hideLinkQuality && (
         <div className="relative shrink-0 ml-2" ref={popoverRef}>
           <button
             type="button"

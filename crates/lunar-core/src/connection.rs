@@ -186,7 +186,8 @@ impl Connection {
         let (param_status_tx, param_status_rx) =
             watch::channel(crate::params::ParamPullStatus::Idle);
         let param_store = std::sync::Arc::new(tokio::sync::RwLock::new(HashMap::new()));
-        let params = crate::params::ParamClient::new(param_tx, param_store.clone(), param_status_rx);
+        let params =
+            crate::params::ParamClient::new(param_tx, param_store.clone(), param_status_rx);
 
         let task = tokio::spawn(run(
             link,
@@ -886,6 +887,7 @@ async fn run(
 mod tests {
     use super::*;
     use crate::link::{MavHeader, decode_datagram, encode_v2};
+    use mavlink::dialects::ardupilotmega::{MavParamType, PARAM_VALUE_DATA};
     use tokio::net::UdpSocket;
 
     fn vehicle_heartbeat() -> MavMessage {
@@ -1340,7 +1342,7 @@ mod tests {
             param_value: value,
             param_count: count,
             param_index: index,
-            param_id: crate::params::str_to_param_id(name),
+            param_id: crate::params::str_to_param_id(name).into(),
             param_type,
         })
     }
@@ -1395,7 +1397,11 @@ mod tests {
             crate::params::ParamPullStatus::Complete { total: 2 }
         );
 
-        let rtl = conn.params().get("RTL_ALT").await.expect("RTL_ALT should exist");
+        let rtl = conn
+            .params()
+            .get("RTL_ALT")
+            .await
+            .expect("RTL_ALT should exist");
         assert_eq!(rtl.value, 1500.0);
     }
 
@@ -1547,7 +1553,9 @@ mod tests {
 
         let res = set_task.await.unwrap();
         match res {
-            Err(crate::params::ParamError::Mismatch { requested, actual, .. }) => {
+            Err(crate::params::ParamError::Mismatch {
+                requested, actual, ..
+            }) => {
                 assert_eq!(requested, 1800.0);
                 assert_eq!(actual, 1500.0);
             }
@@ -1683,19 +1691,20 @@ mod tests {
                 new,
                 source,
                 ..
-            }) = ev
+            }) = &ev
+                && name == "ARMING_CHECK"
+                && *new == 0.0
+                && *source == crate::params::ParamChangeSource::External
             {
-                if name == "ARMING_CHECK" && new == 0.0 && source == crate::params::ParamChangeSource::External {
-                    saw_param_changed = true;
-                }
+                saw_param_changed = true;
             } else if let ConnectionEvent::Param(crate::params::ParamEvent::ExternalParamChange {
                 name,
                 is_protected,
-            }) = ev
+            }) = &ev
+                && name == "ARMING_CHECK"
+                && *is_protected
             {
-                if name == "ARMING_CHECK" && is_protected {
-                    saw_ext_change = true;
-                }
+                saw_ext_change = true;
             }
             if saw_param_changed && saw_ext_change {
                 break;

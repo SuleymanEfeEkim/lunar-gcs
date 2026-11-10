@@ -46,6 +46,7 @@ pub fn is_protected(name: &str) -> bool {
 pub enum FailsafeSeverity {
     Danger,
     Warn,
+    Info,
 }
 
 /// A misconfiguration detected during the pre-arm failsafe check.
@@ -58,32 +59,55 @@ pub struct FailsafeIssue {
     pub message_tr: String,
 }
 
+fn format_param_val(val: f64) -> String {
+    if val == -1.0 || (val as i64) == -1 || (val as u32) == u32::MAX {
+        "-1".to_string()
+    } else if val.fract() == 0.0 && val >= (i64::MIN as f64) && val <= (i64::MAX as f64) {
+        format!("{}", val as i64)
+    } else {
+        format!("{val}")
+    }
+}
+
+fn all_known_skip_bits() -> u32 {
+    if let Some(meta) = metadata("ARMING_SKIPCHK") {
+        let mask = meta.bitmask.iter().fold(0u32, |acc, (bit, _)| {
+            acc | (1u32.checked_shl(*bit).unwrap_or(0))
+        });
+        if mask != 0 {
+            return mask;
+        }
+    }
+    // Fallback: bits 1..8, 10..19 from AP_Arming bitmask definitions
+    0x000F_FDFE
+}
+
 /// Evaluates ArduCopter failsafe parameters and returns detected issues (ROADMAP 8.3.6).
 pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
     let mut issues = Vec::new();
 
     // 1. FS_THR_ENABLE = 0 (RC loss off)
-    if let Some(&val) = params.get("FS_THR_ENABLE") {
-        if val == 0.0 {
-            issues.push(FailsafeIssue {
-                param: "FS_THR_ENABLE".into(),
-                current_value: val,
-                severity: FailsafeSeverity::Danger,
-                message_tr: "Gaz (RC) failsafe devre dışı (FS_THR_ENABLE = 0)".into(),
-            });
-        }
+    if let Some(&val) = params.get("FS_THR_ENABLE")
+        && val == 0.0
+    {
+        issues.push(FailsafeIssue {
+            param: "FS_THR_ENABLE".into(),
+            current_value: val,
+            severity: FailsafeSeverity::Danger,
+            message_tr: "Gaz (RC) failsafe devre dışı (FS_THR_ENABLE = 0)".into(),
+        });
     }
 
     // 2. FS_GCS_ENABLE = 0 (GCS loss off)
-    if let Some(&val) = params.get("FS_GCS_ENABLE") {
-        if val == 0.0 {
-            issues.push(FailsafeIssue {
-                param: "FS_GCS_ENABLE".into(),
-                current_value: val,
-                severity: FailsafeSeverity::Danger,
-                message_tr: "GCS bağlantı kaybı failsafe devre dışı (FS_GCS_ENABLE = 0)".into(),
-            });
-        }
+    if let Some(&val) = params.get("FS_GCS_ENABLE")
+        && val == 0.0
+    {
+        issues.push(FailsafeIssue {
+            param: "FS_GCS_ENABLE".into(),
+            current_value: val,
+            severity: FailsafeSeverity::Danger,
+            message_tr: "GCS bağlantı kaybı failsafe devre dışı (FS_GCS_ENABLE = 0)".into(),
+        });
     }
 
     // 3. BATT_FS_LOW_ACT = 0 and BATT_FS_CRT_ACT = 0 (battery failsafe off)
@@ -95,54 +119,116 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
                 param: "BATT_FS_LOW_ACT".into(),
                 current_value: low,
                 severity: FailsafeSeverity::Danger,
-                message_tr: "Batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0 ve BATT_FS_CRT_ACT = 0)".into(),
+                message_tr:
+                    "Batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0 ve BATT_FS_CRT_ACT = 0)"
+                        .into(),
             });
         }
-    } else if let Some(low) = low_act {
-        if low == 0.0 {
-            issues.push(FailsafeIssue {
-                param: "BATT_FS_LOW_ACT".into(),
-                current_value: low,
-                severity: FailsafeSeverity::Danger,
-                message_tr: "Düşük batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0)".into(),
-            });
-        }
+    } else if let Some(low) = low_act
+        && low == 0.0
+    {
+        issues.push(FailsafeIssue {
+            param: "BATT_FS_LOW_ACT".into(),
+            current_value: low,
+            severity: FailsafeSeverity::Danger,
+            message_tr: "Düşük batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0)".into(),
+        });
     }
 
     // 4. FS_EKF_ACTION = 0
-    if let Some(&val) = params.get("FS_EKF_ACTION") {
-        if val == 0.0 {
-            issues.push(FailsafeIssue {
-                param: "FS_EKF_ACTION".into(),
-                current_value: val,
-                severity: FailsafeSeverity::Danger,
-                message_tr: "EKF failsafe eylemi devre dışı (FS_EKF_ACTION = 0)".into(),
-            });
-        }
+    if let Some(&val) = params.get("FS_EKF_ACTION")
+        && val == 0.0
+    {
+        issues.push(FailsafeIssue {
+            param: "FS_EKF_ACTION".into(),
+            current_value: val,
+            severity: FailsafeSeverity::Danger,
+            message_tr: "EKF failsafe eylemi devre dışı (FS_EKF_ACTION = 0)".into(),
+        });
     }
 
     // 5. FENCE_ENABLE = 0 (warn only)
-    if let Some(&val) = params.get("FENCE_ENABLE") {
-        if val == 0.0 {
-            issues.push(FailsafeIssue {
-                param: "FENCE_ENABLE".into(),
-                current_value: val,
-                severity: FailsafeSeverity::Warn,
-                message_tr: "Geofence devre dışı (FENCE_ENABLE = 0)".into(),
-            });
-        }
+    if let Some(&val) = params.get("FENCE_ENABLE")
+        && val == 0.0
+    {
+        issues.push(FailsafeIssue {
+            param: "FENCE_ENABLE".into(),
+            current_value: val,
+            severity: FailsafeSeverity::Warn,
+            message_tr: "Geofence devre dışı (FENCE_ENABLE = 0)".into(),
+        });
     }
 
-    // 6. ARMING_CHECK = 0 (all pre-arm checks disabled → danger)
+    // 6. Arm check verification (ARMING_CHECK on <=4.6, ARMING_SKIPCHK on >=4.8)
     if let Some(&val) = params.get("ARMING_CHECK") {
         if val == 0.0 {
             issues.push(FailsafeIssue {
                 param: "ARMING_CHECK".into(),
                 current_value: val,
                 severity: FailsafeSeverity::Danger,
-                message_tr: "Tüm pre-arm güvenlik kontrolleri devre dışı (ARMING_CHECK = 0)".into(),
+                message_tr: "Tüm pre-arm kontrolleri kapalı (ARMING_CHECK=0)".into(),
             });
         }
+    } else if let Some(&val) = params.get("ARMING_SKIPCHK") {
+        if val != 0.0 {
+            let is_danger = val == -1.0 || (val as i64) == -1 || (val as u32) == u32::MAX || {
+                let known_bits = all_known_skip_bits();
+                known_bits != 0 && (val as u32 & known_bits) == known_bits
+            };
+            let val_str = format_param_val(val);
+            if is_danger {
+                issues.push(FailsafeIssue {
+                    param: "ARMING_SKIPCHK".into(),
+                    current_value: val,
+                    severity: FailsafeSeverity::Danger,
+                    message_tr: format!(
+                        "Tüm pre-arm kontrolleri kapalı (ARMING_SKIPCHK={val_str})"
+                    ),
+                });
+            } else {
+                issues.push(FailsafeIssue {
+                    param: "ARMING_SKIPCHK".into(),
+                    current_value: val,
+                    severity: FailsafeSeverity::Warn,
+                    message_tr: format!(
+                        "Bazı pre-arm kontrolleri atlanıyor (ARMING_SKIPCHK={val_str})"
+                    ),
+                });
+            }
+        }
+    } else {
+        issues.push(FailsafeIssue {
+            param: "ARMING_CHECK".into(),
+            current_value: 0.0,
+            severity: FailsafeSeverity::Warn,
+            message_tr: "Arm kontrol parametresi bulunamadı".into(),
+        });
+    }
+
+    // 7. Info note for other failsafe parameters missing on this firmware
+    const OTHER_FAILSAFE_PARAMS: &[&str] = &[
+        "FS_THR_ENABLE",
+        "FS_GCS_ENABLE",
+        "BATT_FS_LOW_ACT",
+        "FS_EKF_ACTION",
+        "FENCE_ENABLE",
+    ];
+    let missing: Vec<&str> = OTHER_FAILSAFE_PARAMS
+        .iter()
+        .copied()
+        .filter(|p| !params.contains_key(*p))
+        .collect();
+
+    if !missing.is_empty() {
+        issues.push(FailsafeIssue {
+            param: missing.join(", "),
+            current_value: 0.0,
+            severity: FailsafeSeverity::Info,
+            message_tr: format!(
+                "Bu aygıt yazılımında bulunmayan failsafe parametreleri: {}",
+                missing.join(", ")
+            ),
+        });
     }
 
     issues
@@ -176,6 +262,23 @@ pub fn param_id_to_str(id: &[u8; 16]) -> String {
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+/// Convert a u8 parameter type into the corresponding MAVLink enum variant.
+pub fn u8_to_mav_param_type(t: u8) -> MavParamType {
+    match t {
+        1 => MavParamType::MAV_PARAM_TYPE_UINT8,
+        2 => MavParamType::MAV_PARAM_TYPE_INT8,
+        3 => MavParamType::MAV_PARAM_TYPE_UINT16,
+        4 => MavParamType::MAV_PARAM_TYPE_INT16,
+        5 => MavParamType::MAV_PARAM_TYPE_UINT32,
+        6 => MavParamType::MAV_PARAM_TYPE_INT32,
+        7 => MavParamType::MAV_PARAM_TYPE_UINT64,
+        8 => MavParamType::MAV_PARAM_TYPE_INT64,
+        9 => MavParamType::MAV_PARAM_TYPE_REAL32,
+        10 => MavParamType::MAV_PARAM_TYPE_REAL64,
+        _ => MavParamType::MAV_PARAM_TYPE_REAL32,
+    }
 }
 
 /// Source of a parameter value modification.
@@ -220,7 +323,7 @@ pub enum ParamError {
         requested: f64,
         actual: f64,
     },
-    #[error("set timeout for '{name}'")]
+    #[error("set timeout for '{0}'")]
     Timeout(String),
     #[error("no vehicle connected")]
     NoVehicle,
@@ -293,12 +396,34 @@ impl ParamClient {
 
     /// Trigger downloading all parameters via `PARAM_REQUEST_LIST`.
     pub async fn pull_all(&self) -> Result<(), ParamError> {
+        let mut status_rx = self.status.clone();
         let (reply_tx, reply_rx) = oneshot::channel();
         self.task_tx
             .send(ParamTaskMsg::PullAll { reply: reply_tx })
             .await
             .map_err(|_| ParamError::LinkClosed)?;
-        reply_rx.await.map_err(|_| ParamError::LinkClosed)?
+        reply_rx.await.map_err(|_| ParamError::LinkClosed)??;
+
+        if matches!(
+            *status_rx.borrow_and_update(),
+            ParamPullStatus::Complete { .. } | ParamPullStatus::Incomplete { .. }
+        ) {
+            return Ok(());
+        }
+
+        loop {
+            status_rx
+                .changed()
+                .await
+                .map_err(|_| ParamError::LinkClosed)?;
+            match *status_rx.borrow_and_update() {
+                ParamPullStatus::Complete { .. } | ParamPullStatus::Incomplete { .. } => {
+                    return Ok(());
+                }
+                ParamPullStatus::Idle => return Err(ParamError::PullTimeout),
+                ParamPullStatus::Pulling { .. } => {}
+            }
+        }
     }
 
     /// Read a parameter value from the in-memory cache.
@@ -425,7 +550,7 @@ impl ParamEngine {
     pub async fn on_param_value(
         &mut self,
         pv: &PARAM_VALUE_DATA,
-        sender: &LinkSender,
+        _sender: &LinkSender,
         event_tx: &mpsc::Sender<crate::connection::ConnectionEvent>,
     ) {
         let name = param_id_to_str(&pv.param_id).to_ascii_uppercase();
@@ -448,18 +573,15 @@ impl ParamEngine {
 
         let old_val = {
             let mut lock = self.values.write().await;
-            lock.insert(name.clone(), new_param.clone()).map(|p| p.value)
+            lock.insert(name.clone(), new_param.clone())
+                .map(|p| p.value)
         };
 
         let now = Instant::now();
 
         // 1. Check if this resolves our in-flight set command
         let mut was_our_set = false;
-        if self
-            .in_flight_set
-            .as_ref()
-            .is_some_and(|s| s.name == name)
-        {
+        if self.in_flight_set.as_ref().is_some_and(|s| s.name == name) {
             was_our_set = true;
             if let Some(set_cmd) = self.in_flight_set.take() {
                 let matches = floats_equal(set_cmd.requested_value, value);
@@ -492,10 +614,8 @@ impl ParamEngine {
             received_indices.insert(index);
 
             let received = received_indices.len() as u16;
-            self.status_tx.send_replace(ParamPullStatus::Pulling {
-                received,
-                total,
-            });
+            self.status_tx
+                .send_replace(ParamPullStatus::Pulling { received, total });
 
             let _ = event_tx
                 .send(crate::connection::ConnectionEvent::Param(
@@ -509,27 +629,25 @@ impl ParamEngine {
             }
         }
 
-        if pull_completed {
-            if let PullingState::Pulling { param_count, .. } = self.pull_state {
-                let total = param_count.unwrap_or(0);
-                self.pull_state = PullingState::Idle;
-                self.status_tx
-                    .send_replace(ParamPullStatus::Complete { total });
+        if pull_completed && let PullingState::Pulling { param_count, .. } = self.pull_state {
+            let total = param_count.unwrap_or(0);
+            self.pull_state = PullingState::Idle;
+            self.status_tx
+                .send_replace(ParamPullStatus::Complete { total });
 
-                if let Some(sysid) = sysid_to_save {
-                    let floats: HashMap<String, f64> = {
-                        let lock = self.values.read().await;
-                        lock.iter().map(|(k, v)| (k.clone(), v.value)).collect()
-                    };
-                    let _ = save_cache(sysid, &floats);
-                }
-
-                let _ = event_tx
-                    .send(crate::connection::ConnectionEvent::Param(
-                        ParamEvent::PullComplete { total },
-                    ))
-                    .await;
+            if let Some(sysid) = sysid_to_save {
+                let floats: HashMap<String, f64> = {
+                    let lock = self.values.read().await;
+                    lock.iter().map(|(k, v)| (k.clone(), v.value)).collect()
+                };
+                let _ = save_cache(sysid, &floats);
             }
+
+            let _ = event_tx
+                .send(crate::connection::ConnectionEvent::Param(
+                    ParamEvent::PullComplete { total },
+                ))
+                .await;
         }
 
         // 3. Emit change events
@@ -577,25 +695,23 @@ impl ParamEngine {
         event_tx: &mpsc::Sender<crate::connection::ConnectionEvent>,
     ) {
         // 1. In-flight set deadline
-        if let Some(set) = self.in_flight_set.as_mut() {
-            if set.next_deadline <= now {
-                if set.tries_left > 1 {
-                    set.tries_left -= 1;
-                    set.next_deadline = now + Duration::from_secs(1);
-                    tracing::info!(name = %set.name, tries_left = set.tries_left, "PARAM_SET timeout, retrying");
-                    let msg = MavMessage::PARAM_SET(PARAM_SET_DATA {
-                        target_system: set.target.system_id,
-                        target_component: set.target.component_id,
-                        param_id: str_to_param_id(&set.name),
-                        param_value: set.requested_value as f32,
-                        param_type: set.param_type as MavParamType,
-                    });
-                    let _ = sender.send(&msg).await;
-                } else if let Some(set_cmd) = self.in_flight_set.take() {
-                    let _ = set_cmd
-                        .reply
-                        .send(Err(ParamError::Timeout(set_cmd.name)));
-                }
+        if let Some(set) = self.in_flight_set.as_mut()
+            && set.next_deadline <= now
+        {
+            if set.tries_left > 1 {
+                set.tries_left -= 1;
+                set.next_deadline = now + Duration::from_secs(1);
+                tracing::info!(name = %set.name, tries_left = set.tries_left, "PARAM_SET timeout, retrying");
+                let msg = MavMessage::PARAM_SET(PARAM_SET_DATA {
+                    target_system: set.target.system_id,
+                    target_component: set.target.component_id,
+                    param_id: str_to_param_id(&set.name).into(),
+                    param_value: set.requested_value as f32,
+                    param_type: u8_to_mav_param_type(set.param_type),
+                });
+                let _ = sender.send(&msg).await;
+            } else if let Some(set_cmd) = self.in_flight_set.take() {
+                let _ = set_cmd.reply.send(Err(ParamError::Timeout(set_cmd.name)));
             }
         }
 
@@ -608,39 +724,38 @@ impl ParamEngine {
             missing_round,
             last_param_at,
         } = &mut self.pull_state
+            && now.saturating_duration_since(*last_param_at) >= Duration::from_millis(2950)
         {
-            if now.saturating_duration_since(*last_param_at) >= Duration::from_secs(3) {
-                if let Some(total) = *param_count {
-                    let missing: Vec<u16> = (0..total)
-                        .filter(|idx| !received_indices.contains(idx))
-                        .collect();
+            if let Some(total) = *param_count {
+                let missing: Vec<u16> = (0..total)
+                    .filter(|idx| !received_indices.contains(idx))
+                    .collect();
 
-                    if missing.is_empty() {
-                        transition_to = Some((true, total, missing, target.system_id));
-                    } else if *missing_round < 5 {
-                        *missing_round += 1;
-                        *last_param_at = now;
-                        tracing::info!(
-                            round = *missing_round,
-                            missing_count = missing.len(),
-                            "re-requesting missing parameters"
-                        );
-                        for &idx in &missing {
-                            let msg = MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA {
-                                target_system: target.system_id,
-                                target_component: target.component_id,
-                                param_id: [0u8; 16],
-                                param_index: idx as i16,
-                            });
-                            let _ = sender.send(&msg).await;
-                        }
-                    } else {
-                        transition_to = Some((false, total, missing, target.system_id));
+                if missing.is_empty() {
+                    transition_to = Some((true, total, missing, target.system_id));
+                } else if *missing_round < 5 {
+                    *missing_round += 1;
+                    *last_param_at = now;
+                    tracing::info!(
+                        round = *missing_round,
+                        missing_count = missing.len(),
+                        "re-requesting missing parameters"
+                    );
+                    for &idx in &missing {
+                        let msg = MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA {
+                            target_system: target.system_id,
+                            target_component: target.component_id,
+                            param_id: [0u8; 16].into(),
+                            param_index: idx as i16,
+                        });
+                        let _ = sender.send(&msg).await;
                     }
                 } else {
-                    // param_count was never learned
-                    transition_to = Some((false, 0, Vec::new(), target.system_id));
+                    transition_to = Some((false, total, missing, target.system_id));
                 }
+            } else {
+                // param_count was never learned
+                transition_to = Some((false, 0, Vec::new(), target.system_id));
             }
         }
 
@@ -693,15 +808,20 @@ impl ParamEngine {
             last_param_at: Instant::now(),
         };
 
-        self.status_tx
-            .send_replace(ParamPullStatus::Pulling { received: 0, total: 0 });
+        self.status_tx.send_replace(ParamPullStatus::Pulling {
+            received: 0,
+            total: 0,
+        });
 
         let msg = MavMessage::PARAM_REQUEST_LIST(PARAM_REQUEST_LIST_DATA {
             target_system: target.system_id,
             target_component: target.component_id,
         });
 
-        sender.send(&msg).await.map_err(|_| ParamError::LinkClosed)?;
+        sender
+            .send(&msg)
+            .await
+            .map_err(|_| ParamError::LinkClosed)?;
         Ok(())
     }
 
@@ -736,7 +856,7 @@ impl ParamEngine {
         // 3. Integer type validation
         let is_int_type = matches!(
             existing.param_type,
-            1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 // UINT8..INT64
+            1..=8 // UINT8..INT64
         );
         if is_int_type && value.fract() != 0.0 {
             let _ = reply.send(Err(ParamError::InvalidValue {
@@ -747,16 +867,15 @@ impl ParamEngine {
         }
 
         // 4. Metadata Range validation (when known)
-        if let Some(meta) = metadata(&name_upper) {
-            if let Some((low, high)) = meta.range {
-                if value < low || value > high {
-                    let _ = reply.send(Err(ParamError::InvalidValue {
-                        name,
-                        reason: format!("değer {low} ile {high} aralığında olmalıdır"),
-                    }));
-                    return;
-                }
-            }
+        if let Some(meta) = metadata(&name_upper)
+            && let Some((low, high)) = meta.range
+            && (value < low || value > high)
+        {
+            let _ = reply.send(Err(ParamError::InvalidValue {
+                name,
+                reason: format!("değer {low} ile {high} aralığında olmalıdır"),
+            }));
+            return;
         }
 
         // 5. Send PARAM_SET and track in-flight
@@ -764,9 +883,9 @@ impl ParamEngine {
         let msg = MavMessage::PARAM_SET(PARAM_SET_DATA {
             target_system: target.system_id,
             target_component: target.component_id,
-            param_id: str_to_param_id(&name_upper),
+            param_id: str_to_param_id(&name_upper).into(),
             param_value: value as f32,
-            param_type: existing.param_type as MavParamType,
+            param_type: u8_to_mav_param_type(existing.param_type),
         });
 
         if sender.send(&msg).await.is_err() {
@@ -803,6 +922,118 @@ impl ParamEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_failsafe_issues_old_firmware_set() {
+        let mut params = HashMap::new();
+        params.insert("FS_THR_ENABLE".into(), 1.0);
+        params.insert("FS_GCS_ENABLE".into(), 1.0);
+        params.insert("BATT_FS_LOW_ACT".into(), 2.0);
+        params.insert("FS_EKF_ACTION".into(), 1.0);
+        params.insert("FENCE_ENABLE".into(), 1.0);
+        params.insert("ARMING_CHECK".into(), 1.0);
+
+        let issues = failsafe_issues(&params);
+        assert!(
+            issues.is_empty(),
+            "safe old firmware should produce 0 issues"
+        );
+
+        // ARMING_CHECK = 0 -> danger
+        params.insert("ARMING_CHECK".into(), 0.0);
+        let issues = failsafe_issues(&params);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].param, "ARMING_CHECK");
+        assert_eq!(issues[0].severity, FailsafeSeverity::Danger);
+        assert_eq!(
+            issues[0].message_tr,
+            "Tüm pre-arm kontrolleri kapalı (ARMING_CHECK=0)"
+        );
+    }
+
+    #[test]
+    fn test_failsafe_issues_new_firmware_set() {
+        let mut params = HashMap::new();
+        params.insert("FS_THR_ENABLE".into(), 1.0);
+        params.insert("FS_GCS_ENABLE".into(), 1.0);
+        params.insert("BATT_FS_LOW_ACT".into(), 2.0);
+        params.insert("FS_EKF_ACTION".into(), 1.0);
+        params.insert("FENCE_ENABLE".into(), 1.0);
+
+        // 1. SKIPCHK = 0 -> 0 issues
+        params.insert("ARMING_SKIPCHK".into(), 0.0);
+        let issues = failsafe_issues(&params);
+        assert!(issues.is_empty(), "SKIPCHK = 0 should produce 0 issues");
+
+        // 2. SKIPCHK partial -> warn
+        params.insert("ARMING_SKIPCHK".into(), 2.0);
+        let issues = failsafe_issues(&params);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].param, "ARMING_SKIPCHK");
+        assert_eq!(issues[0].severity, FailsafeSeverity::Warn);
+        assert_eq!(
+            issues[0].message_tr,
+            "Bazı pre-arm kontrolleri atlanıyor (ARMING_SKIPCHK=2)"
+        );
+
+        // 3. SKIPCHK = -1 -> danger
+        params.insert("ARMING_SKIPCHK".into(), -1.0);
+        let issues = failsafe_issues(&params);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].param, "ARMING_SKIPCHK");
+        assert_eq!(issues[0].severity, FailsafeSeverity::Danger);
+        assert_eq!(
+            issues[0].message_tr,
+            "Tüm pre-arm kontrolleri kapalı (ARMING_SKIPCHK=-1)"
+        );
+
+        // 4. SKIPCHK all known check bits set -> danger
+        let all_bits = all_known_skip_bits();
+        params.insert("ARMING_SKIPCHK".into(), f64::from(all_bits));
+        let issues = failsafe_issues(&params);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].param, "ARMING_SKIPCHK");
+        assert_eq!(issues[0].severity, FailsafeSeverity::Danger);
+        assert!(
+            issues[0]
+                .message_tr
+                .contains("Tüm pre-arm kontrolleri kapalı")
+        );
+    }
+
+    #[test]
+    fn test_failsafe_issues_neither_present() {
+        let mut params = HashMap::new();
+        params.insert("FS_THR_ENABLE".into(), 1.0);
+        params.insert("FS_GCS_ENABLE".into(), 1.0);
+        params.insert("BATT_FS_LOW_ACT".into(), 2.0);
+        params.insert("FS_EKF_ACTION".into(), 1.0);
+        params.insert("FENCE_ENABLE".into(), 1.0);
+
+        let issues = failsafe_issues(&params);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].param, "ARMING_CHECK");
+        assert_eq!(issues[0].severity, FailsafeSeverity::Warn);
+        assert_eq!(issues[0].message_tr, "Arm kontrol parametresi bulunamadı");
+    }
+
+    #[test]
+    fn test_failsafe_issues_missing_other_params() {
+        let mut params = HashMap::new();
+        params.insert("ARMING_CHECK".into(), 1.0);
+        // Only FS_THR_ENABLE is provided, the rest are missing
+        params.insert("FS_THR_ENABLE".into(), 1.0);
+
+        let issues = failsafe_issues(&params);
+        // None should be danger; 1 info-level note listing missing names
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].severity, FailsafeSeverity::Info);
+        assert!(issues[0].message_tr.contains("FS_GCS_ENABLE"));
+        assert!(issues[0].message_tr.contains("BATT_FS_LOW_ACT"));
+        assert!(issues[0].message_tr.contains("FS_EKF_ACTION"));
+        assert!(issues[0].message_tr.contains("FENCE_ENABLE"));
+        assert!(!issues[0].message_tr.contains("FS_THR_ENABLE"));
+    }
 
     #[test]
     fn test_floats_equal() {
@@ -847,7 +1078,10 @@ mod tests {
         params.insert("ARMING_CHECK".into(), 1.0);
 
         let issues = failsafe_issues(&params);
-        assert!(issues.is_empty(), "safe configuration should produce 0 issues");
+        assert!(
+            issues.is_empty(),
+            "safe configuration should produce 0 issues"
+        );
 
         // Disable each failsafe
         params.insert("FS_THR_ENABLE".into(), 0.0);

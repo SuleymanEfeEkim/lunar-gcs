@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ParamsPage } from './ParamsPage'
 import { useParamsStore } from '@/store/params'
 import type { UiParam, FailsafeIssue } from '@/lib/params'
@@ -126,13 +126,17 @@ describe('ParamsPage and Components', () => {
     expect(screen.queryByText(/Yaz \(/)).not.toBeInTheDocument()
 
     // Edit RTL_ALT
-    useParamsStore.getState().setDraftValue('RTL_ALT', 2000)
+    act(() => {
+      useParamsStore.getState().setDraftValue('RTL_ALT', 2000)
+    })
 
     // Write (1) button appears
     expect(screen.getByText('Yaz (1)')).toBeInTheDocument()
 
     // Reverting draft removes dirty status
-    useParamsStore.getState().revertDraft('RTL_ALT')
+    act(() => {
+      useParamsStore.getState().revertDraft('RTL_ALT')
+    })
     expect(screen.queryByText(/Yaz \(/)).not.toBeInTheDocument()
   })
 
@@ -140,7 +144,9 @@ describe('ParamsPage and Components', () => {
     render(<ParamsPage />)
 
     // Edit protected ARMING_CHECK
-    useParamsStore.getState().setDraftValue('ARMING_CHECK', 0)
+    act(() => {
+      useParamsStore.getState().setDraftValue('ARMING_CHECK', 0)
+    })
 
     const writeBtn = screen.getByText('Yaz (1)')
     expect(writeBtn).toBeInTheDocument()
@@ -219,17 +225,19 @@ describe('ParamsPage and Components', () => {
   it('opens diff dialog when importing or comparing cache', () => {
     render(<ParamsPage />)
 
-    useParamsStore.getState().openDiff(
-      [
-        {
-          name: 'RTL_ALT',
-          currentValue: 1500,
-          fileValue: 2000,
-          isProtected: false,
-        },
-      ],
-      'Test Diff Dialog',
-    )
+    act(() => {
+      useParamsStore.getState().openDiff(
+        [
+          {
+            name: 'RTL_ALT',
+            currentValue: 1500,
+            fileValue: 2000,
+            isProtected: false,
+          },
+        ],
+        'Test Diff Dialog',
+      )
+    })
 
     expect(screen.getByRole('dialog', { name: 'Test Diff Dialog' })).toBeInTheDocument()
     expect(screen.getByText('2000')).toBeInTheDocument()
