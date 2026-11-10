@@ -80,6 +80,16 @@ pub fn run() {
             bridge::disconnect,
             bridge::list_signing_keys,
             bridge::list_serial_ports,
+            bridge::cmd_arm,
+            bridge::cmd_disarm,
+            bridge::cmd_set_mode,
+            bridge::cmd_takeoff,
+            bridge::cmd_land,
+            bridge::cmd_rtl,
+            bridge::cmd_goto,
+            bridge::set_allow_blocked_arm,
+            bridge::get_allow_blocked_arm,
+            bridge::get_arm_blockers,
         ])
         .run(tauri::generate_context!());
 

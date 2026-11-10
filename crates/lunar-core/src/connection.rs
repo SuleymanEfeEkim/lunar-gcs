@@ -1,19 +1,21 @@
 //! Vehicle connection on top of a [`Link`]: GCS heartbeat, vehicle discovery,
 //! loss detection (SPEC 2.1) and telemetry rate requests (SPEC 2.3).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use mavlink::dialects::ardupilotmega::{
-    COMMAND_LONG_DATA, HEARTBEAT_DATA, MavAutopilot, MavCmd, MavModeFlag, MavState, MavType,
+    COMMAND_LONG_DATA, HEARTBEAT_DATA, MavAutopilot, MavCmd, MavModeFlag, MavResult, MavState,
+    MavType,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
+use crate::command::{CmdOpts, CommandClient, CommandError, CommandTaskMsg, LiveVehicleState};
 use crate::link::{
     Frame, Incoming, Link, LinkConfig, LinkError, LinkOptions, LinkSender, LinkStats, MavMessage,
-    RejectReason, RejectedFrame,
+    MavlinkVersion, RejectReason, RejectedFrame, Signature,
 };
 
 /// Timing knobs. Defaults follow SPEC 2.1; tests shorten them.
@@ -28,6 +30,8 @@ pub struct ConnectionOptions {
     pub stream_retry_after: Duration,
     pub stream_max_retries: u8,
     pub monitor: crate::security::MonitorConfig,
+    /// Allow arming even if security arm-gate blockers exist (dev/SITL override). Default false.
+    pub allow_blocked_arm: bool,
 }
 
 impl Default for ConnectionOptions {
@@ -39,6 +43,7 @@ impl Default for ConnectionOptions {
             stream_retry_after: Duration::from_secs(2),
             stream_max_retries: 3,
             monitor: crate::security::MonitorConfig::default(),
+            allow_blocked_arm: false,
         }
     }
 }
@@ -134,7 +139,8 @@ pub struct Connection {
     local_addr: Option<std::net::SocketAddr>,
     events: mpsc::Receiver<ConnectionEvent>,
     sender: LinkSender,
-    stats: tokio::sync::watch::Receiver<LinkStats>,
+    stats: watch::Receiver<LinkStats>,
+    commands: CommandClient,
     task: JoinHandle<()>,
 }
 
@@ -164,14 +170,30 @@ impl Connection {
         let local_addr = link.local_addr();
         let sender = link.sender();
         let (event_tx, events) = mpsc::channel(1024);
-        let (stats_tx, stats) = tokio::sync::watch::channel(link.stats());
-        let task = tokio::spawn(run(link, options, event_tx, stats_tx));
+        let (stats_tx, stats) = watch::channel(link.stats());
+
+        let (cmd_tx, cmd_rx) = mpsc::channel(32);
+        let (live_state_tx, live_state_rx) = watch::channel(LiveVehicleState {
+            allow_blocked_arm: options.allow_blocked_arm,
+            ..Default::default()
+        });
+        let commands = CommandClient::new(cmd_tx, live_state_rx, sender.clone());
+
+        let task = tokio::spawn(run(
+            link,
+            options,
+            event_tx,
+            stats_tx,
+            cmd_rx,
+            live_state_tx,
+        ));
         Self {
             config,
             local_addr,
             events,
             sender,
             stats,
+            commands,
             task,
         }
     }
@@ -191,6 +213,11 @@ impl Connection {
 
     pub fn sender(&self) -> LinkSender {
         self.sender.clone()
+    }
+
+    /// Command client handle for issuing commands to the connected vehicle.
+    pub fn commands(&self) -> CommandClient {
+        self.commands.clone()
     }
 
     /// Latest link statistics (refreshed with every GCS heartbeat tick).
@@ -256,6 +283,19 @@ struct VehicleTrack {
     attitude_seen: bool,
 }
 
+struct InFlightCommand {
+    cmd: MavCmd,
+    params: [f32; 7],
+    opts: CmdOpts,
+    target: VehicleIdentity,
+    confirmation: u8,
+    started_at: Instant,
+    next_deadline: Instant,
+    in_progress_until: Option<Instant>,
+    ack_received: Option<(MavResult, Instant)>,
+    reply: oneshot::Sender<Result<MavResult, CommandError>>,
+}
+
 async fn request_streams(sender: &LinkSender, target: &VehicleIdentity) {
     for &(id, hz) in DEFAULT_STREAM_RATES {
         if let Err(err) = sender.send(&set_message_interval(target, id, hz)).await {
@@ -266,11 +306,46 @@ async fn request_streams(sender: &LinkSender, target: &VehicleIdentity) {
     tracing::info!(sysid = target.system_id, "requested telemetry rates");
 }
 
+// Snapshot of many independent loop variables; a struct would just mirror them.
+#[allow(clippy::too_many_arguments)]
+fn update_live_state(
+    tx: &watch::Sender<LiveVehicleState>,
+    vehicle: &Option<VehicleTrack>,
+    armed: bool,
+    custom_mode: u32,
+    last_sig: Signature,
+    mavlink1_seen: bool,
+    foreign_seen_at: Option<Instant>,
+    link_degraded: bool,
+    allow_blocked_arm: bool,
+) {
+    let now = Instant::now();
+    let foreign_gcs_recent =
+        foreign_seen_at.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(30));
+    let identity = vehicle
+        .as_ref()
+        .filter(|v| v.connected)
+        .map(|v| v.identity.clone());
+    let state = LiveVehicleState {
+        identity,
+        armed,
+        custom_mode,
+        last_heartbeat_signature: last_sig,
+        mavlink1_seen,
+        foreign_gcs_recent,
+        link_degraded,
+        allow_blocked_arm,
+    };
+    tx.send_replace(state);
+}
+
 async fn run(
     mut link: Link,
     options: ConnectionOptions,
     events: mpsc::Sender<ConnectionEvent>,
-    stats: tokio::sync::watch::Sender<LinkStats>,
+    stats: watch::Sender<LinkStats>,
+    mut cmd_rx: mpsc::Receiver<CommandTaskMsg>,
+    live_state_tx: watch::Sender<LiveVehicleState>,
 ) {
     let sender = link.sender();
     let mut heartbeat = interval(options.heartbeat_interval);
@@ -279,16 +354,31 @@ async fn run(
     let mut alerts = AlertThrottle::default();
     let mut monitor = crate::security::SecurityMonitor::new(options.monitor.clone());
 
+    let mut in_flight: HashMap<u16, InFlightCommand> = HashMap::new();
+    let mut statustext_log: VecDeque<(Instant, String)> = VecDeque::new();
+    let mut foreign_seen_at: Option<Instant> = None;
+    let mut link_degraded = false;
+    let mut mavlink1_seen = false;
+    let mut armed = false;
+    let mut custom_mode = 0;
+    let mut last_sig = Signature::None;
+    let mut allow_blocked_arm = options.allow_blocked_arm;
+
     loop {
         let lost_deadline = vehicle
             .as_ref()
             .filter(|v| v.connected)
             .map(|v| v.last_heartbeat + options.vehicle_timeout);
 
+        let earliest_cmd_deadline = in_flight.values().map(|c| c.next_deadline).min();
+
         tokio::select! {
             incoming = link.recv() => {
                 let frame = match incoming {
                     None => {
+                        for (_, cmd) in in_flight.drain() {
+                            let _ = cmd.reply.send(Err(CommandError::Link(LinkError::Closed)));
+                        }
                         let _ = events.send(ConnectionEvent::LinkClosed).await;
                         return;
                     }
@@ -304,21 +394,25 @@ async fn run(
                     Some(Incoming::Frame(frame)) => *frame,
                 };
                 let now = Instant::now();
+
+                let frame_sysid = u8::try_from(frame.header.system_id).unwrap_or(u8::MAX);
+                if let Some(v) = &vehicle
+                    && v.identity.system_id == frame_sysid && frame.version == MavlinkVersion::V1 {
+                        mavlink1_seen = true;
+                    }
+
                 if let MavMessage::HEARTBEAT(hb) = &frame.message
                     && is_autopilot_heartbeat(hb)
                 {
-                    let sysid = u8::try_from(frame.header.system_id).unwrap_or(u8::MAX);
                     let identity = VehicleIdentity {
-                        system_id: sysid,
+                        system_id: frame_sysid,
                         component_id: frame.header.component_id,
                         mav_type: hb.mavtype,
                         autopilot: hb.autopilot,
                     };
                     match &mut vehicle {
-                        // First vehicle seen: lock onto it. Others are still forwarded as messages
-                        // (foreign-vehicle / foreign-GCS detection belongs to the security layer).
                         None => {
-                            monitor.set_vehicle(sysid);
+                            monitor.set_vehicle(frame_sysid);
                             vehicle = Some(VehicleTrack {
                                 identity: identity.clone(),
                                 last_heartbeat: now,
@@ -328,18 +422,18 @@ async fn run(
                                 attitude_seen: false,
                             });
                         }
-                        Some(v) if v.identity.system_id == sysid => {
-                            monitor.set_vehicle(sysid);
+                        Some(v) if v.identity.system_id == frame_sysid => {
+                            monitor.set_vehicle(frame_sysid);
                             v.last_heartbeat = now;
                         }
                         Some(_) => {}
                     }
-                    if let Some(v) = vehicle.as_mut().filter(|v| v.identity.system_id == sysid && !v.connected) {
+                    if let Some(v) = vehicle.as_mut().filter(|v| v.identity.system_id == frame_sysid && !v.connected) {
                         v.connected = true;
                         v.identity = identity.clone();
                         v.attitude_seen = false;
                         v.stream_retries = 0;
-                        tracing::info!(sysid, ?identity.mav_type, "vehicle connected");
+                        tracing::info!(sysid = frame_sysid, ?identity.mav_type, "vehicle connected");
                         if events.send(ConnectionEvent::VehicleConnected(identity)).await.is_err() {
                             return;
                         }
@@ -348,20 +442,266 @@ async fn run(
                             v.streams_requested_at = Some(now);
                         }
                     }
+
+                    if vehicle.as_ref().is_some_and(|v| v.identity.system_id == frame_sysid) {
+                        armed = hb.base_mode.bits() & 0x80 != 0;
+                        custom_mode = hb.custom_mode;
+                        last_sig = frame.signature;
+                        update_live_state(
+                            &live_state_tx,
+                            &vehicle,
+                            armed,
+                            custom_mode,
+                            last_sig,
+                            mavlink1_seen,
+                            foreign_seen_at,
+                            link_degraded,
+                            allow_blocked_arm,
+                        );
+                    }
                 }
+
                 if let Some(v) = vehicle.as_mut()
                     && u32::from(v.identity.system_id) == frame.header.system_id
                     && mavlink::Message::message_id(&frame.message) == ATTITUDE_ID
                 {
                     v.attitude_seen = true;
                 }
+
+                if let Some(v) = &vehicle
+                    && u32::from(v.identity.system_id) == frame.header.system_id {
+                        match &frame.message {
+                            MavMessage::STATUSTEXT(t) => {
+                                let text: String = t
+                                    .text
+                                    .iter()
+                                    .take_while(|&&b| b != 0)
+                                    .map(|&b| char::from(b))
+                                    .collect();
+                                statustext_log.push_back((now, text));
+                                while let Some(&(t, _)) = statustext_log.front() {
+                                    if now.saturating_duration_since(t) > Duration::from_secs(10) {
+                                        statustext_log.pop_front();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            }
+                            MavMessage::COMMAND_ACK(ack) => {
+                                if let Some(entry) = in_flight.get_mut(&(ack.command as u16)) {
+                                    if ack.result == MavResult::MAV_RESULT_IN_PROGRESS {
+                                        let max_deadline = entry.started_at + Duration::from_secs(30);
+                                        entry.in_progress_until = Some(max_deadline);
+                                        entry.next_deadline = max_deadline;
+                                        tracing::info!(
+                                            cmd = ?entry.cmd,
+                                            "command in progress, extending deadline up to 30s"
+                                        );
+                                    } else if ack.result == MavResult::MAV_RESULT_ACCEPTED {
+                                        tracing::info!(
+                                            source = %entry.opts.source,
+                                            cmd = ?entry.cmd,
+                                            params = ?entry.params,
+                                            result = "ACCEPTED",
+                                            "command accepted"
+                                        );
+                                        if let Some(cmd_entry) = in_flight.remove(&(ack.command as u16)) {
+                                            let _ = cmd_entry.reply.send(Ok(MavResult::MAV_RESULT_ACCEPTED));
+                                        }
+                                    } else {
+                                        // Wait 500 ms post-ACK for any arriving pre-arm STATUSTEXTs
+                                        entry.ack_received = Some((ack.result, now));
+                                        entry.next_deadline = now + Duration::from_millis(500);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+
                 for sec_ev in monitor.on_frame(&frame, now) {
+                    match &sec_ev {
+                        crate::security::SecurityEvent::ForeignGcs { .. }
+                        | crate::security::SecurityEvent::ForeignCommand { .. } => {
+                            foreign_seen_at = Some(now);
+                        }
+                        crate::security::SecurityEvent::LinkDegraded { .. } => {
+                            link_degraded = true;
+                        }
+                        crate::security::SecurityEvent::LinkRecovered => {
+                            link_degraded = false;
+                        }
+                        _ => {}
+                    }
+                    update_live_state(
+                        &live_state_tx,
+                        &vehicle,
+                        armed,
+                        custom_mode,
+                        last_sig,
+                        mavlink1_seen,
+                        foreign_seen_at,
+                        link_degraded,
+                        allow_blocked_arm,
+                    );
                     if events.send(ConnectionEvent::Security(sec_ev)).await.is_err() {
                         return;
                     }
                 }
+
                 if events.send(ConnectionEvent::Message(Box::new(frame))).await.is_err() {
                     return;
+                }
+            }
+
+            _ = async {
+                if let Some(d) = earliest_cmd_deadline {
+                    tokio::time::sleep_until(d).await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                let now = Instant::now();
+                let mut finished = Vec::new();
+                for (&k, cmd) in in_flight.iter_mut() {
+                    if cmd.next_deadline <= now {
+                        if let Some((result, ack_at)) = cmd.ack_received {
+                            let window_start = ack_at
+                                .checked_sub(Duration::from_secs(2))
+                                .unwrap_or(ack_at);
+                            let window_end = ack_at + Duration::from_millis(500);
+                            let mut reasons = Vec::new();
+                            for (t, text) in &statustext_log {
+                                if *t >= window_start && *t <= window_end && !reasons.contains(text) {
+                                    reasons.push(text.clone());
+                                }
+                            }
+                            tracing::info!(
+                                source = %cmd.opts.source,
+                                cmd = ?cmd.cmd,
+                                params = ?cmd.params,
+                                result = ?result,
+                                reasons = ?reasons,
+                                "command rejected"
+                            );
+                            finished.push((k, CommandError::Rejected { result, reasons }));
+                        } else if cmd.confirmation < cmd.opts.retries && cmd.in_progress_until.is_none() {
+                            cmd.confirmation += 1;
+                            cmd.next_deadline = now + cmd.opts.timeout;
+                            let resend_msg = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+                                target_system: cmd.target.system_id,
+                                target_component: cmd.target.component_id,
+                                command: cmd.cmd,
+                                confirmation: cmd.confirmation,
+                                param1: cmd.params[0],
+                                param2: cmd.params[1],
+                                param3: cmd.params[2],
+                                param4: cmd.params[3],
+                                param5: cmd.params[4],
+                                param6: cmd.params[5],
+                                param7: cmd.params[6],
+                            });
+                            tracing::info!(
+                                source = %cmd.opts.source,
+                                cmd = ?cmd.cmd,
+                                confirmation = cmd.confirmation,
+                                "command timeout, resending"
+                            );
+                            let _ = sender.send(&resend_msg).await;
+                        } else {
+                            tracing::info!(
+                                source = %cmd.opts.source,
+                                cmd = ?cmd.cmd,
+                                params = ?cmd.params,
+                                result = "TIMEOUT",
+                                "command timed out"
+                            );
+                            finished.push((k, CommandError::Timeout));
+                        }
+                    }
+                }
+                // Reply after the loop: the oneshot sender must be moved out of the map.
+                for (k, err) in finished {
+                    if let Some(cmd) = in_flight.remove(&k) {
+                        let _ = cmd.reply.send(Err(err));
+                    }
+                }
+            }
+
+            Some(cmd_msg) = cmd_rx.recv() => {
+                match cmd_msg {
+                    CommandTaskMsg::ExecuteCommandLong { cmd, params, opts, reply } => {
+                        let target = match &vehicle {
+                            Some(v) if v.connected => v.identity.clone(),
+                            _ => {
+                                let _ = reply.send(Err(CommandError::NoVehicle));
+                                continue;
+                            }
+                        };
+                        if in_flight.contains_key(&(cmd as u16)) {
+                            let _ = reply.send(Err(CommandError::InvalidInput(format!(
+                                "command {cmd:?} is already in-flight"
+                            ))));
+                            continue;
+                        }
+                        let msg = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+                            target_system: target.system_id,
+                            target_component: target.component_id,
+                            command: cmd,
+                            confirmation: 0,
+                            param1: params[0],
+                            param2: params[1],
+                            param3: params[2],
+                            param4: params[3],
+                            param5: params[4],
+                            param6: params[5],
+                            param7: params[6],
+                        });
+                        if let Err(err) = sender.send(&msg).await {
+                            let _ = reply.send(Err(CommandError::Link(err)));
+                            continue;
+                        }
+                        let now = Instant::now();
+                        tracing::info!(
+                            source = %opts.source,
+                            cmd = ?cmd,
+                            params = ?params,
+                            "command sent"
+                        );
+                        let deadline = now + opts.timeout;
+                        in_flight.insert(
+                            cmd as u16,
+                            InFlightCommand {
+                                cmd,
+                                params,
+                                opts,
+                                target,
+                                confirmation: 0,
+                                started_at: now,
+                                next_deadline: deadline,
+                                in_progress_until: None,
+                                ack_received: None,
+                                reply,
+                            },
+                        );
+                    }
+                    CommandTaskMsg::NoteModeRequest(mode) => {
+                        monitor.note_own_mode_request(mode, Instant::now());
+                    }
+                    CommandTaskMsg::SetAllowBlockedArm(allow) => {
+                        allow_blocked_arm = allow;
+                        update_live_state(
+                            &live_state_tx,
+                            &vehicle,
+                            armed,
+                            custom_mode,
+                            last_sig,
+                            mavlink1_seen,
+                            foreign_seen_at,
+                            link_degraded,
+                            allow_blocked_arm,
+                        );
+                    }
                 }
             }
 
@@ -372,6 +712,26 @@ async fn run(
                 let current_stats = link.stats();
                 stats.send_replace(current_stats);
                 for sec_ev in monitor.on_stats(&current_stats, Instant::now()) {
+                    match &sec_ev {
+                        crate::security::SecurityEvent::LinkDegraded { .. } => {
+                            link_degraded = true;
+                        }
+                        crate::security::SecurityEvent::LinkRecovered => {
+                            link_degraded = false;
+                        }
+                        _ => {}
+                    }
+                    update_live_state(
+                        &live_state_tx,
+                        &vehicle,
+                        armed,
+                        custom_mode,
+                        last_sig,
+                        mavlink1_seen,
+                        foreign_seen_at,
+                        link_degraded,
+                        allow_blocked_arm,
+                    );
                     if events.send(ConnectionEvent::Security(sec_ev)).await.is_err() {
                         return;
                     }
@@ -390,12 +750,26 @@ async fn run(
             }
 
             _ = async { if let Some(d) = lost_deadline { sleep_until(d).await } }, if lost_deadline.is_some() => {
-                if let Some(v) = vehicle.as_mut() {
+                // End the mutable borrow before update_live_state reads `vehicle`.
+                let lost = vehicle.as_mut().map(|v| {
                     v.connected = false;
-                    let silent_for = v.last_heartbeat.elapsed();
-                    tracing::warn!(sysid = v.identity.system_id, ?silent_for, "vehicle lost");
+                    (v.identity.system_id, v.last_heartbeat.elapsed())
+                });
+                if let Some((lost_sysid, silent_for)) = lost {
+                    tracing::warn!(sysid = lost_sysid, ?silent_for, "vehicle lost");
+                    update_live_state(
+                        &live_state_tx,
+                        &vehicle,
+                        false,
+                        custom_mode,
+                        last_sig,
+                        mavlink1_seen,
+                        foreign_seen_at,
+                        link_degraded,
+                        allow_blocked_arm,
+                    );
                     if events
-                        .send(ConnectionEvent::VehicleLost { system_id: v.identity.system_id, silent_for })
+                        .send(ConnectionEvent::VehicleLost { system_id: lost_sysid, silent_for })
                         .await
                         .is_err()
                     {
@@ -432,6 +806,7 @@ mod tests {
             stream_retry_after: Duration::from_secs(60),
             stream_max_retries: 0,
             monitor: crate::security::MonitorConfig::default(),
+            allow_blocked_arm: false,
         }
     }
 
@@ -588,7 +963,6 @@ mod tests {
             ConnectionEvent::VehicleConnected(_)
         ));
 
-        // Go silent: loss must be reported after ~vehicle_timeout.
         match next_non_message(&mut conn).await {
             ConnectionEvent::VehicleLost {
                 system_id,
@@ -613,8 +987,6 @@ mod tests {
         let addr = conn.local_addr().unwrap();
         let mut other_gcs = FakeVehicle::new(addr).await;
         other_gcs.send(&gcs_heartbeat()).await;
-        // A foreign GCS is reported (security monitor), its frame is forwarded as a message,
-        // and it is never treated as a vehicle.
         let mut saw_message = false;
         let mut saw_foreign = false;
         for _ in 0..2 {
@@ -646,17 +1018,17 @@ mod tests {
         let mut conn = Connection::start(link, fast_options());
         let mut vehicle = FakeVehicle::new(addr).await;
         vehicle.send(&vehicle_heartbeat()).await;
-        vehicle.seq = vehicle.seq.wrapping_add(2); // drop two sequence numbers
+        vehicle.seq = vehicle.seq.wrapping_add(2);
         vehicle.send(&vehicle_heartbeat()).await;
         let _ = next_non_message(&mut conn).await;
-        tokio::time::sleep(Duration::from_millis(150)).await; // let a heartbeat tick publish stats
+        tokio::time::sleep(Duration::from_millis(150)).await;
         let s = conn.stats();
         assert_eq!(s.rx_packets, 2);
         assert_eq!(s.lost_packets, 2);
         assert!(s.tx_packets >= 1);
     }
 
-    use crate::security::{Signature, Signer, SigningKey};
+    use crate::security::{Signer, SigningKey};
 
     async fn open_signed(passphrase: &str) -> Connection {
         let key = SigningKey::from_passphrase(passphrase).unwrap();
@@ -687,7 +1059,6 @@ mod tests {
             }
             other => panic!("expected SecurityAlert, got {other:?}"),
         }
-        // Throttled: the next two packets do not raise new alerts, and the vehicle never "connects".
         let next = tokio::time::timeout(Duration::from_millis(400), conn.next_event()).await;
         assert!(next.is_err(), "unexpected event {next:?}");
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -7,12 +7,17 @@
 //! lunar-cli key new team                      # random key in ~/.lunaruav/keys/team.key
 //! lunar-cli key install serial:auto team      # load the key into the flight controller (USB)
 //! lunar-cli key remove serial:auto team       # disable signing on the vehicle
+//! lunar-cli udp:0.0.0.0:14550 arm             # arm vehicle
+//! lunar-cli udp:0.0.0.0:14550 mode GUIDED     # change mode
+//! lunar-cli udp:0.0.0.0:14550 takeoff 10      # takeoff 10 m
+//! lunar-cli udp:0.0.0.0:14550 rtl             # return to launch
 //! ```
 
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
+use lunar_core::command::CommandError;
 use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions, VehicleIdentity};
 use lunar_core::link::{
     LinkConfig, LinkOptions, LinkStats, MavMessage, MavlinkVersion, Signature, usb_ids,
@@ -25,17 +30,16 @@ const STATS_EVERY: Duration = Duration::from_secs(5);
 const VEHICLE_WAIT: Duration = Duration::from_secs(8);
 
 #[derive(Parser)]
-#[command(
-    name = "lunar-cli",
-    version,
-    about = "LunarUAV core test tool",
-    args_conflicts_with_subcommands = true
-)]
+#[command(name = "lunar-cli", version, about = "LunarUAV core test tool")]
 struct Cli {
     /// Link: udp:IP:PORT | udpout:HOST:PORT | tcp:HOST:PORT | serial:PORT[:BAUD] | serial:auto[:BAUD]
+    #[arg(global = true)]
     link: Option<String>,
     #[command(flatten)]
     key: KeyArgs,
+    /// Allow arming even if security arm-gate blockers exist (dev/SITL override).
+    #[arg(long, global = true)]
+    allow_blocked_arm: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -43,10 +47,10 @@ struct Cli {
 #[derive(clap::Args, Clone, Default)]
 struct KeyArgs {
     /// Enforce MAVLink 2 signing with this stored key (~/.lunaruav/keys/NAME.key).
-    #[arg(long, conflicts_with = "passphrase")]
+    #[arg(long, global = true, conflicts_with = "passphrase")]
     key: Option<String>,
     /// Enforce MAVLink 2 signing with SHA-256(passphrase), compatible with Mission Planner / QGC.
-    #[arg(long)]
+    #[arg(long, global = true)]
     passphrase: Option<String>,
 }
 
@@ -57,6 +61,26 @@ enum Command {
     /// Manage MAVLink 2 signing keys.
     #[command(subcommand)]
     Key(KeyCommand),
+    /// Arm vehicle motors.
+    Arm {
+        /// Force arming (disables autopilot pre-arm checks).
+        #[arg(long)]
+        force: bool,
+    },
+    /// Disarm vehicle motors.
+    Disarm {
+        /// Force disarming.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Set flight mode by name (e.g. GUIDED, RTL, LOITER) or custom_mode number.
+    Mode { mode: String },
+    /// Takeoff to target altitude in meters (1..=120 m). Requires vehicle armed and in GUIDED mode.
+    Takeoff { alt: f32 },
+    /// Switch to LAND mode.
+    Land,
+    /// Switch to RTL mode.
+    Rtl,
 }
 
 #[derive(Subcommand)]
@@ -111,6 +135,19 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Some(Command::Key(cmd)) => key_command(cmd).await,
+        Some(
+            cmd @ (Command::Arm { .. }
+            | Command::Disarm { .. }
+            | Command::Mode { .. }
+            | Command::Takeoff { .. }
+            | Command::Land
+            | Command::Rtl),
+        ) => {
+            let Some(link) = cli.link else {
+                bail!("missing link address (e.g. `lunar-cli udp:0.0.0.0:14550 arm`)");
+            };
+            execute_vehicle_command(&link, &cli.key, cli.allow_blocked_arm, cmd).await
+        }
         None => {
             let Some(link) = cli.link else {
                 bail!("missing link address (see --help)");
@@ -118,6 +155,116 @@ async fn main() -> anyhow::Result<()> {
             let config = parse_link(&link)?;
             let signer = load_signer(&cli.key)?;
             monitor(config, signer).await
+        }
+    }
+}
+
+async fn execute_vehicle_command(
+    link_str: &str,
+    key_args: &KeyArgs,
+    allow_blocked_arm: bool,
+    cmd: Command,
+) -> anyhow::Result<()> {
+    let config = parse_link(link_str)?;
+    let signer = load_signer(key_args)?;
+    let mut conn = Connection::open_with(
+        config.clone(),
+        LinkOptions { signer },
+        ConnectionOptions {
+            allow_blocked_arm,
+            ..ConnectionOptions::default()
+        },
+    )
+    .await
+    .with_context(|| format!("cannot open link {config}"))?;
+
+    println!("[link] connected to {config}, waiting for vehicle HEARTBEAT...");
+    let (vehicle, _sig) = wait_vehicle(&mut conn).await?;
+    println!(
+        "[vehicle] sysid={} compid={} locked ({:?})",
+        vehicle.system_id, vehicle.component_id, vehicle.mav_type
+    );
+
+    let client = conn.commands();
+
+    let result = match cmd {
+        Command::Arm { force } => {
+            println!("[cmd] sending ARM (force={force})...");
+            client.arm(force).await
+        }
+        Command::Disarm { force } => {
+            println!("[cmd] sending DISARM (force={force})...");
+            client.disarm(force).await
+        }
+        Command::Mode { mode } => {
+            let mode_num = lunar_core::vehicle::copter_mode_from_name(&mode).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown mode '{mode}'. Use a name (e.g. GUIDED, RTL, LOITER) or a number"
+                )
+            })?;
+            let mode_name = lunar_core::vehicle::copter_mode_name(mode_num).unwrap_or("CUSTOM");
+            println!("[cmd] sending SET_MODE to {mode_name} ({mode_num})...");
+            client.set_mode(mode_num).await
+        }
+        Command::Takeoff { alt } => {
+            println!("[cmd] sending TAKEOFF to {alt} m...");
+            client.takeoff(alt).await
+        }
+        Command::Land => {
+            println!("[cmd] sending LAND...");
+            client.land().await
+        }
+        Command::Rtl => {
+            println!("[cmd] sending RTL...");
+            client.rtl().await
+        }
+        _ => unreachable!(),
+    };
+
+    match result {
+        Ok(mav_result) => {
+            println!("OK: command accepted ({mav_result:?})");
+            Ok(())
+        }
+        Err(CommandError::Rejected { result, reasons }) => {
+            eprintln!("REJECTED: vehicle returned {result:?}");
+            if reasons.is_empty() {
+                eprintln!("rejection reasons: (no STATUSTEXT received from vehicle)");
+            } else {
+                eprintln!("rejection reasons:");
+                for r in reasons {
+                    eprintln!("  - {r}");
+                }
+            }
+            bail!("command rejected by vehicle: {result:?}");
+        }
+        Err(CommandError::Blocked(blockers)) => {
+            eprintln!("BLOCKED: arm prevented by safety gates:");
+            for b in blockers {
+                eprintln!("  - {b:?}");
+            }
+            eprintln!("Pass --allow-blocked-arm to override (dev/SITL only).");
+            bail!("arm blocked by safety gates");
+        }
+        Err(CommandError::Timeout) => {
+            eprintln!("FAILED: command timed out (no ACK received from vehicle)");
+            bail!("command timed out");
+        }
+        Err(CommandError::NoVehicle) => {
+            eprintln!("FAILED: no vehicle connected");
+            bail!("no vehicle connected");
+        }
+        Err(CommandError::InvalidInput(msg)) => {
+            eprintln!("INVALID INPUT: {msg}");
+            bail!("invalid input: {msg}");
+        }
+        Err(CommandError::PreconditionFailed(msg)) => {
+            eprintln!("PRECONDITION FAILED: {msg}");
+            bail!("precondition failed: {msg}");
+        }
+        Err(CommandError::Link(err)) => {
+            eprintln!("LINK ERROR: {err}");
+            bail!("link error: {err}");
         }
     }
 }
@@ -310,7 +457,6 @@ async fn send_setup_signing(
     v: &VehicleIdentity,
     key: Option<&SigningKey>,
 ) -> anyhow::Result<()> {
-    // SETUP_SIGNING has no acknowledgement; send it a few times, then verify by listening.
     for _ in 0..3 {
         conn.sender()
             .send(&security::setup_signing_message(
@@ -325,7 +471,6 @@ async fn send_setup_signing(
 }
 
 async fn install_key(config: LinkConfig, key: &SigningKey) -> anyhow::Result<()> {
-    // 1) Unsigned connection: the vehicle must accept SETUP_SIGNING (no key yet, or the USB port).
     {
         let mut conn = Connection::open(config.clone(), ConnectionOptions::default()).await?;
         let (v, sig) = wait_vehicle(&mut conn).await?;
@@ -335,9 +480,8 @@ async fn install_key(config: LinkConfig, key: &SigningKey) -> anyhow::Result<()>
             key.fingerprint()
         );
         send_setup_signing(&conn, &v, Some(key)).await?;
-    } // drop: frees the port for the verification link
+    }
 
-    // 2) Signed connection: success only if the vehicle now answers with valid signatures.
     let signer = Signer::new(key, 0);
     let mut conn = Connection::open_with(
         config.clone(),

@@ -64,6 +64,12 @@
       "title": "Hakkında",
       "appVersion": "Uygulama sürümü",
       "coreVersion": "Çekirdek sürümü"
+    },
+    "developer": {
+      "title": "Geliştirici",
+      "allowBlockedArm": "Güvenlik engellerini yok sayarak Arm etmeye izin ver",
+      "allowBlockedArmDesc": "Geliştirici / SITL ayarı. İmzasız bağlantı veya bozuk link gibi durumlarda arm blokajlarını atlar.",
+      "allowBlockedArmWarning": "DİKKAT: Bu seçenek güvenlik kontrollerini devre dışı bırakır. Gerçek uçuşta fiziksel yaralanma veya kaza riskine yol açabilir! Yalnızca simülasyon (SITL) ve laboratuvar testlerinde kullanın."
     }
   },
   "fly": {
@@ -258,6 +264,51 @@
       "batteryRemainingPct": "Kalan Batarya",
       "lossPercent": "Paket Kaybı",
       "rxBytesPerSec": "Veri Hızı"
+    }
+  },
+  "commands": {
+    "barLabel": "Araç komut çubuğu",
+    "arm": {
+      "title": "Aracı Arm Et",
+      "consequence": "Motorlar dönmeye başlayacak ve araç uçuşa hazır hale gelecek.",
+      "propellerWarning": "Pervanelerin çevresinde kimse olmadığından emin olun"
+    },
+    "disarm": {
+      "flightTitle": "Uçuş Sırasında Disarm",
+      "flightConsequence": "DİKKAT: Araç havadayken motorlar durdurulacak! Araç düşebilir."
+    },
+    "takeoff": {
+      "btn": "Kalkış",
+      "title": "Kalkış Yap",
+      "consequence": "Araç {{alt}} m bağıl irtifaya tırmanacak ve Loiter/Guided modunda bekleyecek.",
+      "altLabel": "Hedef İrtifa (1 – 120 m)",
+      "meterRange": "metre (1 – 120 m)"
+    },
+    "land": {
+      "btn": "İniş"
+    },
+    "goto": {
+      "title": "Buraya Git",
+      "consequence": "Araç belirlenen konuma gidecek: Enlem {{lat}}, Boylam {{lon}}, İrtifa {{alt}} m",
+      "menu": "Buraya git (irtifa {{alt}} m)",
+      "altLabel": "Hedef İrtifa (1 – 120 m)",
+      "meter": "metre"
+    },
+    "dialog": {
+      "blockersTitle": "Arm Engelleri:",
+      "blockedHint": "Güvenlik engelleri nedeniyle işlem engellendi (Geliştirici ayarlarından geçersiz kılınabilir).",
+      "overrideActive": "⚠️ Geliştirici geçersiz kılma aktif: Güvenlik engellerine rağmen işleme izin veriliyor.",
+      "sending": "Gönderiliyor…",
+      "blocked": "Engellendi",
+      "confirmed": "Onaylandı",
+      "slideToConfirm": "Kaydırarak onayla",
+      "keyboardHint": "Klavyeden: Enter tuşuna 1 sn basılı tutun"
+    },
+    "confirm": "Onayla",
+    "cancel": "İptal",
+    "toast": {
+      "accepted": "Kabul edildi",
+      "rejected": "Komut reddedildi"
     }
   }
 }

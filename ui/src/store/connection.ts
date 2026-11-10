@@ -11,6 +11,7 @@ import {
   type UiError,
   type UiEvent,
 } from '@/lib/telemetry'
+import { setAllowBlockedArm as apiSetAllowBlockedArm } from '@/lib/commands'
 import { isTauri } from '@/lib/tauri'
 
 /**
@@ -91,9 +92,11 @@ interface ConnectionState {
   homeLat: number | null
   homeLon: number | null
   homeAltM: number | null
+  allowBlockedArm: boolean
   connect: (link: string, keyName: string | null) => Promise<void>
   disconnect: () => Promise<void>
   clearAlerts: () => void
+  setAllowBlockedArm: (allow: boolean) => Promise<void>
 }
 
 const MAX_ALERTS = 50
@@ -196,6 +199,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
     alerts: [],
     statusTexts: [],
     error: null,
+    allowBlockedArm: false,
 
     connect: async (link, keyName) => {
       if (!isTauri()) {
@@ -227,5 +231,10 @@ export const useConnection = create<ConnectionState>((set, get) => {
     },
 
     clearAlerts: () => set({ alerts: [] }),
+
+    setAllowBlockedArm: async (allow: boolean) => {
+      set({ allowBlockedArm: allow })
+      await apiSetAllowBlockedArm(allow)
+    },
   }
 })

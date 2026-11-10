@@ -6,12 +6,15 @@
 //! TS mirror: `ui/src/lib/telemetry.ts` (hand-written for now; generated with ts-rs/specta later).
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use lunar_core::command::{CommandClient, CommandError};
 use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions};
 use lunar_core::link::{
     LinkConfig, LinkOptions, LinkStats, MavMessage, RejectReason, Signature, usb_ids,
 };
+use lunar_core::security::arm_gate::ArmBlocker;
 use lunar_core::security::{KeyStore, Signer};
 use lunar_core::vehicle::copter_mode_name;
 use serde::Serialize;
@@ -184,14 +187,25 @@ pub struct PortInfo {
     pub product: Option<String>,
 }
 
-/// The one active connection task.
-#[derive(Default)]
+/// The active connection state, in-flight commands, and dev settings.
 pub struct BridgeState {
     task: Mutex<Option<JoinHandle<()>>>,
+    commands: Mutex<Option<CommandClient>>,
+    allow_blocked_arm: AtomicBool,
+}
+
+impl Default for BridgeState {
+    fn default() -> Self {
+        Self {
+            task: Mutex::new(None),
+            commands: Mutex::new(None),
+            allow_blocked_arm: AtomicBool::new(false),
+        }
+    }
 }
 
 impl BridgeState {
-    fn replace(&self, task: Option<JoinHandle<()>>) {
+    fn replace(&self, task: Option<JoinHandle<()>>, commands: Option<CommandClient>) {
         let mut guard = self
             .task
             .lock()
@@ -200,6 +214,12 @@ impl BridgeState {
             old.abort();
         }
         *guard = task;
+
+        let mut cmd_guard = self
+            .commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *cmd_guard = commands;
     }
 }
 
@@ -223,6 +243,70 @@ fn reason_name(r: RejectReason) -> &'static str {
         RejectReason::Unsigned => "unsigned",
         RejectReason::BadSignature => "badSignature",
         RejectReason::MavlinkV1 => "mavlink1",
+    }
+}
+
+fn get_client(state: &BridgeState) -> Result<CommandClient, UiError> {
+    state
+        .commands
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .cloned()
+        .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no active connection"))
+}
+
+fn map_cmd_error(err: CommandError) -> UiError {
+    match err {
+        CommandError::Rejected { result, reasons } => {
+            let detail = if reasons.is_empty() {
+                format!("{result:?}")
+            } else {
+                format!("{result:?}: {}", reasons.join("; "))
+            };
+            let message_tr = if reasons.is_empty() {
+                "Komut araç tarafından reddedildi".to_string()
+            } else {
+                format!("Komut reddedildi: {}", reasons.join(", "))
+            };
+            UiError::new("rejected", message_tr, detail)
+        }
+        CommandError::Timeout => UiError::new(
+            "timeout",
+            "Komut zaman aşımına uğradı (araçtan yanıt gelmedi)",
+            "command timed out with no ACK",
+        ),
+        CommandError::NoVehicle => {
+            UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected")
+        }
+        CommandError::Blocked(blockers) => {
+            let tr_reasons: Vec<&'static str> = blockers
+                .iter()
+                .map(|b| match b {
+                    ArmBlocker::UnsignedLink => "İmzasız bağlantı (link signing kapalı)",
+                    ArmBlocker::VehicleNotSigning => "Araç imzalamıyor (doğrulanmış imza yok)",
+                    ArmBlocker::Mavlink1Link => "MAVLink 1 trafiği tespit edildi",
+                    ArmBlocker::ForeignGcsActive => {
+                        "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi"
+                    }
+                    ArmBlocker::LinkDegraded => "Bağlantı kalitesi bozuk (yüksek paket kaybı)",
+                })
+                .collect();
+            UiError::new(
+                "blocked",
+                format!("Arm engellendi: {}", tr_reasons.join(", ")),
+                format!("{blockers:?}"),
+            )
+        }
+        CommandError::InvalidInput(msg) => {
+            UiError::new("invalidInput", format!("Geçersiz girdi: {msg}"), msg)
+        }
+        CommandError::PreconditionFailed(msg) => UiError::new(
+            "preconditionFailed",
+            format!("İşlem koşulu sağlanamadı: {msg}"),
+            msg,
+        ),
+        CommandError::Link(err) => UiError::new("link", "Bağlantı hatası", err),
     }
 }
 
@@ -255,7 +339,7 @@ pub fn list_serial_ports() -> Vec<PortInfo> {
 
 #[tauri::command]
 pub fn disconnect(state: tauri::State<'_, BridgeState>) {
-    state.replace(None);
+    state.replace(None, None);
 }
 
 #[tauri::command]
@@ -265,7 +349,7 @@ pub async fn connect(
     on_event: Channel<UiEvent>,
     state: tauri::State<'_, BridgeState>,
 ) -> Result<(), UiError> {
-    state.replace(None);
+    state.replace(None, None);
 
     let config: LinkConfig = link
         .parse()
@@ -280,13 +364,19 @@ pub async fn connect(
         None => None,
     };
     let fingerprint = signer.as_ref().map(|s| s.fingerprint().to_owned());
+    let allow_blocked_arm = state.allow_blocked_arm.load(Ordering::Relaxed);
     let conn = Connection::open_with(
         config.clone(),
         LinkOptions { signer },
-        ConnectionOptions::default(),
+        ConnectionOptions {
+            allow_blocked_arm,
+            ..ConnectionOptions::default()
+        },
     )
     .await
     .map_err(|e| UiError::new("open", "Bağlantı açılamadı", e))?;
+
+    let commands = conn.commands();
 
     let _ = on_event.send(UiEvent::LinkOpened {
         link: config.to_string(),
@@ -294,8 +384,106 @@ pub async fn connect(
         key_fingerprint: fingerprint,
     });
     let task = tauri::async_runtime::spawn(pump(conn, on_event));
-    state.replace(Some(task));
+    state.replace(Some(task), Some(commands));
     Ok(())
+}
+
+#[tauri::command]
+pub async fn cmd_arm(
+    force: Option<bool>,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client
+        .arm(force.unwrap_or(false))
+        .await
+        .map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cmd_disarm(
+    force: Option<bool>,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client
+        .disarm(force.unwrap_or(false))
+        .await
+        .map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cmd_set_mode(mode: u32, state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client.set_mode(mode).await.map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cmd_takeoff(alt: f32, state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client.takeoff(alt).await.map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cmd_land(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client.land().await.map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cmd_rtl(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client.rtl().await.map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cmd_goto(
+    lat: f64,
+    lon: f64,
+    alt: f32,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client.goto(lat, lon, alt).await.map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_allow_blocked_arm(allow: bool, state: tauri::State<'_, BridgeState>) {
+    state.allow_blocked_arm.store(allow, Ordering::Relaxed);
+    if let Ok(client) = get_client(&state) {
+        client.set_allow_blocked_arm(allow);
+    }
+}
+
+#[tauri::command]
+pub fn get_allow_blocked_arm(state: tauri::State<'_, BridgeState>) -> bool {
+    state.allow_blocked_arm.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+pub fn get_arm_blockers(state: tauri::State<'_, BridgeState>) -> Result<Vec<String>, UiError> {
+    let client = get_client(&state)?;
+    let blockers = client.arm_blockers();
+    let tr_blockers = blockers
+        .iter()
+        .map(|b| match b {
+            ArmBlocker::UnsignedLink => "İmzasız bağlantı (link signing kapalı)".to_string(),
+            ArmBlocker::VehicleNotSigning => "Araç imzalamıyor (doğrulanmış imza yok)".to_string(),
+            ArmBlocker::Mavlink1Link => "MAVLink 1 trafiği tespit edildi".to_string(),
+            ArmBlocker::ForeignGcsActive => {
+                "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi".to_string()
+            }
+            ArmBlocker::LinkDegraded => "Bağlantı kalitesi bozuk (yüksek paket kaybı)".to_string(),
+        })
+        .collect();
+    Ok(tr_blockers)
 }
 
 /// Forward connection events to the UI; telemetry is coalesced to 10 Hz, stats to 1 Hz.
@@ -480,7 +668,7 @@ async fn pump(mut conn: Connection, ui: Channel<UiEvent>) {
                     }
                 };
                 if let Some(out) = out && ui.send(out).is_err() {
-                    return; // UI gone (window reloaded)
+                    return;
                 }
             }
             _ = tick.tick() => {
@@ -502,13 +690,12 @@ async fn pump(mut conn: Connection, ui: Channel<UiEvent>) {
 
 /// Update the snapshot from one frame. Returns true if anything changed.
 fn apply(t: &mut Telemetry, frame: &lunar_core::link::Frame) -> bool {
-    // Only the locked vehicle (first autopilot) feeds the snapshot.
     let sysid = u8::try_from(frame.header.system_id).ok();
     if t.system_id.is_some() && t.system_id != sysid {
         return false;
     }
     match &frame.message {
-        MavMessage::HEARTBEAT(hb) if hb.autopilot as u32 != 8 /* INVALID = GCS */ => {
+        MavMessage::HEARTBEAT(hb) if hb.autopilot as u32 != 8 => {
             t.system_id = sysid;
             t.armed = Some(hb.base_mode.bits() & 0x80 != 0);
             t.custom_mode = Some(hb.custom_mode);
@@ -538,8 +725,10 @@ fn apply(t: &mut Telemetry, frame: &lunar_core::link::Frame) -> bool {
             t.hdop = (g.eph != u16::MAX).then(|| f32::from(g.eph) / 100.0);
         }
         MavMessage::SYS_STATUS(s) => {
-            t.battery_voltage_v = (s.voltage_battery != u16::MAX).then(|| f32::from(s.voltage_battery) / 1000.0);
-            t.battery_current_a = (s.current_battery >= 0).then(|| f32::from(s.current_battery) / 100.0);
+            t.battery_voltage_v =
+                (s.voltage_battery != u16::MAX).then(|| f32::from(s.voltage_battery) / 1000.0);
+            t.battery_current_a =
+                (s.current_battery >= 0).then(|| f32::from(s.current_battery) / 100.0);
             t.battery_remaining_pct = (s.battery_remaining >= 0).then_some(s.battery_remaining);
         }
         MavMessage::HOME_POSITION(h) => {

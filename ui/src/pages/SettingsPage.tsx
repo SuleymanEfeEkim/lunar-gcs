@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AlertTriangle } from 'lucide-react'
 import { getAppInfo, type AppInfo } from '@/lib/tauri'
 import { applyTheme, loadTheme, type Theme } from '@/lib/theme'
+import { useConnection } from '@/store/connection'
+import { getAllowBlockedArm } from '@/lib/commands'
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation()
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
   const [theme, setTheme] = useState<Theme>(loadTheme)
+  const allowBlockedArm = useConnection((s) => s.allowBlockedArm)
+  const setAllowBlockedArm = useConnection((s) => s.setAllowBlockedArm)
 
   useEffect(() => {
     let mounted = true
@@ -21,6 +26,11 @@ export function SettingsPage() {
           setAppInfo(null)
         }
       })
+    void getAllowBlockedArm().then((val) => {
+      if (mounted && val !== allowBlockedArm) {
+        void setAllowBlockedArm(val)
+      }
+    })
     return () => {
       mounted = false
     }
@@ -75,6 +85,48 @@ export function SettingsPage() {
             <option value="light">{t('settings.themes.light')}</option>
             <option value="dark">{t('settings.themes.dark')}</option>
           </select>
+        </div>
+
+        {/* Developer / Geliştirici block */}
+        <div className="bg-surface border border-border p-4 rounded space-y-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-fg">{t('settings.developer.title')}</h2>
+            <span className="text-xs px-2 py-0.5 rounded bg-warning/10 text-warning font-semibold border border-warning/20">
+              Dev / SITL
+            </span>
+          </div>
+
+          <div className="flex items-start justify-between gap-4 pt-1">
+            <div className="space-y-1">
+              <label
+                htmlFor="allow-blocked-arm-toggle"
+                className="text-sm font-medium text-fg cursor-pointer select-none"
+              >
+                {t('settings.developer.allowBlockedArm')}
+              </label>
+              <p className="text-xs text-fg-muted">
+                {t('settings.developer.allowBlockedArmDesc')}
+              </p>
+            </div>
+            <div className="min-h-touch flex items-center">
+              <input
+                id="allow-blocked-arm-toggle"
+                data-testid="allow-blocked-arm-toggle"
+                type="checkbox"
+                checked={allowBlockedArm}
+                onChange={(e) => void setAllowBlockedArm(e.target.checked)}
+                className="w-5 h-5 rounded border-border text-info focus:ring-info cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div
+            role="alert"
+            className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-danger text-xs font-semibold flex items-start gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{t('settings.developer.allowBlockedArmWarning')}</span>
+          </div>
         </div>
 
         {/* About block */}

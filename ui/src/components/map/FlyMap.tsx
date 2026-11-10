@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Map as MapLibreMap, Marker, ScaleControl, type GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { Crosshair, Minus, Plus } from 'lucide-react'
+import { Crosshair, Minus, Navigation, Plus } from 'lucide-react'
 import { useConnection } from '@/store/connection'
 import { useTrack } from '@/store/track'
+import { cmdGoto } from '@/lib/commands'
+import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
@@ -30,21 +32,64 @@ function isValidCoordinate(lat: number | null | undefined, lon: number | null | 
   return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
 }
 
+function createTargetMarkerElement(alt: number): HTMLElement {
+  const el = document.createElement('div')
+  el.className = 'relative flex flex-col items-center pointer-events-none select-none'
+  el.innerHTML = `
+    <div style="width: 28px; height: 28px;" class="rounded-full border-2 border-info bg-info/25 flex items-center justify-center shadow-lg animate-pulse">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0b57d0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="22" y1="12" x2="18" y2="12"/>
+        <line x1="6" y1="12" x2="2" y2="12"/>
+        <line x1="12" y1="6" x2="12" y2="2"/>
+        <line x1="12" y1="22" x2="12" y2="18"/>
+      </svg>
+    </div>
+    <div class="mt-1 px-1.5 py-0.5 rounded bg-info text-white text-[10px] font-bold shadow-md">
+      ${alt}m
+    </div>
+  `
+  return el
+}
+
 export function FlyMap() {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const vehicleMarkerRef = useRef<Marker | null>(null)
   const homeMarkerRef = useRef<Marker | null>(null)
+  const targetMarkerRef = useRef<Marker | null>(null)
   const hasFlownToVehicleRef = useRef(false)
+  const activeTargetRef = useRef<{ lat: number; lon: number } | null>(null)
 
   const [activeLayer, setActiveLayer] = useState<MapLayerType>('satellite')
   const [userLocked, setUserLocked] = useState(false)
+
+  const [gotoMenu, setGotoMenu] = useState<{
+    x: number
+    y: number
+    lat: number
+    lon: number
+    alt: number
+  } | null>(null)
+  const [gotoDialogOpen, setGotoDialogOpen] = useState(false)
+  const [gotoAlt, setGotoAlt] = useState(10)
 
   const status = useConnection((s) => s.status)
   const telemetry = useConnection((s) => s.telemetry)
   const isIdle = status === 'idle'
   const isLost = status === 'lost'
+  const isGuided = telemetry?.customMode === 4 || telemetry?.modeName === 'GUIDED'
+
+  const isGuidedRef = useRef(isGuided)
+  useEffect(() => {
+    isGuidedRef.current = isGuided
+    if (!isGuided && activeTargetRef.current) {
+      activeTargetRef.current = null
+      targetMarkerRef.current?.remove()
+      targetMarkerRef.current = null
+    }
+  }, [isGuided])
 
   const [prevIsIdle, setPrevIsIdle] = useState(isIdle)
 
@@ -64,12 +109,34 @@ export function FlyMap() {
   const lat = telemetry?.lat ?? null
   const lon = telemetry?.lon ?? null
   const heading = telemetry?.headingDeg ?? telemetry?.yawDeg ?? null
+  const altRelM = telemetry?.altRelM ?? 10
 
   const latRef = useRef(lat)
   const lonRef = useRef(lon)
+  const altRelMRef = useRef(altRelM)
   useEffect(() => {
     latRef.current = lat
     lonRef.current = lon
+    altRelMRef.current = altRelM
+  }, [lat, lon, altRelM])
+
+  // Check target distance reached (< 2 m)
+  useEffect(() => {
+    if (activeTargetRef.current && lat != null && lon != null) {
+      const dLat = ((activeTargetRef.current.lat - lat) * Math.PI) / 180
+      const dLon = ((activeTargetRef.current.lon - lon) * Math.PI) / 180
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((lat * Math.PI) / 180) *
+          Math.cos((activeTargetRef.current.lat * Math.PI) / 180) *
+          Math.sin(dLon / 2) ** 2
+      const distM = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+      if (distM < 2.0) {
+        activeTargetRef.current = null
+        targetMarkerRef.current?.remove()
+        targetMarkerRef.current = null
+      }
+    }
   }, [lat, lon])
 
   const isTestEnv =
@@ -110,6 +177,29 @@ export function FlyMap() {
     // Dragging turns off vehicle lock
     map.on('dragstart', () => {
       setUserLocked(false)
+      setGotoMenu(null)
+    })
+
+    map.on('click', () => {
+      setGotoMenu(null)
+    })
+
+    // Guided "go here" contextmenu handler
+    map.on('contextmenu', (e) => {
+      if (isGuidedRef.current) {
+        e.preventDefault()
+        const defaultAlt = Math.max(
+          1,
+          Math.min(120, Math.round(altRelMRef.current > 1 ? altRelMRef.current : 10)),
+        )
+        setGotoMenu({
+          x: e.point.x,
+          y: e.point.y,
+          lat: e.lngLat.lat,
+          lon: e.lngLat.lng,
+          alt: defaultAlt,
+        })
+      }
     })
 
     // Warn once on tile error, keep showing parent tiles
@@ -128,6 +218,7 @@ export function FlyMap() {
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault()
       setUserLocked(false)
+      setGotoMenu(null)
       const rect = container.getBoundingClientRect()
       const x = e.clientX - rect.left
       const y = e.clientY - rect.top
@@ -150,12 +241,12 @@ export function FlyMap() {
         ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '+', '=', '-', '_'].includes(e.key)
       ) {
         setUserLocked(false)
+        setGotoMenu(null)
       }
     }
     container.addEventListener('keydown', handleKeyDown)
 
     map.on('load', () => {
-      // First position zoom if telemetry arrived before map load
       if (!hasFlownToVehicleRef.current && isValidCoordinate(latRef.current, lonRef.current)) {
         hasFlownToVehicleRef.current = true
         map.flyTo({ center: [lonRef.current!, latRef.current!], zoom: VEHICLE_ZOOM })
@@ -218,7 +309,7 @@ export function FlyMap() {
     }
   }, [activeLayer])
 
-  // Reset first-position-flown on disconnect
+  // Reset markers on disconnect
   useEffect(() => {
     if (isIdle) {
       hasFlownToVehicleRef.current = false
@@ -230,6 +321,12 @@ export function FlyMap() {
         homeMarkerRef.current.remove()
         homeMarkerRef.current = null
       }
+      if (targetMarkerRef.current) {
+        targetMarkerRef.current.remove()
+        targetMarkerRef.current = null
+      }
+      activeTargetRef.current = null
+      setGotoMenu(null)
     }
   }, [isIdle])
 
@@ -255,7 +352,6 @@ export function FlyMap() {
 
     updateVehicleMarkerElement(vehicleMarkerRef.current.getElement(), heading, isLost)
 
-    // First position fly-to zoom 17 (only once per connection)
     if (!hasFlownToVehicleRef.current) {
       hasFlownToVehicleRef.current = true
       map.flyTo({ center: [lon!, lat!], zoom: VEHICLE_ZOOM })
@@ -324,6 +420,37 @@ export function FlyMap() {
     }
   }
 
+  const handleOpenGotoDialog = () => {
+    if (!gotoMenu) return
+    setGotoAlt(gotoMenu.alt)
+    setGotoDialogOpen(true)
+  }
+
+  const handleConfirmGoto = async () => {
+    if (!gotoMenu) return
+    const targetLat = gotoMenu.lat
+    const targetLon = gotoMenu.lon
+    const targetAlt = gotoAlt
+
+    setGotoDialogOpen(false)
+    setGotoMenu(null)
+
+    await cmdGoto(targetLat, targetLon, targetAlt)
+
+    // Draw target marker until reached (< 2 m) or mode changes
+    activeTargetRef.current = { lat: targetLat, lon: targetLon }
+    const map = mapRef.current
+    if (map) {
+      if (targetMarkerRef.current) {
+        targetMarkerRef.current.remove()
+      }
+      const el = createTargetMarkerElement(targetAlt)
+      targetMarkerRef.current = new Marker({ element: el })
+        .setLngLat([targetLon, targetLat])
+        .addTo(map)
+    }
+  }
+
   return (
     <div className="relative w-full h-full overflow-hidden select-none pointer-events-auto">
       {/* MapLibre Canvas Container */}
@@ -367,6 +494,56 @@ export function FlyMap() {
           color: #eceef1 !important;
         }
       `}</style>
+
+      {/* Guided "Go Here" Context Menu */}
+      {gotoMenu && (
+        <div
+          data-testid="goto-context-menu"
+          style={{ left: Math.min(window.innerWidth - 200, gotoMenu.x), top: gotoMenu.y }}
+          className="absolute z-40 p-1.5 rounded-xl bg-surface/95 backdrop-blur-md border border-border shadow-2xl animate-in fade-in duration-100"
+        >
+          <button
+            type="button"
+            onClick={handleOpenGotoDialog}
+            className="min-h-touch px-3 py-2 text-xs font-bold text-fg hover:text-info hover:bg-surface-2 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Navigation className="w-4 h-4 text-info" aria-hidden="true" />
+            <span>{t('commands.goto.menu', { alt: gotoMenu.alt })}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Confirm Dialog: Guided Go Here */}
+      <ConfirmDialog
+        open={gotoDialogOpen}
+        onClose={() => setGotoDialogOpen(false)}
+        onConfirm={handleConfirmGoto}
+        title={t('commands.goto.title')}
+        consequence={t('commands.goto.consequence', {
+          lat: gotoMenu?.lat.toFixed(6) ?? '',
+          lon: gotoMenu?.lon.toFixed(6) ?? '',
+          alt: gotoAlt,
+        })}
+        requireSlide={true}
+      >
+        <div className="space-y-2 pt-1">
+          <label htmlFor="goto-alt-input" className="text-xs font-semibold text-fg">
+            {t('commands.goto.altLabel')}
+          </label>
+          <div className="flex items-center gap-3">
+            <input
+              id="goto-alt-input"
+              type="number"
+              min={1}
+              max={120}
+              value={gotoAlt}
+              onChange={(e) => setGotoAlt(Number(e.target.value))}
+              className="min-h-touch w-28 px-3 py-2 rounded-lg bg-surface-2 border border-border text-sm font-bold text-fg outline-none focus:border-info"
+            />
+            <span className="text-sm font-semibold text-fg-muted">{t('commands.goto.meter')}</span>
+          </div>
+        </div>
+      </ConfirmDialog>
 
       {/* Floating Map Controls (Bottom-Right) */}
       <div

@@ -64,6 +64,12 @@
       "title": "About",
       "appVersion": "App version",
       "coreVersion": "Core version"
+    },
+    "developer": {
+      "title": "Developer",
+      "allowBlockedArm": "Allow arming with security blockers",
+      "allowBlockedArmDesc": "Developer / SITL setting. Bypasses arm-gate blockers such as unsigned links or degraded signals.",
+      "allowBlockedArmWarning": "WARNING: This option disables security gates. On a real vehicle, this may cause injury or crashes! Use only for simulation (SITL) and bench testing."
     }
   },
   "fly": {
@@ -258,6 +264,51 @@
       "batteryRemainingPct": "Battery Remaining",
       "lossPercent": "Packet Loss",
       "rxBytesPerSec": "Data Rate"
+    }
+  },
+  "commands": {
+    "barLabel": "Vehicle action bar",
+    "arm": {
+      "title": "Arm Vehicle",
+      "consequence": "Motors will spin up and the vehicle will become ready for flight.",
+      "propellerWarning": "Make sure no one is near the propellers"
+    },
+    "disarm": {
+      "flightTitle": "Disarm in Flight",
+      "flightConsequence": "WARNING: Motors will be stopped while airborne! The vehicle may crash."
+    },
+    "takeoff": {
+      "btn": "Takeoff",
+      "title": "Takeoff",
+      "consequence": "Vehicle will climb to {{alt}} m relative altitude and hold in Loiter/Guided mode.",
+      "altLabel": "Target Altitude (1 – 120 m)",
+      "meterRange": "meters (1 – 120 m)"
+    },
+    "land": {
+      "btn": "Land"
+    },
+    "goto": {
+      "title": "Go Here",
+      "consequence": "Vehicle will navigate to target: Lat {{lat}}, Lon {{lon}}, Alt {{alt}} m",
+      "menu": "Go here (altitude {{alt}} m)",
+      "altLabel": "Target Altitude (1 – 120 m)",
+      "meter": "meters"
+    },
+    "dialog": {
+      "blockersTitle": "Arm Blockers:",
+      "blockedHint": "Operation blocked due to security gates (can be overridden in Developer settings).",
+      "overrideActive": "⚠️ Developer override active: proceeding despite security blockers.",
+      "sending": "Sending…",
+      "blocked": "Blocked",
+      "confirmed": "Confirmed",
+      "slideToConfirm": "Slide to confirm",
+      "keyboardHint": "Keyboard: hold Enter for 1 s"
+    },
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "toast": {
+      "accepted": "Accepted",
+      "rejected": "Command rejected"
     }
   }
 }

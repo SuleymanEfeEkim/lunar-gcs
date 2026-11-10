@@ -5,6 +5,7 @@ import { Pfd } from '@/components/pfd/Pfd'
 import { CriticalAlertStrip } from '@/components/fly/CriticalAlertStrip'
 import { ConnectionCard } from '@/components/fly/ConnectionCard'
 import { WidgetLayer } from '@/components/widgets/WidgetLayer'
+import { ActionBar } from '@/components/fly/ActionBar'
 
 export function FlyPage() {
   const { t } = useTranslation()
@@ -27,6 +28,11 @@ export function FlyPage() {
       {/* Primary Flight Display (PFD) — Bottom-Left */}
       <div className="absolute bottom-5 left-5 z-30 pointer-events-auto">
         <Pfd />
+      </div>
+
+      {/* Command Action Bar — Bottom Centre */}
+      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+        <ActionBar />
       </div>
 
       {/* Free-floating Widget Layer */}
