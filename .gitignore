@@ -54,3 +54,9 @@ desktop.ini
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Local AI agent tooling and reference material (not part of the product)
+.agents/
+.claude/
+skills-lock.json
+lunaruav-drone-framework.zip
