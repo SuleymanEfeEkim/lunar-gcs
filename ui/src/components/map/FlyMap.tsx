@@ -63,7 +63,7 @@ export function FlyMap() {
   const activeTargetRef = useRef<{ lat: number; lon: number } | null>(null)
 
   const [activeLayer, setActiveLayer] = useState<MapLayerType>('satellite')
-  const [userLocked, setUserLocked] = useState(false)
+  const [userLocked, setUserLocked] = useState(true) // follow the vehicle by default (QGC-like); manual pan turns it off
 
   const [gotoMenu, setGotoMenu] = useState<{
     x: number
@@ -97,8 +97,8 @@ export function FlyMap() {
   if (isIdle !== prevIsIdle) {
     setPrevIsIdle(isIdle)
     if (isIdle) {
-      if (userLocked) {
-        setUserLocked(false)
+      if (!userLocked) {
+        setUserLocked(true) // next connection starts following again
       }
       if (gotoMenu !== null) {
         setGotoMenu(null)
@@ -367,7 +367,10 @@ export function FlyMap() {
 
     if (!hasFlownToVehicleRef.current) {
       hasFlownToVehicleRef.current = true
-      map.flyTo({ center: [lon!, lat!], zoom: VEHICLE_ZOOM })
+      // jumpTo, not flyTo: an animated flyTo issued before the style finished loading (or while
+      // the window is in the background) was silently dropped, leaving the vehicle off-screen.
+      const target = { center: [lon!, lat!] as [number, number], zoom: VEHICLE_ZOOM }
+      map.jumpTo(target)
     } else if (lockedToVehicle) {
       map.easeTo({ center: [lon!, lat!] })
     }

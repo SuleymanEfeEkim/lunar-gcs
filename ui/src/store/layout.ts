@@ -79,8 +79,9 @@ export interface LayoutState {
   clampWidgets: (containerWidth: number, containerHeight: number) => void
 }
 
-export const STORAGE_KEY = 'lunaruav.layout.v2'
-export const OLD_STORAGE_KEY = 'lunaruav.layout.v1'
+export const STORAGE_KEY = 'lunaruav.layout.v3'
+// Layouts saved by v1/v2 were made before the responsive rules and can overlap: start fresh.
+export const OLD_STORAGE_KEY = 'lunaruav.layout.v1-disabled'
 
 function isRect(obj: unknown): obj is Rect {
   return (
@@ -573,7 +574,10 @@ export function getDefaultProfiles(layerSize?: LayerSize): Record<ProfileId, Wid
 
 function getInitialLayerSize(): LayerSize {
   if (typeof window !== 'undefined' && window.innerWidth && window.innerHeight) {
-    return { width: window.innerWidth, height: window.innerHeight }
+    // The widget layer sits right of the 64 px icon rail and under the ~48 px top bar; using the
+    // full window made the default stack ~48 px too tall, so the last card was clamped up
+    // onto the one above it.
+    return { width: Math.max(0, window.innerWidth - 64), height: Math.max(0, window.innerHeight - 48) }
   }
   return { width: 1280, height: 800 }
 }

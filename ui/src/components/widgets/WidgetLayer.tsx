@@ -173,8 +173,11 @@ export function WidgetLayer() {
             bounds="parent"
             dragGrid={[8, 8]}
             resizeGrid={[8, 8]}
-            minWidth={catalogItem.minWidth}
-            minHeight={catalogItem.minHeight}
+            // Never let a min size push the box past the layout rect (that made cards overlap on
+            // small windows); content scrolls inside the frame instead.
+            minWidth={Math.min(catalogItem.minWidth, rect.w)}
+            minHeight={Math.min(catalogItem.minHeight, rect.h)}
+            style={{ overflow: 'hidden' }}
             position={{ x: rect.x, y: rect.y }}
             size={{ width: rect.w, height: rect.h }}
             disableDragging={!isEditing}
