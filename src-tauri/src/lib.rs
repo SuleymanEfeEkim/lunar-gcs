@@ -19,6 +19,34 @@ fn app_info() -> AppInfo {
     }
 }
 
+/// WebView2 treats a touchpad pinch as page zoom and never forwards it to the page.
+/// Turning that off makes Chromium deliver the pinch as `ctrl + wheel`, which the map handles.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn disable_webview_pinch_zoom(window: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings5;
+    use windows_core::Interface;
+
+    let result = window.with_webview(|webview| {
+        // SAFETY: plain WebView2 COM getters/setters on the controller Tauri hands us, called on
+        // the UI thread inside `with_webview`; no pointers escape this closure.
+        let outcome = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.Settings())
+                .and_then(|settings| settings.cast::<ICoreWebView2Settings5>())
+                .and_then(|settings| settings.SetIsPinchZoomEnabled(false))
+        };
+        if let Err(err) = outcome {
+            tracing::warn!(%err, "could not disable WebView2 pinch zoom");
+        }
+    });
+    if let Err(err) = result {
+        tracing::warn!(%err, "with_webview failed");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::fmt()
@@ -31,6 +59,15 @@ pub fn run() {
     tracing::info!(core = lunar_core::VERSION, "starting LunarUAV GCS");
 
     let result = tauri::Builder::default()
+        .setup(|app| {
+            #[cfg(windows)]
+            if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+                disable_webview_pinch_zoom(&window);
+            }
+            #[cfg(not(windows))]
+            let _ = app;
+            Ok(())
+        })
         .manage(bridge::BridgeState::default())
         .invoke_handler(tauri::generate_handler![
             app_info,

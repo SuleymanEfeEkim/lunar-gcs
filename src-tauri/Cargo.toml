@@ -26,3 +26,8 @@ tokio = { version = "1.54.1", features = ["time", "macros"] }
 
 [lints]
 workspace = true
+
+# Windows only: tweak WebView2 settings (disable page pinch-zoom so touchpad pinch reaches the map).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
+windows-core = "0.62"
