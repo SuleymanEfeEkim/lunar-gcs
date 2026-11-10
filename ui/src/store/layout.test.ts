@@ -241,14 +241,14 @@ describe('Default Layout Verification (1280x800 backward compatibility)', () => 
     }
   })
 
-  it('does not overlap the map controls zone (bottom-right 160x260) at 1280x800', () => {
-    const mapCtrlLeft = 1280 - 160 // 1120
-    const mapCtrlTop = 800 - 260 // 540
-
+  it('does not overlap the map controls zone (top-left 76x300) and hugs the right edge at 1280x800', () => {
+    const rightmost = Math.max(...defaultWidgets.map((w) => { const p = fromAnchored(w, layer1280); return p.x + p.w }))
+    expect(1280 - rightmost).toBe(16)
+    // Map controls moved top-left so the widget column can sit flush right.
     for (const w of defaultWidgets) {
       const pos = fromAnchored(w, layer1280)
-      const inHorizZone = pos.x + pos.w > mapCtrlLeft
-      const inVertZone = pos.y + pos.h > mapCtrlTop
+      const inHorizZone = pos.x < 76
+      const inVertZone = pos.y < 300
       const overlapsMapControls = inHorizZone && inVertZone
       expect(overlapsMapControls).toBe(false)
     }
