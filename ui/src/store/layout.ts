@@ -517,24 +517,18 @@ export function reflowWidgetsToScreen(
   const updatedCards: WidgetInstance[] = []
 
   if (cards.length > 0) {
+    // Split the space that actually exists. Forcing a 120 px minimum per card pushed the stack
+    // past the bottom when three cards did not fit, and clamping then stacked them on each
+    // other. Cards scroll internally, so a short card is fine; a title row (64 px) is the floor.
     const totalGaps = (cards.length - 1) * gap
-    const totalMin = cards.length * 120
-    const netHeight = Math.max(totalMin, availableHeight - totalGaps)
-    const extraH = Math.max(0, netHeight - totalMin)
+    const usable = Math.max(cards.length * 64, availableHeight - totalGaps)
+    const base = Math.floor(usable / cards.length)
     let curY = tilesBottomY + gap
-    let usedExtra = 0
 
     for (let i = 0; i < cards.length; i++) {
       const card = cards[i]
       const isLast = i === cards.length - 1
-      let addH: number
-      if (isLast) {
-        addH = extraH - usedExtra
-      } else {
-        addH = Math.floor(extraH / cards.length)
-        usedExtra += addH
-      }
-      const h = 120 + addH
+      const h = isLast ? usable - base * (cards.length - 1) : base
       updatedCards.push({
         ...card,
         anchorX: 'right' as const,
