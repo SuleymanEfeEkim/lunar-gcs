@@ -9,6 +9,7 @@ import {
   Loader2,
   PlaneLanding,
   PlaneTakeoff,
+  Play,
   Power,
   X,
 } from 'lucide-react'
@@ -23,6 +24,7 @@ import {
   getArmBlockers,
   isUiError,
 } from '@/lib/commands'
+import { startMission } from '@/lib/mission'
 import { useConnection } from '@/store/connection'
 import { ConfirmDialog } from './ConfirmDialog'
 import { cn } from '@/lib/utils'
@@ -51,6 +53,7 @@ export function ActionBar() {
   const [disarmDialogOpen, setDisarmDialogOpen] = useState(false)
   const [takeoffDialogOpen, setTakeoffDialogOpen] = useState(false)
   const [takeoffAlt, setTakeoffAlt] = useState(10)
+  const [startMissionDialogOpen, setStartMissionDialogOpen] = useState(false)
   const [blockers, setBlockers] = useState<string[]>([])
   const [isCompact, setIsCompact] = useState(false)
 
@@ -139,6 +142,11 @@ export function ActionBar() {
       if (!armed) await cmdArm(false)
       await cmdTakeoff(takeoffAlt)
     })
+  }
+
+  const handleConfirmStartMission = async () => {
+    setStartMissionDialogOpen(false)
+    await executeCommand('startMission', () => startMission())
   }
 
   const handleModeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -329,6 +337,33 @@ export function ActionBar() {
           )}
           {!isCompact && <span>RTL</span>}
         </button>
+
+        {/* Start Mission Button */}
+        <button
+          type="button"
+          data-testid="cmd-start-mission-button"
+          disabled={!isConnected || !armed || isBusy}
+          title={
+            !isConnected
+              ? t('topbar.notConnected')
+              : !armed
+                ? 'Aracı önce Arm edin'
+                : (isCompact ? t('commands.startMission.btn') : undefined)
+          }
+          aria-label={t('commands.startMission.btn')}
+          onClick={() => setStartMissionDialogOpen(true)}
+          className={cn(
+            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-ok hover:border-ok/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
+            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[90px] px-3.5',
+          )}
+        >
+          {activeCommand === 'startMission' ? (
+            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Play className="w-4 h-4 text-ok" aria-hidden="true" />
+          )}
+          {!isCompact && <span>{t('commands.startMission.btn')}</span>}
+        </button>
       </div>
 
       {/* Confirm Dialog: Arm */}
@@ -384,6 +419,17 @@ export function ActionBar() {
           </div>
         </div>
       </ConfirmDialog>
+
+      {/* Confirm Dialog: Start Mission */}
+      <ConfirmDialog
+        open={startMissionDialogOpen}
+        onClose={() => setStartMissionDialogOpen(false)}
+        onConfirm={handleConfirmStartMission}
+        title={t('commands.startMission.title')}
+        consequence={t('commands.startMission.consequence')}
+        requireSlide={true}
+        loading={activeCommand === 'startMission'}
+      />
     </>
   )
 }

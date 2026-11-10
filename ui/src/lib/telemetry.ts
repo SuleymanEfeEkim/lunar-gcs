@@ -95,6 +95,15 @@ export type UiEvent =
     }
   | ({ type: 'security' } & SecurityEventData)
   | { type: 'statusText'; severity: number; text: string }
+  | {
+      type: 'missionProgress'
+      missionType: number
+      isUpload: boolean
+      done: number
+      total: number
+    }
+  | { type: 'missionCurrent'; seq: number }
+  | { type: 'missionItemReached'; seq: number }
 
 export interface UiError {
   code: string

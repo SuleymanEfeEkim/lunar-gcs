@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { Crosshair, Minus, Navigation, Plus } from 'lucide-react'
 import { useConnection } from '@/store/connection'
 import { useTrack } from '@/store/track'
+import { useMissionStore } from '@/store/mission'
 import { cmdGoto } from '@/lib/commands'
 import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
 import {
@@ -59,6 +60,7 @@ export function FlyMap() {
   const vehicleMarkerRef = useRef<Marker | null>(null)
   const homeMarkerRef = useRef<Marker | null>(null)
   const targetMarkerRef = useRef<Marker | null>(null)
+  const missionMarkersRef = useRef<Marker[]>([])
   const hasFlownToVehicleRef = useRef(false)
   const activeTargetRef = useRef<{ lat: number; lon: number } | null>(null)
 
@@ -285,11 +287,43 @@ export function FlyMap() {
           },
         })
       }
+
+      if (!map.getSource('fly-mission-route-source')) {
+        map.addSource('fly-mission-route-source', {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            properties: {},
+            geometry: {
+              type: 'LineString',
+              coordinates: [],
+            },
+          },
+        })
+
+        map.addLayer({
+          id: 'fly-mission-route-layer',
+          type: 'line',
+          source: 'fly-mission-route-source',
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round',
+          },
+          paint: {
+            'line-color': '#0b57d0',
+            'line-width': 2.5,
+            'line-opacity': 0.6,
+            'line-dasharray': [2, 2],
+          },
+        })
+      }
     })
 
     return () => {
       container.removeEventListener('wheel', handleWheel)
       container.removeEventListener('keydown', handleKeyDown)
+      missionMarkersRef.current.forEach((m) => m.remove())
+      missionMarkersRef.current = []
       map.remove()
       mapRef.current = null
     }
@@ -428,6 +462,49 @@ export function FlyMap() {
       })
     }
   }, [trackPoints])
+
+  const missionItems = useMissionStore((s) => s.items)
+  const currentSeq = useMissionStore((s) => s.currentSeq)
+
+  // Handle Mission Overlay Update
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    missionMarkersRef.current.forEach((m) => m.remove())
+    missionMarkersRef.current = []
+
+    const validWaypoints = missionItems.filter(
+      (it) => it.x !== 0 && it.y !== 0 && isValidCoordinate(it.x / 1e7, it.y / 1e7),
+    )
+
+    const source = map.getSource('fly-mission-route-source') as GeoJSONSource | undefined
+    if (source) {
+      source.setData({
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'LineString',
+          coordinates:
+            validWaypoints.length >= 2 ? validWaypoints.map((p) => [p.y / 1e7, p.x / 1e7]) : [],
+        },
+      })
+    }
+
+    validWaypoints.forEach((wp) => {
+      const isCurrent = wp.seq === currentSeq
+      const el = document.createElement('div')
+      el.className = isCurrent
+        ? 'w-7 h-7 rounded-full bg-warning border-2 border-white shadow-lg flex items-center justify-center text-xs font-black text-black ring-4 ring-warning/50 animate-pulse pointer-events-none select-none'
+        : 'w-6 h-6 rounded-full bg-info/60 border border-white/80 shadow flex items-center justify-center text-[11px] font-bold text-white opacity-80 pointer-events-none select-none'
+      el.textContent = String(wp.seq)
+
+      const marker = new Marker({ element: el })
+        .setLngLat([wp.y / 1e7, wp.x / 1e7])
+        .addTo(map)
+      missionMarkersRef.current.push(marker)
+    })
+  }, [missionItems, currentSeq])
 
   const handleZoomIn = () => {
     setUserLocked(false)

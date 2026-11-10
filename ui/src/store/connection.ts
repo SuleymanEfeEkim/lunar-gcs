@@ -13,6 +13,7 @@ import {
 } from '@/lib/telemetry'
 import { setAllowBlockedArm as apiSetAllowBlockedArm } from '@/lib/commands'
 import { isTauri } from '@/lib/tauri'
+import { useMissionStore } from '@/store/mission'
 
 /**
  * Link lifecycle as the UI shows it:
@@ -184,12 +185,18 @@ export const useConnection = create<ConnectionState>((set, get) => {
         break
       case 'telemetry': {
         const { type: _type, ...telemetry } = e
+        const nextHomeLat = telemetry.homeLat ?? get().homeLat
+        const nextHomeLon = telemetry.homeLon ?? get().homeLon
+        const nextHomeAltM = telemetry.homeAltM ?? get().homeAltM
         set({
           telemetry,
-          homeLat: telemetry.homeLat ?? get().homeLat,
-          homeLon: telemetry.homeLon ?? get().homeLon,
-          homeAltM: telemetry.homeAltM ?? get().homeAltM,
+          homeLat: nextHomeLat,
+          homeLon: nextHomeLon,
+          homeAltM: nextHomeAltM,
         })
+        if (nextHomeLat != null && nextHomeLon != null) {
+          useMissionStore.getState().setHomePosition([nextHomeLat, nextHomeLon, nextHomeAltM ?? 0])
+        }
         break
       }
       case 'stats': {
@@ -230,6 +237,11 @@ export const useConnection = create<ConnectionState>((set, get) => {
             ...get().statusTexts,
           ].slice(0, MAX_STATUS_TEXTS),
         })
+        break
+      case 'missionProgress':
+      case 'missionCurrent':
+      case 'missionItemReached':
+        useMissionStore.getState().handleMissionEvent(e)
         break
     }
   }

@@ -87,6 +87,8 @@ pub enum ConnectionEvent {
     SecurityAlert(SecurityAlert),
     /// Parameter protocol events (progress, pull completion, parameter changes).
     Param(crate::params::ParamEvent),
+    /// Mission protocol events (progress, current sequence, item reached).
+    Mission(crate::mission::MissionEvent),
     /// The transport closed (e.g. TCP peer disconnected). No more events follow.
     LinkClosed,
 }
@@ -144,6 +146,7 @@ pub struct Connection {
     stats: watch::Receiver<LinkStats>,
     commands: CommandClient,
     params: crate::params::ParamClient,
+    missions: crate::mission::MissionClient,
     task: JoinHandle<()>,
 }
 
@@ -189,6 +192,17 @@ impl Connection {
         let params =
             crate::params::ParamClient::new(param_tx, param_store.clone(), param_status_rx);
 
+        let (mission_tx, mission_rx) = mpsc::channel(32);
+        let (mission_current_tx, mission_current_rx) = watch::channel(None);
+        let (mission_reached_tx, mission_reached_rx) = watch::channel(None);
+        let (mission_progress_tx, mission_progress_rx) = watch::channel(None);
+        let missions = crate::mission::MissionClient::new(
+            mission_tx,
+            mission_current_rx,
+            mission_reached_rx,
+            mission_progress_rx,
+        );
+
         let task = tokio::spawn(run(
             link,
             options,
@@ -199,6 +213,10 @@ impl Connection {
             param_rx,
             param_store,
             param_status_tx,
+            mission_rx,
+            mission_current_tx,
+            mission_reached_tx,
+            mission_progress_tx,
         ));
         Self {
             config,
@@ -208,6 +226,7 @@ impl Connection {
             stats,
             commands,
             params,
+            missions,
             task,
         }
     }
@@ -237,6 +256,11 @@ impl Connection {
     /// Parameter client handle for querying and modifying vehicle parameters.
     pub fn params(&self) -> crate::params::ParamClient {
         self.params.clone()
+    }
+
+    /// Mission client handle for uploading, downloading, and clearing missions/fences/rallies.
+    pub fn missions(&self) -> crate::mission::MissionClient {
+        self.missions.clone()
     }
 
     /// Latest link statistics (refreshed with every GCS heartbeat tick).
@@ -373,6 +397,10 @@ async fn run(
     mut param_rx: mpsc::Receiver<crate::params::protocol::ParamTaskMsg>,
     param_store: std::sync::Arc<tokio::sync::RwLock<HashMap<String, crate::params::ParamValue>>>,
     param_status_tx: watch::Sender<crate::params::ParamPullStatus>,
+    mut mission_rx: mpsc::Receiver<crate::mission::protocol::MissionTaskMsg>,
+    mission_current_tx: watch::Sender<Option<u16>>,
+    mission_reached_tx: watch::Sender<Option<u16>>,
+    mission_progress_tx: watch::Sender<Option<crate::mission::MissionProgress>>,
 ) {
     let sender = link.sender();
     let mut heartbeat = interval(options.heartbeat_interval);
@@ -381,6 +409,11 @@ async fn run(
     let mut alerts = AlertThrottle::default();
     let mut monitor = crate::security::SecurityMonitor::new(options.monitor.clone());
     let mut param_engine = crate::params::ParamEngine::new(param_store, param_status_tx);
+    let mut mission_engine = crate::mission::protocol::MissionEngine::new(
+        mission_current_tx,
+        mission_reached_tx,
+        mission_progress_tx,
+    );
 
     let mut in_flight: HashMap<u16, InFlightCommand> = HashMap::new();
     let mut statustext_log: VecDeque<(Instant, String)> = VecDeque::new();
@@ -402,12 +435,15 @@ async fn run(
 
         let earliest_cmd_deadline = in_flight.values().map(|c| c.next_deadline).min();
         let earliest_param_deadline = param_engine.next_deadline();
-        let earliest_deadline = match (earliest_cmd_deadline, earliest_param_deadline) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        };
+        let earliest_mission_deadline = mission_engine.next_deadline();
+        let earliest_deadline = [
+            earliest_cmd_deadline,
+            earliest_param_deadline,
+            earliest_mission_deadline,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
 
         tokio::select! {
             incoming = link.recv() => {
@@ -577,6 +613,21 @@ async fn run(
                     );
                 }
 
+                #[allow(deprecated)]
+                match &frame.message {
+                    MavMessage::MISSION_REQUEST_INT(_)
+                    | MavMessage::MISSION_REQUEST(_)
+                    | MavMessage::MISSION_COUNT(_)
+                    | MavMessage::MISSION_ITEM_INT(_)
+                    | MavMessage::MISSION_ITEM(_)
+                    | MavMessage::MISSION_ACK(_)
+                    | MavMessage::MISSION_CURRENT(_)
+                    | MavMessage::MISSION_ITEM_REACHED(_) => {
+                        mission_engine.on_frame(&frame, &sender, &events).await;
+                    }
+                    _ => {}
+                }
+
                 for sec_ev in monitor.on_frame(&frame, now) {
                     match &sec_ev {
                         crate::security::SecurityEvent::ForeignGcs { .. }
@@ -623,6 +674,7 @@ async fn run(
             } => {
                 let now = Instant::now();
                 param_engine.check_deadlines(now, &sender, &events).await;
+                mission_engine.check_deadlines(now, &sender).await;
                 params_loaded = param_engine.is_complete();
                 failsafe_danger = param_engine.failsafe_danger().await;
                 let mut finished = Vec::new();
@@ -798,6 +850,54 @@ async fn run(
                         };
                         param_engine
                             .start_set(name, value, confirm_critical, target, &sender, reply)
+                            .await;
+                    }
+                }
+            }
+
+            Some(mission_msg) = mission_rx.recv() => {
+                let target = match &vehicle {
+                    Some(v) if v.connected => v.identity.clone(),
+                    _ => {
+                        match mission_msg {
+                            crate::mission::protocol::MissionTaskMsg::Upload { reply, .. } => {
+                                let _ = reply.send(Err(crate::mission::MissionError::NoVehicle));
+                            }
+                            crate::mission::protocol::MissionTaskMsg::Download { reply, .. } => {
+                                let _ = reply.send(Err(crate::mission::MissionError::NoVehicle));
+                            }
+                            crate::mission::protocol::MissionTaskMsg::Clear { reply, .. } => {
+                                let _ = reply.send(Err(crate::mission::MissionError::NoVehicle));
+                            }
+                        }
+                        continue;
+                    }
+                };
+                match mission_msg {
+                    crate::mission::protocol::MissionTaskMsg::Upload {
+                        mission_type,
+                        items,
+                        home,
+                        reply,
+                    } => {
+                        mission_engine
+                            .start_upload(target, mission_type, items, home, &sender, reply)
+                            .await;
+                    }
+                    crate::mission::protocol::MissionTaskMsg::Download {
+                        mission_type,
+                        reply,
+                    } => {
+                        mission_engine
+                            .start_download(target, mission_type, &sender, reply)
+                            .await;
+                    }
+                    crate::mission::protocol::MissionTaskMsg::Clear {
+                        mission_type,
+                        reply,
+                    } => {
+                        mission_engine
+                            .start_clear(target, mission_type, &sender, reply)
                             .await;
                     }
                 }
@@ -982,6 +1082,26 @@ mod tests {
                 }
             }
             out
+        }
+
+        async fn wait_for_msg<F>(&self, pred: F, dur: Duration) -> Option<MavMessage>
+        where
+            F: Fn(&MavMessage) -> bool,
+        {
+            let deadline = Instant::now() + dur;
+            let mut buf = vec![0u8; 2048];
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f
+                        && pred(&f.message)
+                    {
+                        return Some(f.message);
+                    }
+                }
+            }
+            None
         }
     }
 
@@ -1419,6 +1539,15 @@ mod tests {
         let params = conn.params();
         let pull_task = tokio::spawn(async move { params.pull_all().await });
 
+        // Wait for the initial PARAM_REQUEST_LIST so pull_task is active
+        let req_list = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::PARAM_REQUEST_LIST(_)),
+                Duration::from_secs(2),
+            )
+            .await;
+        assert!(req_list.is_some(), "expected PARAM_REQUEST_LIST from GCS");
+
         // Send index 0, drop index 1 (count 2)
         vehicle
             .send(&param_value_msg(
@@ -1430,16 +1559,14 @@ mod tests {
             ))
             .await;
 
-        // Wait ~3.5 s for 3s silence timeout and PARAM_REQUEST_READ
-        let msgs = vehicle.collect(Duration::from_millis(3500)).await;
-        let requested_read = msgs.iter().any(|m| {
-            if let MavMessage::PARAM_REQUEST_READ(r) = m {
-                r.param_index == 1
-            } else {
-                false
-            }
-        });
-        assert!(requested_read, "expected PARAM_REQUEST_READ for index 1");
+        // Wait for 3s silence timeout and PARAM_REQUEST_READ
+        let read_msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::PARAM_REQUEST_READ(r) if r.param_index == 1),
+                Duration::from_secs(5),
+            )
+            .await;
+        assert!(read_msg.is_some(), "expected PARAM_REQUEST_READ for index 1");
 
         // Supply missing param
         vehicle
@@ -1713,5 +1840,565 @@ mod tests {
 
         assert!(saw_param_changed, "expected ParamChanged event");
         assert!(saw_ext_change, "expected ExternalParamChange event");
+    }
+
+    use mavlink::dialects::ardupilotmega::{
+        MISSION_ACK_DATA, MISSION_COUNT_DATA, MISSION_ITEM_INT_DATA, MISSION_REQUEST_INT_DATA,
+        MavFrame, MavMissionResult, MavMissionType,
+    };
+
+    async fn setup_test_conn(allow_blocked_arm: bool) -> (Connection, FakeVehicle) {
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let addr = link.local_addr().unwrap();
+        let conn = Connection::start(
+            link,
+            ConnectionOptions {
+                allow_blocked_arm,
+                ..fast_options()
+            },
+        );
+        let vehicle = FakeVehicle::new(addr).await;
+        (conn, vehicle)
+    }
+
+    async fn wait_vehicle_connected(conn: &mut Connection, vehicle: &mut FakeVehicle) {
+        vehicle.send(&vehicle_heartbeat()).await;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let ev = tokio::time::timeout_at(deadline, conn.next_event())
+                .await
+                .expect("timeout waiting for vehicle")
+                .expect("link closed");
+            if matches!(ev, ConnectionEvent::VehicleConnected(_)) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    fn mission_ack_msg(result: MavMissionResult, m_type: MavMissionType) -> MavMessage {
+        MavMessage::MISSION_ACK(MISSION_ACK_DATA {
+            target_system: 255,
+            target_component: 0,
+            mavtype: result,
+            mission_type: m_type,
+            opaque_id: 0,
+        })
+    }
+
+    fn mission_count_msg(count: u16, m_type: MavMissionType) -> MavMessage {
+        MavMessage::MISSION_COUNT(MISSION_COUNT_DATA {
+            target_system: 255,
+            target_component: 0,
+            count,
+            mission_type: m_type,
+            opaque_id: 0,
+        })
+    }
+
+    fn mission_request_int_msg(seq: u16, m_type: MavMissionType) -> MavMessage {
+        MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA {
+            target_system: 255,
+            target_component: 0,
+            seq,
+            mission_type: m_type,
+        })
+    }
+
+    fn mission_item_int_msg(
+        seq: u16,
+        cmd: MavCmd,
+        lat: f64,
+        lon: f64,
+        alt: f32,
+        m_type: MavMissionType,
+    ) -> MavMessage {
+        MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
+            target_system: 255,
+            target_component: 0,
+            seq,
+            frame: MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+            command: cmd,
+            current: 0,
+            autocontinue: 1,
+            param1: 0.0,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            x: (lat * 1e7).round() as i32,
+            y: (lon * 1e7).round() as i32,
+            z: alt,
+            mission_type: m_type,
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_mission_upload_ok() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let missions = conn.missions();
+
+        let items = vec![
+            crate::mission::MissionItem::waypoint(1, 41.01, 29.01, 25.0),
+            crate::mission::MissionItem::waypoint(2, 41.02, 29.02, 30.0),
+        ];
+
+        let upload_task = tokio::spawn(async move {
+            missions
+                .upload(
+                    crate::mission::MissionType::Mission,
+                    items,
+                    Some((41.0, 29.0, 50.0)),
+                )
+                .await
+        });
+
+        // 1. Vehicle receives MISSION_COUNT (3: home + 2 wps)
+        let count_msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_COUNT(_)),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("vehicle did not receive MISSION_COUNT");
+        if let MavMessage::MISSION_COUNT(c) = count_msg {
+            assert_eq!(c.count, 3);
+            assert_eq!(c.mission_type, MavMissionType::MAV_MISSION_TYPE_MISSION);
+        }
+
+        // 2. Vehicle requests seq 0 (home)
+        vehicle
+            .send(&mission_request_int_msg(
+                0,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+        let item0_msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_ITEM_INT(it) if it.seq == 0),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("vehicle did not receive item 0");
+        if let MavMessage::MISSION_ITEM_INT(it) = item0_msg {
+            assert_eq!(it.seq, 0);
+            assert_eq!(it.x, 410000000);
+            assert_eq!(it.y, 290000000);
+        }
+
+        // 3. Vehicle requests seq 1
+        vehicle
+            .send(&mission_request_int_msg(
+                1,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+        let item1_msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_ITEM_INT(it) if it.seq == 1),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("vehicle did not receive item 1");
+        if let MavMessage::MISSION_ITEM_INT(it) = item1_msg {
+            assert_eq!(it.seq, 1);
+            assert_eq!(it.x, 410100000);
+        }
+
+        // 4. Vehicle requests seq 2
+        vehicle
+            .send(&mission_request_int_msg(
+                2,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+        let item2_msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_ITEM_INT(it) if it.seq == 2),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("vehicle did not receive item 2");
+        if let MavMessage::MISSION_ITEM_INT(it) = item2_msg {
+            assert_eq!(it.seq, 2);
+            assert_eq!(it.x, 410200000);
+        }
+
+        // 5. Vehicle sends MISSION_ACK(ACCEPTED)
+        vehicle
+            .send(&mission_ack_msg(
+                MavMissionResult::MAV_MISSION_ACCEPTED,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        let res = upload_task.await.unwrap();
+        assert!(res.is_ok(), "upload failed: {res:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_mission_upload_retry_on_dropped_request() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let missions = conn.missions();
+
+        let items = vec![crate::mission::MissionItem::waypoint(1, 41.01, 29.01, 25.0)];
+
+        let upload_task = tokio::spawn(async move {
+            missions
+                .upload(
+                    crate::mission::MissionType::Mission,
+                    items,
+                    Some((41.0, 29.0, 50.0)),
+                )
+                .await
+        });
+
+        // Vehicle receives MISSION_COUNT (2 items)
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_COUNT(_)),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_COUNT not received");
+
+        // Request seq 0
+        vehicle
+            .send(&mission_request_int_msg(
+                0,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        // Vehicle receives item 0, but ignores it (simulating drop)
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_ITEM_INT(it) if it.seq == 0),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("item 0 not received");
+
+        // Wait for retry timeout (1.5 s)
+        let retry_item = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_ITEM_INT(it) if it.seq == 0),
+                Duration::from_millis(2500),
+            )
+            .await
+            .expect("retry of item 0 not received");
+        if let MavMessage::MISSION_ITEM_INT(it) = retry_item {
+            assert_eq!(it.seq, 0);
+        }
+
+        // Now request seq 1
+        vehicle
+            .send(&mission_request_int_msg(
+                1,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_ITEM_INT(it) if it.seq == 1),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("item 1 not received");
+
+        // Vehicle accepts
+        vehicle
+            .send(&mission_ack_msg(
+                MavMissionResult::MAV_MISSION_ACCEPTED,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        let res = upload_task.await.unwrap();
+        assert!(res.is_ok());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_mission_upload_nack_surfaces() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let missions = conn.missions();
+
+        let items = vec![crate::mission::MissionItem::waypoint(1, 41.01, 29.01, 25.0)];
+
+        let upload_task = tokio::spawn(async move {
+            missions
+                .upload(
+                    crate::mission::MissionType::Mission,
+                    items,
+                    Some((41.0, 29.0, 50.0)),
+                )
+                .await
+        });
+
+        // Vehicle receives MISSION_COUNT and responds with NO_SPACE
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_COUNT(_)),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_COUNT not received");
+
+        vehicle
+            .send(&mission_ack_msg(
+                MavMissionResult::MAV_MISSION_NO_SPACE,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        let res = upload_task.await.unwrap();
+        assert!(res.is_err());
+        let err_msg = res.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("hafızasında yer yok"),
+            "expected Turkish NO_SPACE message, got: {err_msg}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_mission_download_ok() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let missions = conn.missions();
+
+        let dl_task = tokio::spawn(async move {
+            missions
+                .download(crate::mission::MissionType::Mission)
+                .await
+        });
+
+        // 1. Vehicle receives MISSION_REQUEST_LIST
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_REQUEST_LIST(_)),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_REQUEST_LIST not received");
+
+        // 2. Vehicle sends count = 2
+        vehicle
+            .send(&mission_count_msg(
+                2,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        // 3. Vehicle receives MISSION_REQUEST_INT(0)
+        let req0 = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_REQUEST_INT(r) if r.seq == 0),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_REQUEST_INT(0) not received");
+        assert!(matches!(req0, MavMessage::MISSION_REQUEST_INT(_)));
+
+        // 4. Vehicle sends item 0
+        vehicle
+            .send(&mission_item_int_msg(
+                0,
+                MavCmd::MAV_CMD_NAV_WAYPOINT,
+                41.0,
+                29.0,
+                50.0,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        // 5. Vehicle receives MISSION_REQUEST_INT(1)
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_REQUEST_INT(r) if r.seq == 1),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_REQUEST_INT(1) not received");
+
+        // 6. Vehicle sends item 1
+        vehicle
+            .send(&mission_item_int_msg(
+                1,
+                MavCmd::MAV_CMD_NAV_WAYPOINT,
+                41.01,
+                29.01,
+                30.0,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        // 7. Vehicle receives final MISSION_ACK(ACCEPTED)
+        let ack_msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_ACK(_)),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_ACK not received");
+        if let MavMessage::MISSION_ACK(ack) = ack_msg {
+            assert_eq!(ack.mavtype, MavMissionResult::MAV_MISSION_ACCEPTED);
+        }
+
+        let res = dl_task.await.unwrap();
+        assert!(res.is_ok());
+        let items = res.unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].seq, 0);
+        assert_eq!(items[1].seq, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_mission_download_missing_item_retry() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let missions = conn.missions();
+
+        let dl_task = tokio::spawn(async move {
+            missions
+                .download(crate::mission::MissionType::Mission)
+                .await
+        });
+
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_REQUEST_LIST(_)),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_REQUEST_LIST not received");
+
+        vehicle
+            .send(&mission_count_msg(
+                1,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        // First request for seq 0 received, vehicle ignores it
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_REQUEST_INT(r) if r.seq == 0),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("initial request for 0");
+
+        // Wait for retry
+        let _ = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_REQUEST_INT(r) if r.seq == 0),
+                Duration::from_millis(2500),
+            )
+            .await
+            .expect("retried request for 0");
+
+        // Answer with item 0
+        vehicle
+            .send(&mission_item_int_msg(
+                0,
+                MavCmd::MAV_CMD_NAV_WAYPOINT,
+                41.0,
+                29.0,
+                30.0,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        let res = dl_task.await.unwrap();
+        assert!(res.is_ok());
+        assert_eq!(res.unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_mission_clear_ok() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let missions = conn.missions();
+
+        let clear_task =
+            tokio::spawn(async move { missions.clear(crate::mission::MissionType::Mission).await });
+
+        let clear_msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_CLEAR_ALL(_)),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("MISSION_CLEAR_ALL not received");
+        if let MavMessage::MISSION_CLEAR_ALL(c) = clear_msg {
+            assert_eq!(c.mission_type, MavMissionType::MAV_MISSION_TYPE_MISSION);
+        }
+
+        vehicle
+            .send(&mission_ack_msg(
+                MavMissionResult::MAV_MISSION_ACCEPTED,
+                MavMissionType::MAV_MISSION_TYPE_MISSION,
+            ))
+            .await;
+
+        let res = clear_task.await.unwrap();
+        assert!(res.is_ok());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_mission_fence_and_rally_types() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let missions = conn.missions();
+
+        // Fence clear
+        let fence_task = tokio::spawn({
+            let m = missions.clone();
+            async move { m.clear(crate::mission::MissionType::Fence).await }
+        });
+
+        let msg = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_CLEAR_ALL(c) if c.mission_type == MavMissionType::MAV_MISSION_TYPE_FENCE),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("Fence CLEAR_ALL");
+        assert!(matches!(msg, MavMessage::MISSION_CLEAR_ALL(_)));
+
+        vehicle
+            .send(&mission_ack_msg(
+                MavMissionResult::MAV_MISSION_ACCEPTED,
+                MavMissionType::MAV_MISSION_TYPE_FENCE,
+            ))
+            .await;
+        assert!(fence_task.await.unwrap().is_ok());
+
+        // Rally clear
+        let rally_task = tokio::spawn({
+            let m = missions.clone();
+            async move { m.clear(crate::mission::MissionType::Rally).await }
+        });
+
+        let msg2 = vehicle
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::MISSION_CLEAR_ALL(c) if c.mission_type == MavMissionType::MAV_MISSION_TYPE_RALLY),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("Rally CLEAR_ALL");
+        assert!(matches!(msg2, MavMessage::MISSION_CLEAR_ALL(_)));
+
+        vehicle
+            .send(&mission_ack_msg(
+                MavMissionResult::MAV_MISSION_ACCEPTED,
+                MavMissionType::MAV_MISSION_TYPE_RALLY,
+            ))
+            .await;
+        assert!(rally_task.await.unwrap().is_ok());
     }
 }

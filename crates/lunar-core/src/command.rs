@@ -288,6 +288,30 @@ impl CommandClient {
         self.set_mode(crate::vehicle::MODE_RTL).await
     }
 
+    /// Start the active mission: sets mode to AUTO (custom_mode 3) and sends
+    /// `MAV_CMD_MISSION_START`. Requires the vehicle to be armed.
+    pub async fn start_mission(&self) -> Result<MavResult, CommandError> {
+        let (has_identity, armed) = {
+            let state = self.live_state.borrow();
+            (state.identity.is_some(), state.armed)
+        };
+        if !has_identity {
+            return Err(CommandError::NoVehicle);
+        }
+        if !armed {
+            return Err(CommandError::PreconditionFailed(
+                "vehicle must be armed before starting mission".to_string(),
+            ));
+        }
+        self.set_mode(crate::vehicle::MODE_AUTO).await?;
+        self.command_long(
+            MavCmd::MAV_CMD_MISSION_START,
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
     /// Navigate to target coordinate in GUIDED mode via `SET_POSITION_TARGET_GLOBAL_INT`.
     /// Validates latitude (-90..=90), longitude (-180..=180), and altitude (1..=120 m).
     pub async fn goto(&self, lat: f64, lon: f64, rel_alt_m: f32) -> Result<(), CommandError> {
@@ -953,5 +977,52 @@ mod tests {
         assert_eq!(target.lat_int, 410123456);
         assert_eq!(target.lon_int, 289876543);
         assert_eq!(target.alt, 25.0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_start_mission_requires_armed() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let client = conn.commands();
+
+        // Not armed -> PreconditionFailed
+        let res = client.start_mission().await;
+        assert!(matches!(res, Err(CommandError::PreconditionFailed(_))));
+
+        // Armed -> set_mode(AUTO) then MISSION_START
+        vehicle.send(&vehicle_heartbeat(0, true)).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+
+        let start_task = tokio::spawn(async move { client.start_mission().await });
+
+        // Vehicle receives DO_SET_MODE (mode 3 = AUTO)
+        let cmd = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("vehicle did not receive DO_SET_MODE");
+        assert_eq!(cmd.command, MavCmd::MAV_CMD_DO_SET_MODE);
+        assert_eq!(cmd.param2, crate::vehicle::MODE_AUTO as f32);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_SET_MODE,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+
+        // Vehicle receives MAV_CMD_MISSION_START
+        let cmd2 = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("vehicle did not receive MAV_CMD_MISSION_START");
+        assert_eq!(cmd2.command, MavCmd::MAV_CMD_MISSION_START);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_MISSION_START,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+
+        let res = start_task.await.unwrap();
+        assert_eq!(res.unwrap(), MavResult::MAV_RESULT_ACCEPTED);
     }
 }

@@ -322,6 +322,11 @@
     "toast": {
       "accepted": "Accepted",
       "rejected": "Command rejected"
+    },
+    "startMission": {
+      "btn": "Start Mission",
+      "title": "Start Autonomous Mission",
+      "consequence": "Vehicle will switch to AUTO mode and begin flying the loaded mission. Ensure the area is clear."
     }
   },
   "params": {
@@ -402,6 +407,77 @@
       "writeSelected": "Write Selected ({{count}})",
       "criticalWarningTitle": "Critical Safety Warning",
       "criticalWarningText": "Selected parameters include protected safety settings. You must check the confirmation below to proceed."
+    }
+  },
+  "plan": {
+    "tabs": {
+      "mission": "Mission",
+      "fence": "Geofence",
+      "rally": "Rally"
+    },
+    "toolbar": {
+      "defaultAlt": "Default Alt",
+      "open": "Open",
+      "save": "Save",
+      "download": "Download",
+      "upload": "Upload",
+      "clear": "Clear",
+      "uploading": "Uploading...",
+      "downloading": "Downloading...",
+      "clearTitle": "Clear Mission",
+      "clearConsequence": "All missions, geofence boundaries, and rally points on the vehicle will be cleared. This action cannot be undone.",
+      "validationTitle": "Mission Validation",
+      "validationErrors": "The mission cannot be uploaded until the following critical errors are resolved:",
+      "validationWarnings": "Do you want to upload the mission despite the following warnings?"
+    },
+    "totals": {
+      "cardTitle": "Mission Summary",
+      "itemsCount": "items",
+      "distance": "Distance",
+      "estTime": "Est. Time"
+    },
+    "items": {
+      "listTitle": "Waypoint Order",
+      "empty": "No waypoints added yet.",
+      "emptyHint": "Click on the map to place new waypoints.",
+      "editorTitle": "Waypoint Details",
+      "command": "Command",
+      "altitude": "Altitude (m)",
+      "holdTime": "Hold Time (s)",
+      "acceptanceRadius": "Acceptance Radius (m)",
+      "speed": "Target Speed (m/s)",
+      "targetSeq": "Target Seq",
+      "repeatCount": "Repeat Count",
+      "moveUp": "Move Up",
+      "moveDown": "Move Down",
+      "delete": "Delete"
+    },
+    "fence": {
+      "drawingTitle": "Geofence Tools",
+      "modePolygon": "Polygon",
+      "modeCircle": "Circle",
+      "typeLabel": "Fence Type:",
+      "inclusion": "Inclusion (Stay Inside)",
+      "exclusion": "Exclusion (Stay Out)",
+      "polygonHint": "Click on map to place polygon vertices. Click first point to close.",
+      "circleHint": "Click on map for center, then click second point for radius.",
+      "polygonList": "Polygon Fences",
+      "circleList": "Circle Fences",
+      "vertices": "vertices",
+      "clearAll": "Clear All Fences"
+    },
+    "rally": {
+      "title": "Emergency / Rally Points",
+      "hint": "Click anywhere on the map to set a safe emergency rally point.",
+      "empty": "No rally points added.",
+      "clearAll": "Clear All Rally Points"
+    },
+    "toast": {
+      "loaded": "Plan file loaded successfully.",
+      "saved": "Plan file saved.",
+      "uploadOk": "Mission uploaded to vehicle successfully.",
+      "downloadOk": "Mission downloaded from vehicle successfully.",
+      "clearOk": "Vehicle missions cleared successfully."
     }
   }
 }

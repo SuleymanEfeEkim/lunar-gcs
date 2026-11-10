@@ -84,6 +84,25 @@ enum Command {
     /// Manage vehicle parameters.
     #[command(subcommand)]
     Params(ParamsCommand),
+    /// Manage vehicle missions (download/upload QGC .plan, clear).
+    #[command(subcommand)]
+    Mission(MissionCommand),
+}
+
+#[derive(Subcommand)]
+enum MissionCommand {
+    /// Download mission from vehicle to a .plan file.
+    Download {
+        /// Target file path (e.g. mission.plan).
+        file: std::path::PathBuf,
+    },
+    /// Upload mission from a .plan file to the vehicle.
+    Upload {
+        /// Source file path (e.g. mission.plan).
+        file: std::path::PathBuf,
+    },
+    /// Clear all missions, fences, and rallies on the vehicle.
+    Clear,
 }
 
 #[derive(Subcommand)]
@@ -176,6 +195,14 @@ async fn main() -> anyhow::Result<()> {
                 bail!("missing link address (e.g. `lunar-cli udp:0.0.0.0:14550 params pull`)");
             };
             execute_param_command(&link, &cli.key, cmd).await
+        }
+        Some(Command::Mission(cmd)) => {
+            let Some(link) = cli.link else {
+                bail!(
+                    "missing link address (e.g. `lunar-cli udp:0.0.0.0:14550 mission download mission.plan`)"
+                );
+            };
+            execute_mission_command(&link, &cli.key, cmd).await
         }
         None => {
             let Some(link) = cli.link else {
@@ -449,6 +476,138 @@ async fn execute_param_command(
                 }
                 println!("\nTotal differences: {}", diffs.len());
             }
+        }
+    }
+
+    pump.abort();
+    Ok(())
+}
+
+async fn execute_mission_command(
+    link_str: &str,
+    key_args: &KeyArgs,
+    cmd: MissionCommand,
+) -> anyhow::Result<()> {
+    let config = parse_link(link_str)?;
+    let signer = load_signer(key_args)?;
+    let mut conn = Connection::open_with(
+        config.clone(),
+        LinkOptions { signer },
+        ConnectionOptions::default(),
+    )
+    .await
+    .with_context(|| format!("cannot open link {config}"))?;
+
+    println!("[link] connected to {config}, waiting for vehicle HEARTBEAT...");
+    let (vehicle, _sig) = wait_vehicle(&mut conn).await?;
+    println!(
+        "[vehicle] sysid={} compid={} locked ({:?})",
+        vehicle.system_id, vehicle.component_id, vehicle.mav_type
+    );
+
+    let missions = conn.missions();
+
+    let mut event_conn = conn;
+    let pump = tokio::spawn(async move {
+        while let Some(ev) = event_conn.next_event().await {
+            if let ConnectionEvent::Mission(lunar_core::mission::MissionEvent::Progress(p)) = ev {
+                let action = if p.is_upload { "upload" } else { "download" };
+                let type_name = match p.mission_type {
+                    0 => "mission",
+                    1 => "fence",
+                    2 => "rally",
+                    _ => "unknown",
+                };
+                println!("[{type_name} {action}] progress: {}/{}", p.done, p.total);
+            }
+        }
+    });
+
+    match cmd {
+        MissionCommand::Download { file } => {
+            println!("[mission] downloading mission, geofence, and rally points...");
+            let mission_items = missions
+                .download(lunar_core::mission::MissionType::Mission)
+                .await?;
+            let fence_items = missions
+                .download(lunar_core::mission::MissionType::Fence)
+                .await?;
+            let rally_items = missions
+                .download(lunar_core::mission::MissionType::Rally)
+                .await?;
+
+            let home_pos = if !mission_items.is_empty() && mission_items[0].seq == 0 {
+                Some([
+                    mission_items[0].lat(),
+                    mission_items[0].lon(),
+                    mission_items[0].alt() as f64,
+                ])
+            } else {
+                None
+            };
+
+            let plan = lunar_core::mission::PlanFile::from_mission_items(
+                home_pos,
+                &mission_items,
+                &fence_items,
+                &rally_items,
+            )?;
+            let json = plan.to_json()?;
+            std::fs::write(&file, json)
+                .with_context(|| format!("cannot write to {}", file.display()))?;
+            println!(
+                "OK: Downloaded {} mission items, {} fence items, {} rally points to {}",
+                mission_items.len(),
+                fence_items.len(),
+                rally_items.len(),
+                file.display()
+            );
+        }
+        MissionCommand::Upload { file } => {
+            println!("[mission] reading .plan from {}...", file.display());
+            let content = std::fs::read_to_string(&file)
+                .with_context(|| format!("cannot read {}", file.display()))?;
+            let plan = lunar_core::mission::PlanFile::from_json(&content)?;
+            let (m_items, f_items, r_items) = plan.to_mission_items()?;
+
+            let home = plan
+                .mission
+                .planned_home_position
+                .map(|[lat, lon, alt]| (lat, lon, alt as f32));
+
+            println!("[mission] uploading {} mission items...", m_items.len());
+            missions
+                .upload(lunar_core::mission::MissionType::Mission, m_items, home)
+                .await?;
+
+            if !f_items.is_empty() {
+                println!("[mission] uploading {} fence items...", f_items.len());
+                missions
+                    .upload(lunar_core::mission::MissionType::Fence, f_items, None)
+                    .await?;
+            }
+
+            if !r_items.is_empty() {
+                println!("[mission] uploading {} rally items...", r_items.len());
+                missions
+                    .upload(lunar_core::mission::MissionType::Rally, r_items, None)
+                    .await?;
+            }
+
+            println!("OK: Successfully uploaded plan to vehicle.");
+        }
+        MissionCommand::Clear => {
+            println!("[mission] clearing all missions, fences, and rallies...");
+            missions
+                .clear(lunar_core::mission::MissionType::Mission)
+                .await?;
+            missions
+                .clear(lunar_core::mission::MissionType::Fence)
+                .await?;
+            missions
+                .clear(lunar_core::mission::MissionType::Rally)
+                .await?;
+            println!("OK: Cleared all missions, fences, and rally points on vehicle.");
         }
     }
 
@@ -854,6 +1013,18 @@ impl Printer {
                     println!("[STATUSTEXT] {:?}: {text}", t.severity);
                 }
                 _ => {}
+            },
+            ConnectionEvent::Mission(m) => match m {
+                lunar_core::mission::MissionEvent::Current { seq } => {
+                    println!("[mission] current waypoint seq={seq}");
+                }
+                lunar_core::mission::MissionEvent::ItemReached { seq } => {
+                    println!("[mission] reached waypoint seq={seq}");
+                }
+                lunar_core::mission::MissionEvent::Progress(p) => {
+                    let action = if p.is_upload { "upload" } else { "download" };
+                    println!("[mission {action}] progress: {}/{}", p.done, p.total);
+                }
             },
         }
     }

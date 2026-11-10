@@ -21,6 +21,7 @@ crates/lunar-core/src/link/mod.rs
 crates/lunar-core/src/link/stats.rs
 crates/lunar-core/src/link/transport.rs
 crates/lunar-core/src/link/usb_ids.rs
+crates/lunar-core/src/params/alias.rs
 crates/lunar-core/src/params/file.rs
 crates/lunar-core/src/params/metadata.rs
 crates/lunar-core/src/params/mod.rs
@@ -58,10 +59,12 @@ docs/tasks/007-review.md
 docs/tasks/008-commands.md
 docs/tasks/008-review.md
 docs/tasks/009-parameters.md
+docs/tasks/009b-param-renames.md
 docs/tasks/010-mission-planning.md
 docs/tasks/011-responsive-layout.md
 docs/tasks/011-review-notes.md
 docs/tasks/011-review.md
+docs/tasks/012-topbar-controls.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 package-lock.json
@@ -108,6 +111,9 @@ ui/src/components/fly/TelemetryCard.tsx
 ui/src/components/fly/fly.test.tsx
 ui/src/components/fly/format.ts
 ui/src/components/layout/AppShell.tsx
+ui/src/components/layout/ConnectionMenu.tsx
+ui/src/components/layout/ErrorBoundary.tsx
+ui/src/components/layout/LayoutMenu.tsx
 ui/src/components/layout/TabNav.tsx
 ui/src/components/layout/TopBar.test.tsx
 ui/src/components/layout/TopBar.tsx
@@ -161,4 +167,3 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
-Note: crates/lunar-core/assets/apm.pdef.xml is ~2.8 MB (6042 params) - do not read it whole; read the first 200 lines for the format.

@@ -26,3 +26,9 @@ Read `AGENTS.md`, `docs/tasks/009-parameters.md`, `docs/tasks/011-review-notes.m
 
 ## Verify (only these commands, typed exactly)
 'cargo fmt --all', 'cargo clippy --workspace --all-targets -- -D warnings', 'cargo test --workspace', 'npm --workspace ui run typecheck', 'npm --workspace ui run lint', 'npm --workspace ui run test'.
+
+## 0. (P0, safety — found on SITL) Far waypoints must be blocked in the core
+The first SITL mission test used Istanbul coordinates while the vehicle was in Australia; the upload was accepted and the copter flew off towards a 15 000 km leg. Validation is currently only a UI warning.
+- MissionClient::upload (core) must run the same validation and **refuse** items farther than 2 km (configurable max_distance_m) from home / vehicle position unless the caller passes confirm_far: true; a fence that does not contain home stays a hard block.
+- Bridge + Plan page: the warn dialog passes confirm_far: true only after the user confirms.
+- Unit test: far item refused without the flag, accepted with it.

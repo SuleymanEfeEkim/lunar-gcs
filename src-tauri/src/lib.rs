@@ -98,6 +98,11 @@ pub fn run() {
             bridge::params_diff,
             bridge::params_diff_cache,
             bridge::params_export_param_file,
+            bridge::mission_upload,
+            bridge::mission_download,
+            bridge::mission_clear,
+            bridge::mission_start,
+            bridge::mission_validate,
         ])
         .run(tauri::generate_context!());
 

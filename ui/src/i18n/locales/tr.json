@@ -322,6 +322,11 @@
     "toast": {
       "accepted": "Kabul edildi",
       "rejected": "Komut reddedildi"
+    },
+    "startMission": {
+      "btn": "Görevi başlat",
+      "title": "Görevi Başlat",
+      "consequence": "Araç AUTO moduna geçecek ve yüklü görevi uçmaya başlayacak. Çevrenin güvenli olduğundan emin olun."
     }
   },
   "params": {
@@ -402,6 +407,77 @@
       "writeSelected": "Seçilenleri Yaz ({{count}})",
       "criticalWarningTitle": "Kritik Güvenlik Uyarısı",
       "criticalWarningText": "Seçilen parametreler arasında korumalı güvenlik parametreleri bulunmaktadır. Bunları yazmak için aşağıdaki onay kutusunu işaretlemelisiniz."
+    }
+  },
+  "plan": {
+    "tabs": {
+      "mission": "Görev",
+      "fence": "Geofence",
+      "rally": "Rally"
+    },
+    "toolbar": {
+      "defaultAlt": "Varsayılan İrtifa",
+      "open": "Aç",
+      "save": "Kaydet",
+      "download": "İndir",
+      "upload": "Yükle",
+      "clear": "Temizle",
+      "uploading": "Yükleniyor...",
+      "downloading": "İndiriliyor...",
+      "clearTitle": "Görevi Temizle",
+      "clearConsequence": "Araçtaki tüm görevler, geofence sınırları ve rally noktaları temizlenecek. Bu işlem geri alınamaz.",
+      "validationTitle": "Görev Doğrulama",
+      "validationErrors": "Aşağıdaki kritik hatalar düzeltilmeden görev yüklenemez:",
+      "validationWarnings": "Aşağıdaki uyarılara rağmen görevi yüklemek istiyor musunuz?"
+    },
+    "totals": {
+      "cardTitle": "Görev Özeti",
+      "itemsCount": "öğe",
+      "distance": "Mesafe",
+      "estTime": "Tahmini Süre"
+    },
+    "items": {
+      "listTitle": "Waypoint Sıralaması",
+      "empty": "Henüz waypoint eklenmedi.",
+      "emptyHint": "Haritaya tıklayarak yeni rota noktaları belirleyin.",
+      "editorTitle": "Nokta Detayları",
+      "command": "Komut",
+      "altitude": "İrtifa (m)",
+      "holdTime": "Bekleme (sn)",
+      "acceptanceRadius": "Yarıçap (m)",
+      "speed": "Hedef Hız (m/s)",
+      "targetSeq": "Hedef Sıra",
+      "repeatCount": "Tekrar Sayısı",
+      "moveUp": "Yukarı taşı",
+      "moveDown": "Aşağı taşı",
+      "delete": "Sil"
+    },
+    "fence": {
+      "drawingTitle": "Geofence Sınır Araçları",
+      "modePolygon": "Çokgen",
+      "modeCircle": "Çember",
+      "typeLabel": "Sınır Türü:",
+      "inclusion": "Dahil Et (İçeride Kal)",
+      "exclusion": "Hariç Tut (Uzak Dur)",
+      "polygonHint": "Haritaya tıklayarak çokgen köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın.",
+      "circleHint": "Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın.",
+      "polygonList": "Çokgen Sınırlar",
+      "circleList": "Çember Sınırlar",
+      "vertices": "köşe",
+      "clearAll": "Tüm Sınırları Temizle"
+    },
+    "rally": {
+      "title": "Acil İniş / Rally Noktaları",
+      "hint": "Haritada herhangi bir yere tıklayarak güvenli toplanma veya acil durum iniş noktası belirleyin.",
+      "empty": "Rally noktası eklenmedi.",
+      "clearAll": "Tüm Rally Noktalarını Temizle"
+    },
+    "toast": {
+      "loaded": "Plan dosyası başarıyla yüklendi.",
+      "saved": "Plan dosyası kaydedildi.",
+      "uploadOk": "Görev başarıyla araca yüklendi.",
+      "downloadOk": "Görev araçtan başarıyla indirildi.",
+      "clearOk": "Araçtaki görevler başarıyla temizlendi."
     }
   }
 }

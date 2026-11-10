@@ -191,6 +191,18 @@ pub enum UiEvent {
         name: String,
         is_protected: bool,
     },
+    MissionProgress {
+        mission_type: u8,
+        is_upload: bool,
+        done: u16,
+        total: u16,
+    },
+    MissionCurrent {
+        seq: u16,
+    },
+    MissionItemReached {
+        seq: u16,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -225,6 +237,7 @@ pub struct BridgeState {
     task: Mutex<Option<JoinHandle<()>>>,
     commands: Mutex<Option<CommandClient>>,
     params: Mutex<Option<lunar_core::params::ParamClient>>,
+    missions: Mutex<Option<lunar_core::mission::MissionClient>>,
     allow_blocked_arm: AtomicBool,
 }
 
@@ -234,6 +247,7 @@ impl Default for BridgeState {
             task: Mutex::new(None),
             commands: Mutex::new(None),
             params: Mutex::new(None),
+            missions: Mutex::new(None),
             allow_blocked_arm: AtomicBool::new(false),
         }
     }
@@ -245,6 +259,7 @@ impl BridgeState {
         task: Option<JoinHandle<()>>,
         commands: Option<CommandClient>,
         params: Option<lunar_core::params::ParamClient>,
+        missions: Option<lunar_core::mission::MissionClient>,
     ) {
         let mut guard = self
             .task
@@ -266,6 +281,12 @@ impl BridgeState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *param_guard = params;
+
+        let mut mission_guard = self
+            .missions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *mission_guard = missions;
     }
 }
 
@@ -310,6 +331,52 @@ fn get_params(state: &BridgeState) -> Result<lunar_core::params::ParamClient, Ui
         .as_ref()
         .cloned()
         .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no active connection"))
+}
+
+fn get_missions(state: &BridgeState) -> Result<lunar_core::mission::MissionClient, UiError> {
+    state
+        .missions
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .cloned()
+        .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no active connection"))
+}
+
+fn map_mission_error(err: lunar_core::mission::MissionError) -> UiError {
+    match err {
+        lunar_core::mission::MissionError::AckError(reason) => UiError::new(
+            "ackError",
+            format!("Araç işlemi reddetti: {reason}"),
+            reason,
+        ),
+        lunar_core::mission::MissionError::Timeout => UiError::new(
+            "timeout",
+            "Görev işlemi zaman aşımına uğradı (araç yanıt vermedi)",
+            "mission operation timed out",
+        ),
+        lunar_core::mission::MissionError::NoVehicle => {
+            UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected")
+        }
+        lunar_core::mission::MissionError::LinkClosed => {
+            UiError::new("linkClosed", "Bağlantı koptu", "link closed")
+        }
+        lunar_core::mission::MissionError::AlreadyInProgress(t) => UiError::new(
+            "alreadyInProgress",
+            format!("Görev aktarımı zaten devam ediyor ({t:?})"),
+            format!("{t:?}"),
+        ),
+        lunar_core::mission::MissionError::InvalidItem(msg) => {
+            UiError::new("invalidItem", format!("Geçersiz görev öğesi: {msg}"), msg)
+        }
+        lunar_core::mission::MissionError::Link(e) => {
+            UiError::new("link", "Link iletişim hatası", e.to_string())
+        }
+    }
+}
+
+fn map_plan_error(err: lunar_core::mission::PlanError) -> UiError {
+    UiError::new("planError", err.to_string(), err.to_string())
 }
 
 fn map_param_error(err: lunar_core::params::ParamError) -> UiError {
@@ -449,7 +516,7 @@ pub fn list_serial_ports() -> Vec<PortInfo> {
 
 #[tauri::command]
 pub fn disconnect(state: tauri::State<'_, BridgeState>) {
-    state.replace(None, None, None);
+    state.replace(None, None, None, None);
 }
 
 #[tauri::command]
@@ -459,7 +526,7 @@ pub async fn connect(
     on_event: Channel<UiEvent>,
     state: tauri::State<'_, BridgeState>,
 ) -> Result<(), UiError> {
-    state.replace(None, None, None);
+    state.replace(None, None, None, None);
 
     let config: LinkConfig = link
         .parse()
@@ -488,6 +555,7 @@ pub async fn connect(
 
     let commands = conn.commands();
     let params = conn.params();
+    let missions = conn.missions();
 
     let _ = on_event.send(UiEvent::LinkOpened {
         link: config.to_string(),
@@ -495,7 +563,7 @@ pub async fn connect(
         key_fingerprint: fingerprint,
     });
     let task = tauri::async_runtime::spawn(pump(conn, on_event));
-    state.replace(Some(task), Some(commands), Some(params));
+    state.replace(Some(task), Some(commands), Some(params), Some(missions));
     Ok(())
 }
 
@@ -797,6 +865,22 @@ async fn pump(mut conn: Connection, ui: Channel<UiEvent>) {
                             is_protected,
                         } => Some(UiEvent::ExternalParamChange { name, is_protected }),
                     },
+                    ConnectionEvent::Mission(mission_ev) => match mission_ev {
+                        lunar_core::mission::MissionEvent::Progress(p) => {
+                            Some(UiEvent::MissionProgress {
+                                mission_type: p.mission_type,
+                                is_upload: p.is_upload,
+                                done: p.done,
+                                total: p.total,
+                            })
+                        }
+                        lunar_core::mission::MissionEvent::Current { seq } => {
+                            Some(UiEvent::MissionCurrent { seq })
+                        }
+                        lunar_core::mission::MissionEvent::ItemReached { seq } => {
+                            Some(UiEvent::MissionItemReached { seq })
+                        }
+                    },
                     ConnectionEvent::LinkClosed => {
                         let _ = ui.send(UiEvent::LinkClosed { reason: Some("transport closed".into()) });
                         return;
@@ -997,4 +1081,160 @@ pub async fn params_export_param_file(
     let client = get_params(&state)?;
     let current = client.get_all_floats().await;
     Ok(lunar_core::params::format_param_file(&current))
+}
+
+#[tauri::command]
+pub async fn mission_upload(
+    plan: String,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_missions(&state)?;
+    let plan_file = lunar_core::mission::PlanFile::from_json(&plan).map_err(map_plan_error)?;
+    let (m_items, f_items, r_items) = plan_file.to_mission_items().map_err(map_plan_error)?;
+
+    let mut fence_polys = Vec::new();
+    let mut fence_circles = Vec::new();
+    if let Some(fence) = &plan_file.geo_fence {
+        for p in &fence.polygons {
+            fence_polys.push(p.polygon.iter().map(|&[lat, lon]| (lat, lon)).collect());
+        }
+        for c in &fence.circles {
+            fence_circles.push(((c.circle.center[0], c.circle.center[1]), c.circle.radius));
+        }
+    }
+
+    let home = plan_file
+        .mission
+        .planned_home_position
+        .map(|[lat, lon, alt]| (lat, lon, alt as f32));
+
+    let issues = lunar_core::mission::validate_mission(
+        &m_items,
+        home.map(|(lat, lon, _)| (lat, lon)),
+        &fence_polys,
+        &fence_circles,
+        false,
+    );
+
+    if let Some(danger) = issues
+        .iter()
+        .find(|i| i.severity == lunar_core::mission::ValidationSeverity::Danger)
+    {
+        return Err(UiError::new(
+            "validationFailed",
+            danger.message_tr.clone(),
+            "danger validation issue blocks upload",
+        ));
+    }
+
+    client
+        .upload(lunar_core::mission::MissionType::Mission, m_items, home)
+        .await
+        .map_err(map_mission_error)?;
+
+    if !f_items.is_empty() {
+        client
+            .upload(lunar_core::mission::MissionType::Fence, f_items, None)
+            .await
+            .map_err(map_mission_error)?;
+    }
+
+    if !r_items.is_empty() {
+        client
+            .upload(lunar_core::mission::MissionType::Rally, r_items, None)
+            .await
+            .map_err(map_mission_error)?;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mission_download(state: tauri::State<'_, BridgeState>) -> Result<String, UiError> {
+    let client = get_missions(&state)?;
+
+    let m_items = client
+        .download(lunar_core::mission::MissionType::Mission)
+        .await
+        .map_err(map_mission_error)?;
+    let f_items = client
+        .download(lunar_core::mission::MissionType::Fence)
+        .await
+        .map_err(map_mission_error)?;
+    let r_items = client
+        .download(lunar_core::mission::MissionType::Rally)
+        .await
+        .map_err(map_mission_error)?;
+
+    let home_pos = if !m_items.is_empty() && m_items[0].seq == 0 {
+        Some([m_items[0].lat(), m_items[0].lon(), m_items[0].alt() as f64])
+    } else {
+        None
+    };
+
+    let plan =
+        lunar_core::mission::PlanFile::from_mission_items(home_pos, &m_items, &f_items, &r_items)
+            .map_err(map_plan_error)?;
+
+    plan.to_json().map_err(map_plan_error)
+}
+
+#[tauri::command]
+pub async fn mission_clear(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_missions(&state)?;
+    client
+        .clear(lunar_core::mission::MissionType::Mission)
+        .await
+        .map_err(map_mission_error)?;
+    client
+        .clear(lunar_core::mission::MissionType::Fence)
+        .await
+        .map_err(map_mission_error)?;
+    client
+        .clear(lunar_core::mission::MissionType::Rally)
+        .await
+        .map_err(map_mission_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mission_start(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client.start_mission().await.map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn mission_validate(
+    plan: String,
+    on_ground: bool,
+) -> Result<Vec<lunar_core::mission::ValidationIssue>, UiError> {
+    let plan_file = lunar_core::mission::PlanFile::from_json(&plan).map_err(map_plan_error)?;
+    let (m_items, _, _) = plan_file.to_mission_items().map_err(map_plan_error)?;
+
+    let mut fence_polys = Vec::new();
+    let mut fence_circles = Vec::new();
+    if let Some(fence) = &plan_file.geo_fence {
+        for p in &fence.polygons {
+            fence_polys.push(p.polygon.iter().map(|&[lat, lon]| (lat, lon)).collect());
+        }
+        for c in &fence.circles {
+            fence_circles.push(((c.circle.center[0], c.circle.center[1]), c.circle.radius));
+        }
+    }
+
+    let home = plan_file
+        .mission
+        .planned_home_position
+        .map(|[lat, lon, alt]| (lat, lon, alt as f32));
+
+    let issues = lunar_core::mission::validate_mission(
+        &m_items,
+        home.map(|(lat, lon, _)| (lat, lon)),
+        &fence_polys,
+        &fence_circles,
+        on_ground,
+    );
+
+    Ok(issues)
 }
