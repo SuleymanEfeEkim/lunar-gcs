@@ -37,7 +37,8 @@
   --color-bg: #17191c;
   --color-surface: #212428;
   --color-surface-2: #2c3036;
-  --color-border: #41464e;
+  /* Hairlines barely above the surfaces: layers separate by tone, not by bright outlines. */
+  --color-border: #2b2e33;
   --color-fg: #eceef1;
   --color-fg-muted: #a3a9b2;
 
