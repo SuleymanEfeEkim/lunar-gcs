@@ -1,3 +1,4 @@
+import { ErrorBoundary } from './ErrorBoundary'
 import { useState } from 'react'
 import { TopBar } from './TopBar'
 import { TabNav, type TabId } from './TabNav'
@@ -46,7 +47,7 @@ export function AppShell() {
             activeTab === 'fly' ? 'relative overflow-hidden p-0' : 'overflow-y-auto p-6',
           )}
         >
-          {renderPage(activeTab)}
+          <ErrorBoundary key={activeTab} name="Sayfa">{renderPage(activeTab)}</ErrorBoundary>
         </main>
       </div>
     </div>

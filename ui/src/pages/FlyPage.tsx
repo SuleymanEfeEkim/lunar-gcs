@@ -6,6 +6,7 @@ import { CriticalAlertStrip } from '@/components/fly/CriticalAlertStrip'
 import { ConnectionCard } from '@/components/fly/ConnectionCard'
 import { WidgetLayer } from '@/components/widgets/WidgetLayer'
 import { ActionBar } from '@/components/fly/ActionBar'
+import { ErrorBoundary } from '@/components/layout/ErrorBoundary'
 
 export function FlyPage() {
   const { t } = useTranslation()
@@ -19,29 +20,29 @@ export function FlyPage() {
 
       {/* Real Full-bleed Background Map */}
       <div className="absolute inset-0 z-0">
-        <FlyMap />
+        <ErrorBoundary name="Harita"><FlyMap /></ErrorBoundary>
       </div>
 
       {/* Critical Alert Strip (Centred under top bar) */}
-      <CriticalAlertStrip />
+      <ErrorBoundary name="Uyarı şeridi" silent><CriticalAlertStrip /></ErrorBoundary>
 
-      {/* Primary Flight Display (PFD) — Bottom-Left */}
+      {/* Primary Flight Display (PFD) â Bottom-Left */}
       <div className="absolute bottom-5 left-5 z-40 pointer-events-auto">
-        <Pfd />
+        <ErrorBoundary name="PFD"><Pfd /></ErrorBoundary>
       </div>
 
-      {/* Command Action Bar — Bottom Centre */}
+      {/* Command Action Bar â Bottom Centre */}
       <div
         className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
         style={{
           maxWidth: 'calc(100% - clamp(220px, calc(26vh * 1.4545 + 40px), 380px) - 180px - 48px)',
         }}
       >
-        <ActionBar />
+        <ErrorBoundary name="Eylem çubuğu"><ActionBar /></ErrorBoundary>
       </div>
 
       {/* Free-floating Widget Layer */}
-      <WidgetLayer />
+      <ErrorBoundary name="Widget katmanı"><WidgetLayer /></ErrorBoundary>
 
       {/* When idle: ConnectionCard centred in the map area as a larger card */}
       {isIdle && (

@@ -26,6 +26,12 @@ import { useConnection } from '@/store/connection'
 import { ConfirmDialog } from './ConfirmDialog'
 import { cn } from '@/lib/utils'
 
+interface ToastItem {
+  id: string
+  type: 'success' | 'error'
+  message: string
+}
+
 export function ActionBar() {
   const { t } = useTranslation()
   const status = useConnection((s) => s.status)
@@ -38,7 +44,7 @@ export function ActionBar() {
   const altRelM = telemetry?.altRelM ?? 0
 
   const [activeCommand, setActiveCommand] = useState<string | null>(null)
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
 
   const [armDialogOpen, setArmDialogOpen] = useState(false)
   const [disarmDialogOpen, setDisarmDialogOpen] = useState(false)
@@ -65,10 +71,17 @@ export function ActionBar() {
   }, [])
 
   const showToast = (type: 'success' | 'error', message: string) => {
-    setToast({ type, message })
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const duration = type === 'error' ? 10000 : 6000
+
+    setToasts((prev) => {
+      const next = [...prev, { id, type, message }]
+      return next.slice(-2)
+    })
+
     window.setTimeout(() => {
-      setToast((cur) => (cur?.message === message ? null : cur))
-    }, 5000)
+      setToasts((cur) => cur.filter((item) => item.id !== id))
+    }, duration)
   }
 
   const handleOpenArm = async () => {
@@ -131,32 +144,40 @@ export function ActionBar() {
 
   return (
     <>
-      {/* Toast Notification Layer */}
-      {toast && (
+      {/* Toast Notification Layer (top-centre under critical strip, max 2 visible, solid semantic colors) */}
+      {toasts.length > 0 && (
         <div
-          role="status"
-          data-testid="action-bar-toast"
-          className={cn(
-            'fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-xl shadow-xl border flex items-center gap-2.5 text-sm font-semibold pointer-events-auto transition-all animate-in fade-in slide-in-from-bottom-2',
-            toast.type === 'success'
-              ? 'bg-ok/95 border-ok text-white'
-              : 'bg-danger/95 border-danger text-white',
-          )}
+          aria-live="polite"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 pointer-events-none max-w-[90vw]"
         >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
-          ) : (
-            <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-          )}
-          <span>{toast.message}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="w-5 h-5 ml-1 rounded flex items-center justify-center opacity-80 hover:opacity-100 transition-opacity cursor-pointer"
-            aria-label={t('alerts.dismiss')}
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              role="status"
+              data-testid="action-bar-toast"
+              className={cn(
+                'px-4 py-2.5 rounded-xl shadow-2xl border flex items-center gap-2.5 text-sm font-semibold pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2 select-none',
+                toast.type === 'success'
+                  ? 'bg-ok border-ok text-white shadow-ok/20'
+                  : 'bg-danger border-danger text-white shadow-danger/20',
+              )}
+            >
+              {toast.type === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 shrink-0 text-white" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-5 h-5 shrink-0 text-white" aria-hidden="true" />
+              )}
+              <span className="truncate">{toast.message}</span>
+              <button
+                type="button"
+                onClick={() => setToasts((prev) => prev.filter((item) => item.id !== toast.id))}
+                className="w-5 h-5 ml-1 rounded flex items-center justify-center opacity-80 hover:opacity-100 transition-opacity cursor-pointer text-white"
+                aria-label={t('alerts.dismiss')}
+              >
+                <X className="w-4 h-4 text-white" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
