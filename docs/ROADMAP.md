@@ -158,7 +158,9 @@ Her adımın sonunda **"Bitti sayılır eğer"** kriteri var. Bir adım bitmeden
 3. **ArduPilot SITL** kur (gerçek drone olmadan test için şart). Windows'ta WSL2 + Ubuntu içinde, ya da CachyOS kurunca doğrudan Linux'ta. `sim_vehicle.py -v ArduCopter --console --map` çalışmalı.
 4. Mission Planner veya QGC'yi SITL'e bağlayıp çalıştığını gör (referans olarak).
 
-**Bitti sayılır eğer:** SITL'de sanal bir kopter var ve QGC ona UDP 14550'den bağlanabiliyor.
+**Bitti sayılır eğer:** SITL'de sanal bir kopter var ve UDP 14550'den MAVLink yayını alınabiliyor (QGC, Mission Planner veya küçük bir dinleyiciyle doğrulanır). Kurulum notu: `docs/SITL.md`.
+
+> ✅ 10 Kasım 2026: Mission Planner 1.3.83 SITL (ArduCopter V4.8.0-dev) + `--serial2=udpclient:127.0.0.1:14550` → 14550'de 1 Hz HEARTBEAT (sysid 1, quadrotor, ArduPilot) doğrulandı.
 
 ### Aşama 1 — İskelet (2-3 gün)
 1. Yukarıdaki klasör yapısıyla Tauri 2 + React + TS projesi oluştur (plugin crate'leri şimdilik boş).
