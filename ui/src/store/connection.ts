@@ -1,0 +1,158 @@
+import { create } from 'zustand'
+import {
+  connectLink,
+  disconnectLink,
+  isUiError,
+  type LinkStats,
+  type RejectReason,
+  type Telemetry,
+  type UiError,
+  type UiEvent,
+} from '@/lib/telemetry'
+import { isTauri } from '@/lib/tauri'
+
+/**
+ * Link lifecycle as the UI shows it:
+ * - idle: no link open
+ * - connecting: opening the transport
+ * - waiting: link open, no vehicle HEARTBEAT yet
+ * - connected: vehicle heartbeats arriving
+ * - lost: vehicle stopped sending heartbeats (link still open)
+ */
+export type LinkStatus = 'idle' | 'connecting' | 'waiting' | 'connected' | 'lost'
+
+export interface SecurityAlertEntry {
+  id: number
+  at: number
+  systemId: number
+  componentId: number
+  reason: RejectReason
+  count: number
+  messageId: number
+}
+
+export interface StatusTextEntry {
+  id: number
+  at: number
+  severity: number
+  text: string
+}
+
+export interface VehicleInfo {
+  systemId: number
+  vehicleType: string
+  autopilot: string
+}
+
+interface ConnectionState {
+  status: LinkStatus
+  link: string | null
+  signing: boolean
+  keyFingerprint: string | null
+  vehicle: VehicleInfo | null
+  telemetry: Telemetry | null
+  stats: LinkStats | null
+  alerts: SecurityAlertEntry[]
+  statusTexts: StatusTextEntry[]
+  error: UiError | null
+  connect: (link: string, keyName: string | null) => Promise<void>
+  disconnect: () => Promise<void>
+  clearAlerts: () => void
+}
+
+const MAX_ALERTS = 50
+const MAX_STATUS_TEXTS = 100
+let nextId = 1
+
+const initialLinkState = {
+  status: 'idle' as LinkStatus,
+  link: null,
+  signing: false,
+  keyFingerprint: null,
+  vehicle: null,
+  telemetry: null,
+  stats: null,
+}
+
+export const useConnection = create<ConnectionState>((set, get) => {
+  const onEvent = (e: UiEvent): void => {
+    switch (e.type) {
+      case 'linkOpened':
+        set({ status: 'waiting', link: e.link, signing: e.signing, keyFingerprint: e.keyFingerprint })
+        break
+      case 'linkClosed':
+        set({ ...initialLinkState })
+        break
+      case 'vehicleConnected':
+        set({
+          status: 'connected',
+          vehicle: { systemId: e.systemId, vehicleType: e.vehicleType, autopilot: e.autopilot },
+        })
+        break
+      case 'vehicleLost':
+        set({ status: 'lost' })
+        break
+      case 'telemetry': {
+        const { type: _type, ...telemetry } = e
+        set({ telemetry })
+        break
+      }
+      case 'stats': {
+        const { type: _type, ...stats } = e
+        set({ stats })
+        break
+      }
+      case 'securityAlert': {
+        const { type: _type, ...alert } = e
+        set({ alerts: [{ id: nextId++, at: Date.now(), ...alert }, ...get().alerts].slice(0, MAX_ALERTS) })
+        break
+      }
+      case 'statusText':
+        set({
+          statusTexts: [
+            { id: nextId++, at: Date.now(), severity: e.severity, text: e.text },
+            ...get().statusTexts,
+          ].slice(0, MAX_STATUS_TEXTS),
+        })
+        break
+    }
+  }
+
+  return {
+    ...initialLinkState,
+    alerts: [],
+    statusTexts: [],
+    error: null,
+
+    connect: async (link, keyName) => {
+      if (!isTauri()) {
+        set({
+          error: {
+            code: 'no-desktop',
+            messageTr: 'Bağlantı yalnızca masaüstü uygulamasında çalışır',
+            detail: 'not running inside Tauri',
+          },
+        })
+        return
+      }
+      set({ ...initialLinkState, status: 'connecting', error: null, alerts: [], statusTexts: [] })
+      try {
+        await connectLink(link, keyName, onEvent)
+      } catch (err) {
+        set({
+          ...initialLinkState,
+          error: isUiError(err)
+            ? err
+            : { code: 'unknown', messageTr: 'Bağlantı açılamadı', detail: String(err) },
+        })
+      }
+    },
+
+    disconnect: async () => {
+      await disconnectLink()
+      set({ ...initialLinkState })
+    },
+
+    clearAlerts: () => set({ alerts: [] }),
+  }
+})

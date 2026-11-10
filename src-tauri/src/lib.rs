@@ -1,5 +1,7 @@
 //! Tauri shell: bridges `lunar-core` to the React UI (commands + event channels).
 
+mod bridge;
+
 use serde::Serialize;
 
 /// Static build information shown in the UI (no vehicle data here).
@@ -29,7 +31,14 @@ pub fn run() {
     tracing::info!(core = lunar_core::VERSION, "starting LunarUAV GCS");
 
     let result = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_info])
+        .manage(bridge::BridgeState::default())
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            bridge::connect,
+            bridge::disconnect,
+            bridge::list_signing_keys,
+            bridge::list_serial_ports,
+        ])
         .run(tauri::generate_context!());
 
     if let Err(err) = result {

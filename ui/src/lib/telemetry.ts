@@ -1,0 +1,109 @@
+import { Channel, invoke } from '@tauri-apps/api/core'
+import { isTauri } from '@/lib/tauri'
+
+/*
+ * Mirrors src-tauri/src/bridge.rs. Hand-written until ts-rs/specta generation is set up;
+ * keep both sides in sync. Every value comes from a real vehicle message — `null` means
+ * "no message received yet", never a default.
+ */
+
+export interface Telemetry {
+  systemId: number | null
+  armed: boolean | null
+  customMode: number | null
+  modeName: string | null
+  /** Signature state of the last vehicle HEARTBEAT. */
+  heartbeatSignature: 'none' | 'verified' | 'unverified' | null
+  rollDeg: number | null
+  pitchDeg: number | null
+  yawDeg: number | null
+  lat: number | null
+  lon: number | null
+  altRelM: number | null
+  headingDeg: number | null
+  groundspeedMs: number | null
+  climbMs: number | null
+  /** e.g. "NO_FIX", "3D_FIX", "RTK_FIXED" */
+  gpsFix: string | null
+  satellites: number | null
+  hdop: number | null
+  batteryVoltageV: number | null
+  batteryCurrentA: number | null
+  batteryRemainingPct: number | null
+}
+
+export interface LinkStats {
+  rxPackets: number
+  txPackets: number
+  lostPackets: number
+  lossPercent: number
+  rxBytesPerSec: number
+  rejectedUnsigned: number
+  rejectedBadSignature: number
+  rejectedMavlink1: number
+}
+
+export type RejectReason = 'unsigned' | 'badSignature' | 'mavlink1'
+
+export type UiEvent =
+  | { type: 'linkOpened'; link: string; signing: boolean; keyFingerprint: string | null }
+  | { type: 'linkClosed'; reason: string | null }
+  | { type: 'vehicleConnected'; systemId: number; vehicleType: string; autopilot: string }
+  | { type: 'vehicleLost'; systemId: number; silentForS: number }
+  | ({ type: 'telemetry' } & Telemetry)
+  | ({ type: 'stats' } & LinkStats)
+  | {
+      type: 'securityAlert'
+      systemId: number
+      componentId: number
+      reason: RejectReason
+      count: number
+      messageId: number
+    }
+  | { type: 'statusText'; severity: number; text: string }
+
+export interface UiError {
+  code: string
+  messageTr: string
+  detail: string
+}
+
+export interface KeyInfo {
+  name: string
+  fingerprint: string
+}
+
+export interface PortInfo {
+  name: string
+  autopilot: string | null
+  product: string | null
+}
+
+export function isUiError(e: unknown): e is UiError {
+  return typeof e === 'object' && e !== null && 'code' in e && 'messageTr' in e
+}
+
+export async function connectLink(
+  link: string,
+  keyName: string | null,
+  onEvent: (e: UiEvent) => void,
+): Promise<void> {
+  const channel = new Channel<UiEvent>()
+  channel.onmessage = onEvent
+  await invoke('connect', { link, keyName, onEvent: channel })
+}
+
+export async function disconnectLink(): Promise<void> {
+  if (!isTauri()) return
+  await invoke('disconnect')
+}
+
+export async function listSigningKeys(): Promise<KeyInfo[]> {
+  if (!isTauri()) return []
+  return invoke<KeyInfo[]>('list_signing_keys')
+}
+
+export async function listSerialPorts(): Promise<PortInfo[]> {
+  if (!isTauri()) return []
+  return invoke<PortInfo[]>('list_serial_ports')
+}
