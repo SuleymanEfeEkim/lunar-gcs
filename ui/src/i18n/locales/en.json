@@ -3,7 +3,13 @@
     "name": "LunarUAV GCS"
   },
   "common": {
-    "noData": "No data"
+    "noData": "No data",
+    "cancel": "Cancel",
+    "close": "Close",
+    "done": "Done",
+    "clear": "Clear",
+    "yes": "Yes",
+    "no": "No"
   },
   "tabs": {
     "fly": "Fly",
@@ -309,6 +315,85 @@
     "toast": {
       "accepted": "Accepted",
       "rejected": "Command rejected"
+    }
+  },
+  "params": {
+    "subtitle": "View, edit, and verify ArduPilot vehicle parameters.",
+    "protectedBadge": "Protected parameter (requires explicit confirmation to write)",
+    "protectedShort": "Protected",
+    "externalChangeBadge": "Changed externally",
+    "rebootBadge": "Reboot required",
+    "revertHelp": "Revert change",
+    "writeSingleHelp": "Write this parameter to vehicle",
+    "failsafe": {
+      "title": "Pre-arm Failsafe Safety Checks",
+      "allGood": "All critical failsafe parameters are secure and properly configured.",
+      "dangerBadge": "Danger",
+      "warnBadge": "Warning",
+      "currentValue": "Current value",
+      "viewParam": "View Parameter"
+    },
+    "toolbar": {
+      "pull": "Download Parameters",
+      "pulling": "Downloading…",
+      "pullHelp": "Download all parameters from the vehicle",
+      "writeN": "Write ({{count}})",
+      "save": "Save (.param)",
+      "saveHelp": "Save parameters to Mission Planner compatible .param file",
+      "load": "Load (.param)",
+      "loadHelp": "Load and compare parameters from a .param file",
+      "compareCache": "Compare with Cache",
+      "compareCacheHelp": "Compare current vehicle parameters with the local cache",
+      "searchPlaceholder": "Search by name, display name, or description…"
+    },
+    "filters": {
+      "label": "Parameter filters",
+      "all": "All",
+      "changed": "Modified",
+      "standard": "Standard",
+      "advanced": "Advanced",
+      "protected": "Protected"
+    },
+    "table": {
+      "colName": "Parameter",
+      "colValue": "Value",
+      "colUnits": "Units",
+      "colDescription": "Description",
+      "empty": "No parameters match the search criteria."
+    },
+    "detail": {
+      "panelTitle": "Parameter Details",
+      "valueLabel": "Parameter Value",
+      "unwrittenChanges": "Unsaved modifications pending",
+      "writeNow": "Write Now",
+      "writeOk": "Parameter written successfully",
+      "writeFailed": "Write failed",
+      "description": "Description",
+      "properties": "Properties",
+      "units": "Units",
+      "userLevel": "User Level",
+      "range": "Valid Range",
+      "rebootRequired": "Reboot Required",
+      "enumValues": "Option Values",
+      "bitmaskValues": "Bitmask Values"
+    },
+    "dialog": {
+      "criticalTitle": "Critical Safety Parameter Confirmation",
+      "criticalMessage": "The parameters you are about to modify affect critical safety systems (failsafe, geofence, sensor calibration, or motor/ESC).",
+      "criticalWarning": "Entering invalid values may cause loss of vehicle control, crashes, or personal injury!",
+      "criticalCheckbox": "I understand the risks and confirm writing critical parameters to the vehicle.",
+      "confirmAndWrite": "Confirm and Write"
+    },
+    "diff": {
+      "summary": "{{count}} parameter differences found",
+      "noDifferences": "Parameters match perfectly, no differences found.",
+      "selectAll": "Select all",
+      "currentVal": "Current Value",
+      "newVal": "New Value",
+      "selectedCount": "{{count}} parameters selected",
+      "writeSelected": "Write Selected ({{count}})",
+      "criticalWarningTitle": "Critical Safety Warning",
+      "criticalWarningText": "Selected parameters include protected safety settings. You must check the confirmation below to proceed."
     }
   }
 }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Rnd } from 'react-rnd'
 import { Check, Edit3 } from 'lucide-react'
 import {
+  clampIntoLayer,
   fromAnchored,
   toAnchored,
   useLayout,
@@ -31,10 +32,12 @@ export function WidgetLayer() {
   const activeProfile = useLayout((s) => s.activeProfile)
   const setProfile = useLayout((s) => s.setProfile)
   const resetToDefault = useLayout((s) => s.resetToDefault)
+  const fitToScreen = useLayout((s) => s.fitToScreen)
   const profiles = useLayout((s) => s.profiles)
   const removeWidget = useLayout((s) => s.removeWidget)
   const updateWidget = useLayout((s) => s.updateWidget)
   const updateWidgetField = useLayout((s) => s.updateWidgetField)
+  const clampWidgets = useLayout((s) => s.clampWidgets)
 
   const status = useConnection((s) => s.status)
   const isIdle = status === 'idle'
@@ -65,6 +68,7 @@ export function WidgetLayer() {
           const { width, height } = entry.contentRect
           if (width > 0 && height > 0) {
             setLayerSize({ width, height })
+            clampWidgets(width, height)
           }
         }
       })
@@ -91,7 +95,9 @@ export function WidgetLayer() {
   const widgets = profiles[activeProfile] || []
 
   const handleProfileChange = (val: string) => {
-    if (val === '__reset__') {
+    if (val === '__fit__') {
+      fitToScreen(layerSize)
+    } else if (val === '__reset__') {
       if (window.confirm(t('widgets.resetConfirm'))) {
         resetToDefault()
       }
@@ -116,6 +122,7 @@ export function WidgetLayer() {
           <option value="default">{t('widgets.profiles.default')}</option>
           <option value="teknofest">{t('widgets.profiles.teknofest')}</option>
           <option value="test">{t('widgets.profiles.test')}</option>
+          <option value="__fit__">Ekrana sığdır</option>
           <option value="__reset__">── {t('widgets.profiles.reset')} ──</option>
         </select>
 
@@ -176,22 +183,36 @@ export function WidgetLayer() {
             enableResizing={isEditing ? { bottomRight: true } : false}
             dragHandleClassName="widget-drag-handle"
             onDragStop={(_e, d) => {
-              const anchored = toAnchored(
+              const clamped = clampIntoLayer(
                 { x: d.x, y: d.y, w: widget.w, h: widget.h },
                 layerSize,
               )
-              updateWidget(widget.id, anchored)
+              const anchored = toAnchored(clamped, layerSize)
+              updateWidget(widget.id, {
+                ...anchored,
+                w: clamped.w,
+                h: clamped.h,
+                x: clamped.x,
+                y: clamped.y,
+              })
             }}
             onResizeStop={(_e, _dir, ref, _delta, pos) => {
               const newW = ref.offsetWidth
               const newH = ref.offsetHeight
-              const anchored = toAnchored(
+              const clamped = clampIntoLayer(
                 { x: pos.x, y: pos.y, w: newW, h: newH },
                 layerSize,
               )
-              updateWidget(widget.id, anchored)
+              const anchored = toAnchored(clamped, layerSize)
+              updateWidget(widget.id, {
+                ...anchored,
+                w: clamped.w,
+                h: clamped.h,
+                x: clamped.x,
+                y: clamped.y,
+              })
             }}
-            className={cn('pointer-events-auto', isEditing ? 'z-30' : 'z-20')}
+            className={cn('pointer-events-auto', isEditing ? 'z-25' : 'z-20')}
           >
             <WidgetFrame
               widget={widget}

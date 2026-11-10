@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { useConnection } from '@/store/connection'
 
 export interface PfdProps {
@@ -15,6 +17,19 @@ const PITCH_PIXELS_PER_DEGREE = 4
 
 export function Pfd(props: PfdProps) {
   const telemetry = useConnection((s) => s.telemetry)
+
+  const [windowHeight, setWindowHeight] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800,
+  )
+  const [expanded, setExpanded] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    const handleResize = () => setWindowHeight(window.innerHeight)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const isCompact = expanded === null ? windowHeight < 680 : !expanded
 
   const rollDeg = props.rollDeg !== undefined ? props.rollDeg : (telemetry?.rollDeg ?? null)
   const pitchDeg = props.pitchDeg !== undefined ? props.pitchDeg : (telemetry?.pitchDeg ?? null)
@@ -43,11 +58,97 @@ export function Pfd(props: PfdProps) {
   // Pitch ladder ticks every 5° from -25° to +25°
   const pitchLadderAngles = [-25, -20, -15, -10, -5, 5, 10, 15, 20, 25]
 
+  if (isCompact) {
+    return (
+      <div
+        aria-label="Birincil Uçuş Göstergesi (PFD)"
+        className="rounded-lg border border-[#1e2633] shadow-2xl bg-[#0c1015] p-2.5 text-white font-mono select-none shrink-0 flex flex-col gap-1.5 text-xs min-w-[280px]"
+      >
+        {/* Row 1: Heading, Attitude, Expand button */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold text-[#ffbe2e]">HDG</span>
+            <span className="font-bold text-white text-xs">{formattedHeading}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {hasAttitudeData ? (
+              <span className="text-[#8899aa] text-[11px] font-semibold">
+                P: {pitchDeg! >= 0 ? '+' : ''}{pitchDeg!.toFixed(1)}° R: {rollDeg! >= 0 ? '+' : ''}{rollDeg!.toFixed(1)}°
+              </span>
+            ) : (
+              <span className="text-white font-bold bg-[#2b313a] px-1.5 py-0.5 rounded text-[10px]">
+                VERİ YOK
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            data-testid="pfd-expand-button"
+            onClick={() => setExpanded(true)}
+            title="PFD'yi genişlet"
+            aria-label="PFD'yi genişlet"
+            className="p-1 rounded hover:bg-white/10 text-[#ffbe2e] cursor-pointer ml-auto"
+          >
+            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Row 2: Speed, Altitude, Arm & Mode */}
+        <div className="flex items-center justify-between gap-3 text-[11px] pt-0.5 border-t border-white/10">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[#8899aa] text-[10px]">SPD</span>
+            <span className="font-bold text-white">
+              {groundspeedMs != null ? groundspeedMs.toFixed(1) : '—'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[#8899aa] text-[10px]">ALT</span>
+            <span className="font-bold text-[#5ad17f]">
+              {altRelM != null ? altRelM.toFixed(1) : '—'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            <span
+              className={
+                armed === true
+                  ? 'text-[#ff7a7a] font-bold'
+                  : armed === false
+                    ? 'text-[#5ad17f] font-bold'
+                    : 'text-[#8899aa]'
+              }
+            >
+              {`ARM: ${armed === true ? 'ARMED' : armed === false ? 'DISARMED' : '—'}`}
+            </span>
+            <span className="text-[#ffbe2e] font-bold">
+              {`MODE: ${modeName ?? '—'}`}
+            </span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       aria-label="Birincil Uçuş Göstergesi (PFD)"
-      className="w-[320px] h-[220px] rounded-lg overflow-hidden border border-[#1e2633] shadow-2xl bg-[#0c1015] select-none shrink-0"
+      className="relative rounded-lg overflow-hidden border border-[#1e2633] shadow-2xl bg-[#0c1015] select-none shrink-0"
+      style={{
+        height: 'clamp(150px, 26vh, 240px)',
+        aspectRatio: '16 / 11',
+      }}
     >
+      {windowHeight < 680 && (
+        <button
+          type="button"
+          data-testid="pfd-collapse-button"
+          onClick={() => setExpanded(false)}
+          title="PFD'yi daralt"
+          aria-label="PFD'yi daralt"
+          className="absolute top-1 right-1 z-20 p-1 rounded bg-[#0c1015]/80 hover:bg-white/20 text-[#ffbe2e] cursor-pointer"
+        >
+          <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
       <svg
         viewBox="0 0 320 220"
         className="w-full h-full block font-mono"

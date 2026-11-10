@@ -26,12 +26,17 @@ export function FlyPage() {
       <CriticalAlertStrip />
 
       {/* Primary Flight Display (PFD) — Bottom-Left */}
-      <div className="absolute bottom-5 left-5 z-30 pointer-events-auto">
+      <div className="absolute bottom-5 left-5 z-40 pointer-events-auto">
         <Pfd />
       </div>
 
       {/* Command Action Bar — Bottom Centre */}
-      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+      <div
+        className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
+        style={{
+          maxWidth: 'calc(100% - clamp(220px, calc(26vh * 1.4545 + 40px), 380px) - 180px - 48px)',
+        }}
+      >
         <ActionBar />
       </div>
 
@@ -41,7 +46,10 @@ export function FlyPage() {
       {/* When idle: ConnectionCard centred in the map area as a larger card */}
       {isIdle && (
         <div className="absolute inset-0 z-30 flex items-center justify-center p-4 pointer-events-none">
-          <div className="w-full max-w-lg pointer-events-auto bg-surface/95 backdrop-blur-md rounded-xl shadow-xl border border-border p-2 [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none">
+          <div
+            className="w-full max-h-[calc(100%-2rem)] overflow-auto pointer-events-auto bg-surface/95 backdrop-blur-md rounded-xl shadow-xl border border-border p-2 [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none"
+            style={{ width: 'min(480px, calc(100% - 2rem))' }}
+          >
             <ConnectionCard />
           </div>
         </div>

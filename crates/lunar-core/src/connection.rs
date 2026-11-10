@@ -85,6 +85,8 @@ pub enum ConnectionEvent {
     Security(crate::security::SecurityEvent),
     /// Packets refused by the signing policy (throttled per source and reason).
     SecurityAlert(SecurityAlert),
+    /// Parameter protocol events (progress, pull completion, parameter changes).
+    Param(crate::params::ParamEvent),
     /// The transport closed (e.g. TCP peer disconnected). No more events follow.
     LinkClosed,
 }
@@ -141,6 +143,7 @@ pub struct Connection {
     sender: LinkSender,
     stats: watch::Receiver<LinkStats>,
     commands: CommandClient,
+    params: crate::params::ParamClient,
     task: JoinHandle<()>,
 }
 
@@ -179,6 +182,12 @@ impl Connection {
         });
         let commands = CommandClient::new(cmd_tx, live_state_rx, sender.clone());
 
+        let (param_tx, param_rx) = mpsc::channel(64);
+        let (param_status_tx, param_status_rx) =
+            watch::channel(crate::params::ParamPullStatus::Idle);
+        let param_store = std::sync::Arc::new(tokio::sync::RwLock::new(HashMap::new()));
+        let params = crate::params::ParamClient::new(param_tx, param_store.clone(), param_status_rx);
+
         let task = tokio::spawn(run(
             link,
             options,
@@ -186,6 +195,9 @@ impl Connection {
             stats_tx,
             cmd_rx,
             live_state_tx,
+            param_rx,
+            param_store,
+            param_status_tx,
         ));
         Self {
             config,
@@ -194,6 +206,7 @@ impl Connection {
             sender,
             stats,
             commands,
+            params,
             task,
         }
     }
@@ -218,6 +231,11 @@ impl Connection {
     /// Command client handle for issuing commands to the connected vehicle.
     pub fn commands(&self) -> CommandClient {
         self.commands.clone()
+    }
+
+    /// Parameter client handle for querying and modifying vehicle parameters.
+    pub fn params(&self) -> crate::params::ParamClient {
+        self.params.clone()
     }
 
     /// Latest link statistics (refreshed with every GCS heartbeat tick).
@@ -318,6 +336,8 @@ fn update_live_state(
     foreign_seen_at: Option<Instant>,
     link_degraded: bool,
     allow_blocked_arm: bool,
+    params_loaded: bool,
+    failsafe_danger: bool,
 ) {
     let now = Instant::now();
     let foreign_gcs_recent =
@@ -335,10 +355,13 @@ fn update_live_state(
         foreign_gcs_recent,
         link_degraded,
         allow_blocked_arm,
+        params_loaded,
+        failsafe_danger,
     };
     tx.send_replace(state);
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run(
     mut link: Link,
     options: ConnectionOptions,
@@ -346,6 +369,9 @@ async fn run(
     stats: watch::Sender<LinkStats>,
     mut cmd_rx: mpsc::Receiver<CommandTaskMsg>,
     live_state_tx: watch::Sender<LiveVehicleState>,
+    mut param_rx: mpsc::Receiver<crate::params::protocol::ParamTaskMsg>,
+    param_store: std::sync::Arc<tokio::sync::RwLock<HashMap<String, crate::params::ParamValue>>>,
+    param_status_tx: watch::Sender<crate::params::ParamPullStatus>,
 ) {
     let sender = link.sender();
     let mut heartbeat = interval(options.heartbeat_interval);
@@ -353,6 +379,7 @@ async fn run(
     let mut vehicle: Option<VehicleTrack> = None;
     let mut alerts = AlertThrottle::default();
     let mut monitor = crate::security::SecurityMonitor::new(options.monitor.clone());
+    let mut param_engine = crate::params::ParamEngine::new(param_store, param_status_tx);
 
     let mut in_flight: HashMap<u16, InFlightCommand> = HashMap::new();
     let mut statustext_log: VecDeque<(Instant, String)> = VecDeque::new();
@@ -363,6 +390,8 @@ async fn run(
     let mut custom_mode = 0;
     let mut last_sig = Signature::None;
     let mut allow_blocked_arm = options.allow_blocked_arm;
+    let mut params_loaded = false;
+    let mut failsafe_danger = false;
 
     loop {
         let lost_deadline = vehicle
@@ -371,6 +400,13 @@ async fn run(
             .map(|v| v.last_heartbeat + options.vehicle_timeout);
 
         let earliest_cmd_deadline = in_flight.values().map(|c| c.next_deadline).min();
+        let earliest_param_deadline = param_engine.next_deadline();
+        let earliest_deadline = match (earliest_cmd_deadline, earliest_param_deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
 
         tokio::select! {
             incoming = link.recv() => {
@@ -457,6 +493,8 @@ async fn run(
                             foreign_seen_at,
                             link_degraded,
                             allow_blocked_arm,
+                            params_loaded,
+                            failsafe_danger,
                         );
                     }
                 }
@@ -519,6 +557,25 @@ async fn run(
                         }
                     }
 
+                if let MavMessage::PARAM_VALUE(pv) = &frame.message {
+                    param_engine.on_param_value(pv, &sender, &events).await;
+                    params_loaded = param_engine.is_complete();
+                    failsafe_danger = param_engine.failsafe_danger().await;
+                    update_live_state(
+                        &live_state_tx,
+                        &vehicle,
+                        armed,
+                        custom_mode,
+                        last_sig,
+                        mavlink1_seen,
+                        foreign_seen_at,
+                        link_degraded,
+                        allow_blocked_arm,
+                        params_loaded,
+                        failsafe_danger,
+                    );
+                }
+
                 for sec_ev in monitor.on_frame(&frame, now) {
                     match &sec_ev {
                         crate::security::SecurityEvent::ForeignGcs { .. }
@@ -543,6 +600,8 @@ async fn run(
                         foreign_seen_at,
                         link_degraded,
                         allow_blocked_arm,
+                        params_loaded,
+                        failsafe_danger,
                     );
                     if events.send(ConnectionEvent::Security(sec_ev)).await.is_err() {
                         return;
@@ -555,13 +614,16 @@ async fn run(
             }
 
             _ = async {
-                if let Some(d) = earliest_cmd_deadline {
+                if let Some(d) = earliest_deadline {
                     tokio::time::sleep_until(d).await;
                 } else {
                     std::future::pending::<()>().await;
                 }
             } => {
                 let now = Instant::now();
+                param_engine.check_deadlines(now, &sender, &events).await;
+                params_loaded = param_engine.is_complete();
+                failsafe_danger = param_engine.failsafe_danger().await;
                 let mut finished = Vec::new();
                 for (&k, cmd) in in_flight.iter_mut() {
                     if cmd.next_deadline <= now {
@@ -700,7 +762,42 @@ async fn run(
                             foreign_seen_at,
                             link_degraded,
                             allow_blocked_arm,
+                            params_loaded,
+                            failsafe_danger,
                         );
+                    }
+                }
+            }
+
+            Some(param_msg) = param_rx.recv() => {
+                match param_msg {
+                    crate::params::protocol::ParamTaskMsg::PullAll { reply } => {
+                        let target = match &vehicle {
+                            Some(v) if v.connected => v.identity.clone(),
+                            _ => {
+                                let _ = reply.send(Err(crate::params::ParamError::NoVehicle));
+                                continue;
+                            }
+                        };
+                        let res = param_engine.start_pull(target, &sender).await;
+                        let _ = reply.send(res);
+                    }
+                    crate::params::protocol::ParamTaskMsg::Set {
+                        name,
+                        value,
+                        confirm_critical,
+                        reply,
+                    } => {
+                        let target = match &vehicle {
+                            Some(v) if v.connected => v.identity.clone(),
+                            _ => {
+                                let _ = reply.send(Err(crate::params::ParamError::NoVehicle));
+                                continue;
+                            }
+                        };
+                        param_engine
+                            .start_set(name, value, confirm_critical, target, &sender, reply)
+                            .await;
                     }
                 }
             }
@@ -731,6 +828,8 @@ async fn run(
                         foreign_seen_at,
                         link_degraded,
                         allow_blocked_arm,
+                        params_loaded,
+                        failsafe_danger,
                     );
                     if events.send(ConnectionEvent::Security(sec_ev)).await.is_err() {
                         return;
@@ -767,6 +866,8 @@ async fn run(
                         foreign_seen_at,
                         link_degraded,
                         allow_blocked_arm,
+                        params_loaded,
+                        failsafe_danger,
                     );
                     if events
                         .send(ConnectionEvent::VehicleLost { system_id: lost_sysid, silent_for })
@@ -1226,5 +1327,382 @@ mod tests {
             }
             other => panic!("expected Security(ModeChanged), got {other:?}"),
         }
+    }
+
+    fn param_value_msg(
+        name: &str,
+        value: f32,
+        index: u16,
+        count: u16,
+        param_type: MavParamType,
+    ) -> MavMessage {
+        MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
+            param_value: value,
+            param_count: count,
+            param_index: index,
+            param_id: crate::params::str_to_param_id(name),
+            param_type,
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_param_full_pull() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        let params = conn.params();
+        let pull_task = tokio::spawn(async move { params.pull_all().await });
+
+        // Vehicle waits for PARAM_REQUEST_LIST
+        let req_list = vehicle
+            .collect(Duration::from_millis(500))
+            .await
+            .into_iter()
+            .any(|m| matches!(m, MavMessage::PARAM_REQUEST_LIST(_)));
+        assert!(req_list, "expected PARAM_REQUEST_LIST from GCS");
+
+        // Send 2 params
+        vehicle
+            .send(&param_value_msg(
+                "ARMING_CHECK",
+                1.0,
+                0,
+                2,
+                MavParamType::MAV_PARAM_TYPE_UINT8,
+            ))
+            .await;
+        vehicle
+            .send(&param_value_msg(
+                "RTL_ALT",
+                1500.0,
+                1,
+                2,
+                MavParamType::MAV_PARAM_TYPE_REAL32,
+            ))
+            .await;
+
+        let res = pull_task.await.unwrap();
+        assert!(res.is_ok(), "pull should succeed: {res:?}");
+
+        assert_eq!(
+            conn.params().status(),
+            crate::params::ParamPullStatus::Complete { total: 2 }
+        );
+
+        let rtl = conn.params().get("RTL_ALT").await.expect("RTL_ALT should exist");
+        assert_eq!(rtl.value, 1500.0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_param_pull_dropped_indices_recovered() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        let params = conn.params();
+        let pull_task = tokio::spawn(async move { params.pull_all().await });
+
+        // Send index 0, drop index 1 (count 2)
+        vehicle
+            .send(&param_value_msg(
+                "ARMING_CHECK",
+                1.0,
+                0,
+                2,
+                MavParamType::MAV_PARAM_TYPE_UINT8,
+            ))
+            .await;
+
+        // Wait ~3.5 s for 3s silence timeout and PARAM_REQUEST_READ
+        let msgs = vehicle.collect(Duration::from_millis(3500)).await;
+        let requested_read = msgs.iter().any(|m| {
+            if let MavMessage::PARAM_REQUEST_READ(r) = m {
+                r.param_index == 1
+            } else {
+                false
+            }
+        });
+        assert!(requested_read, "expected PARAM_REQUEST_READ for index 1");
+
+        // Supply missing param
+        vehicle
+            .send(&param_value_msg(
+                "RTL_ALT",
+                1500.0,
+                1,
+                2,
+                MavParamType::MAV_PARAM_TYPE_REAL32,
+            ))
+            .await;
+
+        let res = pull_task.await.unwrap();
+        assert!(res.is_ok());
+        assert_eq!(
+            conn.params().status(),
+            crate::params::ParamPullStatus::Complete { total: 2 }
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_param_set_ok() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        // Pre-populate param
+        vehicle
+            .send(&param_value_msg(
+                "RTL_ALT",
+                1500.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_REAL32,
+            ))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        let params = conn.params();
+        let set_task = tokio::spawn(async move { params.set("RTL_ALT", 1800.0, false).await });
+
+        // Vehicle receives PARAM_SET
+        let msgs = vehicle.collect(Duration::from_millis(500)).await;
+        let found_set = msgs.into_iter().any(|m| {
+            if let MavMessage::PARAM_SET(s) = m {
+                crate::params::param_id_to_str(&s.param_id) == "RTL_ALT" && s.param_value == 1800.0
+            } else {
+                false
+            }
+        });
+        assert!(found_set, "vehicle should receive PARAM_SET with 1800.0");
+
+        // Echo updated value
+        vehicle
+            .send(&param_value_msg(
+                "RTL_ALT",
+                1800.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_REAL32,
+            ))
+            .await;
+
+        let res = set_task.await.unwrap();
+        assert!(res.is_ok());
+        assert_eq!(res.unwrap().value, 1800.0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_param_set_mismatch() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        vehicle
+            .send(&param_value_msg(
+                "RTL_ALT",
+                1500.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_REAL32,
+            ))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        let params = conn.params();
+        let set_task = tokio::spawn(async move { params.set("RTL_ALT", 1800.0, false).await });
+
+        let _ = vehicle.collect(Duration::from_millis(200)).await;
+
+        // Vehicle rejects by echoing old value 1500.0
+        vehicle
+            .send(&param_value_msg(
+                "RTL_ALT",
+                1500.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_REAL32,
+            ))
+            .await;
+
+        let res = set_task.await.unwrap();
+        match res {
+            Err(crate::params::ParamError::Mismatch { requested, actual, .. }) => {
+                assert_eq!(requested, 1800.0);
+                assert_eq!(actual, 1500.0);
+            }
+            other => panic!("expected Mismatch error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_param_set_timeout() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        vehicle
+            .send(&param_value_msg(
+                "RTL_ALT",
+                1500.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_REAL32,
+            ))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        let params = conn.params();
+        let set_task = tokio::spawn(async move { params.set("RTL_ALT", 1800.0, false).await });
+
+        // Vehicle ignores all PARAM_SET messages for 3.5s (3 tries: initial + 2 retries)
+        let _ = vehicle.collect(Duration::from_millis(3500)).await;
+
+        let res = set_task.await.unwrap();
+        assert!(matches!(res, Err(crate::params::ParamError::Timeout(_))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_param_protected_rejected_without_confirm() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        vehicle
+            .send(&param_value_msg(
+                "ARMING_CHECK",
+                1.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_UINT8,
+            ))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        // 1. Without confirm: rejected immediately
+        let err = conn
+            .params()
+            .set("ARMING_CHECK", 0.0, false)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            crate::params::ParamError::ProtectedWithoutConfirm(_)
+        ));
+
+        // 2. With confirm: sent
+        let params = conn.params();
+        let set_task = tokio::spawn(async move { params.set("ARMING_CHECK", 0.0, true).await });
+
+        let msgs = vehicle.collect(Duration::from_millis(500)).await;
+        assert!(msgs.iter().any(|m| matches!(m, MavMessage::PARAM_SET(_))));
+
+        vehicle
+            .send(&param_value_msg(
+                "ARMING_CHECK",
+                0.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_UINT8,
+            ))
+            .await;
+        assert!(set_task.await.unwrap().is_ok());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_param_external_change_event() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        // Initial value
+        vehicle
+            .send(&param_value_msg(
+                "ARMING_CHECK",
+                1.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_UINT8,
+            ))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        // Unsolicited external change from vehicle
+        vehicle
+            .send(&param_value_msg(
+                "ARMING_CHECK",
+                0.0,
+                0,
+                1,
+                MavParamType::MAV_PARAM_TYPE_UINT8,
+            ))
+            .await;
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut saw_param_changed = false;
+        let mut saw_ext_change = false;
+
+        while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, conn.next_event()).await {
+            if let ConnectionEvent::Param(crate::params::ParamEvent::ParamChanged {
+                name,
+                new,
+                source,
+                ..
+            }) = ev
+            {
+                if name == "ARMING_CHECK" && new == 0.0 && source == crate::params::ParamChangeSource::External {
+                    saw_param_changed = true;
+                }
+            } else if let ConnectionEvent::Param(crate::params::ParamEvent::ExternalParamChange {
+                name,
+                is_protected,
+            }) = ev
+            {
+                if name == "ARMING_CHECK" && is_protected {
+                    saw_ext_change = true;
+                }
+            }
+            if saw_param_changed && saw_ext_change {
+                break;
+            }
+        }
+
+        assert!(saw_param_changed, "expected ParamChanged event");
+        assert!(saw_ext_change, "expected ExternalParamChange event");
     }
 }

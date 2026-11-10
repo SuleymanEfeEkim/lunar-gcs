@@ -51,8 +51,9 @@ export function SettingsPage() {
   const currentLanguage = i18n.resolvedLanguage ?? i18n.language ?? 'tr'
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold tracking-tight text-fg">{t('pages.settings.title')}</h1>
+    <div className="h-full min-h-0 w-full overflow-y-auto">
+      <div className="max-w-2xl space-y-6">
+        <h1 className="text-2xl font-bold tracking-tight text-fg">{t('pages.settings.title')}</h1>
 
       <div className="space-y-4">
         {/* Language select */}
@@ -141,5 +142,6 @@ export function SettingsPage() {
         </div>
       </div>
     </div>
-  )
+  </div>
+)
 }

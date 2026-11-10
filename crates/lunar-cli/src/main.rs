@@ -81,6 +81,29 @@ enum Command {
     Land,
     /// Switch to RTL mode.
     Rtl,
+    /// Manage vehicle parameters.
+    #[command(subcommand)]
+    Params(ParamsCommand),
+}
+
+#[derive(Subcommand)]
+enum ParamsCommand {
+    /// Pull all parameters from vehicle and save to cache.
+    Pull,
+    /// Get a parameter value by name.
+    Get { name: String },
+    /// Set a parameter value.
+    Set {
+        name: String,
+        value: f64,
+        /// Explicit confirmation for protected parameters (e.g. FS_*, ARMING_*).
+        #[arg(long)]
+        confirm_critical: bool,
+    },
+    /// Save current parameters to a .param file.
+    Save { file: std::path::PathBuf },
+    /// Compare current parameters against a .param file.
+    Diff { file: std::path::PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -147,6 +170,12 @@ async fn main() -> anyhow::Result<()> {
                 bail!("missing link address (e.g. `lunar-cli udp:0.0.0.0:14550 arm`)");
             };
             execute_vehicle_command(&link, &cli.key, cli.allow_blocked_arm, cmd).await
+        }
+        Some(Command::Params(cmd)) => {
+            let Some(link) = cli.link else {
+                bail!("missing link address (e.g. `lunar-cli udp:0.0.0.0:14550 params pull`)");
+            };
+            execute_param_command(&link, &cli.key, cmd).await
         }
         None => {
             let Some(link) = cli.link else {
@@ -267,6 +296,164 @@ async fn execute_vehicle_command(
             bail!("link error: {err}");
         }
     }
+}
+
+async fn execute_param_command(
+    link_str: &str,
+    key_args: &KeyArgs,
+    cmd: ParamsCommand,
+) -> anyhow::Result<()> {
+    let config = parse_link(link_str)?;
+    let signer = load_signer(key_args)?;
+    let mut conn = Connection::open_with(
+        config.clone(),
+        LinkOptions { signer },
+        ConnectionOptions::default(),
+    )
+    .await
+    .with_context(|| format!("cannot open link {config}"))?;
+
+    println!("[link] connected to {config}, waiting for vehicle HEARTBEAT...");
+    let (vehicle, _sig) = wait_vehicle(&mut conn).await?;
+    println!(
+        "[vehicle] sysid={} compid={} locked ({:?})",
+        vehicle.system_id, vehicle.component_id, vehicle.mav_type
+    );
+
+    let params = conn.params();
+
+    // Event pump background task to process incoming PARAM_VALUE frames
+    let mut event_conn = conn;
+    let pump = tokio::spawn(async move {
+        while let Some(ev) = event_conn.next_event().await {
+            if let ConnectionEvent::Param(lunar_core::params::ParamEvent::Progress {
+                received,
+                total,
+            }) = ev
+            {
+                if total > 0 && (received % 50 == 0 || received == total) {
+                    println!("[params] progress: {received}/{total}");
+                }
+            }
+        }
+    });
+
+    match cmd {
+        ParamsCommand::Pull => {
+            println!("[params] requesting full parameter list...");
+            params.pull_all().await?;
+            let status = params.status();
+            match status {
+                lunar_core::params::ParamPullStatus::Complete { total } => {
+                    println!(
+                        "OK: Successfully pulled {total} parameters. Cache updated at ~/.lunaruav/cache/{}.param",
+                        vehicle.system_id
+                    );
+                }
+                lunar_core::params::ParamPullStatus::Incomplete {
+                    received,
+                    total,
+                    missing,
+                } => {
+                    eprintln!(
+                        "WARNING: Pull incomplete ({received}/{total}). Missing {} indices: {missing:?}",
+                        missing.len()
+                    );
+                }
+                _ => {}
+            }
+        }
+        ParamsCommand::Get { name } => {
+            println!("[params] pulling parameters to read '{name}'...");
+            let _ = params.pull_all().await;
+            if let Some(param) = params.get(&name).await {
+                println!("{} = {}", param.name, param.value);
+                if let Some(meta) = lunar_core::params::metadata(&param.name) {
+                    if let Some(h) = &meta.human_name {
+                        println!("  Display Name: {h}");
+                    }
+                    if let Some(u) = &meta.units {
+                        println!("  Units: {u}");
+                    }
+                    if let Some((low, high)) = meta.range {
+                        println!("  Range: {low} .. {high}");
+                    }
+                    if let Some(doc) = &meta.documentation {
+                        println!("  Description: {doc}");
+                    }
+                }
+            } else {
+                bail!("parameter '{name}' not found");
+            }
+        }
+        ParamsCommand::Set {
+            name,
+            value,
+            confirm_critical,
+        } => {
+            println!("[params] pulling parameter list for validation...");
+            let _ = params.pull_all().await;
+            println!("[params] setting '{name}' to {value}...");
+            let result = params.set(&name, value, confirm_critical).await;
+            match result {
+                Ok(pv) => {
+                    println!("OK: {} set to {}", pv.name, pv.value);
+                }
+                Err(err) => {
+                    eprintln!("FAILED: {err}");
+                    bail!("could not set parameter: {err}");
+                }
+            }
+        }
+        ParamsCommand::Save { file } => {
+            println!("[params] pulling parameters from vehicle...");
+            params.pull_all().await?;
+            let floats = params.get_all_floats().await;
+            let formatted = lunar_core::params::format_param_file(&floats);
+            std::fs::write(&file, formatted)
+                .with_context(|| format!("cannot write parameter file to {}", file.display()))?;
+            println!(
+                "OK: Saved {} parameters to {}",
+                floats.len(),
+                file.display()
+            );
+        }
+        ParamsCommand::Diff { file } => {
+            println!("[params] pulling parameters from vehicle...");
+            params.pull_all().await?;
+            let current = params.get_all_floats().await;
+            let content = std::fs::read_to_string(&file)
+                .with_context(|| format!("cannot read file {}", file.display()))?;
+            let file_params = lunar_core::params::parse_param_file(&content)?;
+            let diffs = lunar_core::params::diff_params(&current, &file_params);
+            if diffs.is_empty() {
+                println!("Parameters match perfectly (0 differences).");
+            } else {
+                println!(
+                    "{:<20} {:<15} {:<15} {:<10}",
+                    "NAME", "CURRENT", "FILE", "PROTECTED"
+                );
+                println!("{}", "-".repeat(65));
+                for d in &diffs {
+                    let curr_str = d
+                        .current_value
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "(none)".into());
+                    println!(
+                        "{:<20} {:<15} {:<15} {:<10}",
+                        d.name,
+                        curr_str,
+                        d.file_value,
+                        if d.is_protected { "YES" } else { "NO" }
+                    );
+                }
+                println!("\nTotal differences: {}", diffs.len());
+            }
+        }
+    }
+
+    pump.abort();
+    Ok(())
 }
 
 fn parse_link(s: &str) -> anyhow::Result<LinkConfig> {

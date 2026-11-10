@@ -170,6 +170,27 @@ pub enum UiEvent {
         severity: u8,
         text: String,
     },
+    ParamProgress {
+        received: u16,
+        total: u16,
+    },
+    ParamPullComplete {
+        total: u16,
+    },
+    ParamPullIncomplete {
+        missing: Vec<u16>,
+    },
+    ParamChanged {
+        name: String,
+        old: Option<f64>,
+        new: f64,
+        source: &'static str,
+        is_protected: bool,
+    },
+    ExternalParamChange {
+        name: String,
+        is_protected: bool,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -187,10 +208,23 @@ pub struct PortInfo {
     pub product: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiParam {
+    pub name: String,
+    pub value: f64,
+    pub raw_f32: f32,
+    pub param_type: u8,
+    pub index: u16,
+    pub is_protected: bool,
+    pub metadata: Option<lunar_core::params::ParamMetadata>,
+}
+
 /// The active connection state, in-flight commands, and dev settings.
 pub struct BridgeState {
     task: Mutex<Option<JoinHandle<()>>>,
     commands: Mutex<Option<CommandClient>>,
+    params: Mutex<Option<lunar_core::params::ParamClient>>,
     allow_blocked_arm: AtomicBool,
 }
 
@@ -199,13 +233,19 @@ impl Default for BridgeState {
         Self {
             task: Mutex::new(None),
             commands: Mutex::new(None),
+            params: Mutex::new(None),
             allow_blocked_arm: AtomicBool::new(false),
         }
     }
 }
 
 impl BridgeState {
-    fn replace(&self, task: Option<JoinHandle<()>>, commands: Option<CommandClient>) {
+    fn replace(
+        &self,
+        task: Option<JoinHandle<()>>,
+        commands: Option<CommandClient>,
+        params: Option<lunar_core::params::ParamClient>,
+    ) {
         let mut guard = self
             .task
             .lock()
@@ -220,6 +260,12 @@ impl BridgeState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *cmd_guard = commands;
+
+        let mut param_guard = self
+            .params
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *param_guard = params;
     }
 }
 
@@ -256,6 +302,64 @@ fn get_client(state: &BridgeState) -> Result<CommandClient, UiError> {
         .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no active connection"))
 }
 
+fn get_params(state: &BridgeState) -> Result<lunar_core::params::ParamClient, UiError> {
+    state
+        .params
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .cloned()
+        .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no active connection"))
+}
+
+fn map_param_error(err: lunar_core::params::ParamError) -> UiError {
+    match err {
+        lunar_core::params::ParamError::NotFound(name) => {
+            UiError::new("notFound", format!("'{name}' parametresi bulunamadı"), name)
+        }
+        lunar_core::params::ParamError::ProtectedWithoutConfirm(name) => UiError::new(
+            "protectedWithoutConfirm",
+            format!("'{name}' kritik bir parametredir, yazmak için onay kutusunu işaretleyin"),
+            name,
+        ),
+        lunar_core::params::ParamError::InvalidValue { name, reason } => UiError::new(
+            "invalidValue",
+            format!("'{name}' için geçersiz değer: {reason}"),
+            reason,
+        ),
+        lunar_core::params::ParamError::Mismatch {
+            name,
+            requested,
+            actual,
+        } => UiError::new(
+            "mismatch",
+            format!("'{name}' için yazılan değer doğrulanamadı (istenen: {requested}, okunan: {actual})"),
+            format!("requested {requested}, actual {actual}"),
+        ),
+        lunar_core::params::ParamError::Timeout(name) => UiError::new(
+            "timeout",
+            format!("'{name}' parametresi için araçtan yanıt alınamadı (zaman aşımı)"),
+            name,
+        ),
+        lunar_core::params::ParamError::NoVehicle => {
+            UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected")
+        }
+        lunar_core::params::ParamError::LinkClosed => {
+            UiError::new("linkClosed", "Bağlantı koptu", "link closed")
+        }
+        lunar_core::params::ParamError::PullInProgress => UiError::new(
+            "pullInProgress",
+            "Parametre indirme işlemi zaten devam ediyor",
+            "pull in progress",
+        ),
+        lunar_core::params::ParamError::PullTimeout => UiError::new(
+            "pullTimeout",
+            "Parametre indirme zaman aşımına uğradı",
+            "pull timeout",
+        ),
+    }
+}
+
 fn map_cmd_error(err: CommandError) -> UiError {
     match err {
         CommandError::Rejected { result, reasons } => {
@@ -290,6 +394,10 @@ fn map_cmd_error(err: CommandError) -> UiError {
                         "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi"
                     }
                     ArmBlocker::LinkDegraded => "Bağlantı kalitesi bozuk (yüksek paket kaybı)",
+                    ArmBlocker::ParamsNotLoaded => "Parametreler henüz yüklenmedi",
+                    ArmBlocker::FailsafeMisconfigured => {
+                        "Kritik failsafe ayarları hatalı veya devre dışı"
+                    }
                 })
                 .collect();
             UiError::new(
@@ -339,7 +447,7 @@ pub fn list_serial_ports() -> Vec<PortInfo> {
 
 #[tauri::command]
 pub fn disconnect(state: tauri::State<'_, BridgeState>) {
-    state.replace(None, None);
+    state.replace(None, None, None);
 }
 
 #[tauri::command]
@@ -349,7 +457,7 @@ pub async fn connect(
     on_event: Channel<UiEvent>,
     state: tauri::State<'_, BridgeState>,
 ) -> Result<(), UiError> {
-    state.replace(None, None);
+    state.replace(None, None, None);
 
     let config: LinkConfig = link
         .parse()
@@ -377,6 +485,7 @@ pub async fn connect(
     .map_err(|e| UiError::new("open", "Bağlantı açılamadı", e))?;
 
     let commands = conn.commands();
+    let params = conn.params();
 
     let _ = on_event.send(UiEvent::LinkOpened {
         link: config.to_string(),
@@ -384,7 +493,7 @@ pub async fn connect(
         key_fingerprint: fingerprint,
     });
     let task = tauri::async_runtime::spawn(pump(conn, on_event));
-    state.replace(Some(task), Some(commands));
+    state.replace(Some(task), Some(commands), Some(params));
     Ok(())
 }
 
@@ -481,6 +590,12 @@ pub fn get_arm_blockers(state: tauri::State<'_, BridgeState>) -> Result<Vec<Stri
                 "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi".to_string()
             }
             ArmBlocker::LinkDegraded => "Bağlantı kalitesi bozuk (yüksek paket kaybı)".to_string(),
+            ArmBlocker::ParamsNotLoaded => {
+                "Parametreler henüz tam olarak indirilmedi".to_string()
+            }
+            ArmBlocker::FailsafeMisconfigured => {
+                "Kritik failsafe ayarları hatalı veya devre dışı".to_string()
+            }
         })
         .collect();
     Ok(tr_blockers)
@@ -652,6 +767,36 @@ async fn pump(mut conn: Connection, ui: Channel<UiEvent>) {
                             }),
                         },
                     }),
+                    ConnectionEvent::Param(param_ev) => match param_ev {
+                        lunar_core::params::ParamEvent::Progress { received, total } => {
+                            Some(UiEvent::ParamProgress { received, total })
+                        }
+                        lunar_core::params::ParamEvent::PullComplete { total } => {
+                            Some(UiEvent::ParamPullComplete { total })
+                        }
+                        lunar_core::params::ParamEvent::PullIncomplete { missing } => {
+                            Some(UiEvent::ParamPullIncomplete { missing })
+                        }
+                        lunar_core::params::ParamEvent::ParamChanged {
+                            name,
+                            old,
+                            new,
+                            source,
+                        } => Some(UiEvent::ParamChanged {
+                            is_protected: lunar_core::params::is_protected(&name),
+                            name,
+                            old,
+                            new,
+                            source: match source {
+                                lunar_core::params::ParamChangeSource::Ours => "ours",
+                                lunar_core::params::ParamChangeSource::External => "external",
+                            },
+                        }),
+                        lunar_core::params::ParamEvent::ExternalParamChange {
+                            name,
+                            is_protected,
+                        } => Some(UiEvent::ExternalParamChange { name, is_protected }),
+                    },
                     ConnectionEvent::LinkClosed => {
                         let _ = ui.send(UiEvent::LinkClosed { reason: Some("transport closed".into()) });
                         return;
@@ -739,4 +884,112 @@ fn apply(t: &mut Telemetry, frame: &lunar_core::link::Frame) -> bool {
         _ => return false,
     }
     true
+}
+
+#[tauri::command]
+pub async fn params_pull(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_params(&state)?;
+    client.pull_all().await.map_err(map_param_error)
+}
+
+#[tauri::command]
+pub async fn params_get_all(state: tauri::State<'_, BridgeState>) -> Result<Vec<UiParam>, UiError> {
+    let client = get_params(&state)?;
+    let all = client.get_all().await;
+    let mut ui_params: Vec<UiParam> = all
+        .into_values()
+        .map(|p| {
+            let is_protected = lunar_core::params::is_protected(&p.name);
+            let metadata = lunar_core::params::metadata(&p.name).cloned();
+            UiParam {
+                name: p.name,
+                value: p.value,
+                raw_f32: p.raw_f32,
+                param_type: p.param_type,
+                index: p.index,
+                is_protected,
+                metadata,
+            }
+        })
+        .collect();
+    ui_params.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(ui_params)
+}
+
+#[tauri::command]
+pub async fn params_set(
+    name: String,
+    value: f64,
+    confirm_critical: bool,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<UiParam, UiError> {
+    let client = get_params(&state)?;
+    let pv = client
+        .set(&name, value, confirm_critical)
+        .await
+        .map_err(map_param_error)?;
+    let is_protected = lunar_core::params::is_protected(&pv.name);
+    let metadata = lunar_core::params::metadata(&pv.name).cloned();
+    Ok(UiParam {
+        name: pv.name,
+        value: pv.value,
+        raw_f32: pv.raw_f32,
+        param_type: pv.param_type,
+        index: pv.index,
+        is_protected,
+        metadata,
+    })
+}
+
+#[tauri::command]
+pub async fn params_failsafe_issues(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Vec<lunar_core::params::FailsafeIssue>, UiError> {
+    let client = get_params(&state)?;
+    Ok(client.failsafe_issues().await)
+}
+
+#[tauri::command]
+pub fn params_status(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<lunar_core::params::ParamPullStatus, UiError> {
+    let client = get_params(&state)?;
+    Ok(client.status())
+}
+
+#[tauri::command]
+pub async fn params_diff(
+    file_content: String,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Vec<lunar_core::params::ParamDiff>, UiError> {
+    let client = get_params(&state)?;
+    let file_params = lunar_core::params::parse_param_file(&file_content)
+        .map_err(|e| UiError::new("parseError", "Parametre dosyası ayrıştırılamadı", e))?;
+    let current = client.get_all_floats().await;
+    Ok(lunar_core::params::diff_params(&current, &file_params))
+}
+
+#[tauri::command]
+pub async fn params_diff_cache(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Vec<lunar_core::params::ParamDiff>, UiError> {
+    let cmd_client = get_client(&state)?;
+    let sysid = cmd_client
+        .identity()
+        .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected"))?
+        .system_id;
+    let cached_params = lunar_core::params::load_cache(sysid)
+        .map_err(|e| UiError::new("cacheError", "Önbellek dosyası okunamadı veya bulunamadı", e))?;
+    let param_client = get_params(&state)?;
+    let current = param_client.get_all_floats().await;
+    Ok(lunar_core::params::diff_params(&current, &cached_params))
+}
+
+#[tauri::command]
+pub async fn params_export_param_file(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<String, UiError> {
+    let client = get_params(&state)?;
+    let current = client.get_all_floats().await;
+    Ok(lunar_core::params::format_param_file(&current))
 }

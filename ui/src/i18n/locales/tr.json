@@ -3,7 +3,13 @@
     "name": "LunarUAV GCS"
   },
   "common": {
-    "noData": "Veri yok"
+    "noData": "Veri yok",
+    "cancel": "İptal",
+    "close": "Kapat",
+    "done": "Tamam",
+    "clear": "Temizle",
+    "yes": "Evet",
+    "no": "Hayır"
   },
   "tabs": {
     "fly": "Uçuş",
@@ -309,6 +315,85 @@
     "toast": {
       "accepted": "Kabul edildi",
       "rejected": "Komut reddedildi"
+    }
+  },
+  "params": {
+    "subtitle": "ArduPilot araç parametrelerini görüntüle, değiştir ve doğrula.",
+    "protectedBadge": "Korumalı parametre (yazmak için ek onay gerekir)",
+    "protectedShort": "Korumalı",
+    "externalChangeBadge": "Dışarıdan değişti",
+    "rebootBadge": "Yeniden başlatma gerekir",
+    "revertHelp": "Değişikliği geri al",
+    "writeSingleHelp": "Bu parametreyi araca yaz",
+    "failsafe": {
+      "title": "Pre-arm Failsafe Güvenlik Kontrolleri",
+      "allGood": "Tüm kritik failsafe parametreleri güvenli ve yapılandırılmış durumda.",
+      "dangerBadge": "Tehlike",
+      "warnBadge": "Uyarı",
+      "currentValue": "Mevcut değer",
+      "viewParam": "Parametreyi Gör"
+    },
+    "toolbar": {
+      "pull": "Parametreleri İndir",
+      "pulling": "İndiriliyor…",
+      "pullHelp": "Araçtan tüm parametre listesini indir",
+      "writeN": "Yaz ({{count}})",
+      "save": "Kaydet (.param)",
+      "saveHelp": "Parametreleri Mission Planner uyumlu .param formatında kaydet",
+      "load": "Yükle (.param)",
+      "loadHelp": ".param dosyasından parametreleri yükle ve karşılaştır",
+      "compareCache": "Önbellekten Karşılaştır",
+      "compareCacheHelp": "Aracın yerel önbellekteki değerleriyle mevcut değerleri karşılaştır",
+      "searchPlaceholder": "İsim, görünen ad veya açıklama ile ara…"
+    },
+    "filters": {
+      "label": "Parametre filtreleri",
+      "all": "Tümü",
+      "changed": "Değişenler",
+      "standard": "Standart",
+      "advanced": "Gelişmiş",
+      "protected": "Korumalı"
+    },
+    "table": {
+      "colName": "Parametre",
+      "colValue": "Değer",
+      "colUnits": "Birim",
+      "colDescription": "Açıklama",
+      "empty": "Arama kriterine uygun parametre bulunamadı."
+    },
+    "detail": {
+      "panelTitle": "Parametre Detayları",
+      "valueLabel": "Parametre Değeri",
+      "unwrittenChanges": "Yazılmamış değişiklikler var",
+      "writeNow": "Şimdi Yaz",
+      "writeOk": "Parametre başarıyla yazıldı",
+      "writeFailed": "Yazma başarısız oldu",
+      "description": "Açıklama",
+      "properties": "Özellikler",
+      "units": "Birim",
+      "userLevel": "Kullanıcı Seviyesi",
+      "range": "Geçerli Aralık",
+      "rebootRequired": "Yeniden Başlatma",
+      "enumValues": "Seçenek Değerleri",
+      "bitmaskValues": "Bit Maskesi Değerleri"
+    },
+    "dialog": {
+      "criticalTitle": "Kritik Güvenlik Parametresi Onayı",
+      "criticalMessage": "Değiştirilmek üzere olan parametreler kritik güvenlik sistemlerini (failsafe, geofence, sensör kalibrasyonu veya motor/ESC) etkilemektedir.",
+      "criticalWarning": "Bu değerlerin hatalı girilmesi aracın kontrolünü kaybetmesine, düşmesine veya yaralanmalara neden olabilir!",
+      "criticalCheckbox": "Riskleri anladım, kritik parametreleri araca yazmayı onaylıyorum.",
+      "confirmAndWrite": "Onayla ve Yaz"
+    },
+    "diff": {
+      "summary": "{{count}} farklı parametre bulundu",
+      "noDifferences": "Parametreler birebir eşleşiyor, fark bulunamadı.",
+      "selectAll": "Tümünü seç",
+      "currentVal": "Mevcut Değer",
+      "newVal": "Yeni Değer",
+      "selectedCount": "{{count}} parametre seçildi",
+      "writeSelected": "Seçilenleri Yaz ({{count}})",
+      "criticalWarningTitle": "Kritik Güvenlik Uyarısı",
+      "criticalWarningText": "Seçilen parametreler arasında korumalı güvenlik parametreleri bulunmaktadır. Bunları yazmak için aşağıdaki onay kutusunu işaretlemelisiniz."
     }
   }
 }

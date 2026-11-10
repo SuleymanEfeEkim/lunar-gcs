@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Activity,
@@ -37,6 +37,17 @@ export interface TabNavProps {
 export function TabNav({ activeTab, onSelectTab }: TabNavProps) {
   const { t } = useTranslation()
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const [windowHeight, setWindowHeight] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800,
+  )
+
+  useEffect(() => {
+    const handleResize = () => setWindowHeight(window.innerHeight)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const hideLabels = windowHeight < 700
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     let targetIndex = currentIndex
@@ -87,10 +98,13 @@ export function TabNav({ activeTab, onSelectTab }: TabNavProps) {
               aria-selected={isSelected}
               aria-controls={`tabpanel-${tab.id}`}
               tabIndex={isSelected ? 0 : -1}
+              title={t(`tabs.${tab.id}`)}
+              aria-label={t(`tabs.${tab.id}`)}
               onClick={() => onSelectTab(tab.id)}
               onKeyDown={(e) => handleKeyDown(e, index)}
               className={cn(
-                'relative flex flex-col items-center justify-center py-1.5 px-1 rounded text-[10px] font-medium transition-colors min-h-touch h-14 w-full outline-none focus-visible:ring-2 focus-visible:ring-info',
+                'relative flex flex-col items-center justify-center py-1.5 px-1 rounded text-[10px] font-medium transition-colors min-h-touch w-full outline-none focus-visible:ring-2 focus-visible:ring-info',
+                hideLabels ? 'h-11' : 'h-14',
                 isSelected
                   ? 'bg-info-bg text-info font-semibold'
                   : 'text-fg-muted hover:text-fg hover:bg-surface-2',
@@ -103,9 +117,11 @@ export function TabNav({ activeTab, onSelectTab }: TabNavProps) {
                 />
               )}
               <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-              <span className="truncate max-w-full mt-1 text-[10px] leading-tight tracking-tight">
-                {t(`tabs.${tab.id}`)}
-              </span>
+              {!hideLabels && (
+                <span className="truncate max-w-full mt-1 text-[10px] leading-tight tracking-tight">
+                  {t(`tabs.${tab.id}`)}
+                </span>
+              )}
             </button>
           )
         })}

@@ -7,6 +7,7 @@
 pub mod command;
 pub mod connection;
 pub mod link;
+pub mod params;
 pub mod security;
 pub mod vehicle;
 

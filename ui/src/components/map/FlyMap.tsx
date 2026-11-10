@@ -474,7 +474,7 @@ export function FlyMap() {
       {/* Adjust MapLibre Scale Control position above PFD */}
       <style>{`
         .maplibregl-ctrl-bottom-left {
-          bottom: 240px !important;
+          bottom: calc(clamp(150px, 26vh, 240px) + 28px) !important;
           left: 20px !important;
           margin: 0 !important;
         }

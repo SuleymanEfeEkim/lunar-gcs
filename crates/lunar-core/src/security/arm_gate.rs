@@ -14,6 +14,10 @@ pub struct ArmContext {
     pub foreign_gcs_recent: bool,
     /// Link is currently degraded.
     pub link_degraded: bool,
+    /// Full parameter list has been pulled from the vehicle.
+    pub params_loaded: bool,
+    /// Any critical failsafe setting is disabled/misconfigured.
+    pub failsafe_danger: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +27,8 @@ pub enum ArmBlocker {
     Mavlink1Link,
     ForeignGcsActive,
     LinkDegraded,
+    ParamsNotLoaded,
+    FailsafeMisconfigured,
 }
 
 /// Check security arm blockers in strict priority order.
@@ -44,6 +50,12 @@ pub fn arm_blockers(ctx: &ArmContext) -> Vec<ArmBlocker> {
     if ctx.link_degraded {
         blockers.push(ArmBlocker::LinkDegraded);
     }
+    if !ctx.params_loaded {
+        blockers.push(ArmBlocker::ParamsNotLoaded);
+    }
+    if ctx.failsafe_danger {
+        blockers.push(ArmBlocker::FailsafeMisconfigured);
+    }
     blockers
 }
 
@@ -58,6 +70,8 @@ mod tests {
             mavlink1_seen: false,
             foreign_gcs_recent: false,
             link_degraded: false,
+            params_loaded: true,
+            failsafe_danger: false,
         }
     }
 
@@ -103,6 +117,20 @@ mod tests {
     }
 
     #[test]
+    fn params_not_loaded_blocks_arm() {
+        let mut ctx = clear_context();
+        ctx.params_loaded = false;
+        assert_eq!(arm_blockers(&ctx), vec![ArmBlocker::ParamsNotLoaded]);
+    }
+
+    #[test]
+    fn failsafe_danger_blocks_arm() {
+        let mut ctx = clear_context();
+        ctx.failsafe_danger = true;
+        assert_eq!(arm_blockers(&ctx), vec![ArmBlocker::FailsafeMisconfigured]);
+    }
+
+    #[test]
     fn multiple_blockers_in_exact_order() {
         let ctx = ArmContext {
             link_signing: false,
@@ -110,6 +138,8 @@ mod tests {
             mavlink1_seen: true,
             foreign_gcs_recent: true,
             link_degraded: true,
+            params_loaded: false,
+            failsafe_danger: true,
         };
         assert_eq!(
             arm_blockers(&ctx),
@@ -119,6 +149,8 @@ mod tests {
                 ArmBlocker::Mavlink1Link,
                 ArmBlocker::ForeignGcsActive,
                 ArmBlocker::LinkDegraded,
+                ArmBlocker::ParamsNotLoaded,
+                ArmBlocker::FailsafeMisconfigured,
             ]
         );
     }

@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { useConnection } from '@/store/connection'
 import { Pfd } from './Pfd'
 
 describe('PFD (Primary Flight Display)', () => {
+  const originalInnerHeight = window.innerHeight
+
   beforeEach(() => {
     useConnection.setState(useConnection.getInitialState())
+    window.innerHeight = 800
   })
 
   afterEach(() => {
     useConnection.setState(useConnection.getInitialState())
+    window.innerHeight = originalInnerHeight
   })
 
   it('renders "VERİ YOK" when telemetry is null', () => {
@@ -46,5 +50,26 @@ describe('PFD (Primary Flight Display)', () => {
 
     expect(screen.getByText('ARM: ARMED')).toBeInTheDocument()
     expect(screen.getByText('MODE: GUIDED')).toBeInTheDocument()
+  })
+
+  it('collapses to compact strip when height < 680 and allows expand/collapse', () => {
+    window.innerHeight = 640
+    render(<Pfd rollDeg={2.4} pitchDeg={1.5} altRelM={50.0} groundspeedMs={15.2} armed={true} modeName="AUTO" />)
+
+    // Expand button is present
+    const expandBtn = screen.getByTestId('pfd-expand-button')
+    expect(expandBtn).toBeInTheDocument()
+    expect(screen.getByText('50.0')).toBeInTheDocument()
+    expect(screen.getByText('15.2')).toBeInTheDocument()
+
+    // Expand to full mode
+    fireEvent.click(expandBtn)
+    expect(screen.queryByTestId('pfd-expand-button')).not.toBeInTheDocument()
+    const collapseBtn = screen.getByTestId('pfd-collapse-button')
+    expect(collapseBtn).toBeInTheDocument()
+
+    // Collapse back
+    fireEvent.click(collapseBtn)
+    expect(screen.getByTestId('pfd-expand-button')).toBeInTheDocument()
   })
 })

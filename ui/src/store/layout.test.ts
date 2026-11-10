@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  clampIntoLayer,
+  computeDefaultLayout,
   createDefaultLayout,
   fromAnchored,
   toAnchored,
@@ -128,9 +130,7 @@ describe('Corner Anchoring Math (toAnchored and fromAnchored)', () => {
       h: 200,
     }
 
-    // Layer width (200) is smaller than widget w (300)
     const posR = fromAnchored(itemRight, { width: 200, height: 400 })
-    // Pinned to right edge: posR.x + posR.w = layer width 200 => posR.x = -100
     expect(posR.x + posR.w).toBe(200)
 
     const itemLeft: WidgetInstance = {
@@ -144,13 +144,94 @@ describe('Corner Anchoring Math (toAnchored and fromAnchored)', () => {
       h: 200,
     }
     const posL = fromAnchored(itemLeft, { width: 200, height: 400 })
-    // Pinned to left edge: posL.x = 0
     expect(posL.x).toBe(0)
   })
 })
 
-describe('Default Layout Verification', () => {
-  const defaultWidgets = createDefaultLayout()
+describe('clampIntoLayer Pure Function', () => {
+  const layer: LayerSize = { width: 1280, height: 800 }
+
+  it('keeps rect inside layer bounds when there are no reserved zones', () => {
+    const rect: Rect = { x: 1300, y: 850, w: 200, h: 100 }
+    const clamped = clampIntoLayer(rect, layer, [])
+    expect(clamped.x).toBe(1280 - 200)
+    expect(clamped.y).toBe(800 - 100)
+    expect(clamped.w).toBe(200)
+    expect(clamped.h).toBe(100)
+  })
+
+  it('pushes rect out of reserved zones when overlapping', () => {
+    const pfd: Rect = { x: 0, y: 540, w: 360, h: 260 }
+    // Rect placed inside PFD zone
+    const overlapping: Rect = { x: 50, y: 600, w: 100, h: 100 }
+    const clamped = clampIntoLayer(overlapping, layer, [pfd])
+
+    // Overlap should be resolved
+    const inX = clamped.x < pfd.x + pfd.w && clamped.x + clamped.w > pfd.x
+    const inY = clamped.y < pfd.y + pfd.h && clamped.y + clamped.h > pfd.y
+    expect(inX && inY).toBe(false)
+  })
+})
+
+describe('computeDefaultLayout Pure Function (Responsive Layout)', () => {
+  const testSizes: LayerSize[] = [
+    { width: 1024, height: 560 },
+    { width: 1280, height: 640 },
+    { width: 1920, height: 1000 },
+  ]
+
+  for (const size of testSizes) {
+    it(`returns non-overlapping rects fully inside the layer and outside reserved zones for ${size.width}x${size.height}`, () => {
+      const widgets = computeDefaultLayout(size)
+      expect(widgets.length).toBeGreaterThan(0)
+
+      const rects = widgets.map((w) => ({
+        id: w.id,
+        ...fromAnchored(w, size),
+      }))
+
+      // 1. Fully inside layer bounds
+      for (const r of rects) {
+        expect(r.x).toBeGreaterThanOrEqual(0)
+        expect(r.y).toBeGreaterThanOrEqual(0)
+        expect(r.x + r.w).toBeLessThanOrEqual(size.width)
+        expect(r.y + r.h).toBeLessThanOrEqual(size.height)
+      }
+
+      // 2. Non-overlapping widgets
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          const a = rects[i]
+          const b = rects[j]
+          const hOverlap = a.x < b.x + b.w && a.x + a.w > b.x
+          const vOverlap = a.y < b.y + b.h && a.y + a.h > b.y
+          const overlaps = hOverlap && vOverlap
+          expect(overlaps, `Widgets ${a.id} and ${b.id} overlap at ${size.width}x${size.height}`).toBe(false)
+        }
+      }
+
+      // 3. Outside reserved zones
+      const pfdRight = 280
+      const pfdTop = size.height - 200
+      for (const r of rects) {
+        const inPfdX = r.x < pfdRight
+        const inPfdY = r.y + r.h > pfdTop
+        expect(inPfdX && inPfdY, `Widget ${r.id} overlaps PFD`).toBe(false)
+      }
+    })
+  }
+
+  it('omits statusText when remaining height does not fit it at 1024x560 and keeps it in 1920x1000', () => {
+    const layoutSmall = computeDefaultLayout({ width: 1024, height: 560 })
+    expect(layoutSmall.some((w) => w.type === 'statusText')).toBe(false)
+
+    const layoutLarge = computeDefaultLayout({ width: 1920, height: 1000 })
+    expect(layoutLarge.some((w) => w.type === 'statusText')).toBe(true)
+  })
+})
+
+describe('Default Layout Verification (1280x800 backward compatibility)', () => {
+  const defaultWidgets = createDefaultLayout({ width: 1280, height: 800 })
   const layer1280: LayerSize = { width: 1280, height: 800 }
 
   it('has all widgets anchored right/top', () => {
@@ -283,5 +364,20 @@ describe('Layout Store & Migration', () => {
     const widgets = store.getState().profiles.default
     expect(widgets.length).toBe(7)
     expect(widgets[0].id).toBe('val-alt')
+  })
+
+  it('supports fitToScreen action to reflow existing widgets into right column', () => {
+    const store = createLayoutStore()
+    store.getState().fitToScreen({ width: 1024, height: 560 })
+    const active = store.getState().activeProfile
+    const reflowed = store.getState().profiles[active]
+
+    expect(reflowed.length).toBe(7)
+    // Check they are inside 1024x560
+    for (const w of reflowed) {
+      const rect = fromAnchored(w, { width: 1024, height: 560 })
+      expect(rect.x + rect.w).toBeLessThanOrEqual(1024)
+      expect(rect.y + rect.h).toBeLessThanOrEqual(560)
+    }
   })
 })

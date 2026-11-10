@@ -80,6 +80,8 @@ pub struct LiveVehicleState {
     pub foreign_gcs_recent: bool,
     pub link_degraded: bool,
     pub allow_blocked_arm: bool,
+    pub params_loaded: bool,
+    pub failsafe_danger: bool,
 }
 
 impl Default for LiveVehicleState {
@@ -93,6 +95,8 @@ impl Default for LiveVehicleState {
             foreign_gcs_recent: false,
             link_degraded: false,
             allow_blocked_arm: false,
+            params_loaded: false,
+            failsafe_danger: false,
         }
     }
 }
@@ -170,6 +174,8 @@ impl CommandClient {
                 mavlink1_seen: state.mavlink1_seen,
                 foreign_gcs_recent: state.foreign_gcs_recent,
                 link_degraded: state.link_degraded,
+                params_loaded: state.params_loaded,
+                failsafe_danger: state.failsafe_danger,
             };
             let allow_blocked_arm = state.allow_blocked_arm;
             (has_identity, ctx, allow_blocked_arm)
@@ -342,8 +348,15 @@ impl CommandClient {
             mavlink1_seen: state.mavlink1_seen,
             foreign_gcs_recent: state.foreign_gcs_recent,
             link_degraded: state.link_degraded,
+            params_loaded: state.params_loaded,
+            failsafe_danger: state.failsafe_danger,
         };
         arm_gate::arm_blockers(&ctx)
+    }
+
+    /// Returns the currently locked vehicle identity, if any.
+    pub fn identity(&self) -> Option<VehicleIdentity> {
+        self.live_state.borrow().identity.clone()
     }
 
     /// Whether dev override `allow_blocked_arm` is active.
@@ -747,6 +760,7 @@ mod tests {
         match res {
             Err(CommandError::Blocked(blockers)) => {
                 assert!(blockers.contains(&ArmBlocker::UnsignedLink));
+                assert!(blockers.contains(&ArmBlocker::ParamsNotLoaded));
             }
             other => panic!("expected Blocked by UnsignedLink, got {other:?}"),
         }

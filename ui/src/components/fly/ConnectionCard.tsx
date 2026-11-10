@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { listSigningKeys, type KeyInfo } from '@/lib/telemetry'
 import { useConnection } from '@/store/connection'
@@ -21,6 +21,23 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
   const [linkAddress, setLinkAddress] = useState('udp:0.0.0.0:14550')
   const [selectedKey, setSelectedKey] = useState('')
   const [keys, setKeys] = useState<KeyInfo[]>([])
+  const [cardWidth, setCardWidth] = useState<number>(600)
+  const cardRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!cardRef.current) return
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.contentRect.width > 0) {
+            setCardWidth(entry.contentRect.width)
+          }
+        }
+      })
+      ro.observe(cardRef.current)
+      return () => ro.disconnect()
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -46,11 +63,13 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
   const isConnecting = status === 'connecting'
   const isIdle = status === 'idle'
   const isConnected = status === 'connected'
+  const stackButtons = cardWidth < 520
 
   return (
     <div
+      ref={cardRef}
       className={cn(
-        'flex flex-col gap-4 text-fg h-full w-full overflow-auto',
+        '@container flex flex-col gap-4 text-fg h-full w-full overflow-auto',
         framed ? 'p-3 bg-transparent' : 'bg-surface border border-border rounded-lg p-5 shadow-xs',
       )}
     >
@@ -90,7 +109,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 w-full">
         <label htmlFor="link-address-input" className="text-xs font-medium text-fg-muted">
           {t('connection.linkAddress')}
         </label>
@@ -101,17 +120,17 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
           onChange={(e) => setLinkAddress(e.target.value)}
           disabled={!isIdle}
           placeholder={t('connection.linkAddressPlaceholder')}
-          className="bg-surface border border-border rounded px-3 py-2 text-sm font-mono text-fg min-h-touch focus:outline-none focus:ring-2 focus:ring-info disabled:opacity-50 disabled:bg-surface-2"
+          className="w-full bg-surface border border-border rounded px-3 py-2 text-sm font-mono text-fg min-h-touch focus:outline-none focus:ring-2 focus:ring-info disabled:opacity-50 disabled:bg-surface-2"
         />
         <p className="text-[11px] text-fg-muted leading-tight">{t('connection.formatsHelp')}</p>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className={cn('flex items-center gap-2 w-full', stackButtons ? 'flex-col' : 'flex-row')}>
         <button
           type="button"
           onClick={() => setLinkAddress('udp:0.0.0.0:14550')}
           disabled={!isIdle}
-          className="flex-1 min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full flex-1 min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {t('connection.quickPickSitlUdp')}
         </button>
@@ -119,13 +138,13 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
           type="button"
           onClick={() => setLinkAddress('tcp:127.0.0.1:5762')}
           disabled={!isIdle}
-          className="flex-1 min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full flex-1 min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {t('connection.quickPickSitlTcp')}
         </button>
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 w-full">
         <label htmlFor="signing-key-select" className="text-xs font-medium text-fg-muted">
           {t('connection.signingKey')}
         </label>
@@ -134,7 +153,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
           value={selectedKey}
           onChange={(e) => setSelectedKey(e.target.value)}
           disabled={!isIdle}
-          className="bg-surface border border-border rounded px-3 py-2 text-sm text-fg min-h-touch focus:outline-none focus:ring-2 focus:ring-info disabled:opacity-50 disabled:bg-surface-2"
+          className="w-full bg-surface border border-border rounded px-3 py-2 text-sm text-fg min-h-touch focus:outline-none focus:ring-2 focus:ring-info disabled:opacity-50 disabled:bg-surface-2"
         >
           <option value="">{t('connection.unsignedNoKey')}</option>
           {keys.map((k) => (

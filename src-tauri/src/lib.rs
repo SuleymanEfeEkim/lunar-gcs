@@ -90,6 +90,14 @@ pub fn run() {
             bridge::set_allow_blocked_arm,
             bridge::get_allow_blocked_arm,
             bridge::get_arm_blockers,
+            bridge::params_pull,
+            bridge::params_get_all,
+            bridge::params_set,
+            bridge::params_failsafe_issues,
+            bridge::params_status,
+            bridge::params_diff,
+            bridge::params_diff_cache,
+            bridge::params_export_param_file,
         ])
         .run(tauri::generate_context!());
 

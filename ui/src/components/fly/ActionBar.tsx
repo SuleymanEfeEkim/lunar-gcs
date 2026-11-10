@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
@@ -45,6 +45,24 @@ export function ActionBar() {
   const [takeoffDialogOpen, setTakeoffDialogOpen] = useState(false)
   const [takeoffAlt, setTakeoffAlt] = useState(10)
   const [blockers, setBlockers] = useState<string[]>([])
+  const [isCompact, setIsCompact] = useState(false)
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (typeof window === 'undefined') return
+      const pfdW =
+        window.innerHeight < 680
+          ? 280
+          : Math.round(Math.min(240, Math.max(150, window.innerHeight * 0.26)) * (16 / 11))
+      const controlsW = 160
+      const availableW = window.innerWidth - pfdW - controlsW - 48
+      setIsCompact(availableW < 530)
+    }
+
+    handleResize()
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message })
@@ -146,7 +164,7 @@ export function ActionBar() {
       <div
         data-testid="action-bar"
         aria-label={t('commands.barLabel')}
-        className="flex items-center gap-2 p-2 rounded-2xl bg-surface/90 dark:bg-surface/95 backdrop-blur-md border border-border shadow-2xl pointer-events-auto select-none"
+        className="flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-2xl bg-surface/90 dark:bg-surface/95 backdrop-blur-md border border-border shadow-2xl pointer-events-auto select-none"
       >
         {/* Arm / Disarm Button */}
         {armed ? (
@@ -154,39 +172,47 @@ export function ActionBar() {
             type="button"
             data-testid="cmd-disarm-button"
             disabled={!isConnected || isBusy}
-            title={disabledTooltip}
+            title={disabledTooltip ?? (isCompact ? 'Disarm' : undefined)}
+            aria-label="Disarm"
             onClick={handleOpenDisarm}
-            className="min-h-touch min-w-[96px] px-4 py-2.5 rounded-xl font-bold text-sm bg-danger text-white hover:bg-danger/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md"
+            className={cn(
+              'min-h-touch py-2.5 rounded-xl font-bold text-sm bg-danger text-white hover:bg-danger/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md shrink-0',
+              isCompact ? 'px-3 min-w-[44px]' : 'min-w-[96px] px-4',
+            )}
           >
             {activeCommand === 'disarm' ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
               <Power className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>Disarm</span>
+            {!isCompact && <span>Disarm</span>}
           </button>
         ) : (
           <button
             type="button"
             data-testid="cmd-arm-button"
             disabled={!isConnected || isBusy}
-            title={disabledTooltip}
+            title={disabledTooltip ?? (isCompact ? 'Arm' : undefined)}
+            aria-label="Arm"
             onClick={() => void handleOpenArm()}
-            className="min-h-touch min-w-[96px] px-4 py-2.5 rounded-xl font-bold text-sm bg-ok text-white hover:bg-ok/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md"
+            className={cn(
+              'min-h-touch py-2.5 rounded-xl font-bold text-sm bg-ok text-white hover:bg-ok/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md shrink-0',
+              isCompact ? 'px-3 min-w-[44px]' : 'min-w-[96px] px-4',
+            )}
           >
             {activeCommand === 'arm' ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
               <Power className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>Arm</span>
+            {!isCompact && <span>Arm</span>}
           </button>
         )}
 
-        <div className="w-[1px] h-8 bg-border" aria-hidden="true" />
+        <div className="w-[1px] h-8 bg-border shrink-0" aria-hidden="true" />
 
         {/* Flight Mode Select */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <select
             data-testid="cmd-mode-select"
             value={customMode}
@@ -194,7 +220,10 @@ export function ActionBar() {
             title={disabledTooltip}
             onChange={handleModeChange}
             aria-label={t('telemetry.mode')}
-            className="min-h-touch h-11 px-3.5 pr-8 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:border-info disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer appearance-none outline-none focus-visible:ring-2 focus-visible:ring-info"
+            className={cn(
+              'min-h-touch h-11 px-3 pr-7 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:border-info disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer appearance-none outline-none focus-visible:ring-2 focus-visible:ring-info',
+              isCompact ? 'max-w-[110px]' : 'px-3.5 pr-8',
+            )}
           >
             {COPTER_MODES.map((m) => (
               <option key={m.id} value={m.id}>
@@ -202,7 +231,7 @@ export function ActionBar() {
               </option>
             ))}
           </select>
-          <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-fg-muted">
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-fg-muted">
             <ChevronUp className="w-3.5 h-3.5 rotate-180" aria-hidden="true" />
           </div>
         </div>
@@ -212,16 +241,20 @@ export function ActionBar() {
           type="button"
           data-testid="cmd-takeoff-button"
           disabled={!isConnected || isBusy}
-          title={disabledTooltip}
+          title={disabledTooltip ?? (isCompact ? t('commands.takeoff.btn') : undefined)}
+          aria-label={t('commands.takeoff.btn')}
           onClick={handleOpenTakeoff}
-          className="min-h-touch min-w-[90px] px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2"
+          className={cn(
+            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
+            isCompact ? 'px-3 min-w-[44px]' : 'min-w-[90px] px-3.5',
+          )}
         >
           {activeCommand === 'takeoff' ? (
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
           ) : (
             <PlaneTakeoff className="w-4 h-4 text-info" aria-hidden="true" />
           )}
-          <span>{t('commands.takeoff.btn')}</span>
+          {!isCompact && <span>{t('commands.takeoff.btn')}</span>}
         </button>
 
         {/* Land Button */}
@@ -229,16 +262,20 @@ export function ActionBar() {
           type="button"
           data-testid="cmd-land-button"
           disabled={!isConnected || isBusy}
-          title={disabledTooltip}
+          title={disabledTooltip ?? (isCompact ? t('commands.land.btn') : undefined)}
+          aria-label={t('commands.land.btn')}
           onClick={() => void executeCommand('land', cmdLand)}
-          className="min-h-touch min-w-[80px] px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-warning hover:border-warning/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2"
+          className={cn(
+            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-warning hover:border-warning/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
+            isCompact ? 'px-3 min-w-[44px]' : 'min-w-[80px] px-3.5',
+          )}
         >
           {activeCommand === 'land' ? (
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
           ) : (
             <PlaneLanding className="w-4 h-4 text-warning" aria-hidden="true" />
           )}
-          <span>{t('commands.land.btn')}</span>
+          {!isCompact && <span>{t('commands.land.btn')}</span>}
         </button>
 
         {/* RTL Button */}
@@ -246,16 +283,20 @@ export function ActionBar() {
           type="button"
           data-testid="cmd-rtl-button"
           disabled={!isConnected || isBusy}
-          title={disabledTooltip}
+          title={disabledTooltip ?? (isCompact ? 'RTL' : undefined)}
+          aria-label="RTL"
           onClick={() => void executeCommand('rtl', cmdRtl)}
-          className="min-h-touch min-w-[80px] px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2"
+          className={cn(
+            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
+            isCompact ? 'px-3 min-w-[44px]' : 'min-w-[80px] px-3.5',
+          )}
         >
           {activeCommand === 'rtl' ? (
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
           ) : (
             <Home className="w-4 h-4 text-info" aria-hidden="true" />
           )}
-          <span>RTL</span>
+          {!isCompact && <span>RTL</span>}
         </button>
       </div>
 

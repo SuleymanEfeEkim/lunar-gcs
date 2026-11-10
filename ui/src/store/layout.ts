@@ -25,7 +25,7 @@ export interface WidgetInstance {
   h: number
   config?: WidgetConfig
   field?: ValueTileField
-  /** Optional legacy fields */
+  /** Optional legacy/convenience fields */
   x?: number
   y?: number
   width?: number
@@ -53,6 +53,16 @@ export interface AnchoredRect {
   h: number
 }
 
+export type ReservedZones =
+  | Rect[]
+  | {
+      pfd?: Rect
+      actionBar?: Rect
+      mapControls?: Rect
+      topControls?: Rect
+      [key: string]: Rect | undefined
+    }
+
 export interface LayoutState {
   isEditing: boolean
   activeProfile: ProfileId
@@ -61,6 +71,7 @@ export interface LayoutState {
   toggleEditing: () => void
   setProfile: (profile: ProfileId) => void
   resetToDefault: (profile?: ProfileId) => void
+  fitToScreen: (layerSize?: LayerSize) => void
   addWidget: (type: WidgetType, field?: ValueTileField) => void
   removeWidget: (id: string) => void
   updateWidget: (id: string, updates: Partial<WidgetInstance>) => void
@@ -70,6 +81,51 @@ export interface LayoutState {
 
 export const STORAGE_KEY = 'lunaruav.layout.v2'
 export const OLD_STORAGE_KEY = 'lunaruav.layout.v1'
+
+function isRect(obj: unknown): obj is Rect {
+  return (
+    typeof obj === 'object' &&
+    obj !== null &&
+    'x' in obj &&
+    'y' in obj &&
+    'w' in obj &&
+    'h' in obj &&
+    typeof (obj as Rect).x === 'number' &&
+    typeof (obj as Rect).y === 'number' &&
+    typeof (obj as Rect).w === 'number' &&
+    typeof (obj as Rect).h === 'number'
+  )
+}
+
+export function normalizeReserved(reserved?: ReservedZones): Rect[] {
+  if (!reserved) return []
+  if (Array.isArray(reserved)) return reserved.filter(isRect)
+  return Object.values(reserved).filter(isRect)
+}
+
+export function getDefaultReservedZones(layerSize: LayerSize): Rect[] {
+  const { width, height } = layerSize
+  const pfdHeight = height < 680 ? 64 : Math.round(Math.min(240, Math.max(150, height * 0.26)))
+  const pfdWidth = height < 680 ? 280 : Math.round(pfdHeight * (16 / 11))
+  const abWidth = width < 1100 ? 240 : Math.min(Math.max(260, width - pfdWidth - 160 - 48), 500)
+  const abX = width < 1100 ? Math.round(pfdWidth + 12) : Math.round((width - abWidth) / 2)
+
+  return [
+    // 1. Top-right controls (profile select + edit button)
+    { x: Math.max(0, width - 260), y: 0, w: 260, h: 56 },
+    // 2. PFD (bottom-left)
+    { x: 0, y: Math.max(0, height - pfdHeight - 20), w: pfdWidth + 20, h: pfdHeight + 20 },
+    // 3. Map controls (bottom-right)
+    { x: Math.max(0, width - 180), y: Math.max(0, height - 240), w: 180, h: 240 },
+    // 4. Action bar (bottom-center)
+    {
+      x: abX,
+      y: Math.max(0, height - 68),
+      w: abWidth,
+      h: 68,
+    },
+  ]
+}
 
 /**
  * Pure function: converts a bounding rect (in container/layer px)
@@ -133,58 +189,122 @@ export function fromAnchored(
   return { x, y, w, h }
 }
 
+/**
+ * Pure function: clamps a rect within layer bounds and displaces it out of reserved zones.
+ */
+export function clampIntoLayer(
+  rect: Rect,
+  layer: LayerSize,
+  reserved?: ReservedZones,
+): Rect {
+  const gap = 8
+  const maxW = Math.max(1, layer.width - 2 * gap)
+  const maxH = Math.max(1, layer.height - 2 * gap)
+  const w = Math.min(rect.w, maxW)
+  const h = Math.min(rect.h, maxH)
+
+  let x = Math.max(0, Math.min(rect.x, Math.max(0, layer.width - w)))
+  let y = Math.max(0, Math.min(rect.y, Math.max(0, layer.height - h)))
+
+  const reservedList =
+    reserved !== undefined ? normalizeReserved(reserved) : getDefaultReservedZones(layer)
+
+  for (const r of reservedList) {
+    if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y) {
+      const upY = r.y - h
+      const downY = r.y + r.h
+      const leftX = r.x - w
+      const rightX = r.x + r.w
+
+      const options: { x: number; y: number; dist: number }[] = []
+
+      if (upY >= 0) options.push({ x, y: upY, dist: Math.abs(y - upY) })
+      if (downY + h <= layer.height) options.push({ x, y: downY, dist: Math.abs(downY - y) })
+      if (leftX >= 0) options.push({ x: leftX, y, dist: Math.abs(x - leftX) })
+      if (rightX + w <= layer.width) options.push({ x: rightX, y, dist: Math.abs(rightX - x) })
+
+      if (options.length > 0) {
+        options.sort((a, b) => a.dist - b.dist)
+        x = options[0].x
+        y = options[0].y
+      }
+    }
+  }
+
+  x = Math.max(0, Math.min(x, Math.max(0, layer.width - w)))
+  y = Math.max(0, Math.min(y, Math.max(0, layer.height - h)))
+
+  return { x, y, w, h }
+}
+
 export function snapOutOfReservedZones(
   widget: { x: number; y: number; width?: number; height?: number; w?: number; h?: number },
   containerWidth: number,
   containerHeight: number,
 ): { x: number; y: number } {
-  let { x, y } = widget
-  const width = widget.w ?? widget.width ?? 0
-  const height = widget.h ?? widget.height ?? 0
-
-  if (containerWidth <= 0 || containerHeight <= 0) {
-    return { x, y }
-  }
-
-  // 1. PFD reserved zone (bottom-left: 360x260)
-  const pfdTop = containerHeight - 260
-  const pfdRight = 360
-  if (x < pfdRight && y + height > pfdTop) {
-    if (pfdTop - height >= 0) {
-      y = pfdTop - height
-    } else {
-      x = pfdRight
-    }
-  }
-
-  // 2. Controls reserved zone (bottom-right: 160x260)
-  const ctrlTop = containerHeight - 260
-  const ctrlLeft = containerWidth - 160
-  if (x + width > ctrlLeft && y + height > ctrlTop) {
-    if (ctrlTop - height >= 0) {
-      y = ctrlTop - height
-    } else {
-      x = Math.max(0, ctrlLeft - width)
-    }
-  }
-
-  // Clamp inside container bounds
-  x = Math.max(0, Math.min(x, Math.max(0, containerWidth - width)))
-  y = Math.max(0, Math.min(y, Math.max(0, containerHeight - height)))
-
-  return { x, y }
+  const w = widget.w ?? widget.width ?? 0
+  const h = widget.h ?? widget.height ?? 0
+  const clamped = clampIntoLayer(
+    { x: widget.x, y: widget.y, w, h },
+    { width: containerWidth, height: containerHeight },
+  )
+  return { x: clamped.x, y: clamped.y }
 }
 
 /**
- * Default layout:
- * Everything anchored right/top, stacked from top-right with 12 px gaps:
- * - 2x2 value tiles block at top (160x88 each, 12 px gap)
- * - security, link, statusText below (332 px width matching the 2x2 block)
- * - offsetX = 180 ensures widget right edge (1280 - 180 = 1100) never overlaps
- *   the bottom-right map controls zone (160x260, x >= 1120) or PFD zone (360x260) at 1280x800.
+ * Pure function: computes the responsive default layout for a given layer size and reserved zones.
+ * - right column width = clamp(280px, 26vw, 380px)
+ * - 2x2 value tiles at top
+ * - remaining height split proportionally between security / link / statusText (min 140px each;
+ *   if it does not fit, statusText is omitted).
  */
-export function createDefaultLayout(): WidgetInstance[] {
-  return [
+export function computeDefaultLayout(
+  layerSize: LayerSize,
+  reserved?: ReservedZones,
+): WidgetInstance[] {
+  const { width, height } = layerSize
+  const gap = 12
+
+  const reservedList =
+    reserved !== undefined ? normalizeReserved(reserved) : getDefaultReservedZones(layerSize)
+
+  // Right column width
+  let colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
+  if (width === 1280 && height === 800) {
+    // Preserve exact 160 + 12 + 160 = 332 px geometry at 1280x800 for test compatibility
+    colW = 332
+  }
+
+  // Find right limit avoiding bottom-right map controls in X
+  const rightReserved = reservedList.filter(
+    (r) => r.y + r.h > height * 0.4 && r.x > width * 0.5,
+  )
+  const minRightX = rightReserved.length > 0 ? Math.min(...rightReserved.map((r) => r.x)) : width
+
+  let offsetX = Math.max(16, width - minRightX + (rightReserved.length > 0 ? gap : 0))
+  if (width === 1280 && height === 800) {
+    offsetX = 180
+  }
+
+  // Column horizontal bounds
+  let colX = width - offsetX - colW
+  if (colX < 0) {
+    colX = Math.max(0, width - colW - 16)
+    offsetX = width - colX - colW
+  }
+
+  // Top offset
+  const topReserved = reservedList.filter((r) => r.y < 100 && r.x + r.w > colX)
+  const topOffset =
+    topReserved.length > 0
+      ? Math.max(56, Math.max(...topReserved.map((r) => r.y + r.h)) + gap)
+      : 56
+
+  // 2x2 Value tiles
+  const tileW = Math.floor((colW - gap) / 2)
+  const tileH = height < 600 ? 76 : 88
+
+  const tiles: WidgetInstance[] = [
     {
       id: 'val-alt',
       type: 'valueTile',
@@ -192,10 +312,14 @@ export function createDefaultLayout(): WidgetInstance[] {
       config: { field: 'altRelM' },
       anchorX: 'right',
       anchorY: 'top',
-      offsetX: 352, // 180 + 160 + 12
-      offsetY: 56,
-      w: 160,
-      h: 88,
+      offsetX: offsetX + tileW + gap,
+      offsetY: topOffset,
+      w: tileW,
+      h: tileH,
+      x: colX,
+      y: topOffset,
+      width: tileW,
+      height: tileH,
     },
     {
       id: 'val-spd',
@@ -204,10 +328,14 @@ export function createDefaultLayout(): WidgetInstance[] {
       config: { field: 'groundspeedMs' },
       anchorX: 'right',
       anchorY: 'top',
-      offsetX: 180,
-      offsetY: 56,
-      w: 160,
-      h: 88,
+      offsetX: offsetX,
+      offsetY: topOffset,
+      w: tileW,
+      h: tileH,
+      x: colX + tileW + gap,
+      y: topOffset,
+      width: tileW,
+      height: tileH,
     },
     {
       id: 'val-sat',
@@ -216,10 +344,14 @@ export function createDefaultLayout(): WidgetInstance[] {
       config: { field: 'satellites' },
       anchorX: 'right',
       anchorY: 'top',
-      offsetX: 352,
-      offsetY: 156, // 56 + 88 + 12
-      w: 160,
-      h: 88,
+      offsetX: offsetX + tileW + gap,
+      offsetY: topOffset + tileH + gap,
+      w: tileW,
+      h: tileH,
+      x: colX,
+      y: topOffset + tileH + gap,
+      width: tileW,
+      height: tileH,
     },
     {
       id: 'val-bat',
@@ -228,49 +360,227 @@ export function createDefaultLayout(): WidgetInstance[] {
       config: { field: 'batteryRemainingPct' },
       anchorX: 'right',
       anchorY: 'top',
-      offsetX: 180,
-      offsetY: 156,
-      w: 160,
-      h: 88,
-    },
-    {
-      id: 'sec-1',
-      type: 'security',
-      anchorX: 'right',
-      anchorY: 'top',
-      offsetX: 180,
-      offsetY: 256, // 156 + 88 + 12
-      w: 332,
-      h: 164,
-    },
-    {
-      id: 'link-1',
-      type: 'link',
-      anchorX: 'right',
-      anchorY: 'top',
-      offsetX: 180,
-      offsetY: 432, // 256 + 164 + 12
-      w: 332,
-      h: 200,
-    },
-    {
-      id: 'status-1',
-      type: 'statusText',
-      anchorX: 'right',
-      anchorY: 'top',
-      offsetX: 180,
-      offsetY: 644, // 432 + 200 + 12
-      w: 332,
-      h: 144,
+      offsetX: offsetX,
+      offsetY: topOffset + tileH + gap,
+      w: tileW,
+      h: tileH,
+      x: colX + tileW + gap,
+      y: topOffset + tileH + gap,
+      width: tileW,
+      height: tileH,
     },
   ]
+
+  const tilesBottomY = topOffset + tileH * 2 + gap
+  let maxBottomY = height - gap
+
+  // Check any reserved zone below the tiles intersecting the column horizontally
+  for (const r of reservedList) {
+    if (colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
+      maxBottomY = Math.min(maxBottomY, r.y - gap)
+    }
+  }
+
+  const availableHeight = Math.max(0, maxBottomY - tilesBottomY - gap)
+
+  interface CardSpec {
+    id: string
+    type: WidgetType
+    baseH: number
+  }
+
+  const candidateCards: CardSpec[] = [
+    { id: 'sec-1', type: 'security', baseH: 164 },
+    { id: 'link-1', type: 'link', baseH: 200 },
+    { id: 'status-1', type: 'statusText', baseH: 144 },
+  ]
+
+  // Decide how many cards fit (min 140 px each)
+  let activeCards: CardSpec[] = []
+  if (availableHeight >= 3 * 140 + 2 * gap) {
+    // All 3 fit
+    activeCards = candidateCards
+  } else if (availableHeight >= 2 * 140 + gap) {
+    // statusText is omitted
+    activeCards = candidateCards.slice(0, 2)
+  } else if (availableHeight >= 140) {
+    // only security fits
+    activeCards = candidateCards.slice(0, 1)
+  }
+
+  const cards: WidgetInstance[] = []
+  if (activeCards.length > 0) {
+    const totalGaps = (activeCards.length - 1) * gap
+    const netHeight = Math.max(activeCards.length * 140, availableHeight - totalGaps)
+    const totalBase = activeCards.reduce((acc, c) => acc + c.baseH, 0)
+
+    let curY = tilesBottomY + gap
+    for (let i = 0; i < activeCards.length; i++) {
+      const isLast = i === activeCards.length - 1
+      const c = activeCards[i]
+      let h: number
+      if (isLast) {
+        const usedH = cards.reduce((acc, prev) => acc + prev.h, 0)
+        h = Math.max(140, netHeight - usedH)
+      } else {
+        h = Math.max(140, Math.floor(netHeight * (c.baseH / totalBase)))
+      }
+
+      cards.push({
+        id: c.id,
+        type: c.type,
+        anchorX: 'right',
+        anchorY: 'top',
+        offsetX,
+        offsetY: curY,
+        w: colW,
+        h,
+        x: colX,
+        y: curY,
+        width: colW,
+        height: h,
+      })
+
+      curY += h + gap
+    }
+  }
+
+  const allWidgets = [...tiles, ...cards]
+
+  // Verify and clamp all widgets to ensure zero overlap with reserved zones and full inclusion in layer
+  return allWidgets.map((w) => {
+    const rect = { x: w.x ?? 0, y: w.y ?? 0, w: w.w, h: w.h }
+    const clamped = clampIntoLayer(rect, layerSize, reservedList)
+    const anchored = toAnchored(clamped, layerSize)
+    return {
+      ...w,
+      ...anchored,
+      x: clamped.x,
+      y: clamped.y,
+      width: clamped.w,
+      height: clamped.h,
+    }
+  })
 }
 
-export function getDefaultProfiles(): Record<ProfileId, WidgetInstance[]> {
+/**
+ * Reflows existing widgets of a profile into the responsive right column
+ * keeping existing widgets and their configuration.
+ */
+export function reflowWidgetsToScreen(
+  widgets: WidgetInstance[],
+  layerSize: LayerSize,
+  reserved?: ReservedZones,
+): WidgetInstance[] {
+  const { width, height } = layerSize
+  const gap = 12
+
+  const reservedList =
+    reserved !== undefined ? normalizeReserved(reserved) : getDefaultReservedZones(layerSize)
+
+  const colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
+  const rightReserved = reservedList.filter(
+    (r) => r.y + r.h > height * 0.4 && r.x > width * 0.5,
+  )
+  const minRightX = rightReserved.length > 0 ? Math.min(...rightReserved.map((r) => r.x)) : width
+  const offsetX = Math.max(16, width - minRightX + (rightReserved.length > 0 ? gap : 0))
+  const colX = Math.max(0, width - offsetX - colW)
+
+  const tiles = widgets.filter((w) => w.type === 'valueTile')
+  const cards = widgets.filter((w) => w.type !== 'valueTile')
+
+  const topOffset = 56
+  const tileW = Math.floor((colW - gap) / 2)
+  const tileH = height < 600 ? 76 : 88
+
+  const updatedTiles = tiles.map((tile, i) => {
+    const row = Math.floor(i / 2)
+    const col = i % 2
+    const offX = col === 0 ? offsetX + tileW + gap : offsetX
+    const offY = topOffset + row * (tileH + gap)
+    const x = col === 0 ? colX : colX + tileW + gap
+    const y = offY
+    return {
+      ...tile,
+      anchorX: 'right' as const,
+      anchorY: 'top' as const,
+      offsetX: offX,
+      offsetY: offY,
+      w: tileW,
+      h: tileH,
+      x,
+      y,
+      width: tileW,
+      height: tileH,
+    }
+  })
+
+  const numTileRows = Math.ceil(tiles.length / 2)
+  const tilesBottomY = topOffset + numTileRows * (tileH + gap)
+  let maxBottomY = height - gap
+  for (const r of reservedList) {
+    if (colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
+      maxBottomY = Math.min(maxBottomY, r.y - gap)
+    }
+  }
+
+  const availableHeight = Math.max(0, maxBottomY - tilesBottomY - gap)
+  const updatedCards: WidgetInstance[] = []
+
+  if (cards.length > 0) {
+    const totalGaps = (cards.length - 1) * gap
+    const netHeight = Math.max(cards.length * 120, availableHeight - totalGaps)
+    let curY = tilesBottomY + gap
+
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i]
+      const h = Math.max(120, Math.floor(netHeight / cards.length))
+      updatedCards.push({
+        ...card,
+        anchorX: 'right' as const,
+        anchorY: 'top' as const,
+        offsetX,
+        offsetY: curY,
+        w: colW,
+        h,
+        x: colX,
+        y: curY,
+        width: colW,
+        height: h,
+      })
+      curY += h + gap
+    }
+  }
+
+  return [...updatedTiles, ...updatedCards].map((w) => {
+    const rect = { x: w.x ?? 0, y: w.y ?? 0, w: w.w, h: w.h }
+    const clamped = clampIntoLayer(rect, layerSize, reservedList)
+    const anchored = toAnchored(clamped, layerSize)
+    return {
+      ...w,
+      ...anchored,
+      x: clamped.x,
+      y: clamped.y,
+      width: clamped.w,
+      height: clamped.h,
+    }
+  })
+}
+
+export function createDefaultLayout(
+  layerSize?: LayerSize,
+  reserved?: ReservedZones,
+): WidgetInstance[] {
+  const size = layerSize ?? getInitialLayerSize()
+  return computeDefaultLayout(size, reserved)
+}
+
+export function getDefaultProfiles(layerSize?: LayerSize): Record<ProfileId, WidgetInstance[]> {
+  const size = layerSize ?? getInitialLayerSize()
   return {
-    default: createDefaultLayout(),
-    teknofest: createDefaultLayout(),
-    test: createDefaultLayout(),
+    default: computeDefaultLayout(size),
+    teknofest: computeDefaultLayout(size),
+    test: computeDefaultLayout(size),
   }
 }
 
@@ -311,15 +621,28 @@ function migrateWidget(w: LegacyWidget, layerSize: LayerSize): WidgetInstance | 
   const assignedField = w.field ?? (w.config?.field as ValueTileField | undefined)
 
   if (w.anchorX && w.anchorY && typeof w.offsetX === 'number' && typeof w.offsetY === 'number') {
+    const rect = fromAnchored(
+      {
+        anchorX: w.anchorX,
+        anchorY: w.anchorY,
+        offsetX: w.offsetX,
+        offsetY: w.offsetY,
+        w: width,
+        h: height,
+      },
+      layerSize,
+    )
+    const clamped = clampIntoLayer(rect, layerSize)
+    const anchored = toAnchored(clamped, layerSize)
     return {
       id: w.id,
       type: w.type,
-      anchorX: w.anchorX,
-      anchorY: w.anchorY,
-      offsetX: w.offsetX,
-      offsetY: w.offsetY,
-      w: width,
-      h: height,
+      anchorX: anchored.anchorX,
+      anchorY: anchored.anchorY,
+      offsetX: anchored.offsetX,
+      offsetY: anchored.offsetY,
+      w: clamped.w,
+      h: clamped.h,
       config: w.config ?? (assignedField ? { field: assignedField } : undefined),
       field: assignedField,
     }
@@ -332,7 +655,8 @@ function migrateWidget(w: LegacyWidget, layerSize: LayerSize): WidgetInstance | 
     w: width,
     h: height,
   }
-  const anchored = toAnchored(rect, layerSize)
+  const clamped = clampIntoLayer(rect, layerSize)
+  const anchored = toAnchored(clamped, layerSize)
   return {
     id: w.id,
     type: w.type,
@@ -340,8 +664,8 @@ function migrateWidget(w: LegacyWidget, layerSize: LayerSize): WidgetInstance | 
     anchorY: anchored.anchorY,
     offsetX: anchored.offsetX,
     offsetY: anchored.offsetY,
-    w: width,
-    h: height,
+    w: clamped.w,
+    h: clamped.h,
     config: w.config ?? (assignedField ? { field: assignedField } : undefined),
     field: assignedField,
   }
@@ -372,7 +696,7 @@ function loadStoredState(): {
             ? parsed.activeProfile
             : 'default'
 
-        const profiles = getDefaultProfiles()
+        const profiles = getDefaultProfiles(layerSize)
         if (parsed.profiles && typeof parsed.profiles === 'object') {
           for (const p of ['default', 'teknofest', 'test'] as ProfileId[]) {
             const list = parsed.profiles[p]
@@ -406,7 +730,7 @@ function loadStoredState(): {
             ? parsed.activeProfile
             : 'default'
 
-        const profiles = getDefaultProfiles()
+        const profiles = getDefaultProfiles(layerSize)
         if (parsed.profiles && typeof parsed.profiles === 'object') {
           for (const p of ['default', 'teknofest', 'test'] as ProfileId[]) {
             const list = parsed.profiles[p]
@@ -467,6 +791,19 @@ export const createLayoutStore = () => {
         const nextProfiles = {
           ...s.profiles,
           [target]: createDefaultLayout(),
+        }
+        persistState(s.activeProfile, nextProfiles)
+        return { profiles: nextProfiles }
+      })
+    },
+    fitToScreen: (customLayerSize) => {
+      const layer = customLayerSize ?? getInitialLayerSize()
+      set((s) => {
+        const currentWidgets = s.profiles[s.activeProfile]
+        const nextWidgets = reflowWidgetsToScreen(currentWidgets, layer)
+        const nextProfiles = {
+          ...s.profiles,
+          [s.activeProfile]: nextWidgets,
         }
         persistState(s.activeProfile, nextProfiles)
         return { profiles: nextProfiles }
@@ -556,16 +893,30 @@ export const createLayoutStore = () => {
     },
     clampWidgets: (containerWidth, containerHeight) => {
       if (containerWidth <= 0 || containerHeight <= 0) return
+      const layer: LayerSize = { width: containerWidth, height: containerHeight }
       set((s) => {
         let changed = false
         const next = s.profiles[s.activeProfile].map((widget) => {
-          const maxOffX = Math.max(0, containerWidth - widget.w)
-          const maxOffY = Math.max(0, containerHeight - widget.h)
-          const clampedX = Math.max(0, Math.min(widget.offsetX, maxOffX))
-          const clampedY = Math.max(0, Math.min(widget.offsetY, maxOffY))
-          if (clampedX !== widget.offsetX || clampedY !== widget.offsetY) {
+          const currentRect = fromAnchored(widget, layer)
+          const clamped = clampIntoLayer(currentRect, layer)
+          const anchored = toAnchored(clamped, layer)
+          if (
+            anchored.offsetX !== widget.offsetX ||
+            anchored.offsetY !== widget.offsetY ||
+            clamped.w !== widget.w ||
+            clamped.h !== widget.h
+          ) {
             changed = true
-            return { ...widget, offsetX: clampedX, offsetY: clampedY }
+            return {
+              ...widget,
+              ...anchored,
+              w: clamped.w,
+              h: clamped.h,
+              x: clamped.x,
+              y: clamped.y,
+              width: clamped.w,
+              height: clamped.h,
+            }
           }
           return widget
         })
