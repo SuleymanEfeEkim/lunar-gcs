@@ -1,0 +1,519 @@
+//! Vehicle connection on top of a [`Link`]: GCS heartbeat, vehicle discovery,
+//! loss detection (SPEC 2.1) and telemetry rate requests (SPEC 2.3).
+
+use std::time::Duration;
+
+use mavlink::dialects::ardupilotmega::{
+    COMMAND_LONG_DATA, HEARTBEAT_DATA, MavAutopilot, MavCmd, MavModeFlag, MavState, MavType,
+};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
+
+use crate::link::{Frame, Link, LinkConfig, LinkError, LinkSender, LinkStats, MavMessage};
+
+/// Timing knobs. Defaults follow SPEC 2.1; tests shorten them.
+#[derive(Debug, Clone)]
+pub struct ConnectionOptions {
+    pub heartbeat_interval: Duration,
+    /// No vehicle HEARTBEAT for this long ⇒ [`ConnectionEvent::VehicleLost`].
+    pub vehicle_timeout: Duration,
+    /// Send `SET_MESSAGE_INTERVAL` requests when a vehicle appears.
+    pub request_streams: bool,
+    /// Re-send the rate requests if no ATTITUDE arrived this long after asking.
+    pub stream_retry_after: Duration,
+    pub stream_max_retries: u8,
+}
+
+impl Default for ConnectionOptions {
+    fn default() -> Self {
+        Self {
+            heartbeat_interval: Duration::from_secs(1),
+            vehicle_timeout: Duration::from_secs(3),
+            request_streams: true,
+            stream_retry_after: Duration::from_secs(2),
+            stream_max_retries: 3,
+        }
+    }
+}
+
+/// Telemetry rates requested from the vehicle (SPEC 2.3): (message id, Hz).
+pub const DEFAULT_STREAM_RATES: &[(u32, f32)] = &[
+    (30, 20.0), // ATTITUDE
+    (33, 10.0), // GLOBAL_POSITION_INT
+    (74, 10.0), // VFR_HUD
+    (1, 2.0),   // SYS_STATUS
+    (24, 2.0),  // GPS_RAW_INT
+    (147, 2.0), // BATTERY_STATUS
+    (193, 2.0), // EKF_STATUS_REPORT
+    (241, 1.0), // VIBRATION
+    (65, 5.0),  // RC_CHANNELS
+];
+
+const ATTITUDE_ID: u32 = 30;
+
+/// The vehicle we are talking to, identified from its HEARTBEAT.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VehicleIdentity {
+    pub system_id: u8,
+    pub component_id: u8,
+    pub mav_type: MavType,
+    pub autopilot: MavAutopilot,
+}
+
+#[derive(Debug, Clone)]
+pub enum ConnectionEvent {
+    /// First HEARTBEAT from an autopilot, or the first one after it was lost.
+    VehicleConnected(VehicleIdentity),
+    /// No HEARTBEAT from the vehicle within `vehicle_timeout`.
+    VehicleLost { system_id: u8, silent_for: Duration },
+    /// Every decoded frame, including heartbeats.
+    Message(Box<Frame>),
+    /// The transport closed (e.g. TCP peer disconnected). No more events follow.
+    LinkClosed,
+}
+
+/// A running connection. Dropping it closes the link.
+#[derive(Debug)]
+pub struct Connection {
+    config: LinkConfig,
+    local_addr: Option<std::net::SocketAddr>,
+    events: mpsc::Receiver<ConnectionEvent>,
+    sender: LinkSender,
+    stats: tokio::sync::watch::Receiver<LinkStats>,
+    task: JoinHandle<()>,
+}
+
+impl Connection {
+    pub async fn open(config: LinkConfig, options: ConnectionOptions) -> Result<Self, LinkError> {
+        let link = Link::open(config.clone()).await?;
+        Ok(Self::start(link, options))
+    }
+
+    /// Run on an already opened link.
+    pub fn start(link: Link, options: ConnectionOptions) -> Self {
+        let config = link.config().clone();
+        let local_addr = link.local_addr();
+        let sender = link.sender();
+        let (event_tx, events) = mpsc::channel(1024);
+        let (stats_tx, stats) = tokio::sync::watch::channel(link.stats());
+        let task = tokio::spawn(run(link, options, event_tx, stats_tx));
+        Self {
+            config,
+            local_addr,
+            events,
+            sender,
+            stats,
+            task,
+        }
+    }
+
+    pub fn config(&self) -> &LinkConfig {
+        &self.config
+    }
+
+    /// Actual bound local address of the link.
+    pub fn local_addr(&self) -> Option<std::net::SocketAddr> {
+        self.local_addr
+    }
+
+    pub async fn next_event(&mut self) -> Option<ConnectionEvent> {
+        self.events.recv().await
+    }
+
+    pub fn sender(&self) -> LinkSender {
+        self.sender.clone()
+    }
+
+    /// Latest link statistics (refreshed with every GCS heartbeat tick).
+    pub fn stats(&self) -> LinkStats {
+        *self.stats.borrow()
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Is this HEARTBEAT from a flight controller (not another GCS, gimbal, camera ...)?
+fn is_autopilot_heartbeat(hb: &HEARTBEAT_DATA) -> bool {
+    hb.autopilot != MavAutopilot::MAV_AUTOPILOT_INVALID
+        && !matches!(
+            hb.mavtype,
+            MavType::MAV_TYPE_GCS
+                | MavType::MAV_TYPE_GIMBAL
+                | MavType::MAV_TYPE_CAMERA
+                | MavType::MAV_TYPE_ADSB
+                | MavType::MAV_TYPE_ONBOARD_CONTROLLER
+        )
+}
+
+pub fn gcs_heartbeat() -> MavMessage {
+    MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+        custom_mode: 0,
+        mavtype: MavType::MAV_TYPE_GCS,
+        autopilot: MavAutopilot::MAV_AUTOPILOT_INVALID,
+        base_mode: MavModeFlag::empty(),
+        system_status: MavState::MAV_STATE_ACTIVE,
+        mavlink_version: 3,
+    })
+}
+
+/// `MAV_CMD_SET_MESSAGE_INTERVAL` for one message at `hz` (0 ⇒ disable).
+pub fn set_message_interval(target: &VehicleIdentity, message_id: u32, hz: f32) -> MavMessage {
+    let interval_us = if hz > 0.0 { 1_000_000.0 / hz } else { -1.0 };
+    MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+        target_system: target.system_id,
+        target_component: target.component_id,
+        command: MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL,
+        confirmation: 0,
+        param1: message_id as f32,
+        param2: interval_us,
+        param3: 0.0,
+        param4: 0.0,
+        param5: 0.0,
+        param6: 0.0,
+        param7: 0.0,
+    })
+}
+
+struct VehicleTrack {
+    identity: VehicleIdentity,
+    last_heartbeat: Instant,
+    connected: bool,
+    streams_requested_at: Option<Instant>,
+    stream_retries: u8,
+    attitude_seen: bool,
+}
+
+async fn request_streams(sender: &LinkSender, target: &VehicleIdentity) {
+    for &(id, hz) in DEFAULT_STREAM_RATES {
+        if let Err(err) = sender.send(&set_message_interval(target, id, hz)).await {
+            tracing::warn!(%err, id, "failed to queue SET_MESSAGE_INTERVAL");
+            return;
+        }
+    }
+    tracing::info!(sysid = target.system_id, "requested telemetry rates");
+}
+
+async fn run(
+    mut link: Link,
+    options: ConnectionOptions,
+    events: mpsc::Sender<ConnectionEvent>,
+    stats: tokio::sync::watch::Sender<LinkStats>,
+) {
+    let sender = link.sender();
+    let mut heartbeat = interval(options.heartbeat_interval);
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut vehicle: Option<VehicleTrack> = None;
+
+    loop {
+        let lost_deadline = vehicle
+            .as_ref()
+            .filter(|v| v.connected)
+            .map(|v| v.last_heartbeat + options.vehicle_timeout);
+
+        tokio::select! {
+            frame = link.recv() => {
+                let Some(frame) = frame else {
+                    let _ = events.send(ConnectionEvent::LinkClosed).await;
+                    return;
+                };
+                let now = Instant::now();
+                if let MavMessage::HEARTBEAT(hb) = &frame.message
+                    && is_autopilot_heartbeat(hb)
+                {
+                    let sysid = u8::try_from(frame.header.system_id).unwrap_or(u8::MAX);
+                    let identity = VehicleIdentity {
+                        system_id: sysid,
+                        component_id: frame.header.component_id,
+                        mav_type: hb.mavtype,
+                        autopilot: hb.autopilot,
+                    };
+                    match &mut vehicle {
+                        // First vehicle seen: lock onto it. Others are still forwarded as messages
+                        // (foreign-vehicle / foreign-GCS detection belongs to the security layer).
+                        None => {
+                            vehicle = Some(VehicleTrack {
+                                identity: identity.clone(),
+                                last_heartbeat: now,
+                                connected: false,
+                                streams_requested_at: None,
+                                stream_retries: 0,
+                                attitude_seen: false,
+                            });
+                        }
+                        Some(v) if v.identity.system_id == sysid => v.last_heartbeat = now,
+                        Some(_) => {}
+                    }
+                    if let Some(v) = vehicle.as_mut().filter(|v| v.identity.system_id == sysid && !v.connected) {
+                        v.connected = true;
+                        v.identity = identity.clone();
+                        v.attitude_seen = false;
+                        v.stream_retries = 0;
+                        tracing::info!(sysid, ?identity.mav_type, "vehicle connected");
+                        if events.send(ConnectionEvent::VehicleConnected(identity)).await.is_err() {
+                            return;
+                        }
+                        if options.request_streams {
+                            request_streams(&sender, &v.identity).await;
+                            v.streams_requested_at = Some(now);
+                        }
+                    }
+                }
+                if let Some(v) = vehicle.as_mut()
+                    && u32::from(v.identity.system_id) == frame.header.system_id
+                    && mavlink::Message::message_id(&frame.message) == ATTITUDE_ID
+                {
+                    v.attitude_seen = true;
+                }
+                if events.send(ConnectionEvent::Message(Box::new(frame))).await.is_err() {
+                    return;
+                }
+            }
+
+            _ = heartbeat.tick() => {
+                if let Err(err) = sender.send(&gcs_heartbeat()).await {
+                    tracing::warn!(%err, "failed to queue GCS heartbeat");
+                }
+                stats.send_replace(link.stats());
+
+                if let Some(v) = vehicle.as_mut().filter(|v| v.connected && options.request_streams)
+                    && !v.attitude_seen
+                    && v.stream_retries < options.stream_max_retries
+                    && v.streams_requested_at.is_some_and(|t| t.elapsed() >= options.stream_retry_after)
+                {
+                    v.stream_retries += 1;
+                    tracing::info!(retry = v.stream_retries, "no ATTITUDE yet, re-requesting telemetry rates");
+                    request_streams(&sender, &v.identity).await;
+                    v.streams_requested_at = Some(Instant::now());
+                }
+            }
+
+            _ = async { if let Some(d) = lost_deadline { sleep_until(d).await } }, if lost_deadline.is_some() => {
+                if let Some(v) = vehicle.as_mut() {
+                    v.connected = false;
+                    let silent_for = v.last_heartbeat.elapsed();
+                    tracing::warn!(sysid = v.identity.system_id, ?silent_for, "vehicle lost");
+                    if events
+                        .send(ConnectionEvent::VehicleLost { system_id: v.identity.system_id, silent_for })
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::link::{MavHeader, decode_datagram, encode_v2};
+    use tokio::net::UdpSocket;
+
+    fn vehicle_heartbeat() -> MavMessage {
+        MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            custom_mode: 0,
+            mavtype: MavType::MAV_TYPE_QUADROTOR,
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+            base_mode: MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+            system_status: MavState::MAV_STATE_STANDBY,
+            mavlink_version: 3,
+        })
+    }
+
+    fn fast_options() -> ConnectionOptions {
+        ConnectionOptions {
+            heartbeat_interval: Duration::from_millis(50),
+            vehicle_timeout: Duration::from_millis(300),
+            request_streams: true,
+            stream_retry_after: Duration::from_secs(60),
+            stream_max_retries: 0,
+        }
+    }
+
+    /// A fake autopilot on a UDP socket that talks to the GCS's listening port.
+    struct FakeVehicle {
+        socket: UdpSocket,
+        gcs: std::net::SocketAddr,
+        seq: u8,
+    }
+
+    impl FakeVehicle {
+        async fn new(gcs: std::net::SocketAddr) -> Self {
+            Self {
+                socket: UdpSocket::bind("127.0.0.1:0").await.unwrap(),
+                gcs,
+                seq: 0,
+            }
+        }
+
+        async fn send(&mut self, msg: &MavMessage) {
+            let header = MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: self.seq,
+            };
+            self.seq = self.seq.wrapping_add(1);
+            let bytes = encode_v2(header, msg).unwrap();
+            self.socket.send_to(&bytes, self.gcs).await.unwrap();
+        }
+
+        /// Collect everything the GCS sends us for `dur`.
+        async fn collect(&self, dur: Duration) -> Vec<MavMessage> {
+            let mut out = Vec::new();
+            let mut buf = vec![0u8; 2048];
+            let deadline = Instant::now() + dur;
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f {
+                        out.push(f.message);
+                    }
+                }
+            }
+            out
+        }
+    }
+
+    async fn next_non_message(conn: &mut Connection) -> ConnectionEvent {
+        loop {
+            let ev = tokio::time::timeout(Duration::from_secs(5), conn.next_event())
+                .await
+                .expect("timed out waiting for event")
+                .expect("connection closed");
+            if !matches!(ev, ConnectionEvent::Message(_)) {
+                return ev;
+            }
+        }
+    }
+
+    async fn open_local() -> Connection {
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        Connection::start(link, fast_options())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn detects_vehicle_requests_streams_and_heartbeats() {
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let addr = link.local_addr().unwrap();
+        let mut conn = Connection::start(link, fast_options());
+        let mut vehicle = FakeVehicle::new(addr).await;
+
+        vehicle.send(&vehicle_heartbeat()).await;
+        match next_non_message(&mut conn).await {
+            ConnectionEvent::VehicleConnected(id) => {
+                assert_eq!(id.system_id, 1);
+                assert_eq!(id.mav_type, MavType::MAV_TYPE_QUADROTOR);
+            }
+            other => panic!("expected VehicleConnected, got {other:?}"),
+        }
+
+        let received = vehicle.collect(Duration::from_millis(250)).await;
+        let gcs_heartbeats = received
+            .iter()
+            .filter(
+                |m| matches!(m, MavMessage::HEARTBEAT(hb) if hb.mavtype == MavType::MAV_TYPE_GCS),
+            )
+            .count();
+        assert!(
+            gcs_heartbeats >= 2,
+            "expected periodic GCS heartbeats, got {gcs_heartbeats}"
+        );
+
+        let requested: Vec<u32> = received
+            .iter()
+            .filter_map(|m| match m {
+                MavMessage::COMMAND_LONG(c)
+                    if c.command == MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL =>
+                {
+                    assert_eq!(c.target_system, 1);
+                    Some(c.param1 as u32)
+                }
+                _ => None,
+            })
+            .collect();
+        for (id, _) in DEFAULT_STREAM_RATES {
+            assert!(requested.contains(id), "missing interval request for {id}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reports_loss_and_reconnect() {
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let addr = link.local_addr().unwrap();
+        let mut conn = Connection::start(link, fast_options());
+        let mut vehicle = FakeVehicle::new(addr).await;
+
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        // Go silent: loss must be reported after ~vehicle_timeout.
+        match next_non_message(&mut conn).await {
+            ConnectionEvent::VehicleLost {
+                system_id,
+                silent_for,
+            } => {
+                assert_eq!(system_id, 1);
+                assert!(silent_for >= Duration::from_millis(300));
+            }
+            other => panic!("expected VehicleLost, got {other:?}"),
+        }
+
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gcs_heartbeats_do_not_count_as_vehicle() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut other_gcs = FakeVehicle::new(addr).await;
+        other_gcs.send(&gcs_heartbeat()).await;
+        // We should see the frame as a message but never a VehicleConnected.
+        let ev = tokio::time::timeout(Duration::from_secs(2), conn.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(ev, ConnectionEvent::Message(_)));
+        let next = tokio::time::timeout(Duration::from_millis(400), conn.next_event()).await;
+        assert!(next.is_err(), "unexpected event {next:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stats_count_received_packets() {
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let addr = link.local_addr().unwrap();
+        let mut conn = Connection::start(link, fast_options());
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        vehicle.seq = vehicle.seq.wrapping_add(2); // drop two sequence numbers
+        vehicle.send(&vehicle_heartbeat()).await;
+        let _ = next_non_message(&mut conn).await;
+        tokio::time::sleep(Duration::from_millis(150)).await; // let a heartbeat tick publish stats
+        let s = conn.stats();
+        assert_eq!(s.rx_packets, 2);
+        assert_eq!(s.lost_packets, 2);
+        assert!(s.tx_packets >= 1);
+    }
+}

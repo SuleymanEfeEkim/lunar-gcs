@@ -2,7 +2,10 @@
 //! missions, calibration and firmware flows.
 //!
 //! Tauri-independent and unit-testable. Modules are added stage by stage
-//! (see `docs/ROADMAP.md`); stage 1 only provides the crate skeleton.
+//! (see `docs/ROADMAP.md`).
+
+pub mod connection;
+pub mod link;
 
 /// Version of the core crate, reported to the UI and to plugins (`core_api`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
