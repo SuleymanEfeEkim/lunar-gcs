@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, CheckCircle2, ChevronRight, Loader2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -41,17 +42,14 @@ export function ConfirmDialog({
   const isBlocked = blockers.length > 0 && !allowBlockedOverride
   const canConfirm = !isBlocked && !loading
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
     if (!open) {
       setSliderValue(0)
       setEnterProgress(0)
-      if (enterTimerRef.current != null) {
-        window.clearInterval(enterTimerRef.current)
-        enterTimerRef.current = null
-      }
-      isHoldingEnterRef.current = false
     }
-  }, [open])
+  }
 
   // Keyboard shortcut: Esc to close, Hold Enter for 1s to confirm
   useEffect(() => {
@@ -125,12 +123,14 @@ export function ConfirmDialog({
     }
   }
 
-  return (
+  // Portal to <body>: rendered inside the ActionBar, `position: fixed` was resolved against the
+  // bar (it has transform/backdrop-filter), so the dialog sat at the bottom, cut off.
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 pointer-events-auto"
     >
       <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-border rounded-xl shadow-2xl p-5 space-y-3 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
@@ -312,5 +312,7 @@ export function ConfirmDialog({
         )}
       </div>
     </div>
+  ,
+    document.body,
   )
 }
