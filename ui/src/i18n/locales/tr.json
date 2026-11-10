@@ -148,7 +148,34 @@
       "badSignature": "Yanlış anahtar, değiştirilmiş veya tekrar gönderilmiş paket",
       "mavlink1": "MAVLink1 imzalanamaz"
     },
-    "meta": "sysid {{systemId}} / compid {{componentId}} · msg {{messageId}} · ×{{count}}"
+    "meta": "sysid {{systemId}} / compid {{componentId}} · msg {{messageId}} · ×{{count}}",
+    "events": {
+      "foreignGcs": {
+        "title": "Yabancı GCS tespit edildi",
+        "hint": "sysid {{systemId}}/compid {{componentId}} bu bağlantıda HEARTBEAT gönderiyor"
+      },
+      "foreignCommand": {
+        "title": "Yabancı komut tespit edildi",
+        "hint": "sysid {{systemId}}/compid {{componentId}} araca {{name}} gönderdi ×{{count}}"
+      },
+      "modeChanged": {
+        "title": "Mod değişti: {{fromName}} → {{toName}}",
+        "expectedHint": "GCS isteği ile değişti",
+        "unexpectedHint": "GCS isteği yok: failsafe, RC anahtarı veya yabancı GCS"
+      },
+      "linkDegraded": {
+        "title": "Bağlantı bozuluyor: %{{loss}} kayıp",
+        "hint": "Jamming, menzil veya parazit olabilir"
+      },
+      "linkRecovered": {
+        "title": "Bağlantı düzeldi",
+        "hint": "Paket kaybı normal seviyeye döndü"
+      },
+      "radioInterference": {
+        "title": "Telsiz paraziti şüphesi",
+        "hint": "RSSI {{rssi}}/{{remrssi}}, gürültü {{noise}}/{{remnoise}}"
+      }
+    }
   },
   "statustext": {
     "title": "Araç mesajları",

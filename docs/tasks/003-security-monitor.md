@@ -124,5 +124,19 @@ Not wired to any button yet (stage 4). Unit-test every blocker and the all-clear
 ## Acceptance (Claude runs)
 `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `npm --workspace ui run typecheck|lint|test|build` all pass. Only listed files changed.
 
+## MAVLink type reference (rust-mavlink 0.21, `mavlink::dialects::ardupilotmega`)
+You do not need to search for these; they are extracted from the generated code.
+- `HEARTBEAT_DATA { custom_mode: u32, mavtype: MavType, autopilot: MavAutopilot, base_mode: MavModeFlag, system_status: MavState, mavlink_version: u8 }`
+- `RADIO_STATUS_DATA { rxerrors: u16, fixed: u16, rssi: u8, remrssi: u8, txbuf: u8, noise: u8, remnoise: u8 }`
+- `SET_MODE_DATA { custom_mode: u32, target_system: u8, base_mode: MavMode }` (no target_component)
+- `MANUAL_CONTROL_DATA { target: u8, .. }` (field is `target`, not `target_system`)
+- `PARAM_SET_DATA`, `MISSION_COUNT_DATA`, `MISSION_CLEAR_ALL_DATA`, `RC_CHANNELS_OVERRIDE_DATA`, `SET_POSITION_TARGET_LOCAL_NED_DATA`, `SET_POSITION_TARGET_GLOBAL_INT_DATA`, `SETUP_SIGNING_DATA`: all have `target_system: u8, target_component: u8`.
+- `MISSION_ITEM_INT_DATA`, `COMMAND_INT_DATA`, `COMMAND_LONG_DATA`: `target_system: u8, target_component: u8, command: MavCmd`.
+- `MavCmd` is `#[repr(u32)]` with `ToPrimitive`: get the number with `cmd as u32` (e.g. `MavCmd::MAV_CMD_DO_SET_MODE as u32 == 176`).
+- Message id: `mavlink::Message::message_id(&frame.message)` → `u32`.
+- Enum variants of `MavMessage` use the message name: `MavMessage::COMMAND_LONG(d)`, `MavMessage::SET_MODE(d)`, …
+- `MavType::MAV_TYPE_GCS`, `MavAutopilot::MAV_AUTOPILOT_INVALID` exist (see `is_autopilot_heartbeat` in connection.rs).
+- `LinkStats` fields: `rx_packets: u64, lost_packets: u64, rejected_mavlink1: u64, …` (see link/stats.rs).
+
 ## Notes
 Do NOT run any terminal commands (you cannot in headless mode). If something cannot compile without a change outside the allow-list, stop and write the needed change in your summary instead.

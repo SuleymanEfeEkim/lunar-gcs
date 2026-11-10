@@ -4,7 +4,9 @@ import {
   disconnectLink,
   isUiError,
   type LinkStats,
+  type RadioReason,
   type RejectReason,
+  type SecurityKind,
   type Telemetry,
   type UiError,
   type UiEvent,
@@ -21,15 +23,44 @@ import { isTauri } from '@/lib/tauri'
  */
 export type LinkStatus = 'idle' | 'connecting' | 'waiting' | 'connected' | 'lost'
 
-export interface SecurityAlertEntry {
+export type AlertSeverity = 'danger' | 'warn' | 'info' | 'ok'
+
+export interface BaseAlertEntry {
   id: number
   at: number
+  severity?: AlertSeverity
+}
+
+export interface SigningRejectAlertEntry extends BaseAlertEntry {
+  kind?: undefined
   systemId: number
   componentId: number
   reason: RejectReason
   count: number
   messageId: number
 }
+
+export interface SecurityMonitorAlertEntry extends BaseAlertEntry {
+  kind: SecurityKind
+  systemId?: number
+  componentId?: number
+  messageId?: number
+  command?: number
+  count?: number
+  from?: number
+  to?: number
+  fromName?: string
+  toName?: string
+  expected?: boolean
+  lossPercent?: number
+  rssi?: number
+  remrssi?: number
+  noise?: number
+  remnoise?: number
+  radioReason?: RadioReason
+}
+
+export type SecurityAlertEntry = SigningRejectAlertEntry | SecurityMonitorAlertEntry
 
 export interface StatusTextEntry {
   id: number
@@ -104,7 +135,28 @@ export const useConnection = create<ConnectionState>((set, get) => {
       }
       case 'securityAlert': {
         const { type: _type, ...alert } = e
-        set({ alerts: [{ id: nextId++, at: Date.now(), ...alert }, ...get().alerts].slice(0, MAX_ALERTS) })
+        set({
+          alerts: [
+            { id: nextId++, at: Date.now(), severity: 'danger' as AlertSeverity, ...alert },
+            ...get().alerts,
+          ].slice(0, MAX_ALERTS),
+        })
+        break
+      }
+      case 'security': {
+        const { type: _type, ...data } = e
+        let severity: AlertSeverity = 'danger'
+        if (data.kind === 'modeChanged') {
+          severity = data.expected ? 'info' : 'warn'
+        } else if (data.kind === 'linkRecovered') {
+          severity = 'ok'
+        }
+        set({
+          alerts: [
+            { id: nextId++, at: Date.now(), severity, ...data },
+            ...get().alerts,
+          ].slice(0, MAX_ALERTS),
+        })
         break
       }
       case 'statusText':

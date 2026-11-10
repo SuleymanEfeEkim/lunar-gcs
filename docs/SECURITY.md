@@ -31,10 +31,19 @@ lunar-cli key remove serial:auto --from-zero-key   # aracı "sıfır anahtar" du
 - İmzalamayı kapatmak için anahtar **ve** `initial_timestamp` sıfır olmalı. Sadece anahtar sıfırlanırsa araç "sıfır anahtarla" imzalamaya devam eder → `--from-zero-key` ile kurtarılır.
 - ArduPilot portlar arası yönlendirme yapar: başka bir porttaki GCS'nin paketleri bizim bağlantıda da görünür; imzasızsa alarm verir (beklenen davranış).
 
+## 2. Güvenlik izleyicisi (✅ uygulandı, `security::monitor`)
+SITL'de doğrulandı (10 Kasım 2026): başka porttan (TCP 5762) bağlanan "saldırgan" GCS aracı GUIDED'a aldığında, UDP 14550'deki izleyici `ForeignGcs` (sysid 250), `ModeChanged 0→4 expected=false` ve geri dönüşü yakaladı; Mission Planner'ın yönlendirilen komutu `ForeignCommand` olarak göründü.
+
+Önemli gözlem: ArduPilot, **bizimle aynı sysid'yi (255) kullanan** başka bir GCS'nin HEARTBEAT'ini bizim porta iletmiyor. Böyle bir saldırgan heartbeat'iyle görünmez; ama **mod değişikliği ve yönlendirilen komutları** ile yakalanır. Kalıcı çözüm imzalamadır (saldırganın komutu hiç uygulanmaz).
+
 ## Sıradaki adımlar (8.3)
-- [ ] Arayüzde güvenlik alarmı (kırmızı şerit) ve imza durumu göstergesi (Aşama 3 ile)
-- [ ] İmzasız bağlantıda arm engeli (Aşama 4 komutlarıyla)
+- [x] Arayüzde güvenlik alarmı (kırmızı şerit) ve imza durumu göstergesi (Aşama 3 ile)
+  `SecurityAlerts` paneli üzerinden yabancı GCS, yetkisiz komut, beklenmeyen mod değişimi, bağlantı bozulması ve telsiz paraziti uyarıları durum renkleriyle gösterildi.
+- [x] İmzasız bağlantıda arm engeli (Aşama 4 komutlarıyla)
+  `security::arm_gate` modülü ile imzasız link, doğrulanmamış araç, MAVLink 1 varlığı, aktif yabancı GCS ve bozulmuş link durumlarında arm engel kuralları tanımlandı.
 - [ ] Mod bekçisi (Lunar Agent / Lua)
-- [ ] Yabancı GCS tespiti (tanımsız sysid'den HEARTBEAT/komut)
-- [ ] Jamming tespiti (RSSI/gürültü/paket kaybı ani değişimi)
+- [x] Yabancı GCS tespiti (tanımsız sysid'den HEARTBEAT/komut)
+  `security::monitor` ile güvenilmeyen kaynaklardan gelen GCS HEARTBEAT ve araca yönelik yetkisiz komutlar (COMMAND_LONG, SET_MODE vb.) tespit edilip adet bilgisiyle raporlandı.
+- [x] Jamming tespiti (RSSI/gürültü/paket kaybı ani değişimi)
+  `LinkStats` yuvarlanan penceresinde paket kaybı artışı (`LinkDegraded`/`LinkRecovered`) ve `RADIO_STATUS` üzerinden düşük sinyal marjı ile ani RSSI düşüşleri tespit edildi.
 - [ ] Failsafe ön kontrolü

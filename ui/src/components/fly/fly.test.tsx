@@ -121,4 +121,49 @@ describe('Fly demo panels', () => {
     expect(screen.getByText('1')).toBeInTheDocument()
     unmountTop()
   })
+
+  it('renders foreignGcs alert with danger style', () => {
+    useConnection.setState({
+      alerts: [
+        {
+          id: 1,
+          at: Date.now(),
+          kind: 'foreignGcs',
+          severity: 'danger',
+          systemId: 255,
+          componentId: 190,
+        },
+      ],
+    })
+
+    render(<SecurityAlerts />)
+    expect(screen.getByText('Yabancı GCS tespit edildi')).toBeInTheDocument()
+    expect(
+      screen.getByText('sysid 255/compid 190 bu bağlantıda HEARTBEAT gönderiyor'),
+    ).toBeInTheDocument()
+  })
+
+  it('renders unexpected modeChanged alert with warning style', () => {
+    useConnection.setState({
+      alerts: [
+        {
+          id: 2,
+          at: Date.now(),
+          kind: 'modeChanged',
+          severity: 'warn',
+          from: 0,
+          to: 4,
+          fromName: 'STABILIZE',
+          toName: 'GUIDED',
+          expected: false,
+        },
+      ],
+    })
+
+    render(<SecurityAlerts />)
+    expect(screen.getByText('Mod değişti: STABILIZE → GUIDED')).toBeInTheDocument()
+    expect(
+      screen.getByText('GCS isteği yok: failsafe, RC anahtarı veya yabancı GCS'),
+    ).toBeInTheDocument()
+  })
 })

@@ -454,6 +454,7 @@ impl Printer {
                 a.last_message_id,
                 a.count
             ),
+            ConnectionEvent::Security(e) => println!("[SECURITY] {e:?}"),
             ConnectionEvent::LinkClosed => {}
             ConnectionEvent::Message(frame) => match &frame.message {
                 MavMessage::HEARTBEAT(hb) if due(&mut self.last_hb, Duration::from_secs(2)) => {

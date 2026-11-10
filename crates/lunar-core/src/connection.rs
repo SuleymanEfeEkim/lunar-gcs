@@ -27,6 +27,7 @@ pub struct ConnectionOptions {
     /// Re-send the rate requests if no ATTITUDE arrived this long after asking.
     pub stream_retry_after: Duration,
     pub stream_max_retries: u8,
+    pub monitor: crate::security::MonitorConfig,
 }
 
 impl Default for ConnectionOptions {
@@ -37,6 +38,7 @@ impl Default for ConnectionOptions {
             request_streams: true,
             stream_retry_after: Duration::from_secs(2),
             stream_max_retries: 3,
+            monitor: crate::security::MonitorConfig::default(),
         }
     }
 }
@@ -73,6 +75,8 @@ pub enum ConnectionEvent {
     VehicleLost { system_id: u8, silent_for: Duration },
     /// Every accepted frame, including heartbeats.
     Message(Box<Frame>),
+    /// Security monitor detection events (foreign GCS, foreign commands, link degradation, etc.).
+    Security(crate::security::SecurityEvent),
     /// Packets refused by the signing policy (throttled per source and reason).
     SecurityAlert(SecurityAlert),
     /// The transport closed (e.g. TCP peer disconnected). No more events follow.
@@ -272,6 +276,7 @@ async fn run(
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut vehicle: Option<VehicleTrack> = None;
     let mut alerts = AlertThrottle::default();
+    let mut monitor = crate::security::SecurityMonitor::new(options.monitor.clone());
 
     loop {
         let lost_deadline = vehicle
@@ -312,6 +317,7 @@ async fn run(
                         // First vehicle seen: lock onto it. Others are still forwarded as messages
                         // (foreign-vehicle / foreign-GCS detection belongs to the security layer).
                         None => {
+                            monitor.set_vehicle(sysid);
                             vehicle = Some(VehicleTrack {
                                 identity: identity.clone(),
                                 last_heartbeat: now,
@@ -321,7 +327,10 @@ async fn run(
                                 attitude_seen: false,
                             });
                         }
-                        Some(v) if v.identity.system_id == sysid => v.last_heartbeat = now,
+                        Some(v) if v.identity.system_id == sysid => {
+                            monitor.set_vehicle(sysid);
+                            v.last_heartbeat = now;
+                        }
                         Some(_) => {}
                     }
                     if let Some(v) = vehicle.as_mut().filter(|v| v.identity.system_id == sysid && !v.connected) {
@@ -345,6 +354,11 @@ async fn run(
                 {
                     v.attitude_seen = true;
                 }
+                for sec_ev in monitor.on_frame(&frame, now) {
+                    if events.send(ConnectionEvent::Security(sec_ev)).await.is_err() {
+                        return;
+                    }
+                }
                 if events.send(ConnectionEvent::Message(Box::new(frame))).await.is_err() {
                     return;
                 }
@@ -354,7 +368,13 @@ async fn run(
                 if let Err(err) = sender.send(&gcs_heartbeat()).await {
                     tracing::warn!(%err, "failed to queue GCS heartbeat");
                 }
-                stats.send_replace(link.stats());
+                let current_stats = link.stats();
+                stats.send_replace(current_stats);
+                for sec_ev in monitor.on_stats(&current_stats, Instant::now()) {
+                    if events.send(ConnectionEvent::Security(sec_ev)).await.is_err() {
+                        return;
+                    }
+                }
 
                 if let Some(v) = vehicle.as_mut().filter(|v| v.connected && options.request_streams)
                     && !v.attitude_seen
@@ -410,6 +430,7 @@ mod tests {
             request_streams: true,
             stream_retry_after: Duration::from_secs(60),
             stream_max_retries: 0,
+            monitor: crate::security::MonitorConfig::default(),
         }
     }
 
@@ -419,6 +440,8 @@ mod tests {
         gcs: std::net::SocketAddr,
         seq: u8,
         signer: Option<crate::security::Signer>,
+        system_id: u8,
+        component_id: u8,
     }
 
     impl FakeVehicle {
@@ -428,13 +451,15 @@ mod tests {
                 gcs,
                 seq: 0,
                 signer: None,
+                system_id: 1,
+                component_id: 1,
             }
         }
 
         async fn send(&mut self, msg: &MavMessage) {
             let header = MavHeader {
-                system_id: 1,
-                component_id: 1,
+                system_id: u32::from(self.system_id),
+                component_id: self.component_id,
                 sequence: self.seq,
             };
             self.seq = self.seq.wrapping_add(1);
@@ -587,12 +612,26 @@ mod tests {
         let addr = conn.local_addr().unwrap();
         let mut other_gcs = FakeVehicle::new(addr).await;
         other_gcs.send(&gcs_heartbeat()).await;
-        // We should see the frame as a message but never a VehicleConnected.
-        let ev = tokio::time::timeout(Duration::from_secs(2), conn.next_event())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(matches!(ev, ConnectionEvent::Message(_)));
+        // A foreign GCS is reported (security monitor), its frame is forwarded as a message,
+        // and it is never treated as a vehicle.
+        let mut saw_message = false;
+        let mut saw_foreign = false;
+        for _ in 0..2 {
+            let ev = tokio::time::timeout(Duration::from_secs(2), conn.next_event())
+                .await
+                .unwrap()
+                .unwrap();
+            match ev {
+                ConnectionEvent::Message(_) => saw_message = true,
+                ConnectionEvent::Security(crate::security::SecurityEvent::ForeignGcs {
+                    ..
+                }) => {
+                    saw_foreign = true;
+                }
+                other => panic!("unexpected event {other:?}"),
+            }
+        }
+        assert!(saw_message && saw_foreign);
         let next = tokio::time::timeout(Duration::from_millis(400), conn.next_event()).await;
         assert!(next.is_err(), "unexpected event {next:?}");
     }
@@ -716,5 +755,104 @@ mod tests {
         let again = t.on_rejected(&rejected, t0 + ALERT_REPEAT).unwrap();
         assert_eq!(again.count, 3);
         assert_eq!(again.last_message_id, 76);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn foreign_gcs_heartbeat_emits_security_event() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut other_gcs = FakeVehicle::new(addr).await;
+        other_gcs.system_id = 255;
+        other_gcs.component_id = 190;
+        other_gcs.send(&gcs_heartbeat()).await;
+
+        match next_non_message(&mut conn).await {
+            ConnectionEvent::Security(crate::security::SecurityEvent::ForeignGcs {
+                system_id,
+                component_id,
+            }) => {
+                assert_eq!(system_id, 255);
+                assert_eq!(component_id, 190);
+            }
+            other => panic!("expected Security(ForeignGcs), got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn foreign_command_long_emits_security_event() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        let mut other_gcs = FakeVehicle::new(addr).await;
+        other_gcs.system_id = 255;
+        other_gcs.component_id = 190;
+        let cmd = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            target_system: 1,
+            target_component: 1,
+            command: MavCmd::MAV_CMD_DO_SET_MODE,
+            confirmation: 0,
+            param1: 4.0,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            param5: 0.0,
+            param6: 0.0,
+            param7: 0.0,
+        });
+        other_gcs.send(&cmd).await;
+
+        match next_non_message(&mut conn).await {
+            ConnectionEvent::Security(crate::security::SecurityEvent::ForeignCommand {
+                system_id,
+                component_id,
+                message_id,
+                command,
+                count,
+            }) => {
+                assert_eq!(system_id, 255);
+                assert_eq!(component_id, 190);
+                assert_eq!(message_id, 76);
+                assert_eq!(command, Some(176));
+                assert_eq!(count, 1);
+            }
+            other => panic!("expected Security(ForeignCommand), got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn vehicle_mode_change_emits_mode_changed() {
+        let mut conn = open_local().await;
+        let addr = conn.local_addr().unwrap();
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(_)
+        ));
+
+        let mut hb4 = vehicle_heartbeat();
+        if let MavMessage::HEARTBEAT(ref mut d) = hb4 {
+            d.custom_mode = 4;
+        }
+        vehicle.send(&hb4).await;
+
+        match next_non_message(&mut conn).await {
+            ConnectionEvent::Security(crate::security::SecurityEvent::ModeChanged {
+                from,
+                to,
+                expected,
+            }) => {
+                assert_eq!(from, 0);
+                assert_eq!(to, 4);
+                assert!(!expected);
+            }
+            other => panic!("expected Security(ModeChanged), got {other:?}"),
+        }
     }
 }

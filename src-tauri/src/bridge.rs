@@ -124,6 +124,41 @@ pub enum UiEvent {
         count: u64,
         message_id: u32,
     },
+    Security {
+        kind: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        system_id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        component_id: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message_id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        command: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        count: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        to: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from_name: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        to_name: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        expected: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        loss_percent: Option<f32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rssi: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remrssi: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        noise: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remnoise: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        radio_reason: Option<&'static str>,
+    },
     StatusText {
         /// 0 = emergency … 7 = debug (MAV_SEVERITY)
         severity: u8,
@@ -287,6 +322,144 @@ async fn pump(mut conn: Connection, ui: Channel<UiEvent>) {
                         reason: reason_name(a.reason),
                         count: a.count,
                         message_id: a.last_message_id,
+                    }),
+                    ConnectionEvent::Security(ev) => Some(match ev {
+                        lunar_core::security::SecurityEvent::ForeignGcs {
+                            system_id,
+                            component_id,
+                        } => UiEvent::Security {
+                            kind: "foreignGcs",
+                            system_id: Some(system_id),
+                            component_id: Some(component_id),
+                            message_id: None,
+                            command: None,
+                            count: None,
+                            from: None,
+                            to: None,
+                            from_name: None,
+                            to_name: None,
+                            expected: None,
+                            loss_percent: None,
+                            rssi: None,
+                            remrssi: None,
+                            noise: None,
+                            remnoise: None,
+                            radio_reason: None,
+                        },
+                        lunar_core::security::SecurityEvent::ForeignCommand {
+                            system_id,
+                            component_id,
+                            message_id,
+                            command,
+                            count,
+                        } => UiEvent::Security {
+                            kind: "foreignCommand",
+                            system_id: Some(system_id),
+                            component_id: Some(component_id),
+                            message_id: Some(message_id),
+                            command,
+                            count: Some(count),
+                            from: None,
+                            to: None,
+                            from_name: None,
+                            to_name: None,
+                            expected: None,
+                            loss_percent: None,
+                            rssi: None,
+                            remrssi: None,
+                            noise: None,
+                            remnoise: None,
+                            radio_reason: None,
+                        },
+                        lunar_core::security::SecurityEvent::ModeChanged { from, to, expected } => {
+                            UiEvent::Security {
+                                kind: "modeChanged",
+                                system_id: None,
+                                component_id: None,
+                                message_id: None,
+                                command: None,
+                                count: None,
+                                from: Some(from),
+                                to: Some(to),
+                                from_name: copter_mode_name(from),
+                                to_name: copter_mode_name(to),
+                                expected: Some(expected),
+                                loss_percent: None,
+                                rssi: None,
+                                remrssi: None,
+                                noise: None,
+                                remnoise: None,
+                                radio_reason: None,
+                            }
+                        }
+                        lunar_core::security::SecurityEvent::LinkDegraded { loss_percent } => {
+                            UiEvent::Security {
+                                kind: "linkDegraded",
+                                system_id: None,
+                                component_id: None,
+                                message_id: None,
+                                command: None,
+                                count: None,
+                                from: None,
+                                to: None,
+                                from_name: None,
+                                to_name: None,
+                                expected: None,
+                                loss_percent: Some(loss_percent),
+                                rssi: None,
+                                remrssi: None,
+                                noise: None,
+                                remnoise: None,
+                                radio_reason: None,
+                            }
+                        }
+                        lunar_core::security::SecurityEvent::LinkRecovered => UiEvent::Security {
+                            kind: "linkRecovered",
+                            system_id: None,
+                            component_id: None,
+                            message_id: None,
+                            command: None,
+                            count: None,
+                            from: None,
+                            to: None,
+                            from_name: None,
+                            to_name: None,
+                            expected: None,
+                            loss_percent: None,
+                            rssi: None,
+                            remrssi: None,
+                            noise: None,
+                            remnoise: None,
+                            radio_reason: None,
+                        },
+                        lunar_core::security::SecurityEvent::RadioInterference {
+                            rssi,
+                            remrssi,
+                            noise,
+                            remnoise,
+                            reason,
+                        } => UiEvent::Security {
+                            kind: "radioInterference",
+                            system_id: None,
+                            component_id: None,
+                            message_id: None,
+                            command: None,
+                            count: None,
+                            from: None,
+                            to: None,
+                            from_name: None,
+                            to_name: None,
+                            expected: None,
+                            loss_percent: None,
+                            rssi: Some(rssi),
+                            remrssi: Some(remrssi),
+                            noise: Some(noise),
+                            remnoise: Some(remnoise),
+                            radio_reason: Some(match reason {
+                                lunar_core::security::RadioReason::LowMargin => "lowMargin",
+                                lunar_core::security::RadioReason::RssiDrop => "rssiDrop",
+                            }),
+                        },
                     }),
                     ConnectionEvent::LinkClosed => {
                         let _ = ui.send(UiEvent::LinkClosed { reason: Some("transport closed".into()) });

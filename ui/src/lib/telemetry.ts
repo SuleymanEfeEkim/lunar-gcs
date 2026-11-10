@@ -45,6 +45,36 @@ export interface LinkStats {
 
 export type RejectReason = 'unsigned' | 'badSignature' | 'mavlink1'
 
+export type SecurityKind =
+  | 'foreignGcs'
+  | 'foreignCommand'
+  | 'modeChanged'
+  | 'linkDegraded'
+  | 'linkRecovered'
+  | 'radioInterference'
+
+export type RadioReason = 'lowMargin' | 'rssiDrop'
+
+export interface SecurityEventData {
+  kind: SecurityKind
+  systemId?: number
+  componentId?: number
+  messageId?: number
+  command?: number
+  count?: number
+  from?: number
+  to?: number
+  fromName?: string
+  toName?: string
+  expected?: boolean
+  lossPercent?: number
+  rssi?: number
+  remrssi?: number
+  noise?: number
+  remnoise?: number
+  radioReason?: RadioReason
+}
+
 export type UiEvent =
   | { type: 'linkOpened'; link: string; signing: boolean; keyFingerprint: string | null }
   | { type: 'linkClosed'; reason: string | null }
@@ -60,6 +90,7 @@ export type UiEvent =
       count: number
       messageId: number
     }
+  | ({ type: 'security' } & SecurityEventData)
   | { type: 'statusText'; severity: number; text: string }
 
 export interface UiError {

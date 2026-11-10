@@ -9,7 +9,9 @@
 //! Rejected packets are not silently dropped: they are counted and reported, because unsigned
 //! traffic on a signed link means a foreign GCS or a vehicle without our key.
 
+pub mod arm_gate;
 pub mod keys;
+pub mod monitor;
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,7 +19,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use mavlink::dialects::ardupilotmega::{MavMessage, SETUP_SIGNING_DATA};
 use mavlink::{MAVLinkMessageRaw, SigningConfig, SigningData};
 
+pub use arm_gate::{ArmBlocker, ArmContext, arm_blockers};
 pub use keys::{KeyError, KeyStore, SigningKey};
+pub use monitor::{
+    COMMAND_MESSAGE_IDS, MonitorConfig, RadioReason, SecurityEvent, SecurityMonitor,
+};
 
 /// `RADIO_STATUS` — sent unsigned by SiK/RFD radios; accepted unsigned like ArduPilot does.
 pub const RADIO_STATUS_ID: u32 = 109;

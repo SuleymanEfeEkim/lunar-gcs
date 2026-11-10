@@ -148,7 +148,34 @@
       "badSignature": "Wrong key, tampered or replayed packet",
       "mavlink1": "MAVLink1 cannot be signed"
     },
-    "meta": "sysid {{systemId}} / compid {{componentId}} · msg {{messageId}} · ×{{count}}"
+    "meta": "sysid {{systemId}} / compid {{componentId}} · msg {{messageId}} · ×{{count}}",
+    "events": {
+      "foreignGcs": {
+        "title": "Foreign GCS detected",
+        "hint": "sysid {{systemId}}/compid {{componentId}} sending HEARTBEAT on this link"
+      },
+      "foreignCommand": {
+        "title": "Foreign command detected",
+        "hint": "sysid {{systemId}}/compid {{componentId}} sent {{name}} to vehicle ×{{count}}"
+      },
+      "modeChanged": {
+        "title": "Mode changed: {{fromName}} → {{toName}}",
+        "expectedHint": "Changed via GCS request",
+        "unexpectedHint": "No GCS request: failsafe, RC switch or foreign GCS"
+      },
+      "linkDegraded": {
+        "title": "Link degrading: {{loss}}% loss",
+        "hint": "Possible jamming, range or interference"
+      },
+      "linkRecovered": {
+        "title": "Link recovered",
+        "hint": "Packet loss returned to normal"
+      },
+      "radioInterference": {
+        "title": "Suspected radio interference",
+        "hint": "RSSI {{rssi}}/{{remrssi}}, noise {{noise}}/{{remnoise}}"
+      }
+    }
   },
   "statustext": {
     "title": "Vehicle messages",
