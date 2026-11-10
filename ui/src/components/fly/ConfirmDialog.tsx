@@ -132,7 +132,7 @@ export function ConfirmDialog({
       aria-labelledby="confirm-dialog-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm pointer-events-auto"
     >
-      <div className="w-full max-w-md bg-surface border border-border rounded-xl shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+      <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-border rounded-xl shadow-2xl p-5 space-y-3 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <h2 id="confirm-dialog-title" className="text-lg font-bold text-fg flex items-center gap-2">
