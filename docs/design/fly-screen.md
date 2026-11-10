@@ -39,4 +39,4 @@ Harita + ortada büyük "Araca bağlan" kartı (adres, hızlı SITL düğmeleri,
 
 ## 5. Açık kararlar (kullanıcıya sorulacak)
 - ~~Uydu görüntüsü kaynağı~~ **Karar (10 Kasım 2026):** ticari kaygı şimdilik yok, proje odaklı. Uydu: Esri World Imagery, sokak: OpenStreetMap (atıf gösterilir). Lisans konusu ürünleşmede yeniden ele alınır; offline tile Aşama 12.
-- Widget alanı sadece sağ tarafta mı, yoksa harita üstünde serbest mi? (Öneri: sağ kolon + sol üstte 2 küçük değer kutucuğu; serbest yerleşim haritayı kapatır.)
+- ~~Widget alanı~~ **Karar (10 Kasım 2026):** widget'lar **harita üstünde serbest** (sürükle + boyutlandır, 8 px ızgaraya yapışır, ekran dışına taşamaz). Varsayılan düzen taslaktaki gibi sağ kolon. Kütüphane: `react-rnd` (MIT) — `react-grid-layout` yerine.
