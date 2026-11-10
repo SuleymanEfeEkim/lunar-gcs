@@ -7,6 +7,7 @@ mod codec;
 mod config;
 mod stats;
 mod transport;
+pub mod usb_ids;
 
 pub use codec::{GCS_COMPONENT_ID, GCS_SYSTEM_ID, decode_datagram, encode_v2};
 pub use config::LinkConfig;
@@ -33,10 +34,12 @@ pub struct Frame {
 pub enum LinkError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("invalid link address '{0}' (expected udp:IP:PORT, udpout:HOST:PORT or tcp:HOST:PORT)")]
+    #[error("invalid link address '{0}' (expected udp:IP:PORT, udpout:HOST:PORT, tcp:HOST:PORT or serial:PORT[:BAUD])")]
     InvalidAddress(String),
     #[error("connection to {0} timed out")]
     ConnectTimeout(String),
+    #[error("serial port error: {0}")]
+    Serial(String),
     #[error("link is closed")]
     Closed,
     #[error("failed to encode message: {0}")]

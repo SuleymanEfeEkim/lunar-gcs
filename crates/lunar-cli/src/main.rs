@@ -9,13 +9,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions};
-use lunar_core::link::{LinkConfig, LinkStats, MavMessage};
+use lunar_core::link::{LinkConfig, LinkStats, MavMessage, usb_ids};
 
 /// Console print rate for high-rate messages (ATTITUDE comes at 20 Hz).
 const PRINT_EVERY: Duration = Duration::from_millis(500);
 const STATS_EVERY: Duration = Duration::from_secs(5);
 
-const USAGE: &str = "usage: lunar-cli <udp:IP:PORT | udpout:HOST:PORT | tcp:HOST:PORT>\n       \
+const USAGE: &str = "usage: lunar-cli <udp:IP:PORT | udpout:HOST:PORT | tcp:HOST:PORT | \
+                     serial:PORT[:BAUD] | serial:auto[:BAUD]>\n       \
+                     lunar-cli --list-ports\n       \
                      lunar-cli --version";
 
 #[tokio::main]
@@ -42,6 +44,27 @@ async fn main() -> anyhow::Result<()> {
             println!("{USAGE}");
             return Ok(());
         }
+        Some("--list-ports") => {
+            list_ports();
+            return Ok(());
+        }
+        Some(addr) if addr.starts_with("serial:auto") => {
+            let baud = addr
+                .rsplit_once(':')
+                .and_then(|(_, b)| b.parse().ok())
+                .unwrap_or(usb_ids::USB_DEFAULT_BAUD);
+            let port = usb_ids::find_autopilot_port()
+                .context("no flight controller found on USB (run --list-ports)")?;
+            println!(
+                "[serial] auto-detected {} ({})",
+                port.name,
+                port.autopilot.unwrap_or("?")
+            );
+            LinkConfig::Serial {
+                port: port.name,
+                baud,
+            }
+        }
         Some(addr) => addr.parse()?,
     };
 
@@ -66,6 +89,25 @@ async fn main() -> anyhow::Result<()> {
         printer.maybe_stats(conn.stats());
     }
     Ok(())
+}
+
+fn list_ports() {
+    let ports = usb_ids::list_serial_ports();
+    if ports.is_empty() {
+        println!("no serial ports found");
+    }
+    for p in ports {
+        let ids = match (p.vid, p.pid) {
+            (Some(v), Some(pid)) => format!("{v:04X}:{pid:04X}"),
+            _ => "----:----".into(),
+        };
+        println!(
+            "{:<14} {ids}  {:<28} {}",
+            p.name,
+            p.autopilot.unwrap_or("-"),
+            p.product.or(p.manufacturer).unwrap_or_default()
+        );
+    }
 }
 
 #[derive(Default)]

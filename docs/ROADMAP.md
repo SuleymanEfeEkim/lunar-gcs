@@ -181,6 +181,12 @@ Her adımın sonunda **"Bitti sayılır eğer"** kriteri var. Bir adım bitmeden
 
 **Bitti sayılır eğer:** CLI, SITL'den gelen HEARTBEAT/ATTITUDE/GPS'i yazıyor; SITL kapatılınca "bağlantı koptu" diyor; USB ile gerçek Pixhawk'a da bağlanıyor.
 
+> Durum (10 Kasım 2026):
+> - ✅ SITL (Mission Planner) ile doğrulandı: `lunar-cli udp:0.0.0.0:14550` ve `lunar-cli tcp:127.0.0.1:5762` canlı HEARTBEAT/ATTITUDE/POSITION/GPS yazıyor, ~90 paket/sn, kayıp %0; SITL kapatılınca 3 sn sonra "bağlantı koptu".
+> - ✅ Seri port bağlantısı, port listeleme (`--list-ports`) ve USB VID/PID ile otopilot algılama (`serial:auto`) yazıldı.
+> - ⏳ **Donanım bekliyor:** gerçek Pixhawk/Cube Orange ile USB testi.
+> - Sonraki: güvenlik katmanı (MAVLink2 imzalama, ROADMAP 8.3) bağlantı katmanının üstüne eklenecek.
+
 ### Aşama 3 — Araç durumu + olay yolu + Uçuş ekranı (1-2 hafta)
 1. `vehicle` modülü: gelen mesajları tek bir durum yapısında toplar (attitude, konum, hız, batarya, GPS fix/uydu, mod, arm, EKF durumu, titreşim).
 2. **`bus` modülü (olay yolu):** çekirdeğin içindeki her şey telemetriyi ve olayları buradan yayınlar/dinler. Arayüz de, ileride plugin'ler de aynı yoldan beslenecek — plugin sisteminin temeli burası, baştan doğru kur.

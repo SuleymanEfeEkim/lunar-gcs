@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mavlink::{AsyncMavlinkReader, MavHeader};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -94,7 +94,17 @@ impl Link {
                     .map_err(|_| LinkError::ConnectTimeout(remote.to_string()))??;
                 stream.set_nodelay(true)?;
                 let local = stream.local_addr()?;
-                (Some(local), spawn_tcp(stream, in_tx, out_rx, stats.clone()))
+                (
+                    Some(local),
+                    spawn_stream(stream, in_tx, out_rx, stats.clone()),
+                )
+            }
+            LinkConfig::Serial { port, baud } => {
+                use tokio_serial::SerialPortBuilderExt;
+                let stream = tokio_serial::new(port, *baud)
+                    .open_native_async()
+                    .map_err(|e| LinkError::Serial(format!("{port}: {e}")))?;
+                (None, spawn_stream(stream, in_tx, out_rx, stats.clone()))
             }
         };
 
@@ -220,13 +230,17 @@ fn spawn_udp(
     vec![reader, writer]
 }
 
-fn spawn_tcp(
-    stream: TcpStream,
+/// Byte-stream transports (TCP, serial): one reader task, one writer task.
+fn spawn_stream<S>(
+    stream: S,
     in_tx: mpsc::Sender<Frame>,
     mut out_rx: mpsc::Receiver<Vec<u8>>,
     stats: SharedStats,
-) -> Vec<JoinHandle<()>> {
-    let (read_half, mut write_half) = stream.into_split();
+) -> Vec<JoinHandle<()>>
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let (read_half, mut write_half) = tokio::io::split(stream);
 
     let reader = {
         let stats = stats.clone();
@@ -252,10 +266,10 @@ fn spawn_tcp(
                         }
                     }
                     Err(mavlink::error::MessageReadError::Io(err)) => {
-                        tracing::warn!(%err, "tcp link closed");
+                        tracing::warn!(%err, "stream link closed");
                         return; // dropping in_tx makes Link::recv return None
                     }
-                    Err(err) => tracing::debug!(%err, "tcp parse error"),
+                    Err(err) => tracing::debug!(%err, "stream parse error"),
                 }
             }
         })
@@ -264,7 +278,7 @@ fn spawn_tcp(
     let writer = tokio::spawn(async move {
         while let Some(bytes) = out_rx.recv().await {
             if let Err(err) = write_half.write_all(&bytes).await {
-                tracing::warn!(%err, "tcp write failed");
+                tracing::warn!(%err, "stream write failed");
                 return;
             }
             with_stats(&stats, |s| s.on_tx(bytes.len()));

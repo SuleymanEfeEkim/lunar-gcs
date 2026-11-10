@@ -14,6 +14,8 @@ pub enum LinkConfig {
     UdpClient { remote: SocketAddr },
     /// TCP client, e.g. SITL `127.0.0.1:5760/5762`.
     Tcp { remote: SocketAddr },
+    /// Serial port: `serial:COM5:115200`, `serial:/dev/ttyACM0` (baud defaults to 115200).
+    Serial { port: String, baud: u32 },
 }
 
 impl LinkConfig {
@@ -48,6 +50,24 @@ impl FromStr for LinkConfig {
             "tcp" => Ok(Self::Tcp {
                 remote: resolve(addr)?,
             }),
+            "serial" => {
+                // The port name itself may contain ':' only on exotic systems; baud is the last field.
+                let (port, baud) = match addr.rsplit_once(':') {
+                    Some((p, b)) if !p.is_empty() && b.chars().all(|c| c.is_ascii_digit()) => (
+                        p,
+                        b.parse()
+                            .map_err(|_| LinkError::InvalidAddress(s.to_owned()))?,
+                    ),
+                    _ => (addr, super::usb_ids::USB_DEFAULT_BAUD),
+                };
+                if port.is_empty() || baud == 0 {
+                    return Err(LinkError::InvalidAddress(s.to_owned()));
+                }
+                Ok(Self::Serial {
+                    port: port.to_owned(),
+                    baud,
+                })
+            }
             _ => Err(LinkError::InvalidAddress(s.to_owned())),
         }
     }
@@ -59,6 +79,7 @@ impl fmt::Display for LinkConfig {
             Self::Udp { bind } => write!(f, "udp:{bind}"),
             Self::UdpClient { remote } => write!(f, "udpout:{remote}"),
             Self::Tcp { remote } => write!(f, "tcp:{remote}"),
+            Self::Serial { port, baud } => write!(f, "serial:{port}:{baud}"),
         }
     }
 }
@@ -85,6 +106,26 @@ mod tests {
                 remote: "10.0.0.2:14550".parse().unwrap()
             }
         );
+    }
+
+    #[test]
+    fn parses_serial() {
+        assert_eq!(
+            "serial:COM5:57600".parse::<LinkConfig>().unwrap(),
+            LinkConfig::Serial {
+                port: "COM5".into(),
+                baud: 57600
+            }
+        );
+        assert_eq!(
+            "serial:/dev/ttyACM0".parse::<LinkConfig>().unwrap(),
+            LinkConfig::Serial {
+                port: "/dev/ttyACM0".into(),
+                baud: 115_200
+            }
+        );
+        assert!("serial:".parse::<LinkConfig>().is_err());
+        assert!("serial:COM3:0".parse::<LinkConfig>().is_err());
     }
 
     #[test]
