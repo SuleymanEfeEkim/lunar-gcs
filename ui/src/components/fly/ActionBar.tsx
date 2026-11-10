@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
@@ -131,7 +132,11 @@ export function ActionBar() {
 
   const handleConfirmTakeoff = async () => {
     setTakeoffDialogOpen(false)
-    await executeCommand('takeoff', () => cmdTakeoff(takeoffAlt))
+    // ArduPilot auto-disarms ~10 s after arming without takeoff, so arm + takeoff go together.
+    await executeCommand('takeoff', async () => {
+      if (!armed) await cmdArm(false)
+      await cmdTakeoff(takeoffAlt)
+    })
   }
 
   const handleModeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -145,7 +150,8 @@ export function ActionBar() {
   return (
     <>
       {/* Toast Notification Layer (top-centre under critical strip, max 2 visible, solid semantic colors) */}
-      {toasts.length > 0 && (
+      {toasts.length > 0 &&
+        createPortal(
         <div
           aria-live="polite"
           className="fixed top-14 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 pointer-events-none max-w-[90vw]"
@@ -178,8 +184,10 @@ export function ActionBar() {
               </button>
             </div>
           ))}
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
+
 
       {/* Main Action Bar */}
       <div
