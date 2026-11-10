@@ -298,9 +298,12 @@ export function FlyMap() {
   // Handle Layer Switch
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
+    if (!map) return
 
-    if (map.getLayer(SATELLITE_LAYER_ID) && map.getLayer(STREET_LAYER_ID)) {
+    // No isStyleLoaded() guard: it stays false while tiles are still loading, which made the
+    // Uydu/Sokak toggle silently do nothing. Layers exist as soon as the style is parsed.
+    const apply = (): boolean => {
+      if (!map.getLayer(SATELLITE_LAYER_ID) || !map.getLayer(STREET_LAYER_ID)) return false
       map.setLayoutProperty(
         SATELLITE_LAYER_ID,
         'visibility',
@@ -311,6 +314,15 @@ export function FlyMap() {
         'visibility',
         activeLayer === 'street' ? 'visible' : 'none',
       )
+      return true
+    }
+    if (apply()) return
+    const onStyle = () => {
+      if (apply()) map.off('styledata', onStyle)
+    }
+    map.on('styledata', onStyle)
+    return () => {
+      map.off('styledata', onStyle)
     }
   }, [activeLayer])
 
@@ -495,8 +507,9 @@ export function FlyMap() {
           margin: 0 !important;
         }
         .maplibregl-ctrl-bottom-right {
-          bottom: 236px !important;
-          right: 24px !important;
+          bottom: 8px !important;
+          /* left of the right-hand widget column (same width formula as store/layout.ts) */
+          right: calc(clamp(280px, 26vw, 380px) + 28px) !important;
           margin: 0 !important;
         }
         .maplibregl-ctrl-scale {
@@ -569,7 +582,7 @@ export function FlyMap() {
       {/* Floating Map Controls (Bottom-Right) */}
       <div
         aria-label="Harita kontrolleri"
-        className="absolute bottom-6 right-6 z-30 flex flex-col gap-2 pointer-events-auto"
+        className="absolute top-3 left-3 z-30 flex flex-col gap-2 pointer-events-auto"
       >
         {/* Zoom In */}
         <button

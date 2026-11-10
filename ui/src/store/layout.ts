@@ -79,7 +79,7 @@ export interface LayoutState {
   clampWidgets: (containerWidth: number, containerHeight: number) => void
 }
 
-export const STORAGE_KEY = 'lunaruav.layout.v3'
+export const STORAGE_KEY = 'lunaruav.layout.v4'
 // Layouts saved by v1/v2 were made before the responsive rules and can overlap: start fresh.
 export const OLD_STORAGE_KEY = 'lunaruav.layout.v1-disabled'
 
@@ -118,8 +118,8 @@ export function getDefaultReservedZones(layerSize: LayerSize): Rect[] {
     { x: Math.max(0, width - 240), y: 0, w: 240, h: 52 },
     // 2. PFD (bottom-left)
     { x: 0, y: Math.max(0, height - pfdHeight - 16), w: pfdWidth + 16, h: pfdHeight + 16 },
-    // 3. Map controls (bottom-right)
-    { x: Math.max(0, width - 180), y: Math.max(0, height - 260), w: 180, h: 260 },
+    // 3. Map controls (top-left, vertical) — the widget column owns the right edge
+    { x: 0, y: 0, w: 76, h: 300 },
     // 4. Action bar (bottom-center between PFD and right column)
     {
       x: abX,

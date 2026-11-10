@@ -59,11 +59,13 @@ export function ActionBar() {
       if (typeof window === 'undefined') return
       const pfdW =
         window.innerHeight < 680
-          ? 280
+          ? 290
           : Math.round(Math.min(240, Math.max(150, window.innerHeight * 0.26)) * (16 / 11))
-      const controlsW = 160
-      const availableW = window.innerWidth - pfdW - controlsW - 48
-      setIsCompact(availableW < 530)
+      // Same geometry as FlyPage's bottom row: icon rail 64, left inset 20, PFD, gap 12,
+      // widget column clamp(280px, 26vw, 380px) + 28.
+      const colW = Math.min(380, Math.max(280, window.innerWidth * 0.26))
+      const availableW = window.innerWidth - 64 - 20 - pfdW - 12 - colW - 28
+      setIsCompact(availableW < 640) // full bar needs ~620 px (measured)
     }
 
     handleResize()
@@ -206,7 +208,7 @@ export function ActionBar() {
             onClick={handleOpenDisarm}
             className={cn(
               'min-h-touch py-2.5 rounded-xl font-bold text-sm bg-danger text-white hover:bg-danger/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md shrink-0',
-              isCompact ? 'px-3 min-w-[44px]' : 'min-w-[96px] px-4',
+              isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[96px] px-4',
             )}
           >
             {activeCommand === 'disarm' ? (
@@ -226,7 +228,7 @@ export function ActionBar() {
             onClick={() => void handleOpenArm()}
             className={cn(
               'min-h-touch py-2.5 rounded-xl font-bold text-sm bg-ok text-white hover:bg-ok/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md shrink-0',
-              isCompact ? 'px-3 min-w-[44px]' : 'min-w-[96px] px-4',
+              isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[96px] px-4',
             )}
           >
             {activeCommand === 'arm' ? (
@@ -251,7 +253,7 @@ export function ActionBar() {
             aria-label={t('telemetry.mode')}
             className={cn(
               'min-h-touch h-11 px-3 pr-7 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:border-info disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer appearance-none outline-none focus-visible:ring-2 focus-visible:ring-info',
-              isCompact ? 'max-w-[110px]' : 'px-3.5 pr-8',
+              isCompact ? 'w-[92px] max-w-[92px] px-2 pr-6 text-[11px]' : 'px-3.5 pr-8',
             )}
           >
             {COPTER_MODES.map((m) => (
@@ -275,7 +277,7 @@ export function ActionBar() {
           onClick={handleOpenTakeoff}
           className={cn(
             'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
-            isCompact ? 'px-3 min-w-[44px]' : 'min-w-[90px] px-3.5',
+            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[90px] px-3.5',
           )}
         >
           {activeCommand === 'takeoff' ? (
@@ -296,7 +298,7 @@ export function ActionBar() {
           onClick={() => void executeCommand('land', cmdLand)}
           className={cn(
             'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-warning hover:border-warning/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
-            isCompact ? 'px-3 min-w-[44px]' : 'min-w-[80px] px-3.5',
+            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[80px] px-3.5',
           )}
         >
           {activeCommand === 'land' ? (
@@ -317,7 +319,7 @@ export function ActionBar() {
           onClick={() => void executeCommand('rtl', cmdRtl)}
           className={cn(
             'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
-            isCompact ? 'px-3 min-w-[44px]' : 'min-w-[80px] px-3.5',
+            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[80px] px-3.5',
           )}
         >
           {activeCommand === 'rtl' ? (

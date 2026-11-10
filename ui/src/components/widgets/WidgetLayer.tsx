@@ -66,7 +66,19 @@ export function WidgetLayer() {
           const { width, height } = entry.contentRect
           if (width > 0 && height > 0) {
             setLayerSize({ width, height })
-            useLayout.getState().clampWidgets(width, height)
+            const layout = useLayout.getState()
+            layout.clampWidgets(width, height)
+            // Shrinking the window can push widgets onto each other: re-flow instead.
+            const layer = { width, height }
+            const rects = useLayout
+              .getState()
+              .profiles[useLayout.getState().activeProfile].map((w) => fromAnchored(w, layer))
+            const overlaps = rects.some((a, i) =>
+              rects.slice(i + 1).some(
+                (b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h,
+              ),
+            )
+            if (overlaps) layout.fitToScreen(layer)
           }
         }
       })

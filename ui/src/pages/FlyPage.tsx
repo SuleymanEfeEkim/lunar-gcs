@@ -24,25 +24,28 @@ export function FlyPage() {
       </div>
 
       {/* Critical Alert Strip (Centred under top bar) */}
-      <ErrorBoundary name="Uyarı şeridi" silent><CriticalAlertStrip /></ErrorBoundary>
+      <ErrorBoundary name="UyarÄ± Åeridi" silent><CriticalAlertStrip /></ErrorBoundary>
 
-      {/* Primary Flight Display (PFD) â Bottom-Left */}
-      <div className="absolute bottom-5 left-5 z-40 pointer-events-auto">
-        <ErrorBoundary name="PFD"><Pfd /></ErrorBoundary>
-      </div>
-
-      {/* Command Action Bar â Bottom Centre */}
+      {/* Bottom row: PFD (left) + action bar centred in the space left of the widget column.
+          One flex row so the bar can never slide under the PFD or the column, whatever the
+          PFD (compact/full) width or window size. Right inset = widget column width (same
+          formula as store/layout.ts) + gaps. */}
       <div
-        className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
-        style={{
-          maxWidth: 'calc(100% - clamp(220px, calc(26vh * 1.4545 + 40px), 380px) - 180px - 48px)',
-        }}
+        className="absolute bottom-5 left-5 z-40 flex items-end gap-3 pointer-events-none"
+        style={{ right: 'calc(clamp(280px, 26vw, 380px) + 28px)' }}
       >
-        <ErrorBoundary name="Eylem çubuğu"><ActionBar /></ErrorBoundary>
+        <div className="shrink-0 pointer-events-auto">
+          <ErrorBoundary name="PFD"><Pfd /></ErrorBoundary>
+        </div>
+        <div className="flex-1 min-w-0 flex justify-center">
+          <div className="max-w-full overflow-x-auto pointer-events-auto">
+            <ErrorBoundary name="Eylem çubuğu"><ActionBar /></ErrorBoundary>
+          </div>
+        </div>
       </div>
 
       {/* Free-floating Widget Layer */}
-      <ErrorBoundary name="Widget katmanı"><WidgetLayer /></ErrorBoundary>
+      <ErrorBoundary name="Widget katmanÄ±"><WidgetLayer /></ErrorBoundary>
 
       {/* When idle: ConnectionCard centred in the map area as a larger card */}
       {isIdle && (
