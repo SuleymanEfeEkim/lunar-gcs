@@ -1,0 +1,50 @@
+import { useState } from 'react'
+import { TopBar } from './TopBar'
+import { TabNav, type TabId } from './TabNav'
+import { FlyPage } from '@/pages/FlyPage'
+import { PlanPage } from '@/pages/PlanPage'
+import { SetupPage } from '@/pages/SetupPage'
+import { ParamsPage } from '@/pages/ParamsPage'
+import { AnalyzePage } from '@/pages/AnalyzePage'
+import { PluginsPage } from '@/pages/PluginsPage'
+import { SettingsPage } from '@/pages/SettingsPage'
+
+export function AppShell() {
+  const [activeTab, setActiveTab] = useState<TabId>('fly')
+
+  const renderPage = (tab: TabId) => {
+    switch (tab) {
+      case 'fly':
+        return <FlyPage />
+      case 'plan':
+        return <PlanPage />
+      case 'setup':
+        return <SetupPage />
+      case 'params':
+        return <ParamsPage />
+      case 'analyze':
+        return <AnalyzePage />
+      case 'plugins':
+        return <PluginsPage />
+      case 'settings':
+        return <SettingsPage />
+    }
+  }
+
+  return (
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-bg text-fg">
+      <TopBar />
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <TabNav activeTab={activeTab} onSelectTab={setActiveTab} />
+        <main
+          role="tabpanel"
+          id={`tabpanel-${activeTab}`}
+          aria-labelledby={`tab-${activeTab}`}
+          className="flex-1 min-w-0 overflow-y-auto p-6"
+        >
+          {renderPage(activeTab)}
+        </main>
+      </div>
+    </div>
+  )
+}

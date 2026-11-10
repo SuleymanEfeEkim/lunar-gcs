@@ -1,0 +1,69 @@
+{
+  "app": {
+    "name": "LunarUAV GCS"
+  },
+  "common": {
+    "noData": "No data"
+  },
+  "tabs": {
+    "fly": "Fly",
+    "plan": "Plan",
+    "setup": "Setup",
+    "params": "Parameters",
+    "analyze": "Analyze",
+    "plugins": "Plugins",
+    "settings": "Settings",
+    "navLabel": "Main navigation"
+  },
+  "topbar": {
+    "connection": "Connection",
+    "notConnected": "Not connected",
+    "mode": "Mode",
+    "armed": "Armed",
+    "battery": "Battery",
+    "gps": "GPS",
+    "linkQuality": "Link quality",
+    "warnings": "Warnings"
+  },
+  "pages": {
+    "comingInStage": "This screen arrives in stage {{stage}}.",
+    "fly": {
+      "title": "Fly"
+    },
+    "plan": {
+      "title": "Plan"
+    },
+    "setup": {
+      "title": "Setup"
+    },
+    "params": {
+      "title": "Parameters"
+    },
+    "analyze": {
+      "title": "Analyze"
+    },
+    "plugins": {
+      "title": "Plugins"
+    },
+    "settings": {
+      "title": "Settings"
+    }
+  },
+  "settings": {
+    "language": "Language",
+    "theme": "Theme",
+    "languages": {
+      "tr": "Türkçe",
+      "en": "English"
+    },
+    "themes": {
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "about": {
+      "title": "About",
+      "appVersion": "App version",
+      "coreVersion": "Core version"
+    }
+  }
+}
