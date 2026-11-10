@@ -4,7 +4,6 @@ import { AlertTriangle } from 'lucide-react'
 import { getAppInfo, type AppInfo } from '@/lib/tauri'
 import { applyTheme, loadTheme, type Theme } from '@/lib/theme'
 import { useConnection } from '@/store/connection'
-import { getAllowBlockedArm } from '@/lib/commands'
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation()
@@ -26,11 +25,9 @@ export function SettingsPage() {
           setAppInfo(null)
         }
       })
-    void getAllowBlockedArm().then((val) => {
-      if (mounted && val !== allowBlockedArm) {
-        void setAllowBlockedArm(val)
-      }
-    })
+    // The dev arm override is owned by the store (persisted) and pushed to the bridge on
+    // change and on every connect; do not pull it back from the bridge here (after an app
+    // restart the bridge says "false" and would silently undo the user's choice).
     return () => {
       mounted = false
     }

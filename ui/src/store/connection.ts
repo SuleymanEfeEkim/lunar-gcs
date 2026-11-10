@@ -118,6 +118,16 @@ const initialLinkState = {
   homeAltM: null,
 }
 
+/// Dev/SITL arm override, persisted so an app restart does not silently re-block arming.
+const ALLOW_BLOCKED_ARM_KEY = 'lunaruav.dev.allowBlockedArm'
+function loadAllowBlockedArm(): boolean {
+  try {
+    return localStorage.getItem(ALLOW_BLOCKED_ARM_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 export const useConnection = create<ConnectionState>((set, get) => {
   const onEvent = (e: UiEvent): void => {
     switch (e.type) {
@@ -199,7 +209,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
     alerts: [],
     statusTexts: [],
     error: null,
-    allowBlockedArm: false,
+    allowBlockedArm: loadAllowBlockedArm(),
 
     connect: async (link, keyName) => {
       if (!isTauri()) {
@@ -214,6 +224,9 @@ export const useConnection = create<ConnectionState>((set, get) => {
       }
       set({ ...initialLinkState, status: 'connecting', error: null, alerts: [], statusTexts: [] })
       try {
+        // The bridge keeps the dev override in memory only: push the persisted value first
+        // so it applies to this connection even after an app restart.
+        await apiSetAllowBlockedArm(get().allowBlockedArm).catch(() => undefined)
         await connectLink(link, keyName, onEvent)
       } catch (err) {
         set({
@@ -234,6 +247,11 @@ export const useConnection = create<ConnectionState>((set, get) => {
 
     setAllowBlockedArm: async (allow: boolean) => {
       set({ allowBlockedArm: allow })
+      try {
+        localStorage.setItem(ALLOW_BLOCKED_ARM_KEY, allow ? '1' : '0')
+      } catch {
+        // storage unavailable: still applies for this session
+      }
       await apiSetAllowBlockedArm(allow)
     },
   }
