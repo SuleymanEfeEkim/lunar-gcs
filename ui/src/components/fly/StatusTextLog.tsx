@@ -3,7 +3,7 @@ import { useConnection } from '@/store/connection'
 import { formatTime } from './format'
 import { cn } from '@/lib/utils'
 
-export function StatusTextLog() {
+export function StatusTextLog({ hideTitle }: { hideTitle?: boolean } = {}) {
   const { t } = useTranslation()
   const statusTexts = useConnection((s) => s.statusTexts)
 
@@ -32,9 +32,11 @@ export function StatusTextLog() {
   }
 
   return (
-    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-3 text-fg shadow-xs">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight text-fg">{t('statustext.title')}</h2>
+    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-3 text-fg shadow-xs h-full w-full overflow-auto">
+      <div className="flex items-center justify-between gap-2 shrink-0">
+        {!hideTitle && (
+          <h2 className="text-base font-semibold tracking-tight text-fg">{t('statustext.title')}</h2>
+        )}
         <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
           {statusTexts.length}
         </span>

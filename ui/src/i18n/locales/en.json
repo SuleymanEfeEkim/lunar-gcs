@@ -203,5 +203,61 @@
   "alerts": {
     "connectionLost": "Connection lost — {{seconds}} s",
     "dismiss": "Dismiss"
+  },
+  "widgets": {
+    "edit": "Edit",
+    "done": "Done",
+    "add": "Add widget",
+    "remove": "Remove",
+    "closeCatalog": "Close catalog",
+    "resetConfirm": "Are you sure you want to reset the widget layout to default?",
+    "profiles": {
+      "default": "Default",
+      "teknofest": "TEKNOFEST mission",
+      "test": "Test flight",
+      "reset": "Reset to default"
+    },
+    "catalog": {
+      "title": "Add Widget",
+      "add": "+ Add",
+      "added": "Added",
+      "valueTile": {
+        "name": "Value Tile",
+        "desc": "Select a telemetry field (altitude, speed, battery…), big numbers and unit."
+      },
+      "telemetry": {
+        "name": "Telemetry Grid",
+        "desc": "Detailed telemetry grid with all vehicle flight parameters."
+      },
+      "link": {
+        "name": "Link & Signing",
+        "desc": "MAVLink v2 cryptographic signature verification and link statistics."
+      },
+      "security": {
+        "name": "Security Alerts",
+        "desc": "Foreign GCS detection, foreign command and signature rejection alerts."
+      },
+      "statusText": {
+        "name": "Vehicle Messages",
+        "desc": "Autopilot system messages and statustext event log."
+      },
+      "connection": {
+        "name": "Connection Card",
+        "desc": "Connection parameters, SITL quick-connect buttons and signing key selection."
+      }
+    },
+    "fields": {
+      "altRelM": "Relative Altitude",
+      "groundspeedMs": "Ground Speed",
+      "climbMs": "Climb Rate",
+      "headingDeg": "Heading",
+      "satellites": "GPS Satellites",
+      "hdop": "HDOP",
+      "batteryVoltageV": "Battery Voltage",
+      "batteryCurrentA": "Battery Current",
+      "batteryRemainingPct": "Battery Remaining",
+      "lossPercent": "Packet Loss",
+      "rxBytesPerSec": "Data Rate"
+    }
   }
 }

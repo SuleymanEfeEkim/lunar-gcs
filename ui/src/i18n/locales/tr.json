@@ -203,5 +203,61 @@
   "alerts": {
     "connectionLost": "Bağlantı koptu — {{seconds}} sn",
     "dismiss": "Kapat"
+  },
+  "widgets": {
+    "edit": "Düzenle",
+    "done": "Bitti",
+    "add": "Widget ekle",
+    "remove": "Kaldır",
+    "closeCatalog": "Kataloğu kapat",
+    "resetConfirm": "Widget düzenini varsayılana sıfırlamak istediğinize emin misiniz?",
+    "profiles": {
+      "default": "Varsayılan",
+      "teknofest": "TEKNOFEST görev",
+      "test": "Test uçuşu",
+      "reset": "Varsayılana sıfırla"
+    },
+    "catalog": {
+      "title": "Widget Ekle",
+      "add": "+ Ekle",
+      "added": "Eklendi",
+      "valueTile": {
+        "name": "Değer Kutucuğu",
+        "desc": "Kullanıcı alan seçer (irtifa, hız, batarya…), büyük rakam ve birim gösterir."
+      },
+      "telemetry": {
+        "name": "Telemetri Izgarası",
+        "desc": "Tüm uçuş verilerini içeren detaylı telemetri tablosu."
+      },
+      "link": {
+        "name": "Link & İmza",
+        "desc": "MAVLink v2 kriptografik imza doğrulaması ve paket istatistikleri."
+      },
+      "security": {
+        "name": "Güvenlik Uyarıları",
+        "desc": "Yabancı GCS, yabancı komut ve imza ihlali uyarıları."
+      },
+      "statusText": {
+        "name": "Araç Mesajları",
+        "desc": "Otopilot tarafından gönderilen sistem ve durum mesajları."
+      },
+      "connection": {
+        "name": "Bağlantı Kartı",
+        "desc": "Bağlantı parametreleri, SITL hızlı butonları ve imzalama anahtarı seçimi."
+      }
+    },
+    "fields": {
+      "altRelM": "Bağıl İrtifa",
+      "groundspeedMs": "Yer Hızı",
+      "climbMs": "Tırmanma Hızı",
+      "headingDeg": "Yönelim",
+      "satellites": "GPS Uydu",
+      "hdop": "HDOP",
+      "batteryVoltageV": "Batarya Gerilimi",
+      "batteryCurrentA": "Batarya Akımı",
+      "batteryRemainingPct": "Kalan Batarya",
+      "lossPercent": "Paket Kaybı",
+      "rxBytesPerSec": "Veri Hızı"
+    }
   }
 }

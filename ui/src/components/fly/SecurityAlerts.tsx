@@ -162,16 +162,18 @@ function renderAlertContent(
   }
 }
 
-export function SecurityAlerts() {
+export function SecurityAlerts({ hideTitle }: { hideTitle?: boolean } = {}) {
   const { t } = useTranslation()
   const alerts = useConnection((s) => s.alerts)
   const clearAlerts = useConnection((s) => s.clearAlerts)
 
   return (
-    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-3 text-fg shadow-xs">
-      <div className="flex items-center justify-between gap-3">
+    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-3 text-fg shadow-xs h-full w-full overflow-auto">
+      <div className="flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
-          <h2 className="text-base font-semibold tracking-tight text-fg">{t('security.title')}</h2>
+          {!hideTitle && (
+            <h2 className="text-base font-semibold tracking-tight text-fg">{t('security.title')}</h2>
+          )}
           <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
             {alerts.length}
           </span>

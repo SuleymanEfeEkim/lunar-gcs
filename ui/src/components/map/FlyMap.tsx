@@ -23,6 +23,12 @@ import {
 } from './vehicleIcon'
 import { cn } from '@/lib/utils'
 
+function isValidCoordinate(lat: number | null | undefined, lon: number | null | undefined): boolean {
+  if (lat == null || lon == null) return false
+  if (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001) return false
+  return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+}
+
 export function FlyMap() {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -58,6 +64,13 @@ export function FlyMap() {
   const lon = telemetry?.lon ?? null
   const heading = telemetry?.headingDeg ?? telemetry?.yawDeg ?? null
 
+  const latRef = useRef(lat)
+  const lonRef = useRef(lon)
+  useEffect(() => {
+    latRef.current = lat
+    lonRef.current = lon
+  }, [lat, lon])
+
   const isTestEnv =
     typeof window === 'undefined' ||
     typeof window.WebGLRenderingContext === 'undefined' ||
@@ -73,8 +86,16 @@ export function FlyMap() {
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
       maxZoom: 19,
+      dragRotate: false,
+      touchPitch: false,
+      cooperativeGestures: false,
+      maxTileCacheSize: 512,
+      fadeDuration: 100,
+      refreshExpiredTiles: false,
       attributionControl: { compact: true },
     })
+
+    map.touchZoomRotate.disableRotation()
 
     mapRef.current = map
 
@@ -88,6 +109,12 @@ export function FlyMap() {
     })
 
     map.on('load', () => {
+      // First position zoom if telemetry arrived before map load
+      if (!hasFlownToVehicleRef.current && isValidCoordinate(latRef.current, lonRef.current)) {
+        hasFlownToVehicleRef.current = true
+        map.flyTo({ center: [lonRef.current!, latRef.current!], zoom: VEHICLE_ZOOM })
+      }
+
       if (!map.getSource(TRACK_SOURCE_ID)) {
         map.addSource(TRACK_SOURCE_ID, {
           type: 'geojson',
@@ -163,7 +190,7 @@ export function FlyMap() {
     const map = mapRef.current
     if (!map) return
 
-    if (lat == null || lon == null) {
+    if (!isValidCoordinate(lat, lon)) {
       if (vehicleMarkerRef.current) {
         vehicleMarkerRef.current.remove()
         vehicleMarkerRef.current = null
@@ -173,19 +200,19 @@ export function FlyMap() {
 
     if (!vehicleMarkerRef.current) {
       const el = createVehicleMarkerElement()
-      vehicleMarkerRef.current = new Marker({ element: el }).setLngLat([lon, lat]).addTo(map)
+      vehicleMarkerRef.current = new Marker({ element: el }).setLngLat([lon!, lat!]).addTo(map)
     } else {
-      vehicleMarkerRef.current.setLngLat([lon, lat])
+      vehicleMarkerRef.current.setLngLat([lon!, lat!])
     }
 
     updateVehicleMarkerElement(vehicleMarkerRef.current.getElement(), heading, isLost)
 
-    // First position fly-to zoom 17
+    // First position fly-to zoom 17 (only once per connection)
     if (!hasFlownToVehicleRef.current) {
       hasFlownToVehicleRef.current = true
-      map.flyTo({ center: [lon, lat], zoom: VEHICLE_ZOOM })
+      map.flyTo({ center: [lon!, lat!], zoom: VEHICLE_ZOOM })
     } else if (lockedToVehicle) {
-      map.easeTo({ center: [lon, lat] })
+      map.easeTo({ center: [lon!, lat!] })
     }
   }, [lat, lon, heading, isLost, lockedToVehicle])
 
@@ -248,7 +275,7 @@ export function FlyMap() {
   }
 
   return (
-    <div className="relative w-full h-full overflow-hidden select-none">
+    <div className="relative w-full h-full overflow-hidden select-none pointer-events-auto">
       {/* MapLibre Canvas Container */}
       <div
         ref={containerRef}
@@ -289,13 +316,10 @@ export function FlyMap() {
         }
       `}</style>
 
-      {/* Floating Map Controls (Bottom-Right, to the left of the cards column if open) */}
+      {/* Floating Map Controls (Bottom-Right) */}
       <div
         aria-label="Harita kontrolleri"
-        className={cn(
-          'absolute bottom-6 z-30 flex flex-col gap-2 pointer-events-auto',
-          isIdle ? 'right-6' : 'right-6 min-[900px]:right-[404px]',
-        )}
+        className="absolute bottom-6 right-6 z-30 flex flex-col gap-2 pointer-events-auto"
       >
         {/* Zoom In */}
         <button

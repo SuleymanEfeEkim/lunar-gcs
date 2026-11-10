@@ -4,10 +4,7 @@ import { FlyMap } from '@/components/map/FlyMap'
 import { Pfd } from '@/components/pfd/Pfd'
 import { CriticalAlertStrip } from '@/components/fly/CriticalAlertStrip'
 import { ConnectionCard } from '@/components/fly/ConnectionCard'
-import { LinkCard } from '@/components/fly/LinkCard'
-import { TelemetryCard } from '@/components/fly/TelemetryCard'
-import { SecurityAlerts } from '@/components/fly/SecurityAlerts'
-import { StatusTextLog } from '@/components/fly/StatusTextLog'
+import { WidgetLayer } from '@/components/widgets/WidgetLayer'
 
 export function FlyPage() {
   const { t } = useTranslation()
@@ -28,9 +25,12 @@ export function FlyPage() {
       <CriticalAlertStrip />
 
       {/* Primary Flight Display (PFD) — Bottom-Left */}
-      <div className="absolute bottom-5 left-5 z-30">
+      <div className="absolute bottom-5 left-5 z-30 pointer-events-auto">
         <Pfd />
       </div>
+
+      {/* Free-floating Widget Layer */}
+      <WidgetLayer />
 
       {/* When idle: ConnectionCard centred in the map area as a larger card */}
       {isIdle && (
@@ -39,30 +39,6 @@ export function FlyPage() {
             <ConnectionCard />
           </div>
         </div>
-      )}
-
-      {/* When connected / active: Existing cards in a scrollable right column (~380 px, gap 12 px) */}
-      {!isIdle && (
-        <aside
-          aria-label="Uçuş panelleri"
-          className="absolute top-3 right-3 bottom-3 w-[380px] max-w-[calc(100%-80px)] z-30 flex flex-col gap-3 overflow-y-auto pointer-events-auto pr-1"
-        >
-          <div className="bg-surface/90 backdrop-blur-md rounded-lg border border-border shadow-md [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none">
-            <ConnectionCard />
-          </div>
-          <div className="bg-surface/90 backdrop-blur-md rounded-lg border border-border shadow-md [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none">
-            <TelemetryCard />
-          </div>
-          <div className="bg-surface/90 backdrop-blur-md rounded-lg border border-border shadow-md [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none">
-            <LinkCard />
-          </div>
-          <div className="bg-surface/90 backdrop-blur-md rounded-lg border border-border shadow-md [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none">
-            <SecurityAlerts />
-          </div>
-          <div className="bg-surface/90 backdrop-blur-md rounded-lg border border-border shadow-md [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none">
-            <StatusTextLog />
-          </div>
-        </aside>
       )}
     </div>
   )

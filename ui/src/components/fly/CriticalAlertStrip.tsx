@@ -126,7 +126,7 @@ export function CriticalAlertStrip() {
       <div
         role="alert"
         aria-live="assertive"
-        className="fixed top-12 left-1/2 z-50 flex items-center gap-3 bg-danger text-white px-4 py-2 rounded-b-lg shadow-xl font-semibold text-xs max-w-[90vw]"
+        className="fixed top-12 left-1/2 z-50 flex items-center gap-3 bg-[var(--color-danger-strong)] text-white px-4 py-2 rounded-b-lg shadow-xl font-semibold text-xs max-w-[90vw] pointer-events-auto"
         style={{
           transform: 'translateX(-50%)',
           animation: 'criticalSlideIn 150ms ease-out forwards',

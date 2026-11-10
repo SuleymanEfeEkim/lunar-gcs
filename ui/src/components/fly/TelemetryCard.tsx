@@ -15,7 +15,7 @@ import {
 } from './format'
 import { cn } from '@/lib/utils'
 
-export function TelemetryCard() {
+export function TelemetryCard({ hideTitle }: { hideTitle?: boolean } = {}) {
   const { t } = useTranslation()
   const telemetry = useConnection((s) => s.telemetry)
 
@@ -33,20 +33,32 @@ export function TelemetryCard() {
         </span>
       )
     }
-    return <span className="font-mono tabular-nums text-fg font-semibold">{val}</span>
+    return (
+      <span className="font-mono tabular-nums text-fg font-semibold truncate block" title={val}>
+        {val}
+      </span>
+    )
   }
 
   return (
-    <div className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-4 text-fg shadow-xs">
-      <h2 className="text-base font-semibold tracking-tight text-fg">{t('telemetry.title')}</h2>
+    <div className="@container w-full h-full bg-surface border border-border rounded-lg p-3 sm:p-4 flex flex-col gap-3 text-fg shadow-xs overflow-auto">
+      {!hideTitle && (
+        <h2 className="text-base font-semibold tracking-tight text-fg shrink-0">
+          {t('telemetry.title')}
+        </h2>
+      )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 @[280px]:grid-cols-3 @[420px]:grid-cols-4 gap-2">
         {/* Mode */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.mode')}</span>
-          <div className="mt-1">
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.mode')}
+          </span>
+          <div className="mt-1 min-w-0">
             {mode != null ? (
-              <span className="font-mono text-sm font-semibold text-fg">{mode}</span>
+              <span className="font-mono text-xs font-semibold text-fg truncate block" title={mode}>
+                {mode}
+              </span>
             ) : (
               <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
                 —
@@ -56,15 +68,17 @@ export function TelemetryCard() {
         </div>
 
         {/* Armed */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.armed')}</span>
-          <div className="mt-1">
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.armed')}
+          </span>
+          <div className="mt-1 min-w-0">
             {armed === true ? (
-              <span className="font-mono text-sm font-bold text-danger bg-danger-bg px-2 py-0.5 rounded">
+              <span className="font-mono text-xs font-bold text-danger bg-danger-bg px-1.5 py-0.5 rounded truncate inline-block">
                 ARMED
               </span>
             ) : armed === false ? (
-              <span className="font-mono text-sm font-semibold text-ok bg-ok-bg px-2 py-0.5 rounded">
+              <span className="font-mono text-xs font-semibold text-ok bg-ok-bg px-1.5 py-0.5 rounded truncate inline-block">
                 DISARMED
               </span>
             ) : (
@@ -76,65 +90,87 @@ export function TelemetryCard() {
         </div>
 
         {/* Roll */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.roll')}</span>
-          <div className="mt-1">{renderValue(formatDegrees(telemetry?.rollDeg, 1))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.roll')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatDegrees(telemetry?.rollDeg, 1))}</div>
         </div>
 
         {/* Pitch */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.pitch')}</span>
-          <div className="mt-1">{renderValue(formatDegrees(telemetry?.pitchDeg, 1))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.pitch')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatDegrees(telemetry?.pitchDeg, 1))}</div>
         </div>
 
         {/* Yaw */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.yaw')}</span>
-          <div className="mt-1">{renderValue(formatDegrees(telemetry?.yawDeg, 1))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.yaw')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatDegrees(telemetry?.yawDeg, 1))}</div>
         </div>
 
         {/* Altitude Rel */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.altitudeRel')}</span>
-          <div className="mt-1">{renderValue(formatAltitude(telemetry?.altRelM))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.altitudeRel')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatAltitude(telemetry?.altRelM))}</div>
         </div>
 
         {/* Heading */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.heading')}</span>
-          <div className="mt-1">{renderValue(formatHeading(telemetry?.headingDeg))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.heading')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatHeading(telemetry?.headingDeg))}</div>
         </div>
 
         {/* Ground Speed */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.groundspeed')}</span>
-          <div className="mt-1">{renderValue(formatSpeed(telemetry?.groundspeedMs))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.groundspeed')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatSpeed(telemetry?.groundspeedMs))}</div>
         </div>
 
         {/* Climb */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.climb')}</span>
-          <div className="mt-1">{renderValue(formatClimb(telemetry?.climbMs))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.climb')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatClimb(telemetry?.climbMs))}</div>
         </div>
 
         {/* Latitude */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.lat')}</span>
-          <div className="mt-1">{renderValue(formatCoordinate(telemetry?.lat))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.lat')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatCoordinate(telemetry?.lat))}</div>
         </div>
 
         {/* Longitude */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.lon')}</span>
-          <div className="mt-1">{renderValue(formatCoordinate(telemetry?.lon))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.lon')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatCoordinate(telemetry?.lon))}</div>
         </div>
 
         {/* GPS Fix */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.gpsFix')}</span>
-          <div className="mt-1">
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.gpsFix')}
+          </span>
+          <div className="mt-1 min-w-0">
             {gpsFix ? (
-              <span className={cn('font-mono text-sm font-semibold', gpsColor)}>{gpsFix}</span>
+              <span className={cn('font-mono text-xs font-semibold truncate block', gpsColor)} title={gpsFix}>
+                {gpsFix}
+              </span>
             ) : (
               <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
                 —
@@ -144,11 +180,13 @@ export function TelemetryCard() {
         </div>
 
         {/* Satellites */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.satellites')}</span>
-          <div className="mt-1">
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.satellites')}
+          </span>
+          <div className="mt-1 min-w-0">
             {telemetry?.satellites != null ? (
-              <span className="font-mono text-sm font-semibold tabular-nums text-fg">
+              <span className="font-mono text-xs font-semibold tabular-nums text-fg truncate block">
                 {telemetry.satellites}
               </span>
             ) : (
@@ -160,27 +198,35 @@ export function TelemetryCard() {
         </div>
 
         {/* HDOP */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.hdop')}</span>
-          <div className="mt-1">{renderValue(formatHdop(telemetry?.hdop))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.hdop')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatHdop(telemetry?.hdop))}</div>
         </div>
 
         {/* Battery Voltage */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.batteryVoltage')}</span>
-          <div className="mt-1">{renderValue(formatVoltage(telemetry?.batteryVoltageV))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.batteryVoltage')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatVoltage(telemetry?.batteryVoltageV))}</div>
         </div>
 
         {/* Battery Current */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.batteryCurrent')}</span>
-          <div className="mt-1">{renderValue(formatCurrent(telemetry?.batteryCurrentA))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.batteryCurrent')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatCurrent(telemetry?.batteryCurrentA))}</div>
         </div>
 
         {/* Battery Remaining */}
-        <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-          <span className="text-[11px] text-fg-muted font-medium">{t('telemetry.batteryRemaining')}</span>
-          <div className="mt-1">{renderValue(formatPercent(telemetry?.batteryRemainingPct, 0))}</div>
+        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
+          <span className="text-[10px] text-fg-muted font-medium truncate">
+            {t('telemetry.batteryRemaining')}
+          </span>
+          <div className="mt-1 min-w-0">{renderValue(formatPercent(telemetry?.batteryRemainingPct, 0))}</div>
         </div>
       </div>
     </div>

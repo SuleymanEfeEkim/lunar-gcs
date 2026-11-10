@@ -20,6 +20,7 @@
   --color-warn-bg: #fff4cc;
   --color-danger: #b3141b;
   --color-danger-bg: #fde5e6;
+  --color-danger-strong: #c81e1e;
   --color-info: #0b57d0;
   --color-info-bg: #e3edff;
 
@@ -48,8 +49,39 @@
   --color-warn-bg: #43391a;
   --color-danger: #ff7a7a;
   --color-danger-bg: #4d1f22;
+  --color-danger-strong: #b91c1c;
   --color-info: #8ab4ff;
   --color-info-bg: #22385e;
+}
+
+/*
+ * App-wide thin themed scrollbars (Part A fix #4)
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-border);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-fg-muted);
+}
+
+::-webkit-scrollbar-button {
+  display: none;
 }
 
 html,
