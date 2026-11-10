@@ -19,8 +19,10 @@ fn app_info() -> AppInfo {
     }
 }
 
-/// WebView2 treats a touchpad pinch as page zoom and never forwards it to the page.
-/// Turning that off makes Chromium deliver the pinch as `ctrl + wheel`, which the map handles.
+/// Touchpad pinch must stay enabled: Chromium then delivers it to the page as `ctrl + wheel`
+/// (the map handles it and calls preventDefault). Measured on Windows 11: with pinch disabled
+/// WebView2 swallows the gesture entirely. Browser zoom (ctrl+wheel / hotkeys) stays off so
+/// the UI itself never scales.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn disable_webview_pinch_zoom(window: &tauri::WebviewWindow) {
@@ -36,10 +38,13 @@ fn disable_webview_pinch_zoom(window: &tauri::WebviewWindow) {
                 .CoreWebView2()
                 .and_then(|core| core.Settings())
                 .and_then(|settings| settings.cast::<ICoreWebView2Settings5>())
-                .and_then(|settings| settings.SetIsPinchZoomEnabled(false))
+                .and_then(|settings| {
+                    settings.SetIsPinchZoomEnabled(true)?;
+                    settings.SetIsZoomControlEnabled(false)
+                })
         };
         if let Err(err) = outcome {
-            tracing::warn!(%err, "could not disable WebView2 pinch zoom");
+            tracing::warn!(%err, "could not configure WebView2 zoom");
         }
     });
     if let Err(err) = result {
