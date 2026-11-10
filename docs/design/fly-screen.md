@@ -38,5 +38,5 @@ Harita + ortada büyük "Araca bağlan" kartı (adres, hızlı SITL düğmeleri,
 - Dokunmatik: tüm düğmeler ≥ 44 px.
 
 ## 5. Açık kararlar (kullanıcıya sorulacak)
-- **Uydu görüntüsü kaynağı:** ticari kullanımda lisanslı kaynak gerekir (Esri/Mapbox/MapTiler ücretli planlar). Geliştirme için OSM sokak + MapTiler/Esri deneme anahtarı; offline tile Aşama 12.
+- ~~Uydu görüntüsü kaynağı~~ **Karar (10 Kasım 2026):** ticari kaygı şimdilik yok, proje odaklı. Uydu: Esri World Imagery, sokak: OpenStreetMap (atıf gösterilir). Lisans konusu ürünleşmede yeniden ele alınır; offline tile Aşama 12.
 - Widget alanı sadece sağ tarafta mı, yoksa harita üstünde serbest mi? (Öneri: sağ kolon + sol üstte 2 küçük değer kutucuğu; serbest yerleşim haritayı kapatır.)

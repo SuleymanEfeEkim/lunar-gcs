@@ -1,0 +1,2118 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LunarUAV GCS — Uçuş Ekranı Taslağı (Mockup)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* ==========================================================================
+       LunarUAV Design Tokens (ui/src/index.css & docs/SPEC.md §6)
+       ========================================================================== */
+    :root {
+      --color-bg: #f6f7f9;
+      --color-surface: rgba(255, 255, 255, 0.90);
+      --color-surface-solid: #ffffff;
+      --color-surface-2: #eef0f3;
+      --color-border: #c9ced6;
+      --color-border-subtle: rgba(201, 206, 214, 0.6);
+      --color-fg: #0b0f14;
+      --color-fg-muted: #4a5361;
+
+      --color-ok: #127a2e;
+      --color-ok-bg: #e3f5e8;
+      --color-warn: #8a6100;
+      --color-warn-bg: #fff4cc;
+      --color-danger: #b3141b;
+      --color-danger-bg: #fde5e6;
+      --color-info: #0b57d0;
+      --color-info-bg: #e3edff;
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+
+      --spacing-touch: 44px;
+      --brand-crescent: #4f709c;
+
+      /* Map palette - Light (Satellite / Field aesthetic) */
+      --map-bg: #e2ecd9;
+      --map-field-1: #dbe7ce;
+      --map-field-2: #cee0bc;
+      --map-field-3: #e8e2c8;
+      --map-field-4: #c4d7b2;
+      --map-water: #97b9d6;
+      --map-road: #fcfbfa;
+      --map-road-border: #cbc6ae;
+      --map-runway: #7d848f;
+      --map-runway-marks: #ffffff;
+      --map-grid: rgba(0, 0, 0, 0.05);
+
+      /* PFD Instrument (Cockpit display: dark regardless of app theme) */
+      --pfd-bg: #0c1015;
+      --pfd-sky: #1b4975;
+      --pfd-ground: #4a3421;
+      --pfd-bezel: #1e2633;
+      --pfd-ladder: #ffffff;
+      --pfd-reticle: #ffbe2e;
+      --pfd-tape-bg: rgba(8, 12, 18, 0.75);
+    }
+
+    [data-theme='dark'] {
+      --color-bg: #17191c;
+      --color-surface: rgba(33, 36, 40, 0.90);
+      --color-surface-solid: #212428;
+      --color-surface-2: #2c3036;
+      --color-border: #2b2e33;
+      --color-border-subtle: rgba(43, 46, 51, 0.7);
+      --color-fg: #eceef1;
+      --color-fg-muted: #a3a9b2;
+
+      --color-ok: #5ad17f;
+      --color-ok-bg: #1d3a27;
+      --color-warn: #f2c94c;
+      --color-warn-bg: #43391a;
+      --color-danger: #ff7a7a;
+      --color-danger-bg: #4d1f22;
+      --color-info: #8ab4ff;
+      --color-info-bg: #22385e;
+
+      --brand-crescent: #88c0d0;
+
+      /* Map palette - Dark (Night mission / dark vector satellite) */
+      --map-bg: #151b1f;
+      --map-field-1: #1a2420;
+      --map-field-2: #1e2b24;
+      --map-field-3: #26241b;
+      --map-field-4: #152219;
+      --map-water: #1b2f44;
+      --map-road: #282e37;
+      --map-road-border: #353d49;
+      --map-runway: #3b434e;
+      --map-runway-marks: #a0abb8;
+      --map-grid: rgba(255, 255, 255, 0.04);
+    }
+
+    /* ==========================================================================
+       Reset & Base Layout
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.4;
+      color: var(--color-fg);
+      background: var(--color-bg);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      color: inherit;
+      border: none;
+      background: none;
+      outline: none;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .font-mono {
+      font-family: var(--font-mono);
+    }
+
+    /* ==========================================================================
+       App Viewport Structure
+       ========================================================================== */
+    #app-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Corner Sample Data Ribbon */
+    .sample-ribbon {
+      position: absolute;
+      top: 54px;
+      left: 64px;
+      z-index: 60;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--color-warn-bg);
+      color: var(--color-warn);
+      border: 1px solid var(--color-warn);
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+      pointer-events: none;
+    }
+    .sample-ribbon svg {
+      width: 14px;
+      height: 14px;
+      shrink: 0;
+    }
+
+    /* ==========================================================================
+       Layer 2: Top Bar
+       ========================================================================== */
+    .top-bar {
+      height: 48px;
+      min-height: var(--spacing-touch);
+      background: var(--color-surface-solid);
+      border-bottom: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      z-index: 50;
+      shrink: 0;
+      gap: 16px;
+    }
+
+    .top-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      shrink: 0;
+    }
+
+    .brand-logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      color: var(--color-fg);
+    }
+
+    .crescent-mark {
+      width: 22px;
+      height: 22px;
+      color: var(--brand-crescent);
+    }
+
+    .bar-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--color-border);
+    }
+
+    /* Telemetry Items in Top Bar */
+    .top-telemetry-strip {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .telem-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    .telem-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-fg-muted);
+    }
+
+    .telem-val {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--color-fg);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-ok {
+      background: var(--color-ok-bg);
+      color: var(--color-ok);
+    }
+    .badge-warn {
+      background: var(--color-warn-bg);
+      color: var(--color-warn);
+    }
+    .badge-danger {
+      background: var(--color-danger-bg);
+      color: var(--color-danger);
+    }
+    .badge-info {
+      background: var(--color-info-bg);
+      color: var(--color-info);
+    }
+    .badge-pill {
+      border-radius: 9999px;
+      padding: 1px 7px;
+    }
+
+    .top-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      shrink: 0;
+    }
+
+    .theme-toggle-btn {
+      height: 36px;
+      min-width: 44px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: 1px solid var(--color-border);
+      background: var(--color-surface-2);
+      color: var(--color-fg);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .theme-toggle-btn:hover {
+      background: var(--color-border-subtle);
+    }
+    .theme-toggle-btn svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    /* ==========================================================================
+       Layer 3: Critical Alert Strip
+       ========================================================================== */
+    .critical-alert-strip {
+      position: absolute;
+      top: 48px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 55;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--color-danger-bg);
+      color: var(--color-danger);
+      border: 1px solid var(--color-danger);
+      border-top: none;
+      padding: 8px 18px;
+      border-bottom-left-radius: 8px;
+      border-bottom-right-radius: 8px;
+      font-weight: 600;
+      font-size: 12px;
+      box-shadow: 0 4px 16px rgba(179, 20, 27, 0.18);
+      animation: alertSlideDown 150ms ease-out forwards;
+      max-width: 90vw;
+    }
+    @keyframes alertSlideDown {
+      from {
+        transform: translate(-50%, -100%);
+        opacity: 0;
+      }
+      to {
+        transform: translate(-50%, 0);
+        opacity: 1;
+      }
+    }
+    .critical-alert-strip.dismissed {
+      display: none !important;
+    }
+    .critical-alert-strip svg {
+      width: 16px;
+      height: 16px;
+      shrink: 0;
+    }
+    .alert-close-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      color: var(--color-danger);
+      font-size: 16px;
+      cursor: pointer;
+      opacity: 0.8;
+      transition: opacity 0.1s, background 0.1s;
+    }
+    .alert-close-btn:hover {
+      opacity: 1;
+      background: rgba(179, 20, 27, 0.12);
+    }
+
+    /* ==========================================================================
+       Main Body Area: Rail + Map & Overlays
+       ========================================================================== */
+    .main-body {
+      flex: 1;
+      display: flex;
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Left Slim Icon Rail */
+    .icon-rail {
+      width: 52px;
+      background: var(--color-surface-solid);
+      border-right: 1px solid var(--color-border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 8px 0;
+      gap: 4px;
+      z-index: 45;
+      shrink: 0;
+    }
+
+    .rail-btn {
+      width: 44px;
+      height: 44px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      color: var(--color-fg-muted);
+      position: relative;
+      transition: all 0.15s;
+    }
+    .rail-btn:hover {
+      background: var(--color-surface-2);
+      color: var(--color-fg);
+    }
+    .rail-btn.active {
+      background: var(--color-info-bg);
+      color: var(--color-info);
+      font-weight: 600;
+    }
+    .rail-btn.active::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background: var(--color-info);
+    }
+    .rail-btn svg {
+      width: 20px;
+      height: 20px;
+    }
+    .rail-btn-label {
+      font-size: 9px;
+      margin-top: 2px;
+      letter-spacing: -0.01em;
+    }
+
+    /* ==========================================================================
+       Layer 1: Map Illustration (SVG / Vector canvas)
+       ========================================================================== */
+    .map-container {
+      position: absolute;
+      inset: 0;
+      left: 52px; /* icon rail width */
+      z-index: 10;
+      background: var(--map-bg);
+      overflow: hidden;
+      cursor: grab;
+    }
+
+    .map-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Pulse animation for Home Marker */
+    @keyframes homePulse {
+      0% {
+        r: 16px;
+        opacity: 0.8;
+      }
+      50% {
+        r: 28px;
+        opacity: 0.15;
+      }
+      100% {
+        r: 16px;
+        opacity: 0.8;
+      }
+    }
+    .home-pulse-circle {
+      animation: homePulse 2.4s infinite ease-in-out;
+      transform-origin: center;
+    }
+
+    /* ==========================================================================
+       Layer 4: PFD (Primary Flight Display) — Bottom Left (~320×220)
+       ========================================================================== */
+    .pfd-container {
+      position: absolute;
+      bottom: 20px;
+      left: 72px; /* 52px rail + 20px margin */
+      width: 320px;
+      height: 220px;
+      background: var(--pfd-bg);
+      border-radius: 10px;
+      border: 1px solid var(--pfd-bezel);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      z-index: 35;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .pfd-header-bar {
+      height: 24px;
+      background: rgba(0,0,0,0.6);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      font-size: 10px;
+      font-weight: 600;
+      color: #9ab;
+      z-index: 5;
+    }
+
+    .pfd-main-display {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .pfd-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* ==========================================================================
+       Layer 5: Widget Column (Right side, ~35% width, max 460px)
+       ========================================================================== */
+    .widget-column {
+      position: absolute;
+      top: 14px;
+      right: 18px;
+      bottom: 14px;
+      width: 36%;
+      max-width: 480px;
+      min-width: 360px;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      pointer-events: none; /* allows clicking map where no cards exist */
+    }
+
+    .widget-column-header {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
+    .profile-select-wrap {
+      position: relative;
+    }
+
+    .profile-select {
+      height: 34px;
+      padding: 0 28px 0 12px;
+      background: var(--color-surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--color-border);
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-fg);
+      cursor: pointer;
+      appearance: none;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }
+    .profile-select-arrow {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: none;
+      width: 12px;
+      height: 12px;
+      color: var(--color-fg-muted);
+    }
+
+    .edit-mode-btn {
+      height: 34px;
+      min-width: 44px;
+      padding: 0 14px;
+      background: var(--color-surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--color-border);
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-fg);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+      transition: all 0.15s;
+    }
+    .edit-mode-btn:hover {
+      border-color: var(--color-info);
+      color: var(--color-info);
+    }
+    .edit-mode-btn.active {
+      background: var(--color-info);
+      color: #ffffff;
+      border-color: var(--color-info);
+    }
+
+    /* Scrollable Widget Cards Stack */
+    .widget-scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      pointer-events: auto;
+    }
+
+    /* Custom scrollbar for widget column */
+    .widget-scroll-area::-webkit-scrollbar {
+      width: 5px;
+    }
+    .widget-scroll-area::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .widget-scroll-area::-webkit-scrollbar-thumb {
+      background: var(--color-border);
+      border-radius: 4px;
+    }
+
+    /* 12-Column Grid inside Widget System */
+    .grid-12 {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 10px;
+    }
+
+    .col-span-3 { grid-column: span 3; }
+    .col-span-6 { grid-column: span 6; }
+    .col-span-12 { grid-column: span 12; }
+
+    /* Card styling */
+    .widget-card {
+      background: var(--color-surface);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+      position: relative;
+      transition: border 0.15s, box-shadow 0.15s, transform 0.15s;
+    }
+
+    .widget-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .widget-card-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--color-fg-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .widget-card-title svg {
+      width: 14px;
+      height: 14px;
+      color: var(--color-fg-muted);
+    }
+
+    /* Edit Mode Visual Overlays */
+    .edit-controls {
+      display: none;
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      align-items: center;
+      gap: 4px;
+      z-index: 10;
+    }
+    .drag-handle {
+      display: none;
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      align-items: center;
+      gap: 3px;
+      color: var(--color-info);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: grab;
+      padding: 2px 6px;
+      background: var(--color-info-bg);
+      border-radius: 4px;
+      z-index: 10;
+    }
+    .resize-handle {
+      display: none;
+      position: absolute;
+      bottom: 2px;
+      right: 2px;
+      width: 14px;
+      height: 14px;
+      color: var(--color-info);
+      cursor: se-resize;
+      z-index: 10;
+    }
+
+    .edit-mode-active .widget-card {
+      border: 2px dashed var(--color-info) !important;
+      background: var(--color-surface);
+    }
+    .edit-mode-active .drag-handle {
+      display: inline-flex;
+    }
+    .edit-mode-active .edit-controls {
+      display: inline-flex;
+    }
+    .edit-mode-active .resize-handle {
+      display: block;
+    }
+    .card-remove-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      background: var(--color-danger-bg);
+      color: var(--color-danger);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    /* Value Tiles (2x1) */
+    .value-tile {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 72px;
+    }
+    .value-tile-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-fg-muted);
+    }
+    .value-tile-data {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .value-tile-number {
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--color-fg);
+    }
+    .value-tile-unit {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-fg-muted);
+    }
+    .value-tile-sub {
+      font-size: 10px;
+      color: var(--color-fg-muted);
+      margin-top: 3px;
+    }
+
+    /* Security Alerts Widget */
+    .alert-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .alert-card-item {
+      padding: 8px 10px;
+      border-radius: 6px;
+      border-left: 3px solid transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11px;
+    }
+    .alert-card-item.danger {
+      background: var(--color-danger-bg);
+      border-left-color: var(--color-danger);
+    }
+    .alert-card-item.warn {
+      background: var(--color-warn-bg);
+      border-left-color: var(--color-warn);
+    }
+    .alert-item-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .alert-item-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--color-fg-muted);
+    }
+    .alert-item-text {
+      font-weight: 600;
+      color: var(--color-fg);
+      line-height: 1.3;
+    }
+    .alert-item-sub {
+      font-size: 10px;
+      color: var(--color-fg-muted);
+    }
+
+    /* Link & Signature Widget */
+    .link-signing-badge-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: var(--color-surface-2);
+      border-radius: 6px;
+      margin-bottom: 10px;
+      border: 1px solid var(--color-border-subtle);
+    }
+    .signing-info-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .signing-key {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--color-fg-muted);
+    }
+
+    .link-stats-mini-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .link-stat-box {
+      padding: 6px 8px;
+      background: var(--color-surface-2);
+      border-radius: 6px;
+      border: 1px solid var(--color-border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .link-stat-lbl {
+      font-size: 9px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--color-fg-muted);
+    }
+    .link-stat-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-fg);
+    }
+
+    /* Vehicle Messages Widget */
+    .msg-log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .msg-log-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 4px 6px;
+      border-radius: 4px;
+      line-height: 1.3;
+    }
+    .msg-log-row:hover {
+      background: var(--color-surface-2);
+    }
+    .msg-time {
+      color: var(--color-fg-muted);
+      font-size: 10px;
+      shrink: 0;
+      padding-top: 1px;
+    }
+    .msg-tag {
+      font-size: 9px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-weight: 600;
+      shrink: 0;
+    }
+    .msg-tag-info { background: var(--color-info-bg); color: var(--color-info); }
+    .msg-tag-notice { background: var(--color-ok-bg); color: var(--color-ok); }
+    .msg-text {
+      color: var(--color-fg);
+      word-break: break-all;
+    }
+
+    /* ==========================================================================
+       Add Widget Drawer (Slide-in Catalog)
+       ========================================================================== */
+    .widget-catalog-drawer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 330px;
+      background: var(--color-surface-solid);
+      border-left: 1px solid var(--color-border);
+      box-shadow: -10px 0 30px rgba(0, 0, 0, 0.2);
+      z-index: 60;
+      transform: translateX(100%);
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+    }
+    .widget-catalog-drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-header {
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .drawer-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-fg);
+    }
+    .drawer-close-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-fg-muted);
+    }
+    .drawer-close-btn:hover {
+      background: var(--color-surface-2);
+      color: var(--color-fg);
+    }
+
+    .drawer-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .catalog-item-card {
+      padding: 12px;
+      background: var(--color-surface-2);
+      border: 1px solid var(--color-border-subtle);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .catalog-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .catalog-item-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--color-fg);
+    }
+    .catalog-item-size {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      background: var(--color-border-subtle);
+      padding: 1px 6px;
+      border-radius: 4px;
+      color: var(--color-fg-muted);
+    }
+    .catalog-item-desc {
+      font-size: 11px;
+      color: var(--color-fg-muted);
+      line-height: 1.35;
+    }
+    .catalog-add-btn {
+      margin-top: 4px;
+      align-self: flex-start;
+      height: 28px;
+      padding: 0 10px;
+      background: var(--color-info);
+      color: #ffffff;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: opacity 0.15s;
+    }
+    .catalog-add-btn:hover {
+      opacity: 0.9;
+    }
+
+    /* ==========================================================================
+       Map Controls (Bottom-Right, floating next to widget column)
+       ========================================================================== */
+    .map-controls-group {
+      position: absolute;
+      bottom: 24px;
+      right: calc(36% + 32px); /* just to the left of widget column */
+      z-index: 35;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    @media (max-width: 1280px) {
+      .map-controls-group {
+        right: calc(480px + 24px);
+      }
+    }
+
+    .map-ctrl-btn {
+      width: 44px;
+      height: 44px;
+      background: var(--color-surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--color-border);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-fg);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      transition: background 0.15s, color 0.15s;
+    }
+    .map-ctrl-btn:hover {
+      background: var(--color-surface-2);
+      color: var(--color-info);
+    }
+    .map-ctrl-btn svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .layer-switch-pill {
+      height: 38px;
+      background: var(--color-surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--color-border);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      padding: 3px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      gap: 2px;
+    }
+    .layer-opt-btn {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-fg-muted);
+      transition: all 0.15s;
+    }
+    .layer-opt-btn.active {
+      background: var(--color-info);
+      color: #ffffff;
+    }
+
+    /* Feedback Toast */
+    #feedback-toast {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: var(--color-surface-solid);
+      border: 1px solid var(--color-ok);
+      color: var(--color-ok);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+      z-index: 999;
+      transition: transform 0.25s ease-out;
+      pointer-events: none;
+    }
+    #feedback-toast.show {
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+<div id="app-container">
+
+  <!-- ========================================================================
+       Sample Data Ribbon (Requirements: prominent "TASLAK — örnek değerler")
+       ======================================================================== -->
+  <div class="sample-ribbon" title="Bu ekran görsel taslaktır. Değerler statik simülasyondur.">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+      <line x1="12" y1="9" x2="12" y2="13"/>
+      <line x1="12" y1="17" x2="12.01" y2="17"/>
+    </svg>
+    TASLAK — örnek değerler
+  </div>
+
+  <!-- ========================================================================
+       Layer 2: Top Bar
+       ======================================================================== -->
+  <header class="top-bar">
+    <div class="top-bar-left">
+      <!-- Brand Logo with Thin Crescent Moon -->
+      <div class="brand-logo" title="LunarUAV Yer Kontrol İstasyonu">
+        <svg class="crescent-mark" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.79c.43-.3.9-.55 1.4-.73A8.932 8.932 0 0 0 12 3z"/>
+        </svg>
+        <span>LunarUAV</span>
+      </div>
+
+      <div class="bar-divider"></div>
+
+      <!-- Telemetry Strip -->
+      <div class="top-telemetry-strip">
+        <!-- Bağlantı + Kilit -->
+        <div class="telem-item">
+          <span class="telem-label">Bağlantı</span>
+          <span class="badge badge-ok">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            Bağlı
+          </span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--color-ok)" stroke-width="2.2" title="MAVLink İmzalı Paket">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+        </div>
+
+        <!-- Uçuş Modu -->
+        <div class="telem-item">
+          <span class="telem-label">Mod</span>
+          <span class="telem-val">LOITER</span>
+        </div>
+
+        <!-- Arm Durumu -->
+        <div class="telem-item">
+          <span class="telem-label">Durum</span>
+          <span class="badge badge-ok">DISARMED</span>
+        </div>
+
+        <!-- Batarya -->
+        <div class="telem-item">
+          <span class="telem-label">Batarya</span>
+          <span class="telem-val">15.8V 82%</span>
+        </div>
+
+        <!-- GPS -->
+        <div class="telem-item">
+          <span class="telem-label">GPS</span>
+          <span class="telem-val">3D · 14 sat</span>
+        </div>
+
+        <!-- Link Kalitesi -->
+        <div class="telem-item">
+          <span class="telem-label">Link</span>
+          <span class="telem-val" style="color: var(--color-ok);">98%</span>
+        </div>
+
+        <!-- Uyarılar Sayısı -->
+        <div class="telem-item">
+          <span class="telem-label">Uyarılar</span>
+          <span class="badge badge-danger badge-pill font-mono">1</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Controls: Theme Toggle -->
+    <div class="top-bar-right">
+      <button id="theme-toggle-btn" class="theme-toggle-btn" title="Açık / Koyu Tema Geçişi">
+        <svg id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="5"/>
+          <line x1="12" y1="1" x2="12" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="23"/>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+          <line x1="1" y1="12" x2="3" y2="12"/>
+          <line x1="21" y1="12" x2="23" y2="12"/>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+        </svg>
+        <span id="theme-label">Koyu</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       Layer 3: Critical Alert Strip (Centred under top bar)
+       ======================================================================== -->
+  <div id="critical-alert" class="critical-alert-strip" role="alert">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/>
+      <line x1="12" y1="8" x2="12" y2="12"/>
+      <line x1="12" y1="16" x2="12.01" y2="16"/>
+    </svg>
+    <span>Yabancı komut tespit edildi — sysid 250 araca DO_SET_MODE gönderdi</span>
+    <button class="alert-close-btn" id="dismiss-alert-btn" title="Uyarıyı Kapat">✕</button>
+  </div>
+
+  <!-- ========================================================================
+       Main Content (Rail + Map + PFD + Widget Column)
+       ======================================================================== -->
+  <div class="main-body">
+
+    <!-- Left Slim Icon Rail (7 Tabs) -->
+    <nav class="icon-rail" aria-label="Ana Navigasyon">
+      <!-- 1. Uçuş (Active) -->
+      <button class="rail-btn active" title="Uçuş Ekranı">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>
+        </svg>
+        <span class="rail-btn-label">Uçuş</span>
+      </button>
+
+      <!-- 2. Plan -->
+      <button class="rail-btn" title="Görev Planlama">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/>
+          <line x1="8" y1="2" x2="8" y2="18"/>
+          <line x1="16" y1="6" x2="16" y2="22"/>
+        </svg>
+        <span class="rail-btn-label">Plan</span>
+      </button>
+
+      <!-- 3. Kurulum -->
+      <button class="rail-btn" title="Araç Kurulumu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+        </svg>
+        <span class="rail-btn-label">Kurulum</span>
+      </button>
+
+      <!-- 4. Parametreler -->
+      <button class="rail-btn" title="Parametre Listesi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="4" y1="21" x2="4" y2="14"/>
+          <line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/>
+          <line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="1" y1="14" x2="7" y2="14"/>
+          <line x1="9" y1="8" x2="15" y2="8"/>
+          <line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        <span class="rail-btn-label">Parametre</span>
+      </button>
+
+      <!-- 5. Analiz -->
+      <button class="rail-btn" title="Telemetri & Log Analizi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+        <span class="rail-btn-label">Analiz</span>
+      </button>
+
+      <!-- 6. Eklentiler -->
+      <button class="rail-btn" title="Plugin Sistemi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M19.439 7.85c0-1.57.802-2.4 1.561-2.4 1.5 0 1.5 2 1.5 2.5a4 4 0 0 1-4 4h-1.5v3h1.5a4 4 0 0 1 4 4c0 .5 0 2.5-1.5 2.5-.759 0-1.561-.83-1.561-2.4 0-1.14-.949-2.07-2.089-2.07h-.35v1.65c0 1.14-.94 2.07-2.08 2.07-1.57 0-2.4-.8-2.4-1.56 0-1.5 2-1.5 2.5-1.5a4 4 0 0 0 4-4v-1.5h-3v1.5a4 4 0 0 0-4 4c-.5 0-2.5 0-2.5-1.5 0-.76.83-1.56 2.4-1.56 1.14 0 2.07-.93 2.07-2.07V15H7.85c-1.14 0-2.07.93-2.07 2.07 0 1.57-.8 2.4-1.56 2.4-1.5 0-1.5-2-1.5-2.5a4 4 0 0 1 4-4H8.2V9.97H6.72a4 4 0 0 1-4-4c0-.5 0-2.5 1.5-2.5.76 0 1.56.83 1.56 2.4 0 1.14.93 2.07 2.07 2.07h.35V6.3c0-1.14.93-2.07 2.07-2.07 1.57 0 2.4.8 2.4 1.56 0 1.5-2 1.5-2.5 1.5a4 4 0 0 0-4 4v1.5h3V11.3a4 4 0 0 0 4-4c.5 0 2.5 0 2.5 1.5 0 .76-.83 1.56-2.4 1.56-1.14 0-2.07.93-2.07 2.07v.42h1.65c1.14 0 2.089-.93 2.089-2.07z"/>
+        </svg>
+        <span class="rail-btn-label">Eklenti</span>
+      </button>
+
+      <!-- 7. Ayarlar -->
+      <button class="rail-btn" title="Uygulama Ayarları">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span class="rail-btn-label">Ayarlar</span>
+      </button>
+    </nav>
+
+    <!-- ======================================================================
+         Layer 1: Map Illustration (Stylised Terrain, Road, Track, H, Vehicle)
+         ====================================================================== -->
+    <main class="map-container" id="map-area">
+      <svg class="map-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <!-- Grid Pattern -->
+          <pattern id="coord-grid" width="100" height="100" patternUnits="userSpaceOnUse">
+            <path d="M 100 0 L 0 0 0 100" fill="none" stroke="var(--map-grid)" stroke-width="1"/>
+          </pattern>
+          <!-- Vehicle Glow Filter -->
+          <filter id="vehicle-glow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="rgba(0,0,0,0.3)"/>
+          </filter>
+        </defs>
+
+        <!-- Base Background -->
+        <rect width="1440" height="900" fill="var(--map-bg)"/>
+
+        <!-- Agricultural / Terrain Field Patches -->
+        <polygon points="0,0 480,0 420,240 0,280" fill="var(--map-field-1)"/>
+        <polygon points="480,0 950,0 890,260 420,240" fill="var(--map-field-2)"/>
+        <polygon points="950,0 1440,0 1440,320 890,260" fill="var(--map-field-3)"/>
+        
+        <polygon points="0,280 420,240 450,560 0,620" fill="var(--map-field-4)"/>
+        <polygon points="420,240 890,260 840,600 450,560" fill="var(--map-field-1)"/>
+        <polygon points="890,260 1440,320 1440,680 840,600" fill="var(--map-field-2)"/>
+
+        <polygon points="0,620 450,560 480,900 0,900" fill="var(--map-field-3)"/>
+        <polygon points="450,560 840,600 860,900 480,900" fill="var(--map-field-4)"/>
+        <polygon points="840,600 1440,680 1440,900 860,900" fill="var(--map-field-1)"/>
+
+        <!-- Winding River / Water Body -->
+        <path d="M 0,160 Q 240,190 380,310 T 720,440 T 1150,520 T 1440,560 L 1440,600 Q 1150,560 720,480 T 380,350 T 0,200 Z"
+              fill="var(--map-water)" opacity="0.9"/>
+
+        <!-- Country Roads -->
+        <path d="M 220,0 L 250,900" stroke="var(--map-road-border)" stroke-width="8" fill="none"/>
+        <path d="M 220,0 L 250,900" stroke="var(--map-road)" stroke-width="6" fill="none"/>
+
+        <path d="M 0,460 Q 500,420 900,480 T 1440,430" stroke="var(--map-road-border)" stroke-width="7" fill="none"/>
+        <path d="M 0,460 Q 500,420 900,480 T 1440,430" stroke="var(--map-road)" stroke-width="5" fill="none"/>
+
+        <!-- Airfield Runway (Grass & asphalt strip) -->
+        <g transform="translate(320, 500) rotate(-15)">
+          <rect x="-30" y="-120" width="60" height="240" rx="6" fill="var(--map-runway)"/>
+          <line x1="0" y1="-100" x2="0" y2="100" stroke="var(--map-runway-marks)" stroke-width="2" stroke-dasharray="12,10"/>
+          <text x="0" y="-85" fill="var(--map-runway-marks)" font-size="11" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">09</text>
+          <text x="0" y="95" fill="var(--map-runway-marks)" font-size="11" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">27</text>
+        </g>
+
+        <!-- Coordinate Grid Overlay -->
+        <rect width="1440" height="900" fill="url(#coord-grid)"/>
+
+        <!-- ==================================================================
+             Flight Track Polyline (Last 2 minutes flight history)
+             ================================================================== -->
+        <!-- Track Shadow / Glow -->
+        <path d="M 330,510 Q 380,470 420,440 T 490,400 T 560,370 T 630,340 T 670,330 T 690,360 T 660,390 T 610,380 T 580,360 L 560,350"
+              fill="none" stroke="rgba(11, 87, 208, 0.25)" stroke-width="8" stroke-linecap="round"/>
+        <!-- Track Main Solid Line -->
+        <path d="M 330,510 Q 380,470 420,440 T 490,400 T 560,370 T 630,340 T 670,330 T 690,360 T 660,390 T 610,380 T 580,360 L 560,350"
+              fill="none" stroke="var(--color-info)" stroke-width="2.5" stroke-dasharray="6,4" stroke-linecap="round"/>
+
+        <!-- Breadcrumb Waypoints -->
+        <circle cx="330" cy="510" r="3" fill="var(--color-info)"/>
+        <circle cx="450" cy="420" r="2.5" fill="var(--color-info)"/>
+        <circle cx="560" cy="370" r="2.5" fill="var(--color-info)"/>
+        <circle cx="670" cy="330" r="2.5" fill="var(--color-info)"/>
+        <circle cx="690" cy="360" r="2.5" fill="var(--color-info)"/>
+        <circle cx="610" cy="380" r="2.5" fill="var(--color-info)"/>
+
+        <!-- ==================================================================
+             Home Marker "H"
+             ================================================================== -->
+        <g transform="translate(330, 510)">
+          <!-- Pulse Ring -->
+          <circle cx="0" cy="0" r="18" fill="none" stroke="var(--color-warn)" stroke-width="2" class="home-pulse-circle"/>
+          <!-- Outer Circle -->
+          <circle cx="0" cy="0" r="14" fill="#ffffff" stroke="var(--color-warn)" stroke-width="2.5"/>
+          <circle cx="0" cy="0" r="11" fill="var(--color-warn)"/>
+          <!-- H Letter -->
+          <text x="0" y="4" fill="#ffffff" font-size="11" font-weight="800" text-anchor="middle" font-family="var(--font-sans)">H</text>
+          <!-- Home Label -->
+          <rect x="-24" y="18" width="48" height="16" rx="3" fill="var(--color-surface-solid)" stroke="var(--color-border)" stroke-width="1"/>
+          <text x="0" y="29.5" fill="var(--color-fg)" font-size="9" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">HOME</text>
+        </g>
+
+        <!-- ==================================================================
+             Vehicle Marker (Current Position at 560, 350; Heading 087°)
+             ================================================================== -->
+        <g transform="translate(560, 350)">
+          <!-- Heading Vector Line (Projected path, 087 deg) -->
+          <line x1="0" y1="0" x2="80" y2="4.2" stroke="var(--color-info)" stroke-width="2" stroke-dasharray="4,3"/>
+          <circle cx="80" cy="4.2" r="2" fill="var(--color-info)"/>
+
+          <!-- Rotating Vehicle Group: Heading 087° -->
+          <g transform="rotate(87)" filter="url(#vehicle-glow)">
+            <!-- Outer halo / safety circle -->
+            <circle cx="0" cy="0" r="22" fill="none" stroke="var(--color-info)" stroke-width="1" stroke-dasharray="2,2" opacity="0.6"/>
+
+            <!-- Quadcopter Arms -->
+            <line x1="-12" y1="-12" x2="12" y2="12" stroke="#2c3036" stroke-width="3" stroke-linecap="round"/>
+            <line x1="-12" y1="12" x2="12" y2="-12" stroke="#2c3036" stroke-width="3" stroke-linecap="round"/>
+
+            <!-- Rotors (4 circles) -->
+            <circle cx="-12" cy="-12" r="5" fill="#eef0f3" stroke="#2c3036" stroke-width="1.5"/>
+            <circle cx="12" cy="-12" r="5" fill="#eef0f3" stroke="#2c3036" stroke-width="1.5"/>
+            <circle cx="-12" cy="12" r="5" fill="#eef0f3" stroke="#2c3036" stroke-width="1.5"/>
+            <circle cx="12" cy="12" r="5" fill="#eef0f3" stroke="#2c3036" stroke-width="1.5"/>
+
+            <!-- Fuselage / Direction Arrow (Pointing Up = 0 deg relative to group) -->
+            <path d="M 0,-15 L 7,6 L 0,2 L -7,6 Z" fill="var(--color-info)" stroke="#ffffff" stroke-width="1.5"/>
+            <!-- Center LED Dot -->
+            <circle cx="0" cy="0" r="2.5" fill="#5ad17f"/>
+          </g>
+
+          <!-- Vehicle Info Tag -->
+          <g transform="translate(18, -24)">
+            <rect x="0" y="0" width="86" height="20" rx="4" fill="var(--color-surface-solid)" stroke="var(--color-border)" stroke-width="1"/>
+            <text x="6" y="13.5" fill="var(--color-fg)" font-size="10" font-weight="700" font-family="var(--font-mono)">LUNAR-01</text>
+            <text x="60" y="13.5" fill="var(--color-ok)" font-size="9" font-weight="700" font-family="var(--font-mono)">42m</text>
+          </g>
+        </g>
+
+        <!-- Map Scale & Coordinates (Bottom-Center) -->
+        <g transform="translate(560, 860)">
+          <rect x="-65" y="-14" width="130" height="26" rx="4" fill="var(--color-surface-solid)" stroke="var(--color-border)" stroke-width="1" opacity="0.9"/>
+          <line x1="-40" y1="-2" x2="40" y2="-2" stroke="var(--color-fg)" stroke-width="2"/>
+          <line x1="-40" y1="-6" x2="-40" y2="2" stroke="var(--color-fg)" stroke-width="2"/>
+          <line x1="40" y1="-6" x2="40" y2="2" stroke="var(--color-fg)" stroke-width="2"/>
+          <text x="0" y="7" fill="var(--color-fg-muted)" font-size="9" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">100 m</text>
+        </g>
+      </svg>
+    </main>
+
+    <!-- ========================================================================
+         Layer 4: PFD (Primary Flight Display) — Bottom Left (~320×220)
+         SVG Horizon rotated ~8°, pitch ladder, roll arc, speed tape 5.2,
+         alt tape 42.3, heading band 087°
+         ======================================================================== -->
+    <div class="pfd-container" title="Primary Flight Display (PFD)">
+      <!-- Top Heading Band (087°) -->
+      <div class="pfd-header-bar">
+        <span style="color: #ffbe2e; font-family: var(--font-mono);">MAG HDG</span>
+        <!-- Compass Tape Mini Readout -->
+        <div style="display: flex; align-items: center; gap: 4px;">
+          <span style="font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: #ffffff;">087°</span>
+        </div>
+        <span style="color: #5ad17f; font-family: var(--font-mono);">GPS 3D</span>
+      </div>
+
+      <!-- Main Attitude Indicator SVG -->
+      <div class="pfd-main-display">
+        <svg class="pfd-svg" viewBox="0 0 320 196">
+          <defs>
+            <clipPath id="pfd-horizon-clip">
+              <!-- Central attitude window between speed and alt tapes -->
+              <rect x="52" y="16" width="216" height="154" rx="4"/>
+            </clipPath>
+          </defs>
+
+          <!-- ================================================================
+               Artificial Horizon (Sky / Ground), Rotated 8° (Right Bank Roll)
+               ================================================================ -->
+          <g clip-path="url(#pfd-horizon-clip)">
+            <!-- Transform center is (160, 93) with 8 deg roll -->
+            <g transform="rotate(-8, 160, 93)">
+              <!-- Sky -->
+              <rect x="-100" y="-120" width="520" height="213" fill="var(--pfd-sky)"/>
+              <!-- Ground -->
+              <rect x="-100" y="93" width="520" height="220" fill="var(--pfd-ground)"/>
+              <!-- White Horizon Line -->
+              <line x1="-100" y1="93" x2="420" y2="93" stroke="#ffffff" stroke-width="2"/>
+
+              <!-- Pitch Ladder (+10°, +5°, -5°, -10°) -->
+              <!-- +10° -->
+              <g transform="translate(160, 53)">
+                <line x1="-30" y1="0" x2="-8" y2="0" stroke="#ffffff" stroke-width="1.8"/>
+                <line x1="-30" y1="0" x2="-30" y2="4" stroke="#ffffff" stroke-width="1.8"/>
+                <line x1="8" y1="0" x2="30" y2="0" stroke="#ffffff" stroke-width="1.8"/>
+                <line x1="30" y1="0" x2="30" y2="4" stroke="#ffffff" stroke-width="1.8"/>
+                <text x="-34" y="3" fill="#ffffff" font-size="8" font-family="var(--font-mono)" font-weight="600" text-anchor="end">10</text>
+                <text x="34" y="3" fill="#ffffff" font-size="8" font-family="var(--font-mono)" font-weight="600" text-anchor="start">10</text>
+              </g>
+
+              <!-- +5° -->
+              <g transform="translate(160, 73)">
+                <line x1="-16" y1="0" x2="-6" y2="0" stroke="#ffffff" stroke-width="1.2"/>
+                <line x1="6" y1="0" x2="16" y2="0" stroke="#ffffff" stroke-width="1.2"/>
+              </g>
+
+              <!-- -5° (Dashed) -->
+              <g transform="translate(160, 113)">
+                <line x1="-16" y1="0" x2="-6" y2="0" stroke="#ffffff" stroke-width="1.2" stroke-dasharray="3,2"/>
+                <line x1="6" y1="0" x2="16" y2="0" stroke="#ffffff" stroke-width="1.2" stroke-dasharray="3,2"/>
+              </g>
+
+              <!-- -10° -->
+              <g transform="translate(160, 133)">
+                <line x1="-30" y1="0" x2="-8" y2="0" stroke="#ffffff" stroke-width="1.8" stroke-dasharray="6,3"/>
+                <line x1="-30" y1="0" x2="-30" y2="-4" stroke="#ffffff" stroke-width="1.8"/>
+                <line x1="8" y1="0" x2="30" y2="0" stroke="#ffffff" stroke-width="1.8" stroke-dasharray="6,3"/>
+                <line x1="30" y1="0" x2="30" y2="-4" stroke="#ffffff" stroke-width="1.8"/>
+                <text x="-34" y="3" fill="#ffffff" font-size="8" font-family="var(--font-mono)" font-weight="600" text-anchor="end">10</text>
+                <text x="34" y="3" fill="#ffffff" font-size="8" font-family="var(--font-mono)" font-weight="600" text-anchor="start">10</text>
+              </g>
+            </g>
+          </g>
+
+          <!-- Roll Scale Arc & Pointer at Top (Center 160, 16) -->
+          <g transform="translate(160, 24)">
+            <!-- Roll Scale Arc -->
+            <path d="M -50,18 A 60,60 0 0,1 50,18" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="1.2"/>
+            <!-- Ticks at 0, 10, 20, 30, 45, 60 -->
+            <line x1="0" y1="-2" x2="0" y2="4" stroke="#ffffff" stroke-width="2"/>
+            <line x1="-18" y1="2" x2="-16" y2="7" stroke="#ffffff" stroke-width="1.2"/>
+            <line x1="18" y1="2" x2="16" y2="7" stroke="#ffffff" stroke-width="1.2"/>
+            <line x1="-34" y1="9" x2="-30" y2="13" stroke="#ffffff" stroke-width="1.5"/>
+            <line x1="34" y1="9" x2="30" y2="13" stroke="#ffffff" stroke-width="1.5"/>
+            <!-- Roll Pointer (Rotated 8° with roll) -->
+            <g transform="rotate(-8, 0, 36)">
+              <polygon points="0,5 -4,11 4,11" fill="var(--pfd-reticle)"/>
+            </g>
+          </g>
+
+          <!-- Fixed Aircraft Reference Symbol (Gull-wing reticle) -->
+          <g transform="translate(160, 93)">
+            <!-- Left Wing -->
+            <rect x="-42" y="-2" width="26" height="4" fill="var(--pfd-reticle)" stroke="#000000" stroke-width="0.8"/>
+            <rect x="-18" y="0" width="4" height="10" fill="var(--pfd-reticle)" stroke="#000000" stroke-width="0.8"/>
+            <!-- Right Wing -->
+            <rect x="16" y="-2" width="26" height="4" fill="var(--pfd-reticle)" stroke="#000000" stroke-width="0.8"/>
+            <rect x="14" y="0" width="4" height="10" fill="var(--pfd-reticle)" stroke="#000000" stroke-width="0.8"/>
+            <!-- Center Dot -->
+            <circle cx="0" cy="0" r="3" fill="var(--pfd-reticle)" stroke="#000000" stroke-width="0.8"/>
+          </g>
+
+          <!-- ================================================================
+               Left Speed Tape (5.2 m/s)
+               ================================================================ -->
+          <g transform="translate(0, 0)">
+            <!-- Tape Background -->
+            <rect x="2" y="16" width="50" height="154" rx="3" fill="var(--pfd-tape-bg)" stroke="rgba(255,255,255,0.1)"/>
+            <!-- Tape Label -->
+            <text x="26" y="27" fill="#8899aa" font-size="8" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">SPD m/s</text>
+
+            <!-- Speed Graduations (Centered at 5.2) -->
+            <!-- 9 m/s -->
+            <line x1="42" y1="42" x2="50" y2="42" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="38" y="45" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="end">9</text>
+            <!-- 7 m/s -->
+            <line x1="42" y1="67" x2="50" y2="67" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="38" y="70" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="end">7</text>
+            <!-- 5 m/s -->
+            <line x1="42" y1="95" x2="50" y2="95" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="38" y="98" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="end">5</text>
+            <!-- 3 m/s -->
+            <line x1="42" y1="123" x2="50" y2="123" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="38" y="126" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="end">3</text>
+            <!-- 1 m/s -->
+            <line x1="42" y1="151" x2="50" y2="151" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="38" y="154" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="end">1</text>
+
+            <!-- Center Speed Pointer & Readout Box (5.2) -->
+            <g transform="translate(0, 93)">
+              <polygon points="46,0 52,-5 52,5" fill="#000000" stroke="#ffbe2e" stroke-width="1.5"/>
+              <rect x="3" y="-11" width="44" height="22" rx="3" fill="#0c1015" stroke="#ffbe2e" stroke-width="1.5"/>
+              <text x="25" y="4" fill="#ffffff" font-size="12" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">5.2</text>
+            </g>
+          </g>
+
+          <!-- ================================================================
+               Right Altitude Tape (42.3 m)
+               ================================================================ -->
+          <g transform="translate(268, 0)">
+            <!-- Tape Background -->
+            <rect x="0" y="16" width="50" height="154" rx="3" fill="var(--pfd-tape-bg)" stroke="rgba(255,255,255,0.1)"/>
+            <!-- Tape Label -->
+            <text x="24" y="27" fill="#8899aa" font-size="8" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">ALT m</text>
+
+            <!-- Altitude Graduations (Centered at 42.3) -->
+            <!-- 55 m -->
+            <line x1="0" y1="42" x2="8" y2="42" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="12" y="45" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="start">55</text>
+            <!-- 50 m -->
+            <line x1="0" y1="62" x2="8" y2="62" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="12" y="65" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="start">50</text>
+            <!-- 45 m -->
+            <line x1="0" y1="82" x2="8" y2="82" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="12" y="85" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="start">45</text>
+            <!-- 40 m -->
+            <line x1="0" y1="104" x2="8" y2="104" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="12" y="107" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="start">40</text>
+            <!-- 35 m -->
+            <line x1="0" y1="126" x2="8" y2="126" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="12" y="129" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="start">35</text>
+            <!-- 30 m -->
+            <line x1="0" y1="148" x2="8" y2="148" stroke="#ffffff" stroke-width="1.2"/>
+            <text x="12" y="151" fill="#ffffff" font-size="8" font-family="var(--font-mono)" text-anchor="start">30</text>
+
+            <!-- Center Altitude Pointer & Readout Box (42.3) -->
+            <g transform="translate(0, 93)">
+              <polygon points="4,0 -2,-5 -2,5" fill="#000000" stroke="#5ad17f" stroke-width="1.5"/>
+              <rect x="3" y="-11" width="45" height="22" rx="3" fill="#0c1015" stroke="#5ad17f" stroke-width="1.5"/>
+              <text x="25" y="4" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" font-family="var(--font-mono)">42.3</text>
+            </g>
+          </g>
+
+          <!-- Bottom Status Text in PFD -->
+          <rect x="0" y="174" width="320" height="22" fill="#080c10"/>
+          <text x="12" y="188" fill="#5ad17f" font-size="9" font-weight="700" font-family="var(--font-mono)">ARM: DISARMED</text>
+          <text x="160" y="188" fill="#8899aa" font-size="9" font-weight="600" text-anchor="middle" font-family="var(--font-mono)">PITCH +2.4°</text>
+          <text x="308" y="188" fill="#ffbe2e" font-size="9" font-weight="700" text-anchor="end" font-family="var(--font-mono)">ROLL -8.0°</text>
+        </svg>
+      </div>
+    </div>
+
+    <!-- ========================================================================
+         Map Controls Floating (Bottom Right of Map Area)
+         Zoom +/-, Lock, Layer Selector
+         ======================================================================== -->
+    <div class="map-controls-group">
+      <!-- Zoom In -->
+      <button class="map-ctrl-btn" id="zoom-in-btn" title="Yakınlaştır (+)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
+
+      <!-- Zoom Out -->
+      <button class="map-ctrl-btn" id="zoom-out-btn" title="Uzaklaştır (−)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
+
+      <!-- Araca Kilitle (Lock to vehicle) -->
+      <button class="map-ctrl-btn" id="lock-vehicle-btn" title="Araca Kilitle (Hedef Merkez)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="7"/>
+          <line x1="12" y1="2" x2="12" y2="5"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+          <line x1="2" y1="12" x2="5" y2="12"/>
+          <line x1="19" y1="12" x2="22" y2="12"/>
+          <circle cx="12" cy="12" r="2" fill="currentColor"/>
+        </svg>
+      </button>
+
+      <!-- Layer Switcher Pill -->
+      <div class="layer-switch-pill" role="radiogroup" aria-label="Harita Katmanı">
+        <button class="layer-opt-btn active" id="layer-sat-btn">Uydu</button>
+        <button class="layer-opt-btn" id="layer-street-btn">Sokak</button>
+      </div>
+    </div>
+
+    <!-- ========================================================================
+         Layer 5: Widget Column (Right side, ~35% width, 12-col grid)
+         ======================================================================== -->
+    <aside class="widget-column" id="widget-column-container">
+
+      <!-- Column Top Bar: Profile Selector + Düzenle Button -->
+      <div class="widget-column-header">
+        <div class="profile-select-wrap">
+          <select class="profile-select" id="profile-select" title="Widget Düzen Profili">
+            <option value="default">Varsayılan ▾</option>
+            <option value="teknofest">TEKNOFEST görev ▾</option>
+            <option value="test">Test uçuşu ▾</option>
+          </select>
+          <svg class="profile-select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </div>
+
+        <button class="edit-mode-btn" id="edit-mode-toggle" title="Widget Düzenini Özelleştir">
+          <svg id="edit-mode-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+          </svg>
+          <span id="edit-mode-btn-text">Düzenle</span>
+        </button>
+      </div>
+
+      <!-- Scrollable Widgets Stack -->
+      <div class="widget-scroll-area">
+
+        <!-- ====================================================================
+             Row 1: Two 2x1 Value Tiles (İRTİFA, YER HIZI)
+             ==================================================================== -->
+        <div class="grid-12">
+          <!-- Tile 1: İrtifa (col-span-6) -->
+          <div class="widget-card value-tile col-span-6">
+            <div class="drag-handle">⋮⋮</div>
+            <div class="edit-controls"><button class="card-remove-btn" title="Kaldır">✕</button></div>
+            <svg class="resize-handle" viewBox="0 0 24 24" fill="currentColor"><polygon points="22 22 14 22 22 14"/></svg>
+
+            <div class="value-tile-label">İrtifa (Relatif)</div>
+            <div class="value-tile-data">
+              <span class="value-tile-number">42.3</span>
+              <span class="value-tile-unit">m</span>
+            </div>
+            <div class="value-tile-sub">MSL: 942.3 m · Hedef: 40m</div>
+          </div>
+
+          <!-- Tile 2: Yer Hızı (col-span-6) -->
+          <div class="widget-card value-tile col-span-6">
+            <div class="drag-handle">⋮⋮</div>
+            <div class="edit-controls"><button class="card-remove-btn" title="Kaldır">✕</button></div>
+            <svg class="resize-handle" viewBox="0 0 24 24" fill="currentColor"><polygon points="22 22 14 22 22 14"/></svg>
+
+            <div class="value-tile-label">Yer Hızı</div>
+            <div class="value-tile-data">
+              <span class="value-tile-number">5.2</span>
+              <span class="value-tile-unit">m/s</span>
+            </div>
+            <div class="value-tile-sub">Hava: 5.8 m/s (18.7 km/h)</div>
+          </div>
+        </div>
+
+        <!-- ====================================================================
+             Row 2: Two More 2x1 Value Tiles (UYDU, KALAN)
+             ==================================================================== -->
+        <div class="grid-12">
+          <!-- Tile 3: Uydu (col-span-6) -->
+          <div class="widget-card value-tile col-span-6">
+            <div class="drag-handle">⋮⋮</div>
+            <div class="edit-controls"><button class="card-remove-btn" title="Kaldır">✕</button></div>
+            <svg class="resize-handle" viewBox="0 0 24 24" fill="currentColor"><polygon points="22 22 14 22 22 14"/></svg>
+
+            <div class="value-tile-label">GPS Uydu</div>
+            <div class="value-tile-data">
+              <span class="value-tile-number">14</span>
+              <span class="value-tile-unit">3D</span>
+            </div>
+            <div class="value-tile-sub">HDOP: 0.8 · Fix: DGPS</div>
+          </div>
+
+          <!-- Tile 4: Kalan (col-span-6) -->
+          <div class="widget-card value-tile col-span-6">
+            <div class="drag-handle">⋮⋮</div>
+            <div class="edit-controls"><button class="card-remove-btn" title="Kaldır">✕</button></div>
+            <svg class="resize-handle" viewBox="0 0 24 24" fill="currentColor"><polygon points="22 22 14 22 22 14"/></svg>
+
+            <div class="value-tile-label">Batarya Kalan</div>
+            <div class="value-tile-data">
+              <span class="value-tile-number">82</span>
+              <span class="value-tile-unit">%</span>
+            </div>
+            <div class="value-tile-sub">15.8V · 12.4A · ~18 dk</div>
+          </div>
+        </div>
+
+        <!-- ====================================================================
+             Card: Güvenlik Uyarıları (Security Alerts)
+             ==================================================================== -->
+        <div class="widget-card col-span-12">
+          <div class="drag-handle">⋮⋮</div>
+          <div class="edit-controls"><button class="card-remove-btn" title="Kaldır">✕</button></div>
+          <svg class="resize-handle" viewBox="0 0 24 24" fill="currentColor"><polygon points="22 22 14 22 22 14"/></svg>
+
+          <div class="widget-card-header">
+            <div class="widget-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              </svg>
+              <span>Güvenlik Uyarıları</span>
+            </div>
+            <span class="badge badge-danger font-mono">2 Aktif</span>
+          </div>
+
+          <div class="alert-list">
+            <!-- Danger Item -->
+            <div class="alert-card-item danger">
+              <div class="alert-item-header">
+                <span class="badge badge-danger font-mono" style="padding: 1px 5px; font-size: 9px;">TEHLİKE</span>
+                <span class="alert-item-time">21:40:12</span>
+              </div>
+              <div class="alert-item-text">Yabancı komut engellendi</div>
+              <div class="alert-item-sub">sysid 250 araca DO_SET_MODE gönderdi (kural gereği reddedildi)</div>
+            </div>
+
+            <!-- Warn Item -->
+            <div class="alert-card-item warn">
+              <div class="alert-item-header">
+                <span class="badge badge-warn font-mono" style="padding: 1px 5px; font-size: 9px;">UYARI</span>
+                <span class="alert-item-time">21:38:05</span>
+              </div>
+              <div class="alert-item-text">Mod değişti: GUIDED → LOITER</div>
+              <div class="alert-item-sub">Pilot RC anahtarı ile manuel loiter moduna geçti</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ====================================================================
+             Card: Link & İmza (Link & Signature)
+             ==================================================================== -->
+        <div class="widget-card col-span-12">
+          <div class="drag-handle">⋮⋮</div>
+          <div class="edit-controls"><button class="card-remove-btn" title="Kaldır">✕</button></div>
+          <svg class="resize-handle" viewBox="0 0 24 24" fill="currentColor"><polygon points="22 22 14 22 22 14"/></svg>
+
+          <div class="widget-card-header">
+            <div class="widget-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                <line x1="12" y1="20" x2="12.01" y2="20"/>
+              </svg>
+              <span>Link & İmza Güvenliği</span>
+            </div>
+            <span class="badge badge-ok font-mono">MAVLink v2</span>
+          </div>
+
+          <!-- Signing Key Status Box -->
+          <div class="link-signing-badge-box">
+            <div class="signing-info-left">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--color-ok)" stroke-width="2.5">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              <span>İmzalı Oturum</span>
+            </div>
+            <span class="signing-key">anahtar: 11ef1de0</span>
+          </div>
+
+          <!-- Link Stats Grid -->
+          <div class="link-stats-mini-grid">
+            <div class="link-stat-box">
+              <span class="link-stat-lbl">Paket Kaybı</span>
+              <span class="link-stat-val" style="color: var(--color-ok);">0.4 %</span>
+            </div>
+            <div class="link-stat-box">
+              <span class="link-stat-lbl">Veri Hızı</span>
+              <span class="link-stat-val">3.6 kB/s</span>
+            </div>
+            <div class="link-stat-box">
+              <span class="link-stat-lbl">Link Kalitesi</span>
+              <span class="link-stat-val" style="color: var(--color-ok);">98 %</span>
+            </div>
+            <div class="link-stat-box">
+              <span class="link-stat-lbl">Alınan Pkt</span>
+              <span class="link-stat-val">14,820</span>
+            </div>
+            <div class="link-stat-box">
+              <span class="link-stat-lbl">Gönderilen</span>
+              <span class="link-stat-val">4,192</span>
+            </div>
+            <div class="link-stat-box">
+              <span class="link-stat-lbl">Kayıp Pkt</span>
+              <span class="link-stat-val">59</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ====================================================================
+             Card: Araç Mesajları (StatusText Log)
+             ==================================================================== -->
+        <div class="widget-card col-span-12">
+          <div class="drag-handle">⋮⋮</div>
+          <div class="edit-controls"><button class="card-remove-btn" title="Kaldır">✕</button></div>
+          <svg class="resize-handle" viewBox="0 0 24 24" fill="currentColor"><polygon points="22 22 14 22 22 14"/></svg>
+
+          <div class="widget-card-header">
+            <div class="widget-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="4 17 10 11 4 5"/>
+                <line x1="12" y1="19" x2="20" y2="19"/>
+              </svg>
+              <span>Araç Mesajları</span>
+            </div>
+            <span class="badge badge-info font-mono">3 Mesaj</span>
+          </div>
+
+          <div class="msg-log-list">
+            <!-- Line 1 -->
+            <div class="msg-log-row">
+              <span class="msg-time">21:41:02</span>
+              <span class="msg-tag msg-tag-info">INFO</span>
+              <span class="msg-text">EKF3 IMU0 is using GPS</span>
+            </div>
+            <!-- Line 2 -->
+            <div class="msg-log-row">
+              <span class="msg-time">21:39:45</span>
+              <span class="msg-tag msg-tag-notice">NOTICE</span>
+              <span class="msg-text">Throttle disarmed</span>
+            </div>
+            <!-- Line 3 -->
+            <div class="msg-log-row">
+              <span class="msg-time">21:38:10</span>
+              <span class="msg-tag msg-tag-info">INFO</span>
+              <span class="msg-text">EKF3 IMU0 origin set</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- ========================================================================
+       Slide-In Drawer: Widget Ekle (Catalog)
+       ======================================================================== -->
+  <aside class="widget-catalog-drawer" id="widget-catalog-drawer" aria-label="Widget Ekle Kataloğu">
+    <div class="drawer-header">
+      <span class="drawer-title">Widget Ekle</span>
+      <button class="drawer-close-btn" id="drawer-close-btn" title="Çekmeceyi Kapat">✕</button>
+    </div>
+
+    <div class="drawer-content">
+      <!-- Item 1: Değer kutucuğu -->
+      <div class="catalog-item-card">
+        <div class="catalog-item-top">
+          <span class="catalog-item-name">Değer Kutucuğu</span>
+          <span class="catalog-item-size">2×1</span>
+        </div>
+        <p class="catalog-item-desc">Kullanıcı alan seçer (irtifa, hız, tırmanma, uydu, voltaj…), büyük rakam + birim gösterir.</p>
+        <button class="catalog-add-btn" onclick="triggerAddWidget('Değer Kutucuğu')">+ Ekle</button>
+      </div>
+
+      <!-- Item 2: Telemetri ızgarası -->
+      <div class="catalog-item-card">
+        <div class="catalog-item-top">
+          <span class="catalog-item-name">Telemetri Izgarası</span>
+          <span class="catalog-item-size">6×3</span>
+        </div>
+        <p class="catalog-item-desc">Mevcut TelemetryCard — Motor devri, tutum açıları, dikey hız ve sıcaklık tablosu.</p>
+        <button class="catalog-add-btn" onclick="triggerAddWidget('Telemetri Izgarası')">+ Ekle</button>
+      </div>
+
+      <!-- Item 3: Link & imza -->
+      <div class="catalog-item-card">
+        <div class="catalog-item-top">
+          <span class="catalog-item-name">Link & İmza</span>
+          <span class="catalog-item-size">6×3</span>
+        </div>
+        <p class="catalog-item-desc">Mevcut LinkCard — MAVLink v2 kriptografik imza doğrulaması ve paket kayıp istatistikleri.</p>
+        <button class="catalog-add-btn" onclick="triggerAddWidget('Link & İmza')">+ Ekle</button>
+      </div>
+
+      <!-- Item 4: Güvenlik uyarıları -->
+      <div class="catalog-item-card">
+        <div class="catalog-item-top">
+          <span class="catalog-item-name">Güvenlik Uyarıları</span>
+          <span class="catalog-item-size">6×3</span>
+        </div>
+        <p class="catalog-item-desc">Mevcut SecurityAlerts — Yabancı komutlar, bağlantı kopması ve şüpheli sysid uyarıları.</p>
+        <button class="catalog-add-btn" onclick="triggerAddWidget('Güvenlik Uyarıları')">+ Ekle</button>
+      </div>
+
+      <!-- Item 5: Araç mesajları -->
+      <div class="catalog-item-card">
+        <div class="catalog-item-top">
+          <span class="catalog-item-name">Araç Mesajları</span>
+          <span class="catalog-item-size">6×2</span>
+        </div>
+        <p class="catalog-item-desc">Mevcut StatusTextLog — ArduPilot otopilotunun ürettiği canlı sistem logları.</p>
+        <button class="catalog-add-btn" onclick="triggerAddWidget('Araç Mesajları')">+ Ekle</button>
+      </div>
+
+      <!-- Item 6: Bağlantı -->
+      <div class="catalog-item-card">
+        <div class="catalog-item-top">
+          <span class="catalog-item-name">Bağlantı Paneli</span>
+          <span class="catalog-item-size">6×3</span>
+        </div>
+        <p class="catalog-item-desc">Mevcut ConnectionCard — Seri port, UDP/TCP bağlantı ayarları ve hızlı SITL başlatıcı.</p>
+        <button class="catalog-add-btn" onclick="triggerAddWidget('Bağlantı Paneli')">+ Ekle</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Feedback Toast Notification -->
+  <div id="feedback-toast">Widget eklendi!</div>
+
+</div>
+
+<!-- ==========================================================================
+     JavaScript: Theme Toggle, Edit Mode, Interactions
+     ========================================================================== -->
+<script>
+  (function() {
+    // 1. Theme Toggle (Açık / Koyu)
+    const themeBtn = document.getElementById('theme-toggle-btn');
+    const themeLabel = document.getElementById('theme-label');
+    const themeIcon = document.getElementById('theme-icon');
+
+    function setTheme(theme) {
+      if (theme === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+        themeLabel.textContent = 'Açık';
+        themeIcon.innerHTML = `
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        `;
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+        themeLabel.textContent = 'Koyu';
+        themeIcon.innerHTML = `
+          <circle cx="12" cy="12" r="5"/>
+          <line x1="12" y1="1" x2="12" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="23"/>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+          <line x1="1" y1="12" x2="3" y2="12"/>
+          <line x1="21" y1="12" x2="23" y2="12"/>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+        `;
+      }
+    }
+
+    themeBtn.addEventListener('click', () => {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      setTheme(isDark ? 'light' : 'dark');
+    });
+
+    // 2. Critical Alert Dismiss Button
+    const dismissAlertBtn = document.getElementById('dismiss-alert-btn');
+    const criticalAlert = document.getElementById('critical-alert');
+    if (dismissAlertBtn && criticalAlert) {
+      dismissAlertBtn.addEventListener('click', () => {
+        criticalAlert.classList.add('dismissed');
+      });
+    }
+
+    // 3. Edit Mode Toggle (Düzenle -> Bitti) & Catalog Drawer
+    const editBtn = document.getElementById('edit-mode-toggle');
+    const editBtnText = document.getElementById('edit-mode-btn-text');
+    const widgetCol = document.getElementById('widget-column-container');
+    const catalogDrawer = document.getElementById('widget-catalog-drawer');
+    const drawerCloseBtn = document.getElementById('drawer-close-btn');
+
+    let isEditing = false;
+
+    function toggleEditMode(forceState) {
+      isEditing = forceState !== undefined ? forceState : !isEditing;
+
+      if (isEditing) {
+        widgetCol.classList.add('edit-mode-active');
+        editBtn.classList.add('active');
+        editBtnText.textContent = 'Bitti';
+        catalogDrawer.classList.add('open');
+      } else {
+        widgetCol.classList.remove('edit-mode-active');
+        editBtn.classList.remove('active');
+        editBtnText.textContent = 'Düzenle';
+        catalogDrawer.classList.remove('open');
+      }
+    }
+
+    editBtn.addEventListener('click', () => toggleEditMode());
+    drawerCloseBtn.addEventListener('click', () => toggleEditMode(false));
+
+    // 4. Map Layer Switcher (Uydu / Sokak)
+    const satBtn = document.getElementById('layer-sat-btn');
+    const streetBtn = document.getElementById('layer-street-btn');
+
+    satBtn.addEventListener('click', () => {
+      satBtn.classList.add('active');
+      streetBtn.classList.remove('active');
+      showToast('Harita: Uydu katmanı seçildi');
+    });
+
+    streetBtn.addEventListener('click', () => {
+      streetBtn.classList.add('active');
+      satBtn.classList.remove('active');
+      showToast('Harita: Sokak katmanı seçildi');
+    });
+
+    // 5. Map Controls (Zoom & Lock)
+    document.getElementById('zoom-in-btn').addEventListener('click', () => {
+      showToast('Harita yakınlaştırıldı (+)');
+    });
+    document.getElementById('zoom-out-btn').addEventListener('click', () => {
+      showToast('Harita uzaklaştırıldı (−)');
+    });
+    document.getElementById('lock-vehicle-btn').addEventListener('click', () => {
+      showToast('Kamera araca kilitlendi (LUNAR-01)');
+    });
+
+    // 6. Profile Selector
+    document.getElementById('profile-select').addEventListener('change', (e) => {
+      showToast(`Profil değiştirildi: ${e.target.selectedOptions[0].text}`);
+    });
+
+    // 7. Toast Feedback Helper
+    const toast = document.getElementById('feedback-toast');
+    let toastTimeout = null;
+
+    window.showToast = function(msg) {
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.remove('show');
+      }, 2200);
+    };
+
+    window.triggerAddWidget = function(widgetName) {
+      showToast(`Widget eklendi: ${widgetName}`);
+    };
+  })();
+</script>
+
+</body>
+</html>
