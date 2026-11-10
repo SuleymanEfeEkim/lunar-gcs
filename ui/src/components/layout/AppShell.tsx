@@ -8,6 +8,7 @@ import { ParamsPage } from '@/pages/ParamsPage'
 import { AnalyzePage } from '@/pages/AnalyzePage'
 import { PluginsPage } from '@/pages/PluginsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { cn } from '@/lib/utils'
 
 export function AppShell() {
   const [activeTab, setActiveTab] = useState<TabId>('fly')
@@ -40,7 +41,10 @@ export function AppShell() {
           role="tabpanel"
           id={`tabpanel-${activeTab}`}
           aria-labelledby={`tab-${activeTab}`}
-          className="flex-1 min-w-0 overflow-y-auto p-6"
+          className={cn(
+            'flex-1 min-w-0',
+            activeTab === 'fly' ? 'relative overflow-hidden p-0' : 'overflow-y-auto p-6',
+          )}
         >
           {renderPage(activeTab)}
         </main>

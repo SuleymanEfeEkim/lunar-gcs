@@ -60,6 +60,9 @@ pub struct Telemetry {
     pub battery_voltage_v: Option<f32>,
     pub battery_current_a: Option<f32>,
     pub battery_remaining_pct: Option<i8>,
+    pub home_lat: Option<f64>,
+    pub home_lon: Option<f64>,
+    pub home_alt_m: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -538,6 +541,11 @@ fn apply(t: &mut Telemetry, frame: &lunar_core::link::Frame) -> bool {
             t.battery_voltage_v = (s.voltage_battery != u16::MAX).then(|| f32::from(s.voltage_battery) / 1000.0);
             t.battery_current_a = (s.current_battery >= 0).then(|| f32::from(s.current_battery) / 100.0);
             t.battery_remaining_pct = (s.battery_remaining >= 0).then_some(s.battery_remaining);
+        }
+        MavMessage::HOME_POSITION(h) => {
+            t.home_lat = Some(f64::from(h.latitude) / 1e7);
+            t.home_lon = Some(f64::from(h.longitude) / 1e7);
+            t.home_alt_m = Some(h.altitude as f32 / 1000.0);
         }
         _ => return false,
     }

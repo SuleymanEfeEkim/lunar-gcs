@@ -65,12 +65,12 @@ export function TabNav({ activeTab, onSelectTab }: TabNavProps) {
   return (
     <nav
       aria-label={t('tabs.navLabel')}
-      className="w-56 border-r border-border bg-surface shrink-0 flex flex-col py-2 select-none"
+      className="w-16 border-r border-border bg-surface shrink-0 flex flex-col py-2 select-none"
     >
       <div
         role="tablist"
         aria-orientation="vertical"
-        className="flex flex-col gap-1 px-2"
+        className="flex flex-col gap-1 px-1.5"
       >
         {TABS.map((tab, index) => {
           const isSelected = activeTab === tab.id
@@ -90,14 +90,22 @@ export function TabNav({ activeTab, onSelectTab }: TabNavProps) {
               onClick={() => onSelectTab(tab.id)}
               onKeyDown={(e) => handleKeyDown(e, index)}
               className={cn(
-                'flex items-center gap-3 px-3 rounded border-l-4 text-sm font-medium transition-colors text-left min-h-touch outline-none focus-visible:ring-2 focus-visible:ring-info',
+                'relative flex flex-col items-center justify-center py-1.5 px-1 rounded text-[10px] font-medium transition-colors min-h-touch h-14 w-full outline-none focus-visible:ring-2 focus-visible:ring-info',
                 isSelected
-                  ? 'bg-info-bg text-info border-info font-semibold'
-                  : 'border-transparent text-fg-muted hover:text-fg hover:bg-surface-2',
+                  ? 'bg-info-bg text-info font-semibold'
+                  : 'text-fg-muted hover:text-fg hover:bg-surface-2',
               )}
             >
+              {isSelected && (
+                <span
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-info"
+                  aria-hidden="true"
+                />
+              )}
               <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{t(`tabs.${tab.id}`)}</span>
+              <span className="truncate max-w-full mt-1 text-[10px] leading-tight tracking-tight">
+                {t(`tabs.${tab.id}`)}
+              </span>
             </button>
           )
         })}

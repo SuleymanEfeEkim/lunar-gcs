@@ -54,6 +54,7 @@ pub const DEFAULT_STREAM_RATES: &[(u32, f32)] = &[
     (193, 2.0), // EKF_STATUS_REPORT
     (241, 1.0), // VIBRATION
     (65, 5.0),  // RC_CHANNELS
+    (242, 0.2), // HOME_POSITION every 5 s
 ];
 
 const ATTITUDE_ID: u32 = 30;

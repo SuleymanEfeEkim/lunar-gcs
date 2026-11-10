@@ -136,8 +136,18 @@ export function TopBar() {
   }
 
   return (
-    <header className="h-12 min-h-touch border-b border-border bg-surface text-fg flex items-center px-4 gap-6 select-none shrink-0 overflow-x-auto whitespace-nowrap">
-      <div className="font-bold text-sm tracking-tight text-fg shrink-0">{t('app.name')}</div>
+    <header className="h-11 min-h-touch border-b border-border bg-surface text-fg flex items-center px-4 gap-5 select-none shrink-0 overflow-x-auto whitespace-nowrap">
+      <div className="flex items-center gap-2 font-bold text-sm tracking-tight text-fg shrink-0">
+        <svg
+          className="w-5 h-5 text-[#4f709c] dark:text-[#88c0d0] shrink-0"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.79c.43-.3.9-.55 1.4-.73A8.932 8.932 0 0 0 12 3z" />
+        </svg>
+        <span>LunarUAV</span>
+      </div>
 
       <div className="h-4 w-px bg-border shrink-0" aria-hidden="true" />
 

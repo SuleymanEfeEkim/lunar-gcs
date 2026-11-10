@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import i18n from '@/i18n'
 import tr from '@/i18n/locales/tr.json'
 import { useConnection } from '@/store/connection'
 import { ConnectionCard } from './ConnectionCard'
 import { TelemetryCard } from './TelemetryCard'
 import { SecurityAlerts } from './SecurityAlerts'
+import { CriticalAlertStrip } from './CriticalAlertStrip'
 import { TopBar } from '@/components/layout/TopBar'
 
 describe('Fly demo panels', () => {
@@ -49,6 +50,9 @@ describe('Fly demo panels', () => {
         batteryVoltageV: 16.2,
         batteryCurrentA: 12.4,
         batteryRemainingPct: 82,
+        homeLat: 41.008,
+        homeLon: 28.978,
+        homeAltM: 30.0,
       },
     })
 
@@ -87,6 +91,9 @@ describe('Fly demo panels', () => {
         batteryVoltageV: null,
         batteryCurrentA: null,
         batteryRemainingPct: null,
+        homeLat: null,
+        homeLon: null,
+        homeAltM: null,
       },
     })
 
@@ -165,5 +172,42 @@ describe('Fly demo panels', () => {
     expect(
       screen.getByText('GCS isteği yok: failsafe, RC anahtarı veya yabancı GCS'),
     ).toBeInTheDocument()
+  })
+
+  it('CriticalAlertStrip: renders connection lost when status is lost', () => {
+    useConnection.setState({
+      status: 'lost',
+      lostSilentForS: 4,
+      lostAt: Date.now(),
+    })
+
+    render(<CriticalAlertStrip />)
+    expect(screen.getByText(/Bağlantı koptu/)).toBeInTheDocument()
+  })
+
+  it('CriticalAlertStrip: renders newest danger alert and dismiss hides it', () => {
+    useConnection.setState({
+      status: 'connected',
+      alerts: [
+        {
+          id: 10,
+          at: Date.now(),
+          kind: 'foreignGcs',
+          severity: 'danger',
+          systemId: 255,
+          componentId: 190,
+        },
+      ],
+    })
+
+    const { unmount } = render(<CriticalAlertStrip />)
+    expect(screen.getByText('Yabancı GCS tespit edildi')).toBeInTheDocument()
+
+    // Dismiss
+    const dismissBtn = screen.getByRole('button', { name: tr.alerts.dismiss })
+    fireEvent.click(dismissBtn)
+
+    expect(screen.queryByText('Yabancı GCS tespit edildi')).not.toBeInTheDocument()
+    unmount()
   })
 })

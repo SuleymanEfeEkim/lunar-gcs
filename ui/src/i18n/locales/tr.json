@@ -190,5 +190,18 @@
       "6": "INFO",
       "7": "DEBUG"
     }
+  },
+  "map": {
+    "zoomIn": "Yakınlaştır",
+    "zoomOut": "Uzaklaştır",
+    "lockVehicle": "Araca kilitle",
+    "layers": {
+      "satellite": "Uydu",
+      "street": "Sokak"
+    }
+  },
+  "alerts": {
+    "connectionLost": "Bağlantı koptu — {{seconds}} sn",
+    "dismiss": "Kapat"
   }
 }

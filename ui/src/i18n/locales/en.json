@@ -190,5 +190,18 @@
       "6": "INFO",
       "7": "DEBUG"
     }
+  },
+  "map": {
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "lockVehicle": "Lock to vehicle",
+    "layers": {
+      "satellite": "Satellite",
+      "street": "Street"
+    }
+  },
+  "alerts": {
+    "connectionLost": "Connection lost — {{seconds}} s",
+    "dismiss": "Dismiss"
   }
 }

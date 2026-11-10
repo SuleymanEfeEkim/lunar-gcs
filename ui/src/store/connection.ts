@@ -86,6 +86,11 @@ interface ConnectionState {
   alerts: SecurityAlertEntry[]
   statusTexts: StatusTextEntry[]
   error: UiError | null
+  lostSilentForS: number | null
+  lostAt: number | null
+  homeLat: number | null
+  homeLon: number | null
+  homeAltM: number | null
   connect: (link: string, keyName: string | null) => Promise<void>
   disconnect: () => Promise<void>
   clearAlerts: () => void
@@ -103,6 +108,11 @@ const initialLinkState = {
   vehicle: null,
   telemetry: null,
   stats: null,
+  lostSilentForS: null,
+  lostAt: null,
+  homeLat: null,
+  homeLon: null,
+  homeAltM: null,
 }
 
 export const useConnection = create<ConnectionState>((set, get) => {
@@ -118,14 +128,25 @@ export const useConnection = create<ConnectionState>((set, get) => {
         set({
           status: 'connected',
           vehicle: { systemId: e.systemId, vehicleType: e.vehicleType, autopilot: e.autopilot },
+          lostSilentForS: null,
+          lostAt: null,
         })
         break
       case 'vehicleLost':
-        set({ status: 'lost' })
+        set({
+          status: 'lost',
+          lostSilentForS: Math.round(e.silentForS),
+          lostAt: Date.now(),
+        })
         break
       case 'telemetry': {
         const { type: _type, ...telemetry } = e
-        set({ telemetry })
+        set({
+          telemetry,
+          homeLat: telemetry.homeLat ?? get().homeLat,
+          homeLon: telemetry.homeLon ?? get().homeLon,
+          homeAltM: telemetry.homeAltM ?? get().homeAltM,
+        })
         break
       }
       case 'stats': {

@@ -30,6 +30,9 @@ export interface Telemetry {
   batteryVoltageV: number | null
   batteryCurrentA: number | null
   batteryRemainingPct: number | null
+  homeLat: number | null
+  homeLon: number | null
+  homeAltM: number | null
 }
 
 export interface LinkStats {
