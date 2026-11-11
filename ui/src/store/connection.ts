@@ -52,8 +52,13 @@ export interface SigningRejectAlertEntry extends BaseAlertEntry {
   messageId: number
 }
 
+/** Health alerts raised by the UI from real telemetry crossing DESIGN.md §5 thresholds. */
+export type HealthKind = 'batteryCritical' | 'linkCritical' | 'gpsCritical' | 'ekfCritical'
+
 export interface SecurityMonitorAlertEntry extends BaseAlertEntry {
-  kind: SecurityKind
+  kind: SecurityKind | HealthKind
+  /** Turkish text for health alerts. */
+  text?: string
   systemId?: number
   componentId?: number
   messageId?: number
@@ -79,6 +84,8 @@ export interface StatusTextEntry {
   at: number
   severity: number
   text: string
+  /** 'vehicle' = STATUSTEXT from the autopilot; 'gcs' = our own command / expected event. */
+  source?: 'vehicle' | 'gcs'
 }
 
 export interface VehicleInfo {
@@ -94,6 +101,8 @@ interface ConnectionState {
   keyFingerprint: string | null
   vehicle: VehicleInfo | null
   telemetry: Telemetry | null
+  /** Date.now() of the last telemetry snapshot (staleness check, DESIGN.md §5). */
+  telemetryAt: number | null
   stats: LinkStats | null
   alerts: SecurityAlertEntry[]
   statusTexts: StatusTextEntry[]
@@ -110,6 +119,10 @@ interface ConnectionState {
   reconnect: () => Promise<void>
   disconnect: () => Promise<void>
   clearAlerts: () => void
+  /** Raise or refresh a UI health alert (critical battery, link, GPS, EKF). */
+  raiseHealthAlert: (kind: HealthKind, text: string) => void
+  /** Add an entry to the event log (our own commands and expected events). */
+  logEvent: (text: string, severity?: number) => void
   setAllowBlockedArm: (allow: boolean) => Promise<void>
 }
 
@@ -124,6 +137,7 @@ const initialLinkState = {
   keyFingerprint: null,
   vehicle: null,
   telemetry: null,
+  telemetryAt: null,
   stats: null,
   lostSilentForS: null,
   lostAt: null,
@@ -207,6 +221,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
         const nextHomeAltM = telemetry.homeAltM ?? get().homeAltM
         set({
           telemetry,
+          telemetryAt: Date.now(),
           homeLat: nextHomeLat,
           homeLon: nextHomeLon,
           homeAltM: nextHomeAltM,
@@ -252,11 +267,19 @@ export const useConnection = create<ConnectionState>((set, get) => {
       }
       case 'security': {
         const { type: _type, ...data } = e
+        // Our own (expected) mode change and a recovered link are events, not threats (DESIGN.md §7).
+        if ((data.kind === 'modeChanged' && data.expected) || data.kind === 'linkRecovered') {
+          const text =
+            data.kind === 'modeChanged'
+              ? `Mod değişti: ${data.fromName ?? data.from ?? '?'} → ${data.toName ?? data.to ?? '?'} (GCS isteği)`
+              : 'Link normale döndü'
+          get().logEvent(text, 6)
+          break
+        }
         let severity: AlertSeverity = 'danger'
         if (data.kind === 'modeChanged') {
-          severity = data.expected ? 'info' : 'warn'
-        } else if (data.kind === 'linkRecovered') {
-          severity = 'ok'
+          // Only unexpected changes reach here (expected ones went to the event log).
+          severity = 'danger'
         }
         const newEntry: SecurityAlertEntry = {
           id: nextId++,
@@ -293,7 +316,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
         }
         set({
           statusTexts: [
-            { id: nextId++, at: Date.now(), severity: e.severity, text: e.text },
+            { id: nextId++, at: Date.now(), severity: e.severity, text: e.text, source: 'vehicle' as const },
             ...get().statusTexts,
           ].slice(0, MAX_STATUS_TEXTS),
         })
@@ -330,6 +353,41 @@ export const useConnection = create<ConnectionState>((set, get) => {
     statusTexts: [],
     error: null,
     allowBlockedArm: loadAllowBlockedArm(),
+
+    raiseHealthAlert: (kind, text) => {
+      const now = Date.now()
+      const current = get().alerts
+      const idx = current.findIndex((a) => a.kind === kind)
+      if (idx >= 0) {
+        const existing = current[idx]
+        const updated = {
+          ...existing,
+          text,
+          at: now,
+          repeatCount: (existing.repeatCount ?? 1) + 1,
+        } as SecurityAlertEntry
+        set({ alerts: [updated, ...current.filter((_, i) => i !== idx)].slice(0, MAX_ALERTS) })
+      } else {
+        const entry: SecurityAlertEntry = {
+          id: nextId++,
+          at: now,
+          severity: 'danger',
+          repeatCount: 1,
+          kind,
+          text,
+        }
+        set({ alerts: [entry, ...current].slice(0, MAX_ALERTS) })
+      }
+    },
+
+    logEvent: (text, severity = 6) => {
+      set({
+        statusTexts: [
+          { id: nextId++, at: Date.now(), severity, text, source: 'gcs' as const },
+          ...get().statusTexts,
+        ].slice(0, MAX_STATUS_TEXTS),
+      })
+    },
     lastLink: savedConn.lastLink,
     lastKeyName: savedConn.lastKeyName,
 

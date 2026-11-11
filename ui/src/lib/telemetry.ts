@@ -33,6 +33,10 @@ export interface Telemetry {
   homeLat: number | null
   homeLon: number | null
   homeAltM: number | null
+  /** Worst EKF_STATUS_REPORT variance (velocity, position, compass, terrain). */
+  ekfVarianceMax?: number | null
+  /** Raw EKF_STATUS_REPORT flags. */
+  ekfFlags?: number | null
 }
 
 export interface LinkStats {

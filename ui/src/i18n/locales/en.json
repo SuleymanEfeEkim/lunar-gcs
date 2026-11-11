@@ -245,7 +245,10 @@
     "activeCount": "{{active}} / {{total}} plugins active"
   },
   "fly": {
-    "title": "Fly"
+    "map": {
+      "vehicleMissionUnknown": "Vehicle mission unknown",
+      "draftNotUploaded": "Draft not uploaded to vehicle"
+    }
   },
   "camera": {
     "title": "Camera",
@@ -392,6 +395,12 @@
         "title": "Suspected radio interference",
         "hint": "RSSI {{rssi}}/{{remrssi}}, noise {{noise}}/{{remnoise}}"
       }
+    },
+    "health": {
+      "batteryCritical": "Battery critical. Plan a landing or RTL.",
+      "linkCritical": "Telemetry link critical. Check failsafe settings.",
+      "gpsCritical": "GPS position unreliable (no 3D fix or high HDOP).",
+      "ekfCritical": "EKF position solution unreliable. Do not fly position modes."
     }
   },
   "statustext": {
@@ -406,12 +415,6 @@
       "5": "NOTICE",
       "6": "INFO",
       "7": "DEBUG"
-    }
-  },
-  "fly": {
-    "map": {
-      "vehicleMissionUnknown": "Vehicle mission unknown",
-      "draftNotUploaded": "Draft not uploaded to vehicle"
     }
   },
   "map": {

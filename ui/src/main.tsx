@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@/i18n'
 import { applyTheme, loadTheme } from '@/lib/theme'
+import '@fontsource-variable/inter'
 import './index.css'
 import App from './App.tsx'
 

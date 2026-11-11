@@ -66,6 +66,10 @@ pub struct Telemetry {
     pub home_lat: Option<f64>,
     pub home_lon: Option<f64>,
     pub home_alt_m: Option<f32>,
+    /// Worst of the EKF_STATUS_REPORT variances (velocity, pos horiz/vert, compass, terrain).
+    pub ekf_variance_max: Option<f32>,
+    /// Raw EKF_STATUS_REPORT flags (ESTIMATOR_STATUS_FLAGS bits).
+    pub ekf_flags: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1274,6 +1278,20 @@ fn apply(t: &mut Telemetry, frame: &lunar_core::link::Frame) -> bool {
             t.battery_current_a =
                 (s.current_battery >= 0).then(|| f32::from(s.current_battery) / 100.0);
             t.battery_remaining_pct = (s.battery_remaining >= 0).then_some(s.battery_remaining);
+        }
+        MavMessage::EKF_STATUS_REPORT(e) => {
+            let worst = [
+                e.velocity_variance,
+                e.pos_horiz_variance,
+                e.pos_vert_variance,
+                e.compass_variance,
+                e.terrain_alt_variance,
+            ]
+            .into_iter()
+            .filter(|v| v.is_finite())
+            .fold(0.0_f32, f32::max);
+            t.ekf_variance_max = Some(worst);
+            t.ekf_flags = Some(e.flags.bits());
         }
         MavMessage::HOME_POSITION(h) => {
             t.home_lat = Some(f64::from(h.latitude) / 1e7);

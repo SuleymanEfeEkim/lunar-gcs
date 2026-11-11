@@ -245,7 +245,10 @@
     "activeCount": "{{active}} / {{total}} eklenti aktif"
   },
   "fly": {
-    "title": "Uçuş"
+    "map": {
+      "vehicleMissionUnknown": "Araçtaki görev bilinmiyor",
+      "draftNotUploaded": "Plan taslağı araca yüklenmedi"
+    }
   },
   "camera": {
     "title": "Kamera",
@@ -392,6 +395,12 @@
         "title": "Telsiz paraziti şüphesi",
         "hint": "RSSI {{rssi}}/{{remrssi}}, gürültü {{noise}}/{{remnoise}}"
       }
+    },
+    "health": {
+      "batteryCritical": "Batarya kritik seviyede. İniş veya RTL planlayın.",
+      "linkCritical": "Telemetri bağlantısı kritik. Failsafe ayarlarını kontrol edin.",
+      "gpsCritical": "GPS konumu güvenilmez (3D fix yok veya HDOP yüksek).",
+      "ekfCritical": "EKF konum çözümü güvenilmez. Konum modlarında uçmayın."
     }
   },
   "statustext": {
@@ -406,12 +415,6 @@
       "5": "NOTICE",
       "6": "INFO",
       "7": "DEBUG"
-    }
-  },
-  "fly": {
-    "map": {
-      "vehicleMissionUnknown": "Araçtaki görev bilinmiyor",
-      "draftNotUploaded": "Plan taslağı araca yüklenmedi"
     }
   },
   "map": {

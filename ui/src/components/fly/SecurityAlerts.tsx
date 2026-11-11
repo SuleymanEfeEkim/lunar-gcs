@@ -165,6 +165,16 @@ function renderAlertContent(
         }),
         meta: null,
       }
+    case 'batteryCritical':
+    case 'linkCritical':
+    case 'gpsCritical':
+    case 'ekfCritical':
+      return {
+        severity: 'danger' as AlertSeverity,
+        title: alert.text ?? alert.kind,
+        hint: t(`security.health.${alert.kind}`),
+        meta: null,
+      }
   }
 }
 

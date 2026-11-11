@@ -1,61 +1,105 @@
 @import 'tailwindcss';
 
 /*
- * LunarUAV design tokens (docs/SPEC.md section 6).
- * Light theme is the default (sunlight readability); dark is opt-in via [data-theme="dark"].
- * Semantic colours are fixed: ok = green, warn = yellow, danger = red (danger / link lost ONLY),
- * info = blue (info / selected). Never use them decoratively.
+ * LunarUAV design tokens — docs/design/DESIGN.md is the source of truth.
+ * Character: calm, precise, sunlight-readable flight instrument; no decoration.
+ * Light is the default (SPEC 6); dark is chosen in Settings and set as [data-theme="dark"].
+ * Colour carries meaning only: ok = normal, warn = caution (amber), danger = danger / no link,
+ * info = information / selected / the one primary action.
  */
 @theme {
-  --color-bg: #f6f7f9;
+  --color-bg: #f2f3f5;
   --color-surface: #ffffff;
-  --color-surface-2: #eef0f3;
-  --color-border: #c9ced6;
-  --color-fg: #0b0f14;
-  --color-fg-muted: #4a5361;
+  --color-surface-2: #e9ecef;
+  --color-border: #bcc3ca;
+  --color-fg: #0a0d10;
+  --color-fg-muted: #4a5461;
 
-  --color-ok: #127a2e;
-  --color-ok-bg: #e3f5e8;
-  --color-warn: #8a6100;
-  --color-warn-bg: #fff4cc;
-  /* Alias: several components use `warning`; it must follow the theme's warn colour. */
+  --color-ok: #0b7a2c;
+  --color-ok-bg: #e1f3e6;
+  --color-warn: #8a5300;
+  --color-warn-bg: #ffefcf;
+  --color-danger: #b0121a;
+  --color-danger-bg: #fce2e3;
+  --color-danger-solid: #b0121a;
+  --color-info: #0055c0;
+  --color-info-bg: #e1ebfa;
+  --color-map-halo: #ffffff;
+
+  /* Legacy aliases kept during the redesign; do not use in new code. */
   --color-warning: var(--color-warn);
-  --color-danger: #b3141b;
-  --color-danger-bg: #fde5e6;
-  --color-danger-strong: #c81e1e;
-  --color-info: #0b57d0;
-  --color-info-bg: #e3edff;
+  --color-danger-strong: var(--color-danger-solid);
 
-  --font-sans: 'Segoe UI', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  /* Type scale (size / line-height) */
+  --text-label: 11px;
+  --text-label--line-height: 14px;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
+  --text-control: 13px;
+  --text-control--line-height: 16px;
+  --text-value: 15px;
+  --text-value--line-height: 20px;
+  --text-title: 17px;
+  --text-title--line-height: 22px;
+  --text-instrument: 20px;
+  --text-instrument--line-height: 24px;
+
+  /* One radius strategy: controls/panels 4px, badges 2px */
+  --radius-ctl: 4px;
+  --radius-badge: 2px;
+
+  /* One depth strategy: 1px borders; floating map overlays add this single shadow */
+  --shadow-float: 0 1px 3px rgb(0 0 0 / 0.25);
 
   --spacing-touch: 44px;
 }
 
-/*
- * Dark: neutral graphite (not blue-black), three clearly separated layers
- * (bg < surface < surface-2), and status colours bright enough to read at a glance.
- */
 [data-theme='dark'] {
-  --color-bg: #17191c;
-  --color-surface: #212428;
-  --color-surface-2: #2c3036;
-  /* Hairlines barely above the surfaces: layers separate by tone, not by bright outlines. */
-  --color-border: #2b2e33;
-  --color-fg: #eceef1;
-  --color-fg-muted: #a3a9b2;
+  --color-bg: #0e1114;
+  --color-surface: #161a1e;
+  --color-surface-2: #1f2429;
+  --color-border: #2f363d;
+  --color-fg: #e9edf0;
+  --color-fg-muted: #98a2ad;
 
-  --color-ok: #5ad17f;
-  --color-ok-bg: #1d3a27;
-  --color-warn: #f2c94c;
-  --color-warn-bg: #43391a;
-  --color-danger: #ff7a7a;
-  --color-danger-bg: #4d1f22;
-  --color-danger-strong: #b91c1c;
-  --color-info: #8ab4ff;
-  --color-info-bg: #22385e;
+  --color-ok: #3dcb6c;
+  --color-ok-bg: #12301c;
+  --color-warn: #f2b33d;
+  --color-warn-bg: #3a2c0e;
+  --color-danger: #ff5a5f;
+  --color-danger-bg: #3d1416;
+  --color-danger-solid: #d7262d;
+  --color-info: #4fa3ff;
+  --color-info-bg: #13253d;
+  --color-map-halo: #0e1114;
 }
 
+/* Small uppercase section label — the only place uppercase + tracking is allowed. */
+@utility label-caps {
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-fg-muted);
+}
+
+/* Critical-state pulse (feedback only, 1 Hz); disabled for reduced motion. */
+@keyframes lunar-critical-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@utility pulse-critical {
+  animation: lunar-critical-pulse 1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-critical { animation: none; }
+}
 /*
  * App-wide thin themed scrollbars (Part A fix #4)
  */
@@ -95,6 +139,9 @@ body,
 
 body {
   margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  font-variant-numeric: tabular-nums;
   background: var(--color-bg);
   color: var(--color-fg);
   font-family: var(--font-sans);

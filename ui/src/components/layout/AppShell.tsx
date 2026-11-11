@@ -1,6 +1,7 @@
 import { ErrorBoundary } from './ErrorBoundary'
 import { useEffect, useState } from 'react'
 import { TopBar } from './TopBar'
+import { HealthMonitor } from './HealthMonitor'
 import { TabNav, type TabId } from './TabNav'
 import { FlyPage } from '@/pages/FlyPage'
 import { PlanPage } from '@/pages/PlanPage'
@@ -46,6 +47,7 @@ export function AppShell() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-bg text-fg">
+      <HealthMonitor />
       <TopBar activeTab={activeTab} />
       <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden">
         <TabNav activeTab={activeTab} onSelectTab={setActiveTab} />
