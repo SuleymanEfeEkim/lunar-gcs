@@ -1,6 +1,6 @@
 # How to run your current task (read this first)
 
-Your task file: **docs/tasks/018-firmware-upload.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below (cargo test -p lunar-firmware and cargo check -p lunar-firmware are also allowed).
+Your task file: **docs/tasks/019-mission-truth.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
 
 Rules:
 - Read AGENTS.md first.

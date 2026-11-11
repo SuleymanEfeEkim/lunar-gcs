@@ -48,6 +48,16 @@ crates/lunar-core/tests/sitl_commands.rs
 crates/lunar-core/tests/sitl_mission.rs
 crates/lunar-core/tests/sitl_params.rs
 crates/lunar-core/tests/sitl_signing.rs
+crates/lunar-firmware/Cargo.toml
+crates/lunar-firmware/src/apj.rs
+crates/lunar-firmware/src/detection.rs
+crates/lunar-firmware/src/error.rs
+crates/lunar-firmware/src/flasher.rs
+crates/lunar-firmware/src/lib.rs
+crates/lunar-firmware/src/manifest.rs
+crates/lunar-firmware/src/protocol.rs
+crates/lunar-firmware/src/tests.rs
+crates/lunar-firmware/tests/real_manifest.rs
 crates/lunar-plugin-host/Cargo.toml
 crates/lunar-plugin-host/src/host.rs
 crates/lunar-plugin-host/src/lib.rs
@@ -99,6 +109,7 @@ docs/tasks/015-settings-analyze-plugins.md
 docs/tasks/016-camera-widget.md
 docs/tasks/017-connection-bar.md
 docs/tasks/018-firmware-upload.md
+docs/tasks/019-mission-truth.md
 docs/tasks/README.md
 package.json
 package-lock.json
@@ -127,6 +138,7 @@ src-tauri/src/bridge.rs
 src-tauri/src/lib.rs
 src-tauri/src/main.rs
 src-tauri/tauri.conf.json
+src-tauri/windows/installer-hooks.nsh
 ui/.oxlintrc.json
 ui/index.html
 ui/package.json
@@ -187,6 +199,8 @@ ui/src/components/setup/BatteryStep.tsx
 ui/src/components/setup/CompassStep.tsx
 ui/src/components/setup/EscStep.tsx
 ui/src/components/setup/FailsafeStep.tsx
+ui/src/components/setup/FirmwareStep.test.tsx
+ui/src/components/setup/FirmwareStep.tsx
 ui/src/components/setup/FlightModesStep.tsx
 ui/src/components/setup/FrameStep.tsx
 ui/src/components/setup/LevelStep.tsx
@@ -210,6 +224,7 @@ ui/src/index.css
 ui/src/lib/analyze.ts
 ui/src/lib/calibration.ts
 ui/src/lib/commands.ts
+ui/src/lib/firmware.ts
 ui/src/lib/mission.ts
 ui/src/lib/params.ts
 ui/src/lib/plugins.ts
