@@ -1,142 +1,148 @@
-import { useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Loader2 } from 'lucide-react'
+import { Activity, BatteryFull, BatteryLow, BatteryWarning, Loader2, Plane, Power, Radio, Satellite } from 'lucide-react'
 import { useConnection } from '@/store/connection'
 import { useParamsStore } from '@/store/params'
-import { useVehicleHealth } from '@/hooks/useVehicleHealth'
+import { useVehicleHealth, useFreshTelemetry } from '@/hooks/useVehicleHealth'
 import { getGpsFixShort } from '@/components/fly/format'
-import { InstrumentCell } from '@/components/ui/InstrumentCell'
-import { StatusBadge } from '@/components/ui/StatusBadge'
-import type { HealthLevel } from '@/lib/thresholds'
+import { TelemetryRow } from '@/components/ui/TelemetryRow'
+import { LinkCard } from '@/components/fly/LinkCard'
 import type { TabId } from './TabNav'
 import { ConnectionMenu } from './ConnectionMenu'
 import { LayoutMenu } from './LayoutMenu'
+import { MessagesMenu } from './MessagesMenu'
+import { ToolbarItem } from './ToolbarItem'
 import { ConnectionBar } from '@/components/connection/ConnectionBar'
 
 export interface TopBarProps {
   activeTab?: TabId
 }
 
-interface Cell {
-  key: string
-  label: string
-  value: string | null
-  level: HealthLevel
-  title?: string
-  minWidth: number
-}
-
 /**
- * DESIGN.md §8 — fixed top bar on every screen:
- * [connection state] [mode] [arm] [battery] [GPS] [EKF] [link] [alerts] … [layout] [connection bar]
- * A cell that turns critical moves next to the connection badge.
+ * QGC-style status toolbar (DESIGN.md §8 rev 2), fixed on every screen:
+ * [connection] [mode] [arm] [battery] [GPS] [EKF] [link] … [messages] [layout] [connection bar]
+ * Icon + large value; colour only when a threshold is crossed; click for details.
+ * A critical indicator moves next to the connection badge.
  */
 export function TopBar({ activeTab }: TopBarProps = {}) {
-  const { t } = useTranslation()
-  const telemetry = useConnection((s) => s.telemetry)
   const status = useConnection((s) => s.status)
   const stats = useConnection((s) => s.stats)
-  const alertCount = useConnection((s) => s.alerts.length)
   const isPulling = useParamsStore((s) => s.isPulling)
   const pullStatus = useParamsStore((s) => s.pullStatus)
   const health = useVehicleHealth()
+  const tel = useFreshTelemetry()
+  const p = health.batteryParams
 
-  const [width, setWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
-  useEffect(() => {
-    const onResize = () => setWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
+  const mode = tel?.modeName ?? (tel?.customMode != null ? String(tel.customMode) : null)
+  const armed = tel?.armed ?? null
+  const pct = tel?.batteryRemainingPct
+  const volt = tel?.batteryVoltageV
+  const fix = tel?.gpsFix ? getGpsFixShort(tel.gpsFix) : null
+  const BatteryIcon = health.battery === 'crit' ? BatteryWarning : health.battery === 'warn' ? BatteryLow : BatteryFull
 
-  const live = status === 'connected' || status === 'lost'
-  const stale = health.telemetryAgeMs == null || health.telemetryAgeMs > 3000
-  const v = (x: string | null) => (live && !stale ? x : null)
-
-  const mode = telemetry?.modeName ?? (telemetry?.customMode != null ? String(telemetry.customMode) : null)
-  const armed = telemetry?.armed ?? null
-
-  const volt = telemetry?.batteryVoltageV
-  const pct = telemetry?.batteryRemainingPct
-  const battery =
-    volt != null && pct != null
-      ? `${volt.toFixed(1)} V · ${pct} %`
-      : volt != null
-        ? `${volt.toFixed(1)} V`
-        : pct != null
-          ? `${pct} %`
-          : null
-
-  const fix = telemetry?.gpsFix ? getGpsFixShort(telemetry.gpsFix) : null
-  const gps = fix != null ? `${fix}${telemetry?.satellites != null ? ` · ${telemetry.satellites}` : ''}` : null
-
-  const ekfVar = telemetry?.ekfVarianceMax
-  const ekf = ekfVar != null ? ekfVar.toFixed(2) : null
-
-  // While the link is lost the loss counter is meaningless: say so instead of "0.0 %".
-  const link = status === 'lost' ? 'veri yok' : live && stats ? `${stats.lossPercent.toFixed(1)} % kayıp` : null
-
-  const cells: Cell[] = [
-    { key: 'mode', label: t('topbar.mode'), value: v(mode), level: 'ok', minWidth: 72 },
-    {
-      key: 'arm',
-      label: t('topbar.armed'),
-      value: v(armed == null ? null : armed ? 'ARMED' : 'DISARMED'),
-      level: armed ? 'warn' : 'ok',
-      title: armed ? 'Motorlar arm: pervaneler dönebilir' : undefined,
-      minWidth: 80,
-    },
+  const items = [
     {
       key: 'battery',
-      label: t('topbar.battery'),
-      value: v(battery),
       level: health.battery,
-      title: batteryTitle(health.batteryParams.lowVolt, health.batteryParams.crtVolt),
-      minWidth: 104,
+      node: (
+        <ToolbarItem
+          key="battery"
+          data-testid="topbar-battery"
+          icon={<BatteryIcon />}
+          title="Batarya"
+          level={health.battery}
+          value={pct != null ? `${pct} %` : volt != null ? `${volt.toFixed(1)} V` : null}
+          sub={pct != null && volt != null ? `${volt.toFixed(1)} V` : null}
+        >
+          <TelemetryRow label="Gerilim" value={volt?.toFixed(2)} unit="V" />
+          <TelemetryRow label="Akım" value={tel?.batteryCurrentA?.toFixed(1)} unit="A" />
+          <TelemetryRow label="Kalan" value={pct} unit="%" level={health.battery} />
+          <TelemetryRow label="Dikkat eşiği (BATT_LOW_VOLT)" value={p.lowVolt ? p.lowVolt.toFixed(1) : 'kapalı'} unit={p.lowVolt ? 'V' : undefined} />
+          <TelemetryRow label="Kritik eşik (BATT_CRT_VOLT)" value={p.crtVolt ? p.crtVolt.toFixed(1) : 'kapalı'} unit={p.crtVolt ? 'V' : undefined} />
+          <p className="px-3 py-2 text-meta text-fg-muted">Yedek eşik: %30 dikkat, %15 kritik.</p>
+        </ToolbarItem>
+      ),
     },
-    { key: 'gps', label: 'GPS', value: v(gps), level: health.gps, title: gpsTitle(telemetry?.hdop), minWidth: 70 },
-    { key: 'ekf', label: 'EKF', value: v(ekf), level: health.ekf, title: 'En kötü EKF varyansı (0.5 dikkat, 0.8 kritik)', minWidth: 52 },
-    { key: 'link', label: 'Link', value: link, level: health.link, title: 'Son 5 s paket kaybı', minWidth: 84 },
+    {
+      key: 'gps',
+      level: health.gps,
+      node: (
+        <ToolbarItem
+          key="gps"
+          data-testid="topbar-gps"
+          icon={<Satellite />}
+          title="GPS"
+          level={health.gps}
+          value={tel?.satellites != null ? String(tel.satellites) : fix}
+          sub={fix}
+        >
+          <TelemetryRow label="Fix" value={tel?.gpsFix} level={health.gps} />
+          <TelemetryRow label="Uydu" value={tel?.satellites} />
+          <TelemetryRow label="HDOP" value={tel?.hdop?.toFixed(2)} />
+          <p className="px-3 py-2 text-meta text-fg-muted">İyi: 3D fix, en az 8 uydu, HDOP ≤ 1,4.</p>
+        </ToolbarItem>
+      ),
+    },
+    {
+      key: 'ekf',
+      level: health.ekf,
+      node: (
+        <ToolbarItem
+          key="ekf"
+          data-testid="topbar-ekf"
+          icon={<Activity />}
+          title="EKF (konum kestirimi)"
+          level={health.ekf}
+          value={tel?.ekfVarianceMax != null ? tel.ekfVarianceMax.toFixed(2) : null}
+        >
+          <TelemetryRow label="En kötü varyans" value={tel?.ekfVarianceMax?.toFixed(2)} level={health.ekf} />
+          <p className="px-3 py-2 text-meta text-fg-muted">0,5 üstü dikkat, 0,8 üstü kritik.</p>
+        </ToolbarItem>
+      ),
+    },
+    {
+      key: 'link',
+      level: health.link,
+      node: (
+        <ToolbarItem
+          key="link"
+          data-testid="topbar-link"
+          icon={<Radio />}
+          title="Telemetri bağlantısı"
+          level={health.link}
+          value={
+            status === 'lost'
+              ? 'yok'
+              : (status === 'connected' && stats ? `${Math.max(0, 100 - stats.lossPercent).toFixed(0)} %` : null)
+          }
+        >
+          <LinkCard framed hideTitle />
+        </ToolbarItem>
+      ),
+    },
   ]
-  // Critical cells move to the front, next to the connection badge (stable order otherwise).
-  const ordered = [...cells.filter((c) => c.level === 'crit'), ...cells.filter((c) => c.level !== 'crit')]
-
-  const compact = width < 1440
+  const ordered = [...items.filter((i) => i.level === 'crit'), ...items.filter((i) => i.level !== 'crit')]
 
   return (
-    <header className="h-12 border-b border-border bg-surface text-fg flex items-center px-3 gap-3 select-none shrink-0 overflow-hidden whitespace-nowrap">
-      <div className="flex items-center gap-2 shrink-0" title="LunarUAV GCS">
-        <svg className="w-5 h-5 text-fg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <header className="h-14 border-b border-border bg-surface text-fg flex items-center px-2 gap-1 select-none shrink-0 overflow-hidden whitespace-nowrap">
+      <div className="flex items-center gap-2 px-2 shrink-0" title="LunarUAV GCS">
+        <svg className="w-6 h-6 text-fg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.79c.43-.3.9-.55 1.4-.73A8.932 8.932 0 0 0 12 3z" />
         </svg>
-        {!compact && <span className="text-body font-semibold">LunarUAV</span>}
       </div>
 
-      <div className="h-6 w-px bg-border shrink-0" aria-hidden="true" />
-
       <ConnectionMenu />
+      <div className="h-7 w-px bg-border mx-1 shrink-0" aria-hidden="true" />
 
       <div className="flex items-center gap-1 min-w-0 overflow-hidden" data-testid="topbar-cells">
-        {ordered.map((c) => (
-          <InstrumentCell
-            key={c.key}
-            data-testid={`topbar-${c.key}`}
-            label={c.label}
-            value={c.value}
-            level={c.level}
-            title={c.title}
-            minWidth={c.minWidth}
-          />
-        ))}
-        <div className="flex flex-col justify-center h-9 px-2 shrink-0" title={t('topbar.warnings')}>
-          <span className="label-caps leading-none text-fg-muted">{t('topbar.warnings')}</span>
-          {alertCount > 0 ? (
-            <StatusBadge tone="danger" className="mt-0.5 self-start" data-testid="topbar-alert-count">
-              {alertCount}
-            </StatusBadge>
-          ) : (
-            <span className="text-body font-semibold tabular-nums leading-tight mt-0.5 text-fg-muted">0</span>
-          )}
-        </div>
+        {ordered.filter((i) => i.level === 'crit').map((i) => i.node)}
+        <ToolbarItem data-testid="topbar-mode" icon={<Plane />} title="Uçuş modu" value={mode} />
+        <ToolbarItem
+          data-testid="topbar-arm"
+          icon={<Power />}
+          title={armed ? 'Motorlar arm: pervaneler dönebilir' : 'Arm durumu'}
+          level={armed ? 'warn' : 'ok'}
+          value={armed == null ? null : armed ? 'Armed' : 'Disarmed'}
+        />
+        {ordered.filter((i) => i.level !== 'crit').map((i) => i.node)}
       </div>
 
       <div className="flex-1" />
@@ -144,31 +150,20 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
       {(isPulling || pullStatus.status === 'pulling') && (
         <span
           data-testid="topbar-param-progress"
-          className="flex items-center gap-1.5 text-meta text-info shrink-0"
+          className="flex items-center gap-1.5 text-meta text-info shrink-0 px-2"
           title="Parametreler araçtan indiriliyor"
         >
-          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
           {pullStatus.status === 'pulling' && pullStatus.total > 0
             ? `Parametreler ${Math.round((pullStatus.received / pullStatus.total) * 100)} %`
             : 'Parametreler…'}
         </span>
       )}
 
+      <MessagesMenu />
       {activeTab === 'fly' && <LayoutMenu />}
-      <div className="h-6 w-px bg-border shrink-0" aria-hidden="true" />
+      <div className="h-7 w-px bg-border mx-1 shrink-0" aria-hidden="true" />
       <ConnectionBar />
     </header>
   )
-}
-
-function batteryTitle(low?: number | null, crt?: number | null): string {
-  const parts = ['Batarya']
-  if (low && low > 0) parts.push(`dikkat ≤ ${low} V (BATT_LOW_VOLT)`)
-  if (crt && crt > 0) parts.push(`kritik ≤ ${crt} V (BATT_CRT_VOLT)`)
-  parts.push('yedek: %30 dikkat, %15 kritik')
-  return parts.join(' · ')
-}
-
-function gpsTitle(hdop?: number | null): string {
-  return `GPS fix · uydu sayısı${hdop != null ? ` · HDOP ${hdop.toFixed(2)}` : ''} (≥8 uydu, HDOP ≤1.4)`
 }

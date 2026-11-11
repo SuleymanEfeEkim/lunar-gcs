@@ -129,8 +129,8 @@ describe('Fly demo panels', () => {
     unmountAlerts()
 
     const { unmount: unmountTop } = render(<TopBar />)
-    expect(screen.getByText('1')).toBeInTheDocument()
-    expect(screen.getByTitle('Uyarılar')).toBeInTheDocument()
+    expect(screen.getByTestId('messages-count')).toHaveTextContent('1')
+    expect(screen.getByTitle('Mesajlar ve uyarılar')).toBeInTheDocument()
     unmountTop()
   })
 
@@ -238,7 +238,7 @@ describe('Fly demo panels', () => {
     unmountAlerts()
 
     const { unmount: unmountTop } = render(<TopBar />)
-    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.getByTestId('messages-count')).toHaveTextContent('1')
     unmountTop()
   })
 
