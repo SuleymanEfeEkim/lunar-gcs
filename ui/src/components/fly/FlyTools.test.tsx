@@ -34,7 +34,7 @@ describe('FlyTools', () => {
     const startMissionBtn = screen.getByTestId('cmd-start-mission-button')
     const pauseBtn = screen.getByTestId('cmd-pause-button')
     const modeSelect = screen.getByTestId('cmd-mode-select')
-    const modeBtn = screen.getByTestId('cmd-mode-button')
+    const modeBtn = screen.getByTestId('cmd-mode-select')
 
     // All 6 buttons + mode button are rendered
     expect(armBtn).toBeInTheDocument()

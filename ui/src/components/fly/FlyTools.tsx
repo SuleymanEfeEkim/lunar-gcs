@@ -5,7 +5,6 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
-  Compass,
   Home,
   Loader2,
   Pause,
@@ -35,6 +34,7 @@ import {
 import { useMissionStore } from '@/store/mission'
 import { useConnection } from '@/store/connection'
 import { ConfirmDialog } from './ConfirmDialog'
+import { ModeMenu } from './ModeMenu'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 
@@ -233,10 +233,6 @@ export function FlyTools({ className }: { className?: string }) {
     setDiffDialogOpen(false)
   }
 
-  const handleModeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const nextMode = Number(e.target.value)
-    void executeCommand('mode', () => cmdSetMode(nextMode))
-  }
 
   const disabledTooltip = !isConnected ? 'Önce araca bağlanın' : undefined
   const isBusy = activeCommand != null
@@ -484,38 +480,15 @@ export function FlyTools({ className }: { className?: string }) {
         {/* Separator */}
         <div className="w-8 h-[1px] bg-border my-0.5" aria-hidden="true" />
 
-        {/* 7. Mode Selector Button */}
-        <div className="relative w-14 h-14">
-          <Button
-            kind="secondary"
-            data-testid="cmd-mode-button"
-            disabled={!isConnected || isBusy}
-            disabledReason={disabledTooltip}
-            title={disabledTooltip ?? currentModeName}
-            aria-label={t('telemetry.mode', 'Uçuş modu')}
-            className="w-14 h-14 min-h-0 min-w-0 p-0 flex flex-col items-center justify-center gap-0.5 pointer-events-none"
-          >
-            <Compass className="w-[22px] h-[22px] text-info" aria-hidden="true" />
-            <span className="text-[11px] leading-tight font-semibold text-center truncate max-w-[50px] px-0.5">
-              {currentModeName}
-            </span>
-          </Button>
-          <select
-            data-testid="cmd-mode-select"
-            value={customMode}
-            disabled={!isConnected || isBusy}
-            title={disabledTooltip}
-            onChange={handleModeChange}
-            aria-label={t('telemetry.mode', 'Uçuş modu')}
-            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full disabled:cursor-not-allowed disabled:pointer-events-auto"
-          >
-            {COPTER_MODES.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} ({m.id})
-              </option>
-            ))}
-          </select>
-        </div>
+        {/* 7. Mode selector: themed menu (native select popup was unreadable in dark theme) */}
+        <ModeMenu
+          modes={COPTER_MODES}
+          current={customMode}
+          currentName={currentModeName}
+          disabled={!isConnected || isBusy}
+          disabledReason={disabledTooltip ?? 'Komut gönderiliyor'}
+          onSelect={(id) => void executeCommand('mode', () => cmdSetMode(id))}
+        />
       </div>
 
       {/* Confirm Dialog: Arm */}

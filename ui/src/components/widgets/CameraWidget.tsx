@@ -24,6 +24,8 @@ import { cn } from '@/lib/utils'
 export interface CameraWidgetProps {
   widget: WidgetInstance
   isEditing?: boolean
+  /** Called with the stream URL when the user starts a stream (used outside the widget layer). */
+  onUrlChange?: (url: string) => void
 }
 
 const QUICK_PICKS = [
@@ -32,7 +34,7 @@ const QUICK_PICKS = [
   { label: 'HTTP MJPEG', url: 'http://192.168.144.25:8080/stream.mjpg' },
 ]
 
-export function CameraWidget({ widget, isEditing }: CameraWidgetProps) {
+export function CameraWidget({ widget, isEditing, onUrlChange }: CameraWidgetProps) {
   const { t } = useTranslation()
   const updateWidget = useLayout((s) => s.updateWidget)
 
@@ -116,7 +118,8 @@ export function CameraWidget({ widget, isEditing }: CameraWidgetProps) {
       lastFrameTimestampRef.current = Date.now()
       lastReconnectAttemptRef.current = Date.now()
 
-      // Save URL to widget config
+      // Save URL to widget config (and tell an embedding parent, e.g. the instrument panel)
+      onUrlChange?.(targetUrl)
       updateWidget(widget.id, {
         config: {
           ...widget.config,
@@ -150,7 +153,7 @@ export function CameraWidget({ widget, isEditing }: CameraWidgetProps) {
         setIsNoConnection(true)
       }
     },
-    [stopStream, updateWidget, widget.id, widget.config],
+    [stopStream, updateWidget, widget.id, widget.config, onUrlChange],
   )
 
   // Reconnection watchdog: 3 seconds without frames shows "no connection" and auto-reconnects every 3s

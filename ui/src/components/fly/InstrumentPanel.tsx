@@ -4,6 +4,9 @@ import { useFreshTelemetry } from '@/hooks/useVehicleHealth'
 import { AttitudeIndicator } from '@/components/pfd/AttitudeIndicator'
 import { CompassRose } from '@/components/pfd/CompassRose'
 import { cn } from '@/lib/utils'
+import { Video } from 'lucide-react'
+import { CameraWidget } from '@/components/widgets/CameraWidget'
+import type { WidgetInstance } from '@/store/layout'
 
 function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000
@@ -68,9 +71,41 @@ function useFlightTimer(armed: boolean | null | undefined): string {
   return armed ? time : '—'
 }
 
+const CAMERA_URL_KEY = 'lunaruav.instrument.cameraUrl'
+const CAMERA_OPEN_KEY = 'lunaruav.instrument.cameraOpen'
+
+function readLocal(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function writeLocal(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // storage unavailable: setting lasts for this session only
+  }
+}
+
 export function InstrumentPanel({ className }: { className?: string }) {
   const { t } = useTranslation()
   const telemetry = useFreshTelemetry()
+
+  // Camera (QGC-style video in the instrument block). Shown when the user opens it; the stream
+  // URL is remembered. No placeholder imagery: without a URL the camera area offers the URL form.
+  const [cameraUrl, setCameraUrl] = useState(() => readLocal(CAMERA_URL_KEY) ?? '')
+  const [cameraOpen, setCameraOpen] = useState(() => {
+    const v = readLocal(CAMERA_OPEN_KEY)
+    return v != null ? v === '1' : (readLocal(CAMERA_URL_KEY) ?? '') !== ''
+  })
+  const toggleCamera = () => {
+    setCameraOpen((o) => {
+      writeLocal(CAMERA_OPEN_KEY, o ? '0' : '1')
+      return !o
+    })
+  }
 
   const armed = telemetry?.armed ?? false
   const flightTime = useFlightTimer(armed)
@@ -111,6 +146,33 @@ export function InstrumentPanel({ className }: { className?: string }) {
         className,
       )}
     >
+      {/* Camera toggle + optional video */}
+      <div className="flex items-center justify-between -mb-1">
+        <span className="text-meta text-fg-muted">{cameraOpen ? 'Kamera' : ''}</span>
+        <button
+          type="button"
+          data-testid="instrument-camera-toggle"
+          onClick={toggleCamera}
+          aria-pressed={cameraOpen}
+          title={cameraOpen ? 'Kamerayı gizle' : 'Kamerayı göster'}
+          className="flex items-center gap-1.5 h-8 px-2 rounded-ctl text-meta text-fg-muted hover:text-fg hover:bg-surface-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-info"
+        >
+          <Video className="w-4 h-4" aria-hidden="true" />
+          {cameraOpen ? 'Gizle' : 'Kamera'}
+        </button>
+      </div>
+      {cameraOpen && (
+        <div className="aspect-video w-full rounded-ctl overflow-hidden border border-border bg-bg" data-testid="instrument-camera">
+          <CameraWidget
+            widget={{ id: 'instrument-camera', type: 'camera', config: { url: cameraUrl } } as unknown as WidgetInstance}
+            onUrlChange={(u) => {
+              setCameraUrl(u)
+              writeLocal(CAMERA_URL_KEY, u)
+            }}
+          />
+        </div>
+      )}
+
       {/* Top row: Attitude indicator (left) + Compass rose (right) */}
       <div className="flex items-center gap-2.5 h-[115px]">
         <div className="flex-1 h-full min-w-0">
