@@ -12,6 +12,12 @@ crates/lunar-cli/Cargo.toml
 crates/lunar-cli/src/main.rs
 crates/lunar-core/assets/apm.pdef.xml
 crates/lunar-core/Cargo.toml
+crates/lunar-core/src/calibration/accel.rs
+crates/lunar-core/src/calibration/compass.rs
+crates/lunar-core/src/calibration/mod.rs
+crates/lunar-core/src/calibration/rc.rs
+crates/lunar-core/src/calibration/tests.rs
+crates/lunar-core/src/calibration/types.rs
 crates/lunar-core/src/command.rs
 crates/lunar-core/src/connection.rs
 crates/lunar-core/src/lib.rs
@@ -35,6 +41,7 @@ crates/lunar-core/src/security/keys.rs
 crates/lunar-core/src/security/mod.rs
 crates/lunar-core/src/security/monitor.rs
 crates/lunar-core/src/vehicle.rs
+crates/lunar-core/tests/sitl_calibration.rs
 crates/lunar-core/tests/sitl_commands.rs
 crates/lunar-core/tests/sitl_mission.rs
 crates/lunar-core/tests/sitl_params.rs
@@ -143,6 +150,9 @@ ui/src/components/pfd/Pfd.tsx
 ui/src/components/plan/PlanLeftPanel.tsx
 ui/src/components/plan/PlanMap.tsx
 ui/src/components/plan/PlanToolbar.tsx
+ui/src/components/setup/AccelStep.tsx
+ui/src/components/setup/FrameStep.tsx
+ui/src/components/setup/SetupWizardNav.tsx
 ui/src/components/widgets/fields.ts
 ui/src/components/widgets/registry.ts
 ui/src/components/widgets/ValueTile.test.tsx
@@ -155,6 +165,7 @@ ui/src/i18n/index.ts
 ui/src/i18n/locales/en.json
 ui/src/i18n/locales/tr.json
 ui/src/index.css
+ui/src/lib/calibration.ts
 ui/src/lib/commands.ts
 ui/src/lib/mission.ts
 ui/src/lib/params.ts
@@ -176,6 +187,7 @@ ui/src/store/layout.test.ts
 ui/src/store/layout.ts
 ui/src/store/mission.ts
 ui/src/store/params.ts
+ui/src/store/setup.ts
 ui/src/store/track.ts
 ui/src/test/mission.test.ts
 ui/src/test/setup.ts

@@ -1,6 +1,6 @@
 # How to run your current task (read this first)
 
-Your task file: **docs/tasks/014-setup-calibration.md**. Implement every section. Safety-critical code (motor test, calibration writes): review your own code carefully and add the unit tests listed.
+Your task file: **docs/tasks/014-setup-calibration.md**. A previous run already finished the Rust core (crates/lunar-core/src/calibration, bridge commands) and started the UI (ui/src/components/setup/AccelStep.tsx, FrameStep.tsx, SetupWizardNav.tsx, ui/src/store/setup.ts, ui/src/lib/calibration.ts). Read that code, keep it, and finish everything left: all remaining setup steps and ui/src/pages/SetupPage.tsx, the UI tests, and fix the current typecheck error. Run every command in the foreground and wait for it; never start background tasks.
 
 Rules:
 - Read AGENTS.md first.
