@@ -1,6 +1,6 @@
 # How to run your current task (read this first)
 
-Your task file: **docs/tasks/016-camera-widget.md**. Implement every section. Run every command in the foreground and wait for it; never start background tasks. Never run a command that is not in the list below (also: cargo test -p lunar-video is allowed).
+Your task file: **docs/tasks/016-camera-widget.md**. A previous run created crates/lunar-video (rfc6184.rs, rtsp.rs, udp.rs, manager.rs) but it does not compile yet (retina Credentials::new does not exist in retina 0.4 — read the retina API from ~/.cargo is NOT possible, so build credentials with a struct literal or skip credentials support for now). Keep that code, make it compile, then do everything else: Tauri commands, the camera widget UI, ui/src/lib/video.ts, tests. IMPORTANT: compiling can take several minutes — run each command in the foreground and simply wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below (cargo test -p lunar-video and cargo check -p lunar-video are also allowed).
 
 Rules:
 - Read AGENTS.md first.

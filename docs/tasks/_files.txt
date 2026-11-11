@@ -58,6 +58,13 @@ crates/lunar-plugin-sdk/Cargo.toml
 crates/lunar-plugin-sdk/src/lib.rs
 crates/lunar-sim/Cargo.toml
 crates/lunar-sim/src/main.rs
+crates/lunar-video/Cargo.toml
+crates/lunar-video/src/error.rs
+crates/lunar-video/src/lib.rs
+crates/lunar-video/src/manager.rs
+crates/lunar-video/src/rfc6184.rs
+crates/lunar-video/src/rtsp.rs
+crates/lunar-video/src/udp.rs
 docs/design/fly-mockup.html
 docs/design/fly-screen.md
 docs/ROADMAP.md
