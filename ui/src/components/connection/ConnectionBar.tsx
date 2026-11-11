@@ -558,7 +558,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
           disabled={isConnecting}
           onFocus={refreshPorts}
           onChange={(e) => handlePortChange(e.target.value)}
-          className="min-h-touch h-8 bg-surface-2 hover:bg-border text-fg border border-border rounded px-2.5 pr-7 text-xs font-medium cursor-pointer outline-none focus:ring-1 focus:ring-info appearance-none transition-colors max-w-[200px] truncate"
+          className="min-h-touch h-8 bg-surface-2 hover:bg-border text-fg border border-border rounded px-2.5 pr-7 text-xs font-medium cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-info appearance-none transition-colors max-w-[200px] truncate"
         >
           {/* OTOMATİK */}
           <option value="auto">
@@ -616,7 +616,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
             aria-label={isNetwork ? 'Ağ adresi ayarla' : 'Baud ayarla'}
             aria-expanded={popoverOpen}
             className={cn(
-              'min-h-touch h-8 px-2 rounded border text-xs font-mono font-medium flex items-center gap-1 transition-colors cursor-pointer outline-none focus:ring-1 focus:ring-info',
+              'min-h-touch h-8 px-2 rounded border text-xs font-mono font-medium flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-info',
               addressError
                 ? 'border-danger text-danger bg-danger-bg/20'
                 : 'bg-surface-2 hover:bg-border text-fg border-border',
@@ -661,7 +661,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
                       value={networkAddress}
                       onChange={(e) => handleAddressChange(e.target.value)}
                       placeholder="IP:PORT"
-                      className="h-8 bg-surface-2 border border-border rounded px-2.5 font-mono text-xs text-fg outline-none focus:ring-1 focus:ring-info"
+                      className="h-8 bg-surface-2 border border-border rounded px-2.5 font-mono text-xs text-fg outline-none focus-visible:ring-1 focus-visible:ring-info"
                     />
                     {addressError && (
                       <span
@@ -712,7 +712,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
                       data-testid="baud-select"
                       value={baud}
                       onChange={(e) => handleBaudChange(e.target.value)}
-                      className="h-8 bg-surface-2 border border-border rounded px-2 text-xs font-mono text-fg outline-none focus:ring-1 focus:ring-info"
+                      className="h-8 bg-surface-2 border border-border rounded px-2 text-xs font-mono text-fg outline-none focus-visible:ring-1 focus-visible:ring-info"
                     >
                       {SERIAL_BAUDS.map((b) => (
                         <option key={b} value={b}>
@@ -746,10 +746,10 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
             placeholder="IP:PORT"
             aria-label={t('connection.linkAddress', 'Bağlantı adresi')}
             className={cn(
-              'min-h-touch h-8 bg-surface-2 hover:bg-border focus:bg-surface text-fg border rounded px-2.5 text-xs font-mono outline-none focus:ring-1 transition-colors w-[130px] sm:w-[145px]',
+              'min-h-touch h-8 bg-surface-2 hover:bg-border focus:bg-surface text-fg border rounded px-2.5 text-xs font-mono outline-none focus-visible:ring-1 transition-colors w-[130px] sm:w-[145px]',
               addressError
-                ? 'border-danger text-danger focus:ring-danger'
-                : 'border-border focus:ring-info',
+                ? 'border-danger text-danger focus-visible:ring-danger'
+                : 'border-border focus-visible:ring-info',
             )}
           />
 
@@ -809,7 +809,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
             value={baud}
             disabled={isConnecting}
             onChange={(e) => handleBaudChange(e.target.value)}
-            className="min-h-touch h-8 bg-surface-2 hover:bg-border text-fg border border-border rounded px-2.5 pr-6 text-xs font-mono cursor-pointer outline-none focus:ring-1 focus:ring-info appearance-none transition-colors w-[86px]"
+            className="min-h-touch h-8 bg-surface-2 hover:bg-border text-fg border border-border rounded px-2.5 pr-6 text-xs font-mono cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-info appearance-none transition-colors w-[86px]"
           >
             {SERIAL_BAUDS.map((b) => (
               <option key={b} value={b}>
@@ -842,7 +842,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
               : t('connection.signingDisabled', 'İmza kapalı')
           }
           className={cn(
-            'min-h-touch h-8 w-8 rounded border flex items-center justify-center transition-colors cursor-pointer outline-none focus:ring-1 focus:ring-info shrink-0',
+            'min-h-touch h-8 w-8 rounded border flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-info shrink-0',
             signingEnabled
               ? 'bg-ok-bg/30 border-ok/50 text-ok hover:bg-ok-bg/50'
               : 'bg-surface-2 border-border text-fg-muted hover:text-fg hover:bg-border',
@@ -862,7 +862,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
         data-testid="connection-bar-connect-button"
         onClick={handleConnect}
         disabled={isConnecting}
-        className="min-h-touch h-8 px-3.5 rounded text-xs font-semibold bg-info text-white hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-60 disabled:cursor-not-allowed shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-info"
+        className="min-h-touch h-8 px-3.5 rounded text-xs font-semibold bg-info text-white hover:opacity-90 active:scale-[0.98] transition-[opacity,transform,background-color,border-color,color] cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-60 disabled:cursor-not-allowed shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-info"
       >
         {isConnecting ? (
           <>

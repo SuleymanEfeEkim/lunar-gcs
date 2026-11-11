@@ -261,7 +261,7 @@ export function ActionBar() {
               role="status"
               data-testid="action-bar-toast"
               className={cn(
-                'px-4 py-2 rounded-ctl shadow-float border flex items-center gap-2.5 text-control font-semibold pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2 select-none',
+                'px-4 py-2 rounded-ctl shadow-float border flex items-center gap-2.5 text-control font-semibold pointer-events-auto transition-[opacity,transform,background-color,border-color,color] animate-in fade-in slide-in-from-top-2 select-none',
                 toast.type === 'success'
                   ? 'bg-ok border-ok text-white'
                   : 'bg-danger border-danger text-white',
@@ -505,7 +505,7 @@ export function ActionBar() {
               max={120}
               value={takeoffAlt}
               onChange={(e) => setTakeoffAlt(Number(e.target.value))}
-              className="min-h-touch w-28 px-3 py-2 rounded-ctl bg-surface-2 border border-border text-sm font-bold text-fg outline-none focus:border-info"
+              className="min-h-touch w-28 px-3 py-2 rounded-ctl bg-surface-2 border border-border text-sm font-bold text-fg outline-none focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info"
             />
             <span className="text-sm font-semibold text-fg-muted">{t('commands.takeoff.meterRange')}</span>
           </div>

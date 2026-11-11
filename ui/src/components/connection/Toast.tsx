@@ -22,7 +22,7 @@ export function ToastContainer() {
           role="alert"
           data-testid={`toast-${toast.type}`}
           className={cn(
-            'pointer-events-auto flex items-start gap-2.5 p-3 rounded-lg shadow-lg text-xs font-medium border bg-surface text-fg transition-all',
+            'pointer-events-auto flex items-start gap-2.5 p-3 rounded-lg shadow-lg text-xs font-medium border bg-surface text-fg transition-[opacity,transform,background-color,border-color,color]',
             toast.type === 'error' && 'border-danger/50 text-danger bg-danger-bg/20 shadow-danger/10',
             toast.type === 'warn' && 'border-warn/50 text-warn bg-warn-bg/20 shadow-warn/10',
             toast.type === 'success' && 'border-ok/50 text-ok bg-ok-bg/20 shadow-ok/10',
