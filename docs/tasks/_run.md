@@ -2,6 +2,8 @@
 
 FIRST RULE: do NOT run any terminal command until you have finished editing files. Never run git, ls, dir, cat, type, npx, node, vitest, find, grep or any command not listed below — use your file tools. A single unlisted command ends your session and all work is lost.
 
+SECOND RULE: never read, open or list any file outside this repository (for example the cargo registry under the user profile, system folders, or dependency sources) — that also ends your session. For library APIs (egui, eframe, walkers) copy the patterns already used in crates/lunar-gcs and correct mistakes from the compiler errors of the allowed cargo commands.
+
 Your task file: **docs/tasks/024-native-nav-fly.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
 
 Rules:

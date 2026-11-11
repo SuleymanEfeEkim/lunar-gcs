@@ -189,6 +189,10 @@ docs/tasks/021-other-screens-redesign.md
 docs/tasks/022-fly-qgc-layout.md
 docs/tasks/023-native-shell.md
 docs/tasks/024-native-nav-fly.md
+docs/tasks/025-native-params.md
+docs/tasks/026-native-plan.md
+docs/tasks/027-native-setup.md
+docs/tasks/028-native-rest.md
 docs/tasks/README.md
 package.json
 package-lock.json
