@@ -41,7 +41,7 @@ describe('ActionBar', () => {
     expect(rtlBtn).toBeDisabled()
     expect(modeSelect).toBeDisabled()
 
-    expect(armBtn).toHaveAttribute('title', 'Bağlı değil')
+    expect(armBtn).toHaveAttribute('title', 'Önce araca bağlanın')
   })
 
   it('arm opens dialog with propeller warning', async () => {
