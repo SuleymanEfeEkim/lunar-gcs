@@ -58,6 +58,7 @@
     }
   },
   "settings": {
+    "title": "Ayarlar",
     "language": "Dil",
     "theme": "Tema",
     "languages": {
@@ -68,10 +69,78 @@
       "light": "Açık",
       "dark": "Koyu"
     },
+    "tabs": {
+      "general": "Genel",
+      "profiles": "Bağlantı Profilleri",
+      "keys": "İmza Anahtarları",
+      "map": "Harita",
+      "developer": "Geliştirici",
+      "about": "Hakkında"
+    },
+    "units": {
+      "title": "Ölçü Birimleri",
+      "altitude": "İrtifa Birimi",
+      "meters": "Metre (m)",
+      "feet": "Fit (ft)",
+      "speed": "Hız Birimi",
+      "ms": "Metre / Saniye (m/s)",
+      "kmh": "Kilometre / Saat (km/h)"
+    },
+    "profiles": {
+      "title": "Bağlantı Profilleri",
+      "desc": "Sık kullanılan bağlantı adreslerini ve anahtarları yönetin",
+      "add": "Yeni Profil Ekle",
+      "edit": "Profili Düzenle",
+      "delete": "Sil",
+      "name": "Profil Adı",
+      "namePlaceholder": "Örn. Saha Görevi 1",
+      "address": "Bağlantı Adresi",
+      "addressPlaceholder": "udp:0.0.0.0:14550",
+      "key": "İmza Anahtarı",
+      "noKey": "İmzasız (Anahtar Yok)",
+      "save": "Profili Kaydet",
+      "cancel": "İptal",
+      "deleteConfirmTitle": "Profili Sil",
+      "deleteConfirmDesc": "\"{{name}}\" bağlantı profili kalıcı olarak silinecektir. Devam etmek istiyor musunuz?",
+      "empty": "Kayıtlı bağlantı profili bulunmuyor."
+    },
+    "keys": {
+      "title": "İmza Anahtarları",
+      "desc": "MAVLink 2 paket imzalamada kullanılan gizli simetrik anahtarlar",
+      "create": "Yeni Anahtar Oluştur",
+      "delete": "Sil",
+      "name": "Anahtar Adı",
+      "namePlaceholder": "Örn. iha-guvenlik-1",
+      "fingerprint": "Parmak İzi",
+      "genMethod": "Üretim Yöntemi",
+      "random": "Rastgele Üret (CSPRNG)",
+      "passphrase": "Paroladan Türet (Argon2id)",
+      "passphraseLabel": "Parola",
+      "passphrasePlaceholder": "Güçlü bir parola girin",
+      "neverDisplayed": "Gizli anahtar cihazınızın güvenli deposunda saklanır ve asla ekranda görüntülenmez.",
+      "deleteConfirmTitle": "İmza Anahtarını Sil",
+      "deleteConfirmDesc": "\"{{name}}\" imza anahtarı silinecektir. Bu anahtarla imzalanmış araçlarla güvenli iletişim kurulamayabilir.",
+      "empty": "Henüz kayıtlı bir imza anahtarı bulunmuyor.",
+      "creating": "Oluşturuluyor…"
+    },
+    "map": {
+      "title": "Harita Ayarları",
+      "defaultLayer": "Varsayılan Harita Katmanı",
+      "layers": {
+        "satellite": "Uydu (Satellite)",
+        "street": "Sokak (Street)",
+        "hybrid": "Hibrit (Hybrid)",
+        "dark": "Koyu (Dark)"
+      },
+      "followVehicle": "Aracı Otomatik Takip Et",
+      "followVehicleDesc": "Uçuş sayfasında araç bağlandığında haritayı araç konumunda ortalar"
+    },
     "about": {
       "title": "Hakkında",
       "appVersion": "Uygulama sürümü",
-      "coreVersion": "Çekirdek sürümü"
+      "coreVersion": "Çekirdek sürümü",
+      "licence": "Lisans",
+      "licenceDesc": "LunarUAV GCS, açık kaynaklı ve modüler bir yer kontrol istasyonudur. Apache-2.0 ve MIT lisanslarıyla dağıtılır."
     },
     "developer": {
       "title": "Geliştirici",
@@ -79,6 +148,99 @@
       "allowBlockedArmDesc": "Geliştirici / SITL ayarı. İmzasız bağlantı veya bozuk link gibi durumlarda arm blokajlarını atlar.",
       "allowBlockedArmWarning": "DİKKAT: Bu seçenek güvenlik kontrollerini devre dışı bırakır. Gerçek uçuşta fiziksel yaralanma veya kaza riskine yol açabilir! Yalnızca simülasyon (SITL) ve laboratuvar testlerinde kullanın."
     }
+  },
+  "analyze": {
+    "title": "Analiz",
+    "tabs": {
+      "inspector": "MAVLink Denetçisi",
+      "plot": "Canlı Grafik",
+      "logs": "Log İndirici"
+    },
+    "inspector": {
+      "title": "MAVLink Mesaj Denetçisi",
+      "desc": "Araçtan gelen tüm MAVLink mesajlarının anlık paket frekansı ve veri yapısı",
+      "filterPlaceholder": "Mesaj adı veya ID ara…",
+      "colId": "ID",
+      "colName": "Mesaj Adı",
+      "colRate": "Frekans (Hz)",
+      "colCount": "Toplam",
+      "colAge": "Son Alınan",
+      "modalTitle": "Mesaj İçeriği (JSON)",
+      "close": "Kapat",
+      "copyJson": "JSON Kopyala",
+      "copied": "Kopyalandı!",
+      "empty": "Henüz MAVLink mesajı alınmadı veya araç bağlı değil."
+    },
+    "plot": {
+      "title": "Canlı Telemetri Grafiği",
+      "desc": "Son 60 saniyelik telemetri verilerinin gerçek zamanlı eğrisi (5 Hz)",
+      "selectPrompt": "Grafikte gösterilecek alanları seçin (en fazla 4):",
+      "maxNotice": "En fazla 4 alan seçebilirsiniz.",
+      "pause": "Durdur",
+      "resume": "Devam Et",
+      "clear": "Temizle",
+      "timeAxis": "Zaman (sn)",
+      "fields": {
+        "alt": "İrtifa (m)",
+        "speed": "Yer Hızı (m/s)",
+        "climb": "Tırmanma (m/s)",
+        "roll": "Roll (°)",
+        "pitch": "Pitch (°)",
+        "battery": "Batarya (V)",
+        "loss": "Paket Kaybı (%)"
+      }
+    },
+    "logs": {
+      "title": "DataFlash Log İndirici",
+      "desc": "ArduPilot otopilotunda saklanan uçuş kayıtlarını (.bin) indirin",
+      "listBtn": "Log Listesini Getir",
+      "loadingList": "Log listesi araçtan alınıyor…",
+      "downloadFolder": "Kayıt Klasörü",
+      "colId": "Log #",
+      "colTime": "Tarih / Saat (UTC)",
+      "colSize": "Boyut",
+      "colAction": "İşlem",
+      "downloadBtn": "İndir",
+      "cancelBtn": "İptal",
+      "downloading": "İndiriliyor: Log #{{id}} (%{{pct}})",
+      "received": "{{received}} / {{total}} bayt alındı",
+      "complete": "İndirme tamamlandı!",
+      "notConnected": "Log indirebilmek için aracın bağlı olması gerekir.",
+      "noLogs": "Araçta kayıtlı DataFlash logu bulunamadı.",
+      "unknownTime": "Bilinmiyor"
+    }
+  },
+  "plugins": {
+    "title": "Eklentiler",
+    "desc": "LunarUAV modüler eklenti ekosistemi ve yetenek yönetimi",
+    "searchPlaceholder": "Eklenti ara…",
+    "empty": "Yüklü eklenti bulunamadı.",
+    "enable": "Etkinleştir",
+    "disable": "Devre Dışı Bırak",
+    "disableConfirmTitle": "Eklentiyi Devre Dışı Bırak",
+    "disableConfirmDesc": "Bu eklentiyi kapatırsanız ona bağımlı olan şu eklentiler de etkilenecektir: {{dependents}}",
+    "state": {
+      "ready": "Hazır",
+      "running": "Çalışıyor",
+      "disabled": "Devre Dışı",
+      "missingDeps": "Eksik Bağımlılık",
+      "error": "Hata",
+      "waiting": "Bekliyor",
+      "crashed": "Çöktü"
+    },
+    "capabilities": "Sağlanan Yetenekler",
+    "permissions": "İzinler",
+    "dependencies": "Bağımlılıklar",
+    "dependents": "Bağımlı Eklentiler",
+    "authors": "Geliştiriciler",
+    "version": "Sürüm",
+    "path": "Konum",
+    "stubNotice": "Eklenti süreci başlatma ve durdurma Aşama 8b kapsamında uygulanacaktır.",
+    "noCapabilities": "Tanımlı yetenek yok",
+    "noPermissions": "Özel izin gerekmiyor",
+    "noDeps": "Bağımlılık yok",
+    "noDependents": "Bağımlı eklenti yok",
+    "activeCount": "{{active}} / {{total}} eklenti aktif"
   },
   "fly": {
     "title": "Uçuş"

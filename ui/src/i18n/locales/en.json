@@ -58,6 +58,7 @@
     }
   },
   "settings": {
+    "title": "Settings",
     "language": "Language",
     "theme": "Theme",
     "languages": {
@@ -68,10 +69,78 @@
       "light": "Light",
       "dark": "Dark"
     },
+    "tabs": {
+      "general": "General",
+      "profiles": "Connection Profiles",
+      "keys": "Signing Keys",
+      "map": "Map",
+      "developer": "Developer",
+      "about": "About"
+    },
+    "units": {
+      "title": "Units of Measurement",
+      "altitude": "Altitude Unit",
+      "meters": "Meters (m)",
+      "feet": "Feet (ft)",
+      "speed": "Speed Unit",
+      "ms": "Meters / Second (m/s)",
+      "kmh": "Kilometers / Hour (km/h)"
+    },
+    "profiles": {
+      "title": "Connection Profiles",
+      "desc": "Manage frequently used connection addresses and keys",
+      "add": "Add New Profile",
+      "edit": "Edit Profile",
+      "delete": "Delete",
+      "name": "Profile Name",
+      "namePlaceholder": "e.g. Field Mission 1",
+      "address": "Link Address",
+      "addressPlaceholder": "udp:0.0.0.0:14550",
+      "key": "Signing Key",
+      "noKey": "Unsigned (No Key)",
+      "save": "Save Profile",
+      "cancel": "Cancel",
+      "deleteConfirmTitle": "Delete Profile",
+      "deleteConfirmDesc": "Connection profile \"{{name}}\" will be permanently deleted. Do you want to proceed?",
+      "empty": "No connection profiles saved."
+    },
+    "keys": {
+      "title": "Signing Keys",
+      "desc": "Secret symmetric keys used for MAVLink 2 packet signing",
+      "create": "Create New Key",
+      "delete": "Delete",
+      "name": "Key Name",
+      "namePlaceholder": "e.g. uav-sec-1",
+      "fingerprint": "Fingerprint",
+      "genMethod": "Generation Method",
+      "random": "Random (CSPRNG)",
+      "passphrase": "From Passphrase (Argon2id)",
+      "passphraseLabel": "Passphrase",
+      "passphrasePlaceholder": "Enter a strong passphrase",
+      "neverDisplayed": "The secret key is stored in your secure keystore and is never displayed on screen.",
+      "deleteConfirmTitle": "Delete Signing Key",
+      "deleteConfirmDesc": "Signing key \"{{name}}\" will be deleted. Secure communication with vehicles signed with this key may fail.",
+      "empty": "No signing keys saved yet.",
+      "creating": "Creating…"
+    },
+    "map": {
+      "title": "Map Settings",
+      "defaultLayer": "Default Map Layer",
+      "layers": {
+        "satellite": "Satellite",
+        "street": "Street",
+        "hybrid": "Hybrid",
+        "dark": "Dark"
+      },
+      "followVehicle": "Follow Vehicle Automatically",
+      "followVehicleDesc": "Automatically center the map on the vehicle position when connected"
+    },
     "about": {
       "title": "About",
       "appVersion": "App version",
-      "coreVersion": "Core version"
+      "coreVersion": "Core version",
+      "licence": "License",
+      "licenceDesc": "LunarUAV GCS is an open source modular ground control station distributed under Apache-2.0 and MIT licenses."
     },
     "developer": {
       "title": "Developer",
@@ -79,6 +148,99 @@
       "allowBlockedArmDesc": "Developer / SITL setting. Bypasses arm-gate blockers such as unsigned links or degraded signals.",
       "allowBlockedArmWarning": "WARNING: This option disables security gates. On a real vehicle, this may cause injury or crashes! Use only for simulation (SITL) and bench testing."
     }
+  },
+  "analyze": {
+    "title": "Analyze",
+    "tabs": {
+      "inspector": "MAVLink Inspector",
+      "plot": "Live Plot",
+      "logs": "Log Downloader"
+    },
+    "inspector": {
+      "title": "MAVLink Message Inspector",
+      "desc": "Real-time message packet rates and decoded data payload from vehicle",
+      "filterPlaceholder": "Search message name or ID…",
+      "colId": "ID",
+      "colName": "Message Name",
+      "colRate": "Rate (Hz)",
+      "colCount": "Total",
+      "colAge": "Last Received",
+      "modalTitle": "Message Payload (JSON)",
+      "close": "Close",
+      "copyJson": "Copy JSON",
+      "copied": "Copied!",
+      "empty": "No MAVLink messages received yet or vehicle not connected."
+    },
+    "plot": {
+      "title": "Live Telemetry Plot",
+      "desc": "Real-time curve of the last 60 seconds of telemetry data (5 Hz)",
+      "selectPrompt": "Select fields to display on the plot (up to 4):",
+      "maxNotice": "You can select up to 4 fields.",
+      "pause": "Pause",
+      "resume": "Resume",
+      "clear": "Clear",
+      "timeAxis": "Time (s)",
+      "fields": {
+        "alt": "Altitude (m)",
+        "speed": "Ground Speed (m/s)",
+        "climb": "Climb Rate (m/s)",
+        "roll": "Roll (°)",
+        "pitch": "Pitch (°)",
+        "battery": "Battery (V)",
+        "loss": "Packet Loss (%)"
+      }
+    },
+    "logs": {
+      "title": "DataFlash Log Downloader",
+      "desc": "Download flight logs (.bin) stored on the ArduPilot autopilot",
+      "listBtn": "List Logs",
+      "loadingList": "Requesting log list from vehicle…",
+      "downloadFolder": "Download Folder",
+      "colId": "Log #",
+      "colTime": "Date / Time (UTC)",
+      "colSize": "Size",
+      "colAction": "Action",
+      "downloadBtn": "Download",
+      "cancelBtn": "Cancel",
+      "downloading": "Downloading: Log #{{id}} ({{pct}}%)",
+      "received": "{{received}} / {{total}} bytes received",
+      "complete": "Download complete!",
+      "notConnected": "Vehicle must be connected to list or download logs.",
+      "noLogs": "No DataFlash logs found on vehicle.",
+      "unknownTime": "Unknown"
+    }
+  },
+  "plugins": {
+    "title": "Plugins",
+    "desc": "LunarUAV modular plugin ecosystem and capability management",
+    "searchPlaceholder": "Search plugins…",
+    "empty": "No plugins installed.",
+    "enable": "Enable",
+    "disable": "Disable",
+    "disableConfirmTitle": "Disable Plugin",
+    "disableConfirmDesc": "Disabling this plugin will also disable the following dependent plugins: {{dependents}}",
+    "state": {
+      "ready": "Ready",
+      "running": "Running",
+      "disabled": "Disabled",
+      "missingDeps": "Missing Dependencies",
+      "error": "Error",
+      "waiting": "Waiting",
+      "crashed": "Crashed"
+    },
+    "capabilities": "Capabilities Provided",
+    "permissions": "Permissions",
+    "dependencies": "Dependencies",
+    "dependents": "Dependent Plugins",
+    "authors": "Authors",
+    "version": "Version",
+    "path": "Path",
+    "stubNotice": "Plugin process start and stop will be implemented in Stage 8b.",
+    "noCapabilities": "No capabilities defined",
+    "noPermissions": "No special permissions required",
+    "noDeps": "No dependencies",
+    "noDependents": "No dependent plugins",
+    "activeCount": "{{active}} / {{total}} plugins active"
   },
   "fly": {
     "title": "Fly"

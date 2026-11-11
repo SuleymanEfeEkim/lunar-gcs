@@ -25,7 +25,7 @@ pnpm-debug.log*
 *.tlog
 *.tlog.raw
 *.bin
-logs/
+/logs/
 eeprom.bin
 mav.parm
 terrain/
