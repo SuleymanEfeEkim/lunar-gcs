@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { SETUP_STEPS, useSetupStore } from '@/store/setup'
 import { SetupWizardNav } from '@/components/setup/SetupWizardNav'
+import { FirmwareStep } from '@/components/setup/FirmwareStep'
 import { FrameStep } from '@/components/setup/FrameStep'
 import { AccelStep } from '@/components/setup/AccelStep'
 import { LevelStep } from '@/components/setup/LevelStep'
@@ -25,6 +26,8 @@ export function SetupPage() {
 
   const renderStepContent = () => {
     switch (activeStep) {
+      case 'firmware':
+        return <FirmwareStep />
       case 'frame':
         return <FrameStep />
       case 'accel':
@@ -46,7 +49,7 @@ export function SetupPage() {
       case 'esc':
         return <EscStep />
       default:
-        return <FrameStep />
+        return <FirmwareStep />
     }
   }
 

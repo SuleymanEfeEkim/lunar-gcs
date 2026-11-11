@@ -125,6 +125,9 @@ pub fn run() {
             bridge::plugin_enable,
             bridge::video_start,
             bridge::video_stop,
+            bridge::firmware_list,
+            bridge::firmware_detect_board,
+            bridge::firmware_flash,
         ])
         .run(tauri::generate_context!());
 

@@ -75,8 +75,30 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
     }
   })
 
-  const [baud, setBaud] = useState<string>('115200')
-  const [networkAddress, setNetworkAddress] = useState<string>('0.0.0.0:14550')
+  // Restore baud / address for the remembered selection (not a fixed UDP default).
+  const [baud, setBaud] = useState<string>(() => {
+    try {
+      return localStorage.getItem(`${STORAGE_KEY_BAUD_PREFIX}${selectedPortKey}`) || '115200'
+    } catch {
+      return '115200'
+    }
+  })
+  const [networkAddress, setNetworkAddress] = useState<string>(() => {
+    const read = (key: string, fallback: string) => {
+      try {
+        return localStorage.getItem(key) || fallback
+      } catch {
+        return fallback
+      }
+    }
+    if (selectedPortKey === 'udpout') return read(STORAGE_KEY_ADDR_UDPOUT, '192.168.4.1:14550')
+    if (selectedPortKey === 'tcp') return read(STORAGE_KEY_ADDR_TCP, '127.0.0.1:5760')
+    if (selectedPortKey.startsWith('profile:')) {
+      const prof = profiles.find((p) => p.id === selectedPortKey.replace('profile:', ''))
+      if (prof) return prof.address
+    }
+    return read(STORAGE_KEY_ADDR_UDP, '0.0.0.0:14550')
+  })
   const [signingEnabled, setSigningEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem(STORAGE_KEY_SIGNING) === '1'

@@ -702,6 +702,10 @@
     },
     "hardwarePending": "Donanım bekliyor",
     "steps": {
+      "firmware": {
+        "title": "Firmware Yükleme",
+        "desc": "USB üzerinden otopilot kartına ArduPilot yazılımı yükleyin."
+      },
       "frame": {
         "title": "Çerçeve Tipi",
         "desc": "Gövde sınıfı ve motor yerleşim geometrisi seçimi."
@@ -741,6 +745,39 @@
       "esc": {
         "title": "ESC Kalibrasyonu",
         "desc": "Elektronik Hız Kontrolcülerinin gaz aralığı kalibrasyonu."
+      }
+    },
+    "firmware": {
+      "title": "Firmware Yükleme",
+      "desc": "Otopilot kartına en güncel ArduPilot sürümünü veya yerel .apj dosyasını yükleyin.",
+      "propellerWarning": "⚠️ Pervaneleri çıkarın ve bataryayı ayırın! Firmware yükleme sırasında kart yeniden başlatılacaktır.",
+      "usbRequired": "Firmware yüklemek için kartı USB kablo ile bağlayın",
+      "detectedBoard": "Algılanan Kart",
+      "statusBootloader": "Bootloader Modunda",
+      "statusOperational": "Normal Çalışma Modunda",
+      "noBoardDetected": "Bağlı otopilot kartı veya bootloader bulunamadı. Lütfen USB kablosunu kontrol edin.",
+      "releasesTitle": "Mevcut ArduPilot Sürümleri",
+      "releaseOfficial": "Kararlı (Official)",
+      "releaseOfficialDesc": "Resmi olarak test edilmiş ve doğrulanmış kararlı uçuş yazılımı.",
+      "releaseBeta": "Beta",
+      "releaseBetaDesc": "En son özelliklerin ve düzeltmelerin yer aldığı test sürümü.",
+      "releaseDev": "En Son (Dev)",
+      "releaseDevDesc": "Geliştirme aşamasındaki en son derleme (gelişmiş testler için).",
+      "customFileTitle": "Dosyadan yükle (.apj)",
+      "customFileDesc": "Kendi derlediğiniz veya indirdiğiniz yerel bir .apj dosyasını seçin.",
+      "customFilePlaceholder": "/yol/firmware.apj veya C:\\firmware.apj",
+      "flashBtn": "Firmware Yükle",
+      "hardwarePending": "Donanım bekliyor — gerçek kartta henüz denenmedi",
+      "confirmTitle": "Firmware Yükleme Onayı",
+      "confirmDesc": "Otopilot kartına yeni firmware yazılacaktır. Mevcut uçuş yazılımı silinecek ve kart bootloader modunda yeniden başlatılacaktır. İşlem sırasında USB bağlantısını asla kesmeyin!",
+      "phases": {
+        "detecting": "Bootloader algılanıyor…",
+        "erasing": "Flash bellek siliniyor… (~20 sn sürebilir)",
+        "programming": "Yazılıyor: %{{pct}}",
+        "verifying": "CRC32 sağlama toplamı doğrulanıyor…",
+        "rebooting": "Kart yeniden başlatılıyor…",
+        "done": "Firmware başarıyla yüklendi!",
+        "failed": "Yükleme başarısız: {{reason}}"
       }
     },
     "frame": {

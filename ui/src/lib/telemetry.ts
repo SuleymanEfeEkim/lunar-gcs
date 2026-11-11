@@ -194,7 +194,7 @@ export async function createSigningKey(
   name: string,
   passphrase?: string | null,
 ): Promise<KeyInfo> {
-  if (!isTauri()) return { name, fingerprint: 'mock-fp' }
+  if (!isTauri()) throw new Error('İmza anahtarı sadece masaüstü uygulamasında oluşturulabilir')
   return invoke<KeyInfo>('create_signing_key', { name, passphrase: passphrase || null })
 }
 

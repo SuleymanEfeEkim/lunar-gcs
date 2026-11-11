@@ -17,6 +17,7 @@ tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
 lunar-core.workspace = true
+lunar-firmware.workspace = true
 lunar-plugin-host.workspace = true
 lunar-video.workspace = true
 tauri = { version = "2.12.5", features = [] }

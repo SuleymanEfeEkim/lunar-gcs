@@ -196,6 +196,21 @@ pub fn list_serial_ports() -> Vec<SerialPortDescriptor> {
     out
 }
 
+/// ArduPilot bootloader USB VID (pid.codes open source vendor ID).
+pub const ARDUPILOT_BOOTLOADER_VID: u16 = 0x1209;
+/// ArduPilot bootloader USB PID.
+pub const ARDUPILOT_BOOTLOADER_PID: u16 = 0x5741;
+
+/// Check whether a serial port descriptor matches the known ArduPilot bootloader USB ID.
+pub fn is_bootloader_port(port: &SerialPortDescriptor) -> bool {
+    port.vid == Some(ARDUPILOT_BOOTLOADER_VID) && port.pid == Some(ARDUPILOT_BOOTLOADER_PID)
+}
+
+/// First port that matches the ArduPilot bootloader USB ID.
+pub fn find_bootloader_port() -> Option<SerialPortDescriptor> {
+    list_serial_ports().into_iter().find(is_bootloader_port)
+}
+
 /// First port that looks like a flight controller (excluding bootloaders).
 pub fn find_autopilot_port() -> Option<SerialPortDescriptor> {
     list_serial_ports().into_iter().find(|p| {

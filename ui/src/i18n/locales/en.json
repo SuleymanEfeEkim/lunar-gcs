@@ -702,6 +702,10 @@
     },
     "hardwarePending": "Hardware pending",
     "steps": {
+      "firmware": {
+        "title": "Firmware Upload",
+        "desc": "Flash ArduPilot firmware to the autopilot board over USB."
+      },
       "frame": {
         "title": "Frame Type",
         "desc": "Airframe class and motor layout geometry selection."
@@ -741,6 +745,39 @@
       "esc": {
         "title": "ESC Calibration",
         "desc": "Electronic Speed Controller throttle range calibration."
+      }
+    },
+    "firmware": {
+      "title": "Firmware Upload",
+      "desc": "Flash the latest ArduPilot release or a local .apj file to the autopilot board.",
+      "propellerWarning": "⚠️ Remove all propellers and disconnect the battery! The board will reboot during firmware upload.",
+      "usbRequired": "Connect the board via USB cable to upload firmware",
+      "detectedBoard": "Detected Board",
+      "statusBootloader": "In Bootloader Mode",
+      "statusOperational": "Operational Mode",
+      "noBoardDetected": "No autopilot board or bootloader detected. Please check the USB connection.",
+      "releasesTitle": "Available ArduPilot Releases",
+      "releaseOfficial": "Stable (Official)",
+      "releaseOfficialDesc": "Officially tested and verified stable flight software.",
+      "releaseBeta": "Beta",
+      "releaseBetaDesc": "Testing release featuring the latest fixes and improvements.",
+      "releaseDev": "Latest (Dev)",
+      "releaseDevDesc": "Bleeding-edge development build (for advanced testing).",
+      "customFileTitle": "Upload from file (.apj)",
+      "customFileDesc": "Select a local .apj file you compiled or downloaded.",
+      "customFilePlaceholder": "/path/to/firmware.apj or C:\\firmware.apj",
+      "flashBtn": "Upload Firmware",
+      "hardwarePending": "Hardware pending — not tested on physical board yet",
+      "confirmTitle": "Confirm Firmware Upload",
+      "confirmDesc": "New firmware will be written to the autopilot. Existing flight software will be erased and the board will reboot in bootloader mode. Do not disconnect USB during this process!",
+      "phases": {
+        "detecting": "Detecting bootloader…",
+        "erasing": "Erasing flash memory… (may take ~20s)",
+        "programming": "Programming: %{{pct}}",
+        "verifying": "Verifying CRC32 checksum…",
+        "rebooting": "Rebooting board…",
+        "done": "Firmware uploaded successfully!",
+        "failed": "Upload failed: {{reason}}"
       }
     },
     "frame": {

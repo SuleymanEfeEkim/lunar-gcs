@@ -57,7 +57,7 @@ export async function videoStart(
   onFrame: (frame: VideoFramePacket) => void,
 ): Promise<string> {
   if (!isTauri()) {
-    return 'mock-stream-' + Math.random().toString(36).substring(2, 9)
+    throw new Error('RTSP/UDP video sadece masaüstü uygulamasında çalışır')
   }
 
   const channel = new Channel<number[] | Uint8Array>()

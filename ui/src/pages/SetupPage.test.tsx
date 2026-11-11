@@ -337,17 +337,17 @@ describe('SetupPage and Calibration Wizard', () => {
     useParamsStore.getState().reset()
   })
 
-  it('renders the setup wizard with nav and first step (Frame)', () => {
+  it('renders the setup wizard with nav and first step (Firmware)', () => {
     render(<SetupPage />)
 
     // Heading exists
     expect(screen.getByRole('heading', { level: 1, name: 'Kurulum' })).toBeInTheDocument()
 
     // Wizard navigation shows step 1 active
-    expect(screen.getByRole('heading', { level: 3, name: 'Çerçeve Tipi' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Firmware Yükleme' })).toBeInTheDocument()
 
     // Step indicator
-    expect(screen.getByText('Adım 1 / 10')).toBeInTheDocument()
+    expect(screen.getByText('Adım 1 / 11')).toBeInTheDocument()
 
     // Previous button should be disabled on first step
     const prevBtn = screen.getByRole('button', { name: 'Geri' })
@@ -364,22 +364,23 @@ describe('SetupPage and Calibration Wizard', () => {
     const nextBtn = screen.getByRole('button', { name: 'İleri' })
     const prevBtn = screen.getByRole('button', { name: 'Geri' })
 
-    // Click Next -> Step 2 (Accel)
+    // Click Next -> Step 2 (Frame)
     fireEvent.click(nextBtn)
-    expect(useSetupStore.getState().activeStep).toBe('accel')
-    expect(screen.getByText('Adım 2 / 10')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 3, name: 'İvmeölçer' })).toBeInTheDocument()
+    expect(useSetupStore.getState().activeStep).toBe('frame')
+    expect(screen.getByText('Adım 2 / 11')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Çerçeve Tipi' })).toBeInTheDocument()
 
     // Previous button is now enabled
     expect(prevBtn).toBeEnabled()
 
-    // Click Back -> Step 1 (Frame)
+    // Click Back -> Step 1 (Firmware)
     fireEvent.click(prevBtn)
-    expect(useSetupStore.getState().activeStep).toBe('frame')
-    expect(screen.getByText('Adım 1 / 10')).toBeInTheDocument()
+    expect(useSetupStore.getState().activeStep).toBe('firmware')
+    expect(screen.getByText('Adım 1 / 11')).toBeInTheDocument()
   })
 
   it('FrameStep: allows selecting class/type and saves parameters', async () => {
+    useSetupStore.getState().setActiveStep('frame')
     render(<SetupPage />)
     expect(useSetupStore.getState().activeStep).toBe('frame')
 

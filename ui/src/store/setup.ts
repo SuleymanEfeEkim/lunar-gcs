@@ -15,6 +15,7 @@ import { cmdRebootAutopilot } from '@/lib/commands'
 import type { UiEvent } from '@/lib/telemetry'
 
 export type SetupStepId =
+  | 'firmware'
   | 'frame'
   | 'accel'
   | 'level'
@@ -33,6 +34,7 @@ export interface SetupStepMeta {
 }
 
 export const SETUP_STEPS: SetupStepMeta[] = [
+  { id: 'firmware', titleKey: 'setup.steps.firmware.title', descKey: 'setup.steps.firmware.desc' },
   { id: 'frame', titleKey: 'setup.steps.frame.title', descKey: 'setup.steps.frame.desc' },
   { id: 'accel', titleKey: 'setup.steps.accel.title', descKey: 'setup.steps.accel.desc' },
   { id: 'level', titleKey: 'setup.steps.level.title', descKey: 'setup.steps.level.desc' },
@@ -141,6 +143,7 @@ export function computeActiveSlot(pwm: number | null | undefined): number | null
 }
 
 const initialCompleted: Record<SetupStepId, boolean> = {
+  firmware: false,
   frame: false,
   accel: false,
   level: false,
@@ -154,7 +157,7 @@ const initialCompleted: Record<SetupStepId, boolean> = {
 }
 
 export const useSetupStore = create<SetupState>((set, get) => ({
-  activeStep: 'frame',
+  activeStep: 'firmware',
   completedSteps: { ...initialCompleted },
 
   accelPos: null,
@@ -542,7 +545,7 @@ export const useSetupStore = create<SetupState>((set, get) => ({
 
   reset: () => {
     set({
-      activeStep: 'frame',
+      activeStep: 'firmware',
       completedSteps: { ...initialCompleted },
       accelPos: null,
       accelPosName: '',

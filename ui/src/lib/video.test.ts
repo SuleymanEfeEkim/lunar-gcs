@@ -67,15 +67,9 @@ describe('video library', () => {
   })
 
   describe('videoStart & videoStop', () => {
-    it('starts and stops gracefully in mock environment', async () => {
-      let receivedFrame = false
-      const streamId = await videoStart('udp://0.0.0.0:5600', () => {
-        receivedFrame = true
-      })
-      expect(streamId).toContain('mock-stream-')
-      expect(receivedFrame).toBe(false)
-
-      await expect(videoStop(streamId)).resolves.toBeUndefined()
+    it('refuses to start outside the desktop app (no fake stream)', async () => {
+      await expect(videoStart('udp://0.0.0.0:5600', () => {})).rejects.toThrow()
+      await expect(videoStop('stream-1')).resolves.toBeUndefined()
     })
   })
 

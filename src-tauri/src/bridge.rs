@@ -284,6 +284,8 @@ pub struct BridgeState {
     plugin_host: Mutex<lunar_plugin_host::PluginHost>,
     pub video: lunar_video::VideoManager,
     allow_blocked_arm: AtomicBool,
+    connected_link: Mutex<Option<LinkConfig>>,
+    detected_board_id: Mutex<Option<u32>>,
 }
 
 impl Default for BridgeState {
@@ -299,11 +301,32 @@ impl Default for BridgeState {
             plugin_host: Mutex::new(lunar_plugin_host::PluginHost::new()),
             video: lunar_video::VideoManager::new(),
             allow_blocked_arm: AtomicBool::new(false),
+            connected_link: Mutex::new(None),
+            detected_board_id: Mutex::new(None),
         }
     }
 }
 
 impl BridgeState {
+    pub fn is_usb_link(&self) -> bool {
+        let guard = self
+            .connected_link
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match guard.as_ref() {
+            Some(LinkConfig::Serial { port, .. }) => {
+                let ports = usb_ids::list_serial_ports();
+                if let Some(desc) = ports.iter().find(|p| p.name == *port) {
+                    desc.kind == usb_ids::PortClassification::Autopilot
+                } else {
+                    let lower = port.to_lowercase();
+                    lower.contains("com") || lower.contains("ttyacm")
+                }
+            }
+            _ => false,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn replace(
         &self,
@@ -324,6 +347,7 @@ impl BridgeState {
         }
         *guard = task;
 
+        let has_commands = commands.is_some();
         let mut cmd_guard = self
             .commands
             .lock()
@@ -359,6 +383,19 @@ impl BridgeState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *insp_guard = inspector;
+
+        if !has_commands {
+            let mut link_guard = self
+                .connected_link
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *link_guard = None;
+            let mut board_guard = self
+                .detected_board_id
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *board_guard = None;
+        }
     }
 }
 
@@ -753,6 +790,10 @@ pub async fn connect(
         signing: conn.is_signing(),
         key_fingerprint: fingerprint,
     });
+    *state
+        .connected_link
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config.clone());
     let task = tauri::async_runtime::spawn(pump(conn, on_event));
     state.replace(
         Some(task),
@@ -1873,4 +1914,188 @@ pub fn video_stop(id: String, state: tauri::State<'_, BridgeState>) -> Result<()
         Ok(()) | Err(lunar_video::VideoError::Stopped) => Ok(()),
         Err(e) => Err(UiError::new("videoError", "Video akışı durdurulamadı", e)),
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedBoardInfo {
+    pub board_id: u32,
+    pub name: String,
+    pub port: Option<String>,
+    pub is_bootloader: bool,
+}
+
+pub fn board_id_name(id: u32) -> &'static str {
+    match id {
+        9 => "Pixhawk1 (FMUv2 / FMUv3)",
+        10 => "Pixhawk4",
+        11 => "Pixracer",
+        1016 => "CubeOrange",
+        1017 => "CubeYellow",
+        1018 => "CubeOrangePlus",
+        1020 => "CubeBlack",
+        1021 => "CubePurple",
+        1022 => "CubeBlue",
+        1040 => "Holybro Durandal",
+        1041 => "Holybro KakuteF7",
+        1050 => "MatekH743",
+        1051 => "MatekF405",
+        _ => "ArduPilot Kartı",
+    }
+}
+
+#[tauri::command]
+pub async fn firmware_list(
+    board_id: Option<u32>,
+) -> Result<Vec<lunar_firmware::ManifestFirmware>, UiError> {
+    let cache = lunar_firmware::manifest::default_manifest_cache_path();
+    let gz_bytes = lunar_firmware::manifest::fetch_manifest_gz(&cache)
+        .await
+        .map_err(|e| UiError::new("manifestError", "Manifest indirilemedi", e))?;
+    lunar_firmware::manifest::parse_and_filter_manifest(&gz_bytes, board_id)
+        .map_err(|e| UiError::new("manifestError", "Manifest ayrıştırılamadı", e))
+}
+
+#[tauri::command]
+pub async fn firmware_detect_board(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Option<DetectedBoardInfo>, UiError> {
+    // 1. Check if bootloader is already running on a serial port
+    if let Some(bl_port) = usb_ids::find_bootloader_port() {
+        if let Ok(bid) = lunar_firmware::detection::probe_bootloader_board_id(&bl_port.name).await {
+            let label = format!("{} (Board {bid})", board_id_name(bid));
+            return Ok(Some(DetectedBoardInfo {
+                board_id: bid,
+                name: label,
+                port: Some(bl_port.name),
+                is_bootloader: true,
+            }));
+        }
+        return Ok(Some(DetectedBoardInfo {
+            board_id: 0,
+            name: "ArduPilot Bootloader".to_string(),
+            port: Some(bl_port.name),
+            is_bootloader: true,
+        }));
+    }
+
+    // 2. Check if a vehicle is currently connected with AUTOPILOT_VERSION board id
+    {
+        let guard = state
+            .detected_board_id
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(bid) = *guard {
+            let label = format!("{} (Board {bid})", board_id_name(bid));
+            return Ok(Some(DetectedBoardInfo {
+                board_id: bid,
+                name: label,
+                port: None,
+                is_bootloader: false,
+            }));
+        }
+    }
+
+    // 3. Check if an autopilot port is detected on USB
+    if let Some(ap_port) = usb_ids::find_autopilot_port() {
+        let label = ap_port.autopilot.unwrap_or("Otopilot");
+        return Ok(Some(DetectedBoardInfo {
+            board_id: 0,
+            name: label.to_string(),
+            port: Some(ap_port.name),
+            is_bootloader: false,
+        }));
+    }
+
+    Ok(None)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirmwareFlashRequest {
+    pub source_type: String, // "url" | "file"
+    pub source: String,      // URL or local path
+    pub target_board_id: Option<u32>,
+}
+
+#[tauri::command]
+pub async fn firmware_flash(
+    req: FirmwareFlashRequest,
+    on_progress: Channel<lunar_firmware::FirmwareProgress>,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    // 1. Safety checks on active connection
+    let active_client = state
+        .commands
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+
+    if let Some(client) = active_client {
+        // Never flash while armed!
+        if client.is_armed_or_arming() {
+            let reason = "Araç arm durumundayken firmware yüklenemez".to_string();
+            let _ = on_progress.send(lunar_firmware::FirmwareProgress::Failed {
+                reason: reason.clone(),
+            });
+            return Err(UiError::new("armed", reason, "refused while armed"));
+        }
+
+        // Must be USB connection!
+        if !state.is_usb_link() {
+            let reason = "Firmware yüklemek için kartı USB kablo ile bağlayın".to_string();
+            let _ = on_progress.send(lunar_firmware::FirmwareProgress::Failed {
+                reason: reason.clone(),
+            });
+            return Err(UiError::new("nonUsb", reason, "requires USB connection"));
+        }
+
+        // Send reboot to bootloader
+        tracing::info!("sending reboot_to_bootloader to vehicle");
+        let _ = client.reboot_to_bootloader().await;
+
+        // Disconnect MAVLink connection so port is freed
+        state.replace(None, None, None, None, None, None, None);
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+    }
+
+    // 2. Fetch or load APJ
+    let apj = lunar_firmware::load_apj(&req.source_type, &req.source)
+        .await
+        .map_err(|e| UiError::new("loadApj", format!("Firmware paketi yüklenemedi: {e}"), e))?;
+
+    if let Some(target_id) = req.target_board_id
+        && apj.board_id != target_id
+    {
+        return Err(UiError::new(
+            "boardMismatch",
+            format!(
+                "Firmware dosyası ({}) hedeflenen kart ({}) ile eşleşmiyor",
+                apj.board_id, target_id
+            ),
+            "board id mismatch",
+        ));
+    }
+
+    // 3. Bootloader detection (up to 15s)
+    let _ = on_progress.send(lunar_firmware::FirmwareProgress::Detecting);
+    let port_name = lunar_firmware::detection::detect_bootloader_port(Duration::from_secs(15))
+        .await
+        .map_err(|e| match e {
+            lunar_firmware::FirmwareError::NoBootloaderFound => UiError::new(
+                "noBootloader",
+                "Bootloader portu bulunamadı (15 sn içinde kart algılanmadı). Lütfen kartı USB kablosuyla takıp tekrar deneyin.",
+                "no bootloader detected within 15s",
+            ),
+            other => UiError::new("detectError", "Bootloader algılama hatası", other),
+        })?;
+
+    // 4. Connect and flash
+    lunar_firmware::flash_to_port(&port_name, &apj, |p| {
+        let _ = on_progress.send(p);
+    })
+    .await
+    .map_err(|e| UiError::new("flashError", format!("Yükleme hatası: {e}"), e))?;
+
+    Ok(())
 }
