@@ -152,6 +152,7 @@ ui/src/components/plan/PlanMap.tsx
 ui/src/components/plan/PlanToolbar.tsx
 ui/src/components/setup/AccelStep.tsx
 ui/src/components/setup/FrameStep.tsx
+ui/src/components/setup/LevelStep.tsx
 ui/src/components/setup/SetupWizardNav.tsx
 ui/src/components/widgets/fields.ts
 ui/src/components/widgets/registry.ts
