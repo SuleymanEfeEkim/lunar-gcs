@@ -1,0 +1,27 @@
+[package]
+name = "lunar-gcs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lunaruav-gcs-native"
+path = "src/main.rs"
+
+[dependencies]
+lunar-app = { workspace = true }
+lunar-core = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+egui_extras = { workspace = true }
+walkers = { workspace = true }
+directories = { workspace = true }
+image = { workspace = true }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

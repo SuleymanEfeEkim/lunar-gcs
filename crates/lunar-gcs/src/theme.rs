@@ -1,0 +1,193 @@
+//! Theme tokens, visuals, and font configuration according to DESIGN.md.
+
+use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    #[default]
+    Dark,
+    #[allow(dead_code)]
+    Light,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ThemeColors {
+    pub bg: Color32,
+    pub surface: Color32,
+    pub surface2: Color32,
+    pub border: Color32,
+    pub fg: Color32,
+    pub fg_muted: Color32,
+    pub ok: Color32,
+    pub ok_bg: Color32,
+    pub warn: Color32,
+    pub warn_bg: Color32,
+    pub danger: Color32,
+    pub danger_bg: Color32,
+    pub danger_solid: Color32,
+    pub info: Color32,
+    pub info_bg: Color32,
+    pub map_halo: Color32,
+}
+
+pub const DARK_COLORS: ThemeColors = ThemeColors {
+    bg: Color32::from_rgb(0x0E, 0x11, 0x14),
+    surface: Color32::from_rgb(0x16, 0x1A, 0x1E),
+    surface2: Color32::from_rgb(0x1F, 0x24, 0x29),
+    border: Color32::from_rgb(0x2F, 0x36, 0x3D),
+    fg: Color32::from_rgb(0xE9, 0xED, 0xF0),
+    fg_muted: Color32::from_rgb(0x98, 0xA2, 0xAD),
+    ok: Color32::from_rgb(0x3D, 0xCB, 0x6C),
+    ok_bg: Color32::from_rgb(0x12, 0x30, 0x1C),
+    warn: Color32::from_rgb(0xF2, 0xB3, 0x3D),
+    warn_bg: Color32::from_rgb(0x3A, 0x2C, 0x0E),
+    danger: Color32::from_rgb(0xFF, 0x5A, 0x5F),
+    danger_bg: Color32::from_rgb(0x3D, 0x14, 0x16),
+    danger_solid: Color32::from_rgb(0xD7, 0x26, 0x2D),
+    info: Color32::from_rgb(0x4F, 0xA3, 0xFF),
+    info_bg: Color32::from_rgb(0x13, 0x25, 0x3D),
+    map_halo: Color32::from_rgb(0x0E, 0x11, 0x14),
+};
+
+pub const LIGHT_COLORS: ThemeColors = ThemeColors {
+    bg: Color32::from_rgb(0xF2, 0xF3, 0xF5),
+    surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    surface2: Color32::from_rgb(0xE9, 0xEC, 0xEF),
+    border: Color32::from_rgb(0xBC, 0xC3, 0xCA),
+    fg: Color32::from_rgb(0x0A, 0x0D, 0x10),
+    fg_muted: Color32::from_rgb(0x4A, 0x54, 0x61),
+    ok: Color32::from_rgb(0x0B, 0x7A, 0x2C),
+    ok_bg: Color32::from_rgb(0xE1, 0xF3, 0xE6),
+    warn: Color32::from_rgb(0x8A, 0x53, 0x00),
+    warn_bg: Color32::from_rgb(0xFF, 0xEF, 0xCF),
+    danger: Color32::from_rgb(0xB0, 0x12, 0x1A),
+    danger_bg: Color32::from_rgb(0xFC, 0xE2, 0xE3),
+    danger_solid: Color32::from_rgb(0xB0, 0x12, 0x1A),
+    info: Color32::from_rgb(0x00, 0x55, 0xC0),
+    info_bg: Color32::from_rgb(0xE1, 0xEB, 0xFA),
+    map_halo: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+};
+
+impl Theme {
+    pub fn colors(&self) -> &'static ThemeColors {
+        match self {
+            Self::Dark => &DARK_COLORS,
+            Self::Light => &LIGHT_COLORS,
+        }
+    }
+}
+
+/// Applies theme styling, visuals, spacing, text styles, and loads system Segoe UI fonts if present.
+pub fn apply(ctx: &egui::Context, theme: Theme) {
+    let colors = theme.colors();
+
+    // 1. Configure system font for Turkish characters if present
+    load_system_fonts(ctx);
+
+    // 2. Configure egui Visuals
+    let mut visuals = match theme {
+        Theme::Dark => Visuals::dark(),
+        Theme::Light => Visuals::light(),
+    };
+
+    visuals.override_text_color = Some(colors.fg);
+    visuals.panel_fill = colors.surface;
+    visuals.window_fill = colors.surface;
+    visuals.extreme_bg_color = colors.bg;
+    visuals.faint_bg_color = colors.surface2;
+
+    let r4 = CornerRadius::same(4);
+    visuals.window_corner_radius = r4;
+    visuals.menu_corner_radius = r4;
+
+    visuals.widgets.noninteractive.corner_radius = r4;
+    visuals.widgets.noninteractive.bg_fill = colors.surface;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors.border);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, colors.fg);
+
+    visuals.widgets.inactive.corner_radius = r4;
+    visuals.widgets.inactive.bg_fill = colors.surface2;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, colors.border);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, colors.fg);
+
+    visuals.widgets.hovered.corner_radius = r4;
+    visuals.widgets.hovered.bg_fill = colors.surface2;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, colors.info);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, colors.fg);
+
+    visuals.widgets.active.corner_radius = r4;
+    visuals.widgets.active.bg_fill = colors.info_bg;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, colors.info);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, colors.info);
+
+    visuals.widgets.open.corner_radius = r4;
+    visuals.widgets.open.bg_fill = colors.surface2;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, colors.border);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, colors.fg);
+
+    ctx.set_visuals(visuals);
+
+    // 3. Configure text sizes and styles (DESIGN.md: body 14, value 18, instrument 28, small 12)
+    let mut style = (*ctx.style()).clone();
+    style.text_styles = [
+        (
+            TextStyle::Small,
+            FontId::new(12.0, FontFamily::Proportional),
+        ),
+        (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
+        (
+            TextStyle::Button,
+            FontId::new(14.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Heading,
+            FontId::new(18.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(14.0, FontFamily::Monospace),
+        ),
+        (
+            TextStyle::Name("Value".into()),
+            FontId::new(18.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Name("Instrument".into()),
+            FontId::new(28.0, FontFamily::Proportional),
+        ),
+    ]
+    .into();
+
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(8.0, 5.0);
+
+    ctx.set_style(style);
+}
+
+fn load_system_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let mut loaded_any = false;
+
+    if let Ok(data) = std::fs::read("C:\\Windows\\Fonts\\segoeui.ttf") {
+        fonts.font_data.insert(
+            "segoeui".to_owned(),
+            Arc::new(egui::FontData::from_owned(data)),
+        );
+        if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
+            family.insert(0, "segoeui".to_owned());
+            loaded_any = true;
+        }
+    }
+
+    if let Ok(data_b) = std::fs::read("C:\\Windows\\Fonts\\segoeuib.ttf") {
+        fonts.font_data.insert(
+            "segoeuib".to_owned(),
+            Arc::new(egui::FontData::from_owned(data_b)),
+        );
+    }
+
+    if loaded_any {
+        ctx.set_fonts(fonts);
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "lunar-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+lunar-core = { workspace = true }
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "macros", "net"] }
+
+[dev-dependencies]
+mavlink = { version = "0.21.0", default-features = false, features = ["std", "dialect-ardupilotmega"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true
