@@ -1,9 +1,9 @@
 # How to run your current task (read this first)
 
-Your task file: **docs/tasks/019-mission-truth.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
+Your task file: **docs/tasks/020-fly-screen-redesign.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
 
 Rules:
-- Read AGENTS.md first.
+- Read AGENTS.md, docs/design/DESIGN.md and .agents/skills/human-made-design/SKILL.md first.
 - You have NO directory-listing tool: the list of repository files is in docs/tasks/_files.txt. Use only your file read/write/edit tools to explore and change files.
 - The ONLY terminal commands you may run, typed EXACTLY like this (any other command, flag or variation aborts your whole session):
   - cargo fmt --all
