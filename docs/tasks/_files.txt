@@ -65,6 +65,7 @@ crates/lunar-video/src/manager.rs
 crates/lunar-video/src/rfc6184.rs
 crates/lunar-video/src/rtsp.rs
 crates/lunar-video/src/udp.rs
+crates/lunar-video/tests/ffmpeg_udp.rs
 docs/design/fly-mockup.html
 docs/design/fly-screen.md
 docs/ROADMAP.md
@@ -96,6 +97,8 @@ docs/tasks/013-fixes-params-polish.md
 docs/tasks/014-setup-calibration.md
 docs/tasks/015-settings-analyze-plugins.md
 docs/tasks/016-camera-widget.md
+docs/tasks/017-connection-bar.md
+docs/tasks/018-firmware-upload.md
 docs/tasks/README.md
 package.json
 package-lock.json
@@ -187,6 +190,8 @@ ui/src/components/setup/LevelStep.tsx
 ui/src/components/setup/MotorTestStep.tsx
 ui/src/components/setup/RcStep.tsx
 ui/src/components/setup/SetupWizardNav.tsx
+ui/src/components/widgets/CameraWidget.test.tsx
+ui/src/components/widgets/CameraWidget.tsx
 ui/src/components/widgets/fields.ts
 ui/src/components/widgets/registry.ts
 ui/src/components/widgets/ValueTile.test.tsx
@@ -209,6 +214,8 @@ ui/src/lib/tauri.ts
 ui/src/lib/telemetry.ts
 ui/src/lib/theme.ts
 ui/src/lib/utils.ts
+ui/src/lib/video.test.ts
+ui/src/lib/video.ts
 ui/src/main.tsx
 ui/src/pages/AnalyzePage.test.tsx
 ui/src/pages/AnalyzePage.tsx
