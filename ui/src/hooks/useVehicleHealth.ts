@@ -7,6 +7,7 @@ import {
   fresh,
   gpsLevel,
   linkLevel,
+  STALE_MS,
   worst,
   type BatteryParams,
   type HealthLevel,
@@ -20,6 +21,19 @@ export function useNow(ms = 1000): number {
     return () => window.clearInterval(id)
   }, [ms])
   return now
+}
+
+/**
+ * Telemetry snapshot, or null when it must not be shown as current: link lost, not connected,
+ * or older than STALE_MS (DESIGN.md §5 — stale values never stay on screen as if live).
+ */
+export function useFreshTelemetry() {
+  const now = useNow(1000)
+  const status = useConnection((s) => s.status)
+  const telemetry = useConnection((s) => s.telemetry)
+  const telemetryAt = useConnection((s) => s.telemetryAt)
+  if (status !== 'connected' || telemetry == null || telemetryAt == null) return null
+  return now - telemetryAt > STALE_MS ? null : telemetry
 }
 
 const PARAM_NAMES = ['BATT_LOW_VOLT', 'BATT_CRT_VOLT', 'BATT_LOW_MAH', 'BATT_CRT_MAH', 'BATT_CAPACITY'] as const

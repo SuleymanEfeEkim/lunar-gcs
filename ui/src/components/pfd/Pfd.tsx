@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
-import { useConnection } from '@/store/connection'
+import { useFreshTelemetry } from '@/hooks/useVehicleHealth'
 
 export interface PfdProps {
   rollDeg?: number | null
@@ -17,7 +17,7 @@ const PITCH_PIXELS_PER_DEGREE = 4
 const HEADING_PIXELS_PER_DEGREE = 2.4
 
 export function Pfd(props: PfdProps) {
-  const telemetry = useConnection((s) => s.telemetry)
+  const telemetry = useFreshTelemetry()
 
   const [windowHeight, setWindowHeight] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight : 800,

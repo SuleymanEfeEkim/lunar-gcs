@@ -13,6 +13,7 @@ export function LinkCard({ hideTitle, framed }: LinkCardProps = {}) {
   const { t } = useTranslation()
   const stats = useConnection((s) => s.stats)
   const signing = useConnection((s) => s.signing)
+  const linkOpen = useConnection((s) => s.status !== 'idle' && s.status !== 'connecting')
   const keyFingerprint = useConnection((s) => s.keyFingerprint)
   const health = useVehicleHealth()
 
@@ -47,7 +48,9 @@ export function LinkCard({ hideTitle, framed }: LinkCardProps = {}) {
           <span className="text-meta text-fg-muted">
             {t('link.signing.title', 'İmzalama durumu')}
           </span>
-          {signing ? (
+          {!linkOpen ? (
+            <span className="text-value text-fg-muted" data-testid="link-signing-badge">—</span>
+          ) : signing ? (
             <span
               className="inline-flex items-center gap-1.5 px-1.5 h-5 rounded-badge font-semibold text-meta whitespace-nowrap bg-ok-bg text-ok"
               data-testid="link-signing-badge"

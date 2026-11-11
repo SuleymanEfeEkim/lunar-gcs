@@ -72,7 +72,8 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
   const ekfVar = telemetry?.ekfVarianceMax
   const ekf = ekfVar != null ? ekfVar.toFixed(2) : null
 
-  const link = live && stats ? `${stats.lossPercent.toFixed(1)} % kayıp` : null
+  // While the link is lost the loss counter is meaningless: say so instead of "0.0 %".
+  const link = status === 'lost' ? 'veri yok' : live && stats ? `${stats.lossPercent.toFixed(1)} % kayıp` : null
 
   const cells: Cell[] = [
     { key: 'mode', label: t('topbar.mode'), value: v(mode), level: 'ok', minWidth: 72 },

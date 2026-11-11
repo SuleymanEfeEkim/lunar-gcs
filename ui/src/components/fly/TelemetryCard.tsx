@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import { useConnection } from '@/store/connection'
 import { useTrack } from '@/store/track'
-import { useVehicleHealth } from '@/hooks/useVehicleHealth'
+import { useFreshTelemetry, useVehicleHealth } from '@/hooks/useVehicleHealth'
+import { batteryLevel, fresh } from '@/lib/thresholds'
 import { TelemetryRow } from '@/components/ui/TelemetryRow'
 import { cn } from '@/lib/utils'
 
@@ -12,9 +12,12 @@ export interface TelemetryCardProps {
 
 export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
   const { t } = useTranslation()
-  const telemetry = useConnection((s) => s.telemetry)
+  const telemetry = useFreshTelemetry()
   const home = useTrack((s) => s.home)
   const health = useVehicleHealth()
+  // Colour each battery row by its own threshold (a healthy 12.6 V must not turn red because % is low).
+  const voltLevel = fresh(batteryLevel(telemetry?.batteryVoltageV, null, health.batteryParams), health.telemetryAgeMs)
+  const pctLevel = fresh(batteryLevel(null, telemetry?.batteryRemainingPct, health.batteryParams), health.telemetryAgeMs)
 
   const mode =
     telemetry?.modeName ?? (telemetry?.customMode != null ? String(telemetry.customMode) : null)
@@ -87,7 +90,7 @@ export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
           label={t('telemetry.batteryVoltage', 'Batarya gerilimi')}
           value={telemetry?.batteryVoltageV != null ? telemetry.batteryVoltageV.toFixed(1) : null}
           unit="V"
-          level={health.battery}
+          level={voltLevel === 'unknown' ? 'ok' : voltLevel}
           data-testid="tel-row-bat-volt"
         />
         <TelemetryRow
@@ -105,7 +108,7 @@ export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
               : null
           }
           unit="%"
-          level={health.battery}
+          level={pctLevel}
           data-testid="tel-row-bat-pct"
         />
 
