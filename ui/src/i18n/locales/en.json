@@ -245,6 +245,25 @@
   "fly": {
     "title": "Fly"
   },
+  "camera": {
+    "title": "Camera",
+    "urlPlaceholder": "udp://0.0.0.0:5600, rtsp://..., http://...",
+    "connect": "Connect",
+    "disconnect": "Stop",
+    "quickPicks": "Quick Picks",
+    "quickUdp": "UDP RTP (5600)",
+    "quickRtsp": "SIYI RTSP",
+    "quickMjpeg": "HTTP MJPEG",
+    "noConnection": "No connection",
+    "reconnecting": "Reconnecting…",
+    "source": "Source",
+    "fps": "{{count}} fps",
+    "latency": "{{ms}} ms",
+    "fullscreen": "Full Screen",
+    "exitFullscreen": "Exit Full Screen",
+    "notSupported": "WebCodecs VideoDecoder is not supported by the browser.",
+    "invalidUrl": "Invalid video URL"
+  },
   "connection": {
     "title": "Connection",
     "linkAddress": "Link address",
@@ -425,6 +444,10 @@
       "connection": {
         "name": "Connection Card",
         "desc": "Connection parameters, SITL quick-connect buttons and signing key selection."
+      },
+      "camera": {
+        "name": "Camera View",
+        "desc": "UAV live video feed (RTSP, UDP RTP H.264, or HTTP MJPEG)."
       }
     },
     "fields": {

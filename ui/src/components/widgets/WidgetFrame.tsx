@@ -40,6 +40,8 @@ export function WidgetFrame({
         return t('statustext.title')
       case 'connection':
         return t('connection.title')
+      case 'camera':
+        return t('camera.title')
     }
   }
 

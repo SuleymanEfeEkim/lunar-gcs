@@ -280,6 +280,7 @@ pub struct BridgeState {
     logs: Mutex<Option<lunar_core::logs::LogClient>>,
     inspector: Mutex<Option<lunar_core::connection::InspectorClient>>,
     plugin_host: Mutex<lunar_plugin_host::PluginHost>,
+    pub video: lunar_video::VideoManager,
     allow_blocked_arm: AtomicBool,
 }
 
@@ -294,6 +295,7 @@ impl Default for BridgeState {
             logs: Mutex::new(None),
             inspector: Mutex::new(None),
             plugin_host: Mutex::new(lunar_plugin_host::PluginHost::new()),
+            video: lunar_video::VideoManager::new(),
             allow_blocked_arm: AtomicBool::new(false),
         }
     }
@@ -1815,4 +1817,38 @@ pub fn plugin_enable(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let affected = host.enable_plugin(&id, enable);
     Ok(affected)
+}
+
+#[tauri::command]
+pub async fn video_start(
+    url: String,
+    on_frame: Channel<Vec<u8>>,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<String, UiError> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
+    let stream_id = state
+        .video
+        .start_stream(&url, tx)
+        .await
+        .map_err(|e| UiError::new("videoError", "Video akışı başlatılamadı", e))?;
+
+    let sid = stream_id.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            if on_frame.send(frame).is_err() {
+                tracing::debug!(stream_id = %sid, "video IPC channel closed by frontend");
+                break;
+            }
+        }
+    });
+
+    Ok(stream_id)
+}
+
+#[tauri::command]
+pub fn video_stop(id: String, state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    match state.video.stop_stream(&id) {
+        Ok(()) | Err(lunar_video::VideoError::Stopped) => Ok(()),
+        Err(e) => Err(UiError::new("videoError", "Video akışı durdurulamadı", e)),
+    }
 }

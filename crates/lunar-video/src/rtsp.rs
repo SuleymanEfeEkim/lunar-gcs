@@ -1,15 +1,15 @@
 //! RTSP H.264 video receiver based on the `retina` crate.
 
-use std::time::{SystemTime, UNIX_EPOCH};
 use futures_util::StreamExt;
 use retina::client::{PlayOptions, Session, SessionOptions, SetupOptions};
 use retina::codec::{CodecItem, ParametersRef};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 use url::Url;
 
 use crate::error::VideoError;
-use crate::rfc6184::{pack_frame, ANNEX_B_START_CODE};
+use crate::rfc6184::{ANNEX_B_START_CODE, pack_frame};
 
 /// Runs the RTSP video client until the receiver is dropped or the stream ends.
 pub async fn run_rtsp_receiver(
@@ -21,10 +21,10 @@ pub async fn run_rtsp_receiver(
     let mut session_options = SessionOptions::default();
     if !url.username().is_empty() {
         let password = url.password().unwrap_or("");
-        session_options = session_options.creds(retina::client::Credentials::new(
-            url.username().to_string(),
-            password.to_string(),
-        ));
+        session_options = session_options.creds(Some(retina::client::Credentials {
+            username: url.username().to_string(),
+            password: password.to_string(),
+        }));
     }
 
     info!(%url, "connecting to RTSP video stream");

@@ -7,6 +7,7 @@ export type WidgetType =
   | 'security'
   | 'statusText'
   | 'connection'
+  | 'camera'
 
 export type { ValueTileField } from './fields'
 export { VALUE_TILE_FIELDS } from './fields'
@@ -84,5 +85,15 @@ export const WIDGET_CATALOG: Record<WidgetType, WidgetCatalogItem> = {
     minWidth: 280,
     minHeight: 240,
     multiple: false,
+  },
+  camera: {
+    type: 'camera',
+    nameKey: 'widgets.catalog.camera.name',
+    descKey: 'widgets.catalog.camera.desc',
+    defaultWidth: 480,
+    defaultHeight: 270,
+    minWidth: 240,
+    minHeight: 135,
+    multiple: true,
   },
 }

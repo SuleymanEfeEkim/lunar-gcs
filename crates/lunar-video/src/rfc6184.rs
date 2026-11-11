@@ -124,6 +124,10 @@ impl<'a> RtpPacket<'a> {
 /// Annex-B 4-byte start code.
 pub const ANNEX_B_START_CODE: [u8; 4] = [0x00, 0x00, 0x00, 0x01];
 
+/// Upper bound for one access unit / fragmented NAL. A broken or hostile stream that never
+/// sets the marker bit must not grow memory without limit.
+pub const MAX_ACCESS_UNIT_BYTES: usize = 4 * 1024 * 1024;
+
 /// State machine for FU-A reassembly.
 #[derive(Debug, Default)]
 struct FuAssembly {
@@ -180,10 +184,11 @@ impl H264Depacketizer {
 
         // Check if timestamp changed without a marker bit (emit previously accumulated AU)
         let mut completed_au = None;
-        if let Some(prev_ts) = self.current_timestamp {
-            if prev_ts != ts && !self.current_au.is_empty() {
-                completed_au = Some(self.flush_current_au(prev_ts));
-            }
+        if let Some(prev_ts) = self.current_timestamp
+            && prev_ts != ts
+            && !self.current_au.is_empty()
+        {
+            completed_au = Some(self.flush_current_au(prev_ts));
         }
         self.current_timestamp = Some(ts);
 
@@ -247,6 +252,11 @@ impl H264Depacketizer {
                     // Middle or end fragment: verify continuity
                     if fu.timestamp == ts && seq == fu.last_sequence.wrapping_add(1) {
                         fu.last_sequence = seq;
+                        if fu.buffer.len() + fu_payload.len() > MAX_ACCESS_UNIT_BYTES {
+                            tracing::warn!("FU-A NAL exceeds size limit, dropping");
+                            self.fu_state = None;
+                            return Ok(completed_au);
+                        }
                         fu.buffer.extend_from_slice(fu_payload);
 
                         if e_bit {
@@ -290,6 +300,12 @@ impl H264Depacketizer {
             self.current_is_keyframe = true;
         }
 
+        if self.current_au.len() + ANNEX_B_START_CODE.len() + nalu.len() > MAX_ACCESS_UNIT_BYTES {
+            tracing::warn!("access unit exceeds size limit, dropping");
+            self.current_au.clear();
+            self.current_is_keyframe = false;
+            return;
+        }
         self.current_au.extend_from_slice(&ANNEX_B_START_CODE);
         self.current_au.extend_from_slice(nalu);
     }

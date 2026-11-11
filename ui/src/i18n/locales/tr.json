@@ -245,6 +245,25 @@
   "fly": {
     "title": "Uçuş"
   },
+  "camera": {
+    "title": "Kamera",
+    "urlPlaceholder": "udp://0.0.0.0:5600, rtsp://..., http://...",
+    "connect": "Bağlan",
+    "disconnect": "Durdur",
+    "quickPicks": "Hızlı Seçimler",
+    "quickUdp": "UDP RTP (5600)",
+    "quickRtsp": "SIYI RTSP",
+    "quickMjpeg": "HTTP MJPEG",
+    "noConnection": "Bağlantı yok",
+    "reconnecting": "Yeniden bağlanılıyor…",
+    "source": "Kaynak",
+    "fps": "{{count}} fps",
+    "latency": "{{ms}} ms",
+    "fullscreen": "Tam Ekran",
+    "exitFullscreen": "Tam Ekrandan Çık",
+    "notSupported": "WebCodecs VideoDecoder tarayıcı tarafından desteklenmiyor.",
+    "invalidUrl": "Geçersiz video adresi"
+  },
   "connection": {
     "title": "Bağlantı",
     "linkAddress": "Bağlantı adresi",
@@ -425,6 +444,10 @@
       "connection": {
         "name": "Bağlantı Kartı",
         "desc": "Bağlantı parametreleri, SITL hızlı butonları ve imzalama anahtarı seçimi."
+      },
+      "camera": {
+        "name": "Kamera Görüntüsü",
+        "desc": "UAV kamera görüntüsü (RTSP, UDP RTP H.264 veya HTTP MJPEG)."
       }
     },
     "fields": {

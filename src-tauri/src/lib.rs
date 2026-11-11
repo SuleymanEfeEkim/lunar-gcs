@@ -123,6 +123,8 @@ pub fn run() {
             bridge::logs_progress,
             bridge::plugins_list,
             bridge::plugin_enable,
+            bridge::video_start,
+            bridge::video_stop,
         ])
         .run(tauri::generate_context!());
 

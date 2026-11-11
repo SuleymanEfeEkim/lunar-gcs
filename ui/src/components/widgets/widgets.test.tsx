@@ -153,4 +153,20 @@ describe('Widget system', () => {
     const store2 = createLayoutStore()
     expect(store2.getState().profiles.default.length).toBe(initialCount + 1)
   })
+
+  it('adding camera widget from catalog renders the camera frame and widget', () => {
+    useLayout.getState().setEditing(true)
+    render(<WidgetLayer />)
+
+    const cameraTitle = screen.getByText(tr.widgets.catalog.camera.name)
+    expect(cameraTitle).toBeInTheDocument()
+
+    const cameraCard = cameraTitle.closest('div')!
+    const addBtn = cameraCard.parentElement!.querySelector('button')!
+    fireEvent.click(addBtn)
+
+    // Camera widget is now added to the layer
+    expect(screen.getAllByText(tr.camera.title).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByPlaceholderText(tr.camera.urlPlaceholder)).toBeInTheDocument()
+  })
 })
