@@ -51,7 +51,7 @@ export function FlyPage() {
       {isIdle && (
         <div className="absolute inset-0 z-30 flex items-center justify-center p-4 pointer-events-none">
           <div
-            className="w-full max-h-[calc(100%-2rem)] overflow-auto pointer-events-auto bg-surface/95 backdrop-blur-md rounded-xl shadow-xl border border-border p-2 [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none"
+            className="w-full max-h-[calc(100%-2rem)] overflow-auto pointer-events-auto bg-surface rounded-xl shadow-xl border border-border p-2 [&>div]:bg-transparent [&>div]:border-0 [&>div]:shadow-none"
             style={{ width: 'min(480px, calc(100% - 2rem))' }}
           >
             <ConnectionCard />

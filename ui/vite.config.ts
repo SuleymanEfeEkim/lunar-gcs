@@ -12,6 +12,10 @@ export default defineConfig({
   },
   clearScreen: false,
   server: { port: 1420, strictPort: true },
+  // MapLibre 6 finds its tile-decoding worker next to itself via import.meta.url. Vite's
+  // dependency pre-bundling moves it to .vite/deps (no worker there) → "Worker failed to load"
+  // and a black map. Serve it from node_modules unchanged instead.
+  optimizeDeps: { exclude: ['maplibre-gl'] },
   build: { target: 'es2022' },
   test: {
     environment: 'jsdom',

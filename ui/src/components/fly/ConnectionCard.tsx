@@ -62,7 +62,8 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
       )}
 
       <div className="p-3 bg-surface-2/40 rounded-lg border border-border/50 flex flex-col gap-2">
-        <ConnectionBar />
+        {/* Inside a card the bar wraps onto several lines instead of overflowing sideways. */}
+        <ConnectionBar className="flex-wrap shrink w-full min-w-0" />
       </div>
     </div>
   )
