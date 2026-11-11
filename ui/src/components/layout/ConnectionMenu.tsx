@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { Lock, LockOpen } from 'lucide-react'
 import { useConnection } from '@/store/connection'
+import { ConnectionStateBadge } from '@/components/ui/ConnectionStateBadge'
 
 export function ConnectionMenu() {
   const { t } = useTranslation()
@@ -73,59 +73,6 @@ export function ConnectionMenu() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [popoverOpen])
 
-  const renderBadge = () => {
-    switch (status) {
-      case 'idle':
-        return (
-          <span className="text-fg-muted bg-surface-2 px-2 py-0.5 rounded text-xs font-semibold">
-            {t('topbar.notConnected')}
-          </span>
-        )
-      case 'connecting':
-        return (
-          <span className="text-warn bg-warn-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.connecting')}
-          </span>
-        )
-      case 'waiting':
-        return (
-          <span className="text-warn bg-warn-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.waiting')}
-          </span>
-        )
-      case 'connected':
-        return (
-          <span className="text-ok bg-ok-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.connected')}
-          </span>
-        )
-      case 'lost':
-        return (
-          <span className="text-danger bg-danger-bg px-2 py-0.5 rounded text-xs font-semibold">
-            {t('connection.status.lost')}
-          </span>
-        )
-    }
-  }
-
-  const renderSigningIcon = () => {
-    if (status === 'idle') return null
-    if (signing) {
-      return (
-        <Lock
-          className="w-3.5 h-3.5 text-ok shrink-0"
-          aria-label={t('link.signing.signed', { fingerprint: keyFingerprint ?? '' })}
-        />
-      )
-    }
-    return (
-      <LockOpen
-        className="w-3.5 h-3.5 text-warn shrink-0"
-        aria-label={t('link.signing.unsigned')}
-      />
-    )
-  }
-
   return (
     <>
       <button
@@ -138,8 +85,7 @@ export function ConnectionMenu() {
         aria-expanded={popoverOpen}
         className="flex items-center gap-1.5 px-1 py-0.5 rounded hover:bg-surface-2 transition-colors cursor-pointer min-h-touch select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-info"
       >
-        {renderBadge()}
-        {renderSigningIcon()}
+        <ConnectionStateBadge />
       </button>
 
       {popoverOpen &&
@@ -165,7 +111,7 @@ export function ConnectionMenu() {
               <span className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">
                 {t('connection.statusLabel')}
               </span>
-              {renderBadge()}
+              <ConnectionStateBadge />
             </div>
 
             <div className="flex items-center justify-between gap-2 bg-surface-2/40 px-2.5 py-1.5 rounded border border-border/50">

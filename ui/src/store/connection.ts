@@ -456,3 +456,8 @@ export const useConnection = create<ConnectionState>((set, get) => {
     },
   }
 })
+
+// Dev-only handle for design screenshots / debugging in the browser preview (not in builds).
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  ;(window as unknown as { __lunarConn?: typeof useConnection }).__lunarConn = useConnection
+}

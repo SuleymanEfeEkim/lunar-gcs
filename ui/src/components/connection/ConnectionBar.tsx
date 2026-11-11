@@ -22,6 +22,7 @@ import { useSettingsStore, type ConnectionProfile } from '@/store/settings'
 import { showToast } from '@/lib/toast'
 import { ToastContainer } from './Toast'
 import { cn } from '@/lib/utils'
+import { DisconnectButton } from './DisconnectButton'
 
 const SERIAL_BAUDS = [
   '115200',
@@ -53,7 +54,6 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
   // Real connection store
   const status = useConnection((s) => s.status)
   const link = useConnection((s) => s.link)
-  const signing = useConnection((s) => s.signing)
   const vehicle = useConnection((s) => s.vehicle)
   const error = useConnection((s) => s.error)
   const connect = useConnection((s) => s.connect)
@@ -468,37 +468,14 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
         data-testid="connection-bar-connected"
       >
         <ToastContainer />
-        <div
+        <span
           title={vehicleTooltip}
           data-testid="connected-badge"
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-ok-bg/30 border border-ok/40 text-fg font-medium cursor-help"
+          className="text-meta text-fg-muted tabular-nums cursor-help"
         >
-          <span className="w-2 h-2 rounded-full bg-ok shrink-0" aria-hidden="true" />
-          <span className="font-mono text-xs">{linkSummary}</span>
-          <span className="text-fg-muted font-mono">·</span>
-          <span className="flex items-center gap-1 text-[11px] font-semibold">
-            {signing ? (
-              <>
-                <span className="text-ok">{t('connection.signed', 'imzalı')}</span>
-                <Lock className="w-3 h-3 text-ok" aria-hidden="true" />
-              </>
-            ) : (
-              <>
-                <span className="text-warn">{t('connection.unsigned', 'imzasız')}</span>
-                <LockOpen className="w-3 h-3 text-warn" aria-hidden="true" />
-              </>
-            )}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          data-testid="connection-bar-disconnect-button"
-          onClick={() => disconnect()}
-          className="min-h-touch px-3 py-1 rounded text-xs font-semibold bg-danger-bg text-danger hover:bg-danger/20 border border-danger/40 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-danger"
-        >
-          {t('connection.disconnect', 'Bağlantıyı kes')}
-        </button>
+          {linkSummary}
+        </span>
+        <DisconnectButton compact={isCollapsed} />
       </div>
     )
   }
@@ -554,14 +531,7 @@ export function ConnectionBar({ className, forceCollapsed = false }: ConnectionB
           <span className="w-2 h-2 rounded-full bg-danger animate-pulse shrink-0" />
           <span>{t('connection.status.lost', 'Bağlantı koptu')}</span>
         </div>
-        <button
-          type="button"
-          data-testid="connection-bar-disconnect-button"
-          onClick={() => disconnect()}
-          className="min-h-touch px-3 py-1 rounded text-xs font-semibold bg-surface-2 hover:bg-border text-fg border border-border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-info"
-        >
-          {t('connection.disconnect', 'Bağlantıyı kes')}
-        </button>
+        <DisconnectButton compact={isCollapsed} />
       </div>
     )
   }

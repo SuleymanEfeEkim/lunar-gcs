@@ -236,7 +236,7 @@ describe('ConnectionBar (Mission Planner style)', () => {
     expect(connectSpy).toHaveBeenCalledWith('serial:COM5:115200', 'test-key')
   })
 
-  it('renders connected state with green dot, tooltip and disconnect button', () => {
+  it('renders connected state with link summary and a confirmed disconnect', () => {
     useConnection.setState({
       status: 'connected',
       link: 'serial:COM5:115200',
@@ -254,8 +254,11 @@ describe('ConnectionBar (Mission Planner style)', () => {
     const badge = screen.getByTestId('connected-badge')
     expect(badge).toHaveAttribute('title', 'ArduCopter · SysID 1')
     expect(screen.getByText('COM5 · 115200')).toBeInTheDocument()
-    expect(screen.getByText('imzalı')).toBeInTheDocument()
-    expect(screen.getByTestId('connection-bar-disconnect-button')).toBeInTheDocument()
+    // Signing state lives in the single connection badge (DESIGN.md §6), not here.
+    const disconnectBtn = screen.getByTestId('connection-bar-disconnect-button')
+    // Disconnect asks first (DESIGN.md §8).
+    fireEvent.click(disconnectBtn)
+    expect(screen.getByText('Bağlantı kesilsin mi?')).toBeInTheDocument()
   })
 
   it('renders waiting state with elapsed seconds and cancel button', () => {

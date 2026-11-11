@@ -6,68 +6,57 @@ import { useParamsStore } from '@/store/params'
 import { useLayout } from '@/store/layout'
 import i18n from '@/i18n'
 
-describe('TopBar Responsive Layout', () => {
-  const originalInnerWidth = window.innerWidth
+const healthyTelemetry = {
+  systemId: 1, armed: false, customMode: 4, modeName: 'GUIDED', heartbeatSignature: 'none' as const,
+  rollDeg: 0, pitchDeg: 0, yawDeg: 0, lat: -35.36, lon: 149.16, altRelM: 0, headingDeg: 0,
+  groundspeedMs: 0, climbMs: 0, gpsFix: '3D_FIX', satellites: 12, hdop: 0.7,
+  batteryVoltageV: 12.4, batteryCurrentA: 1, batteryRemainingPct: 90,
+  homeLat: null, homeLon: null, homeAltM: null, ekfVarianceMax: 0.1, ekfFlags: 1 | 2 | 16,
+}
 
+describe('TopBar instruments (DESIGN.md §5/§6)', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('tr')
     useConnection.setState(useConnection.getInitialState())
-    useLayout.getState().setEditing(false)
+    useParamsStore.setState({ params: [] })
   })
 
-  afterEach(() => {
-    window.innerWidth = originalInnerWidth
-  })
-
-  it('renders all labels and logo text when width is >= 1280 px', () => {
-    window.innerWidth = 1440
+  it('not connected: red badge, values are dashes', () => {
     render(<TopBar />)
-
-    expect(screen.getByText('LunarUAV')).toBeInTheDocument()
-    expect(screen.getByText('Bağlantı')).toBeInTheDocument()
-    expect(screen.getByText('Mod')).toBeInTheDocument()
-    expect(screen.getByText('Arm')).toBeInTheDocument()
-    expect(screen.getByText('Batarya')).toBeInTheDocument()
-    expect(screen.getByText('GPS')).toBeInTheDocument()
-    expect(screen.getByText('Link kalitesi')).toBeInTheDocument()
-    expect(screen.getByText('Uyarılar')).toBeInTheDocument()
-    expect(screen.queryByTestId('topbar-more-button')).not.toBeInTheDocument()
+    expect(screen.getByTestId('connection-state-badge')).toHaveAttribute('data-tone', 'danger')
+    expect(screen.getByTestId('topbar-battery')).toHaveAttribute('data-level', 'unknown')
   })
 
-  it('renders with window.innerWidth = 1000 mocked and hides labels (assert via title attributes present / label text absent)', () => {
-    window.innerWidth = 1000
+  it('unsigned connected link is amber "korumasız", never green', () => {
+    useConnection.setState({ status: 'connected', signing: false, telemetry: healthyTelemetry, telemetryAt: Date.now() })
     render(<TopBar />)
+    const badge = screen.getByTestId('connection-state-badge')
+    expect(badge).toHaveAttribute('data-tone', 'warn')
+    expect(badge).toHaveTextContent('korumasız')
+  })
 
-    // Logo text hidden below 1100 px
-    expect(screen.queryByText('LunarUAV')).not.toBeInTheDocument()
+  it('6 % battery is critical and moves to the front', () => {
+    useConnection.setState({
+      status: 'connected',
+      signing: true,
+      telemetry: { ...healthyTelemetry, batteryVoltageV: 10.4, batteryRemainingPct: 6 },
+      telemetryAt: Date.now(),
+    })
+    render(<TopBar />)
+    const cell = screen.getByTestId('topbar-battery')
+    expect(cell).toHaveAttribute('data-level', 'crit')
+    expect(cell).toHaveTextContent('6 %')
+    const first = screen.getByTestId('topbar-cells').firstElementChild
+    expect(first).toBe(cell)
+  })
 
-    // Labels hidden from visible text nodes
-    expect(screen.queryByText('Bağlantı')).not.toBeInTheDocument()
-    expect(screen.queryByText('Mod')).not.toBeInTheDocument()
-    expect(screen.queryByText('Arm')).not.toBeInTheDocument()
-    expect(screen.queryByText('Batarya')).not.toBeInTheDocument()
-    expect(screen.queryByText('GPS')).not.toBeInTheDocument()
-
-    // Values remain visible with an icon + title tooltip
-    expect(screen.getByTitle('Bağlantı')).toBeInTheDocument()
-    expect(screen.getByTitle('Mod')).toBeInTheDocument()
-    expect(screen.getByTitle('Arm')).toBeInTheDocument()
-    expect(screen.getByTitle('Batarya')).toBeInTheDocument()
-    expect(screen.getByTitle('GPS')).toBeInTheDocument()
-
-    // Link % and warnings are hidden into the "…" popover
-    expect(screen.queryByText('Link kalitesi')).not.toBeInTheDocument()
-    const moreBtn = screen.getByTestId('topbar-more-button')
-    expect(moreBtn).toBeInTheDocument()
-
-    // Clicking popover button displays hidden fields
-    fireEvent.click(moreBtn)
-    expect(screen.getByTestId('topbar-popover')).toBeInTheDocument()
-    expect(screen.getByText('Link kalitesi')).toBeInTheDocument()
-    expect(screen.getByText('Uyarılar')).toBeInTheDocument()
+  it('stale telemetry (>3 s) shows dashes instead of the last value', () => {
+    useConnection.setState({ status: 'connected', telemetry: healthyTelemetry, telemetryAt: Date.now() - 10_000 })
+    render(<TopBar />)
+    expect(screen.getByTestId('topbar-battery')).toHaveAttribute('data-level', 'unknown')
+    expect(screen.getByTestId('topbar-mode')).toHaveTextContent('—')
   })
 })
-
 describe('TopBar LayoutMenu (Pencil Button)', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('tr')
@@ -205,7 +194,7 @@ describe('TopBar ConnectionMenu', () => {
     render(<TopBar />)
 
     expect(screen.getByTestId('topbar-param-progress')).toBeInTheDocument()
-    expect(screen.getByText(/Parametreler 150\/1434/)).toBeInTheDocument()
+    expect(screen.getByText(/Parametreler 10 %/)).toBeInTheDocument()
 
     // Clean up
     useParamsStore.setState({

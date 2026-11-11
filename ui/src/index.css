@@ -86,7 +86,6 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--color-fg-muted);
 }
 
 /* Critical-state pulse (feedback only, 1 Hz); disabled for reduced motion. */

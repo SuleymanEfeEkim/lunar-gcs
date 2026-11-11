@@ -30,6 +30,7 @@ describe('Fly demo panels', () => {
   it('connected with telemetry: TelemetryCard shows GUIDED, DISARMED, 10; TopBar shows GUIDED', () => {
     useConnection.setState({
       status: 'connected',
+      telemetryAt: Date.now(),
       telemetry: {
         systemId: 1,
         armed: false,
