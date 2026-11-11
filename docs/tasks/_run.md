@@ -1,6 +1,6 @@
 # How to run your current task (read this first)
 
-Your task file: **docs/tasks/013-fixes-params-polish.md**. A previous run already started it and stopped half-way: read the current code, keep what is done, and finish the rest. (do section 0 first â€” it is a safety P0, then all other sections).
+Your task file: **docs/tasks/014-setup-calibration.md**. Implement every section. Safety-critical code (motor test, calibration writes): review your own code carefully and add the unit tests listed.
 
 Rules:
 - Read AGENTS.md first.
