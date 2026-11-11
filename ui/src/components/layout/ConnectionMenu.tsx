@@ -108,7 +108,7 @@ export function ConnectionMenu() {
           >
             {/* Status Line */}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">
+              <span className="text-[11px] font-medium  text-fg-muted">
                 {t('connection.statusLabel')}
               </span>
               <ConnectionStateBadge />

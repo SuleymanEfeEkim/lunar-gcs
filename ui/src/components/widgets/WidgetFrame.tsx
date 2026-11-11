@@ -68,7 +68,7 @@ export function WidgetFrame({
           {isEditing && (
             <GripHorizontal className="w-3.5 h-3.5 text-info shrink-0" aria-hidden="true" />
           )}
-          <span className="text-xs font-bold uppercase tracking-wider text-fg-muted truncate">
+          <span className="text-body font-semibold text-fg truncate">
             {title}
           </span>
           {widget.type === 'security' && (

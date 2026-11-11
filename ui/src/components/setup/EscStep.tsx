@@ -50,7 +50,7 @@ export function EscStep() {
       >
         <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <h4 className="text-sm font-bold uppercase tracking-wide">
+          <h4 className="text-sm font-bold ">
             {t('setup.esc.dangerWarning')}
           </h4>
         </div>

@@ -310,7 +310,7 @@ describe('Fly demo panels', () => {
     })
 
     render(<StatusTextLog />)
-    expect(screen.getByText('GCS')).toBeInTheDocument()
+    expect(screen.getByTestId('gcs-tag')).toHaveTextContent('GCS')
     expect(screen.getByText('Arm isteği gönderildi')).toBeInTheDocument()
   })
 })

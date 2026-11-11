@@ -10,8 +10,51 @@ import { ConnectionMenu } from './ConnectionMenu'
 import { LayoutMenu } from './LayoutMenu'
 import { MessagesMenu } from './MessagesMenu'
 import { ToolbarItem } from './ToolbarItem'
+import type { HealthLevel } from '@/lib/thresholds'
 import { ConnectionBar } from '@/components/connection/ConnectionBar'
 
+const SUMMARY: Record<string, Record<HealthLevel, string>> = {
+  battery: {
+    ok: 'Normal',
+    warn: 'Düşük — dönüşü planlayın',
+    crit: 'Kritik — hemen inin veya RTL yapın',
+    unknown: 'Veri yok',
+  },
+  gps: {
+    ok: 'İyi — konum güvenilir',
+    warn: 'Zayıf — dikkatli uçun',
+    crit: 'Güvenilmez — konum modlarında (LOITER, AUTO, RTL) uçmayın',
+    unknown: 'Veri yok',
+  },
+  ekf: {
+    ok: 'Normal — konum kestirimi sağlıklı',
+    warn: 'Dikkat — kestirim zayıflıyor',
+    crit: 'Güvenilmez — konum modlarında uçmayın, gerekirse elle inin',
+    unknown: 'Veri yok',
+  },
+  link: {
+    ok: 'İyi',
+    warn: 'Zayıf — paket kaybı var, menzile dikkat',
+    crit: 'Kritik — bağlantı kopuyor veya koptu',
+    unknown: 'Bağlı değil',
+  },
+}
+
+const SUMMARY_TONE: Record<HealthLevel, string> = {
+  ok: 'text-ok',
+  warn: 'text-warn',
+  crit: 'text-danger',
+  unknown: 'text-fg-muted',
+}
+
+/** Plain-language status line at the top of a toolbar popover (details stay below it). */
+function Summary({ kind, level }: { kind: keyof typeof SUMMARY; level: HealthLevel }) {
+  return (
+    <p data-testid={`summary-${kind}`} className={`px-3 py-2.5 text-body font-semibold border-b border-border ${SUMMARY_TONE[level]}`}>
+      {SUMMARY[kind][level]}
+    </p>
+  )
+}
 export interface TopBarProps {
   activeTab?: TabId
 }
@@ -52,12 +95,16 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
           value={pct != null ? `${pct} %` : volt != null ? `${volt.toFixed(1)} V` : null}
           sub={pct != null && volt != null ? `${volt.toFixed(1)} V` : null}
         >
+          <Summary kind="battery" level={health.battery} />
           <TelemetryRow label="Gerilim" value={volt?.toFixed(2)} unit="V" />
           <TelemetryRow label="Akım" value={tel?.batteryCurrentA?.toFixed(1)} unit="A" />
           <TelemetryRow label="Kalan" value={pct} unit="%" level={health.battery} />
           <TelemetryRow label="Dikkat eşiği (BATT_LOW_VOLT)" value={p.lowVolt ? p.lowVolt.toFixed(1) : 'kapalı'} unit={p.lowVolt ? 'V' : undefined} />
           <TelemetryRow label="Kritik eşik (BATT_CRT_VOLT)" value={p.crtVolt ? p.crtVolt.toFixed(1) : 'kapalı'} unit={p.crtVolt ? 'V' : undefined} />
-          <p className="px-3 py-2 text-meta text-fg-muted">Yedek eşik: %30 dikkat, %15 kritik.</p>
+          <p className="px-3 py-2 text-meta text-fg-muted">
+            Kalan %, harcanan enerjiden (mAh) hesaplanır; gerilim normal görünse de batarya boş olabilir. Yedek
+            eşik: %30 dikkat, %15 kritik.
+          </p>
         </ToolbarItem>
       ),
     },
@@ -74,6 +121,7 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
           value={tel?.satellites != null ? String(tel.satellites) : fix}
           sub={fix}
         >
+          <Summary kind="gps" level={health.gps} />
           <TelemetryRow label="Fix" value={tel?.gpsFix} level={health.gps} />
           <TelemetryRow label="Uydu" value={tel?.satellites} />
           <TelemetryRow label="HDOP" value={tel?.hdop?.toFixed(2)} />
@@ -93,6 +141,7 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
           level={health.ekf}
           value={tel?.ekfVarianceMax != null ? tel.ekfVarianceMax.toFixed(2) : null}
         >
+          <Summary kind="ekf" level={health.ekf} />
           <TelemetryRow label="En kötü varyans" value={tel?.ekfVarianceMax?.toFixed(2)} level={health.ekf} />
           <p className="px-3 py-2 text-meta text-fg-muted">0,5 üstü dikkat, 0,8 üstü kritik.</p>
         </ToolbarItem>
@@ -114,6 +163,7 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
               : (status === 'connected' && stats ? `${Math.max(0, 100 - stats.lossPercent).toFixed(0)} %` : null)
           }
         >
+          <Summary kind="link" level={health.link} />
           <LinkCard framed hideTitle />
         </ToolbarItem>
       ),

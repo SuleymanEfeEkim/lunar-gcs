@@ -136,7 +136,7 @@ export function LayoutMenu() {
           >
             {/* Profiles Radio List */}
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+              <span className="text-[11px] font-semibold  text-fg-muted">
                 {t('widgets.profiles.title')}
               </span>
               <div className="flex flex-col gap-1">

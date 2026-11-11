@@ -79,9 +79,9 @@ export interface LayoutState {
   clampWidgets: (containerWidth: number, containerHeight: number) => void
 }
 
-export const STORAGE_KEY = 'lunaruav.layout.v7'
+export const STORAGE_KEY = 'lunaruav.layout.v9'
 // Layouts saved by earlier versions are reset to empty default layout.
-export const OLD_STORAGE_KEY = 'lunaruav.layout.v6'
+export const OLD_STORAGE_KEY = 'lunaruav.layout.v7-disabled'
 
 function isRect(obj: unknown): obj is Rect {
   return (
@@ -364,12 +364,62 @@ export function createDefaultLayout(
   return computeDefaultLayout(size, reserved)
 }
 
+/** Fixed geometry of the Fly screen chrome the profile widgets must not cover (DESIGN.md §8). */
+const FLY_TOOLS_W = 84 // left strip (56 px buttons + padding) + gap
+const GAP = 12
+function instrumentPanelBox(layer: LayerSize): { w: number; h: number } {
+  // InstrumentPanel: width clamp(400px, 30vw, 520px); ~330 px tall without camera (+ margin).
+  const vw = layer.width + 64
+  return { w: Math.round(Math.min(520, Math.max(400, vw * 0.3))), h: 350 }
+}
+
+function placed(
+  id: string,
+  type: WidgetType,
+  anchorX: 'left' | 'right',
+  anchorY: 'top' | 'bottom',
+  offsetX: number,
+  offsetY: number,
+  w: number,
+  h: number,
+): WidgetInstance {
+  return { id, type, anchorX, anchorY, offsetX, offsetY, w, h }
+}
+
+/** TEKNOFEST: the default screen plus a large camera view top-right (above the instruments). */
+export function computeTeknofestLayout(layer: LayerSize): WidgetInstance[] {
+  const panel = instrumentPanelBox(layer)
+  const maxH = Math.max(160, layer.height - panel.h - 3 * GAP - 48)
+  const w = Math.min(560, Math.round((maxH * 16) / 9), layer.width - FLY_TOOLS_W - 2 * GAP)
+  const h = Math.round((w * 9) / 16)
+  return [placed('camera-1', 'camera', 'right', 'top', 60, GAP, w, h)]
+}
+
+/**
+ * Test flight (engineer view): detailed telemetry + link column on the right above the
+ * instrument panel, and a wide readable log along the bottom left of it.
+ */
+export function computeTestLayout(layer: LayerSize): WidgetInstance[] {
+  const panel = instrumentPanelBox(layer)
+  const colW = 360
+  const colH = Math.max(240, layer.height - panel.h - 3 * GAP)
+  const telH = Math.round(colH * 0.6)
+  const linkH = colH - telH - GAP
+  const logW = Math.max(320, layer.width - FLY_TOOLS_W - panel.w - 3 * GAP)
+  const logH = Math.min(260, Math.max(180, Math.round(layer.height * 0.32)))
+  return [
+    placed('telemetry-1', 'telemetryList', 'right', 'top', 60, GAP, colW, telH),
+    placed('link-1', 'link', 'right', 'top', 60, GAP + telH + GAP, colW, linkH),
+    placed('status-1', 'statusText', 'left', 'bottom', FLY_TOOLS_W, GAP, logW, logH),
+  ]
+}
+
 export function getDefaultProfiles(layerSize?: LayerSize): Record<ProfileId, WidgetInstance[]> {
   const size = layerSize ?? getInitialLayerSize()
   return {
     default: computeDefaultLayout(size),
-    teknofest: computeDefaultLayout(size),
-    test: computeDefaultLayout(size),
+    teknofest: computeTeknofestLayout(size),
+    test: computeTestLayout(size),
   }
 }
 
@@ -582,7 +632,7 @@ export const createLayoutStore = () => {
       set((s) => {
         const nextProfiles = {
           ...s.profiles,
-          [target]: createDefaultLayout(),
+          [target]: getDefaultProfiles()[target],
         }
         persistState(s.activeProfile, nextProfiles)
         return { profiles: nextProfiles }
@@ -592,7 +642,16 @@ export const createLayoutStore = () => {
       const layer = customLayerSize ?? getInitialLayerSize()
       set((s) => {
         const currentWidgets = s.profiles[s.activeProfile]
-        const nextWidgets = reflowWidgetsToScreen(currentWidgets, layer)
+        // Built-in profiles: re-place their widgets with the profile geometry for this screen size
+        // (keeping each widget's config, e.g. the camera URL). Extra user widgets are reflowed.
+        const template = getDefaultProfiles(layer)[s.activeProfile]
+        const byId = new Map(currentWidgets.map((w) => [w.id, w]))
+        const fromTemplate = template
+          .filter((tw) => byId.has(tw.id))
+          .map((tw) => ({ ...tw, config: byId.get(tw.id)?.config }))
+        const templateIds = new Set(template.map((tw) => tw.id))
+        const extras = currentWidgets.filter((w) => !templateIds.has(w.id))
+        const nextWidgets = [...fromTemplate, ...reflowWidgetsToScreen(extras, layer)]
         const nextProfiles = {
           ...s.profiles,
           [s.activeProfile]: nextWidgets,

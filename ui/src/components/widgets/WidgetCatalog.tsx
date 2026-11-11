@@ -22,7 +22,7 @@ export function WidgetCatalog({ onClose }: WidgetCatalogProps) {
       className="absolute top-0 right-0 bottom-0 w-80 bg-surface border-l border-border shadow-float z-50 flex flex-col pointer-events-auto"
     >
       <div className="flex items-center justify-between p-4 border-b border-border">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-fg">
+        <h2 className="text-body font-semibold text-fg">
           {t('widgets.catalog.title')}
         </h2>
         <button

@@ -161,7 +161,7 @@ export function ValueTile({
       {/* If not framed, show field label header */}
       {!framed && (
         <div className="flex items-center justify-between gap-1 min-w-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-fg-muted truncate">
+          <span className="text-meta font-medium text-fg-muted truncate">
             {label}
           </span>
         </div>
