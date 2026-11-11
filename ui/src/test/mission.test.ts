@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMissionStore } from '@/store/mission'
+import { useConnection } from '@/store/connection'
 import {
+  areMissionsEqual,
   buildPlanJson,
   calculateFlightTime,
   calculateRouteDistance,
@@ -9,6 +11,41 @@ import {
   validateMissionLocally,
   type MissionItem,
 } from '@/lib/mission'
+import type { UiEvent } from '@/lib/telemetry'
+
+let capturedOnEvent: ((e: UiEvent) => void) | null = null
+
+vi.mock('@tauri-apps/api/core', () => {
+  return {
+    invoke: vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'connect') {
+        const chan = args?.onEvent as { onmessage?: (e: UiEvent) => void } | undefined
+        if (chan?.onmessage) {
+          capturedOnEvent = chan.onmessage
+        }
+        return undefined
+      }
+      if (cmd === 'mission_download') {
+        return JSON.stringify({
+          fileType: 'Plan',
+          version: 1,
+          groundStation: 'LunarUAV',
+          mission: {
+            cruiseSpeed: 15,
+            hoverSpeed: 5,
+            vehicleType: 2,
+            version: 2,
+            items: [],
+          },
+        })
+      }
+      return undefined
+    }),
+    Channel: class MockChannel<T> {
+      onmessage: ((val: T) => void) | null = null
+    },
+  }
+})
 
 describe('Mission Planning Store & Logic', () => {
   beforeEach(() => {
@@ -319,6 +356,192 @@ describe('Mission Planning Store & Logic', () => {
       }
 
       expect(() => parsePlanJson(JSON.stringify(complexPlan))).toThrow(/desteklenmiyor|ComplexItem/i)
+    })
+  })
+
+  describe('Truth Comparison: draft vs onVehicle', () => {
+    const makeItem = (
+      seq: number,
+      command = 16,
+      x = 410000000,
+      y = 290000000,
+      z = 30,
+      params: [number, number, number, number] = [0, 0, 0, 0],
+    ): MissionItem => ({
+      seq,
+      frame: 3,
+      command,
+      current: 0,
+      autocontinue: 1,
+      param1: params[0],
+      param2: params[1],
+      param3: params[2],
+      param4: params[3],
+      x,
+      y,
+      z,
+      missionType: 0,
+    })
+
+    it('same: returns true when draft and onVehicle have identical mission items', () => {
+      const draft = [makeItem(1, 22, 410000000, 290000000, 20), makeItem(2, 16, 410100000, 290100000, 30)]
+      const onVehicle = [makeItem(1, 22, 410000000, 290000000, 20), makeItem(2, 16, 410100000, 290100000, 30)]
+
+      expect(areMissionsEqual(draft, onVehicle)).toBe(true)
+    })
+
+    it('different alt: matches within ±0.1m, returns false when diff > 0.1m', () => {
+      const draft = [makeItem(1, 16, 410000000, 290000000, 30.0)]
+      const vehicleCloseAlt = [makeItem(1, 16, 410000000, 290000000, 30.08)]
+      const vehicleDiffAlt = [makeItem(1, 16, 410000000, 290000000, 30.2)]
+
+      expect(areMissionsEqual(draft, vehicleCloseAlt)).toBe(true)
+      expect(areMissionsEqual(draft, vehicleDiffAlt)).toBe(false)
+    })
+
+    it('different order: returns false when waypoint order differs', () => {
+      const p1 = makeItem(1, 16, 410000000, 290000000, 30)
+      const p2 = makeItem(2, 16, 410500000, 290500000, 40)
+
+      const draft = [p1, p2]
+      const reversed = [{ ...p2, seq: 1 }, { ...p1, seq: 2 }]
+
+      expect(areMissionsEqual(draft, reversed)).toBe(false)
+    })
+
+    it('home ignored: home item (seq 0) in onVehicle or draft is ignored in comparison', () => {
+      const homeItem = makeItem(0, 16, 409990000, 289990000, 0)
+      const p1 = makeItem(1, 16, 410000000, 290000000, 30)
+      const p2 = makeItem(2, 16, 410100000, 290100000, 40)
+
+      const draft = [p1, p2]
+      const onVehicleWithHome = [homeItem, p1, p2]
+
+      expect(areMissionsEqual(draft, onVehicleWithHome)).toBe(true)
+      expect(areMissionsEqual([homeItem, p1, p2], [p1, p2])).toBe(true)
+    })
+  })
+
+  describe('Auto download on vehicleConnected', () => {
+    it('calls readVehicleMission once when vehicleConnected event arrives', async () => {
+      ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
+      capturedOnEvent = null
+
+      const readSpy = vi.spyOn(useMissionStore.getState(), 'readVehicleMission')
+        .mockResolvedValue(true)
+
+      // Connect to initialize the event listener
+      await useConnection.getState().connect('udp:127.0.0.1:14550', null)
+
+      expect(capturedOnEvent).not.toBeNull()
+
+      // Send vehicleConnected event
+      capturedOnEvent!({
+        type: 'vehicleConnected',
+        systemId: 1,
+        vehicleType: 'QUADROTOR',
+        autopilot: 'ARDUPILOT',
+      })
+
+      expect(readSpy).toHaveBeenCalledTimes(1)
+
+      readSpy.mockRestore()
+    })
+  })
+
+  describe('onVehicle Lifecycle & Copy to Draft', () => {
+    it('copyVehicleToDraft copies onVehicle items to draft', () => {
+      const store = useMissionStore.getState()
+      useMissionStore.setState({
+        draft: [],
+        items: [],
+        onVehicle: [
+          {
+            seq: 1,
+            frame: 3,
+            command: 22,
+            current: 0,
+            autocontinue: 1,
+            param1: 0,
+            param2: 0,
+            param3: 0,
+            param4: 0,
+            x: 410000000,
+            y: 290000000,
+            z: 20,
+            missionType: 0,
+          },
+          {
+            seq: 2,
+            frame: 3,
+            command: 16,
+            current: 0,
+            autocontinue: 1,
+            param1: 0,
+            param2: 0,
+            param3: 0,
+            param4: 0,
+            x: 410100000,
+            y: 290100000,
+            z: 30,
+            missionType: 0,
+          },
+        ],
+      })
+
+      expect(useMissionStore.getState().draft).toHaveLength(0)
+
+      store.copyVehicleToDraft()
+
+      const draft = useMissionStore.getState().draft
+      expect(draft).toHaveLength(2)
+      expect(draft[0].command).toBe(22)
+      expect(draft[1].command).toBe(16)
+      expect(useMissionStore.getState().selectedItemSeq).toBe(1)
+    })
+
+    it('clear sets onVehicle = []', async () => {
+      useMissionStore.setState({
+        draft: [
+          {
+            seq: 1,
+            frame: 3,
+            command: 16,
+            current: 0,
+            autocontinue: 1,
+            param1: 0,
+            param2: 0,
+            param3: 0,
+            param4: 0,
+            x: 410000000,
+            y: 290000000,
+            z: 20,
+            missionType: 0,
+          },
+        ],
+        onVehicle: [
+          {
+            seq: 1,
+            frame: 3,
+            command: 16,
+            current: 0,
+            autocontinue: 1,
+            param1: 0,
+            param2: 0,
+            param3: 0,
+            param4: 0,
+            x: 410000000,
+            y: 290000000,
+            z: 20,
+            missionType: 0,
+          },
+        ],
+      })
+
+      const ok = await useMissionStore.getState().clear()
+      expect(ok).toBe(true)
+      expect(useMissionStore.getState().draft).toHaveLength(0)
+      expect(useMissionStore.getState().onVehicle).toEqual([])
     })
   })
 })

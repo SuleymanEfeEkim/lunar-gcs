@@ -18,6 +18,8 @@
   --color-ok-bg: #e3f5e8;
   --color-warn: #8a6100;
   --color-warn-bg: #fff4cc;
+  /* Alias: several components use `warning`; it must follow the theme's warn colour. */
+  --color-warning: var(--color-warn);
   --color-danger: #b3141b;
   --color-danger-bg: #fde5e6;
   --color-danger-strong: #c81e1e;

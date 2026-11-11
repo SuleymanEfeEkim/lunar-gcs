@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Loader2,
   MapPin,
+  RotateCw,
   Save,
   Shield,
   Trash2,
@@ -20,11 +21,18 @@ import { useMissionStore } from '@/store/mission'
 import { useConnection } from '@/store/connection'
 import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
 import { cn } from '@/lib/utils'
-import type { ValidationIssue } from '@/lib/mission'
+import { areMissionsEqual, type ValidationIssue } from '@/lib/mission'
 
 export function PlanToolbar() {
   const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const draft = useMissionStore((s) => s.draft)
+  const onVehicle = useMissionStore((s) => s.onVehicle)
+  const isReadingVehicle = useMissionStore((s) => s.isReadingVehicle)
+  const vehicleMissionError = useMissionStore((s) => s.vehicleMissionError)
+  const readVehicleMission = useMissionStore((s) => s.readVehicleMission)
+  const copyVehicleToDraft = useMissionStore((s) => s.copyVehicleToDraft)
 
   const activeTab = useMissionStore((s) => s.activeTab)
   const setActiveTab = useMissionStore((s) => s.setActiveTab)
@@ -45,6 +53,11 @@ export function PlanToolbar() {
 
   const connectionStatus = useConnection((s) => s.status)
   const isConnected = connectionStatus === 'connected'
+
+  const validDraftItems = draft.filter((it) => it.seq !== 0)
+  const draftCount = validDraftItems.length
+  const vehicleCount = onVehicle ? onVehicle.filter((it) => it.seq !== 0).length : null
+  const isSameAsVehicle = onVehicle != null && areMissionsEqual(draft, onVehicle)
 
   const [clearDialogOpen, setClearDialogOpen] = useState(false)
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([])
@@ -300,6 +313,88 @@ export function PlanToolbar() {
             <Trash2 className="w-4 h-4 text-danger" aria-hidden="true" />
             <span>{t('plan.toolbar.clear')}</span>
           </button>
+        </div>
+
+        {/* Status Line: Vehicle vs Draft Truth */}
+        <div
+          data-testid="plan-status-line"
+          className="w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 text-xs"
+        >
+          {/* Left: Reading / Error / Status counts */}
+          <div className="flex items-center flex-wrap gap-2.5">
+            {isReadingVehicle ? (
+              <div
+                data-testid="plan-status-reading"
+                className="flex items-center gap-1.5 text-info font-semibold"
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <span>{t('plan.status.reading', 'Araçtaki görev okunuyor…')}</span>
+              </div>
+            ) : vehicleMissionError ? (
+              <div
+                data-testid="plan-status-error"
+                className="flex items-center flex-wrap gap-2 text-danger font-semibold"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{t('plan.status.readFailed', 'Araçtaki görev okunamadı')}: {vehicleMissionError}</span>
+                <button
+                  type="button"
+                  data-testid="plan-retry-read-button"
+                  onClick={() => void readVehicleMission()}
+                  className="min-h-touch px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 border border-border text-fg font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('plan.status.retryRead', 'Tekrar oku')}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center flex-wrap gap-2.5 font-medium">
+                {/* Vehicle Mission Status */}
+                <span className="flex items-center gap-1 text-fg">
+                  <span className="text-fg-muted font-normal">Araçta:</span>
+                  <span className="font-bold font-mono">
+                    {!isConnected
+                      ? 'Bağlı değil'
+                      : onVehicle === null
+                        ? 'Bilinmiyor'
+                        : `${vehicleCount} nokta`}
+                  </span>
+                </span>
+
+                <span className="text-border" aria-hidden="true">vs</span>
+
+                {/* Draft Status */}
+                <span className="flex items-center gap-1.5">
+                  <span className="text-fg-muted font-normal">Taslak:</span>
+                  <span className="font-bold font-mono text-fg">{draftCount} nokta</span>
+                  <span className="text-fg-muted">—</span>
+                  {onVehicle !== null && isSameAsVehicle ? (
+                    <span className="inline-flex items-center gap-1 font-bold text-ok">
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t('plan.status.sameAsVehicle', 'araçtakiyle aynı')}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-bold text-warning">
+                      <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t('plan.status.notUploaded', 'yüklenmedi')}</span>
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Offer to open vehicle mission into draft when draft is empty */}
+          {draftCount === 0 && vehicleCount !== null && vehicleCount > 0 && (
+            <button
+              type="button"
+              data-testid="plan-open-vehicle-mission-button"
+              onClick={copyVehicleToDraft}
+              className="min-h-touch px-3 py-1 rounded-lg bg-info/10 hover:bg-info/20 border border-info/40 text-info font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <span>{t('plan.status.openVehicleMission', 'Araçtaki görevi düzenlemek için aç')}</span>
+            </button>
+          )}
         </div>
       </header>
 

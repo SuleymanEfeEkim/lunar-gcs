@@ -7,6 +7,7 @@ import { useConnection } from '@/store/connection'
 import { useTrack } from '@/store/track'
 import { useMissionStore } from '@/store/mission'
 import { cmdGoto } from '@/lib/commands'
+import { areMissionsEqual } from '@/lib/mission'
 import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
 import {
   DEFAULT_CENTER,
@@ -152,8 +153,8 @@ export function FlyMap() {
 
   const isTestEnv =
     typeof window === 'undefined' ||
-    typeof window.WebGLRenderingContext === 'undefined' ||
-    import.meta.env.MODE === 'test'
+    (typeof window.WebGLRenderingContext === 'undefined' &&
+      !('__MOCK_MAPLIBRE__' in window))
 
   // Initialize MapLibre
   useEffect(() => {
@@ -477,10 +478,13 @@ export function FlyMap() {
     }
   }, [trackPoints])
 
-  const missionItems = useMissionStore((s) => s.items)
+  const onVehicle = useMissionStore((s) => s.onVehicle)
+  const draft = useMissionStore((s) => s.draft)
   const currentSeq = useMissionStore((s) => s.currentSeq)
 
-  // Handle Mission Overlay Update
+  const isDraftDifferent = draft.length > 0 && !areMissionsEqual(draft, onVehicle)
+
+  // Handle Mission Overlay Update (Truth: onVehicle only)
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -488,11 +492,26 @@ export function FlyMap() {
     missionMarkersRef.current.forEach((m) => m.remove())
     missionMarkersRef.current = []
 
-    const validWaypoints = missionItems.filter(
-      (it) => it.x !== 0 && it.y !== 0 && isValidCoordinate(it.x / 1e7, it.y / 1e7),
+    const source = map.getSource('fly-mission-route-source') as GeoJSONSource | undefined
+
+    if (onVehicle == null) {
+      if (source) {
+        source.setData({
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: [],
+          },
+        })
+      }
+      return
+    }
+
+    const validWaypoints = onVehicle.filter(
+      (it) => it.seq !== 0 && it.x !== 0 && it.y !== 0 && isValidCoordinate(it.x / 1e7, it.y / 1e7),
     )
 
-    const source = map.getSource('fly-mission-route-source') as GeoJSONSource | undefined
     if (source) {
       source.setData({
         type: 'Feature',
@@ -508,6 +527,8 @@ export function FlyMap() {
     validWaypoints.forEach((wp) => {
       const isCurrent = wp.seq === currentSeq
       const el = document.createElement('div')
+      el.setAttribute('data-testid', `fly-mission-marker-${wp.seq}`)
+      el.setAttribute('data-mission-marker', 'true')
       el.className = isCurrent
         ? 'w-7 h-7 rounded-full bg-warning border-2 border-white shadow-lg flex items-center justify-center text-xs font-black text-black ring-4 ring-warning/50 animate-pulse pointer-events-none select-none'
         : 'w-6 h-6 rounded-full bg-info/60 border border-white/80 shadow flex items-center justify-center text-[11px] font-bold text-white opacity-80 pointer-events-none select-none'
@@ -518,7 +539,7 @@ export function FlyMap() {
         .addTo(map)
       missionMarkersRef.current.push(marker)
     })
-  }, [missionItems, currentSeq])
+  }, [onVehicle, currentSeq])
 
   const handleZoomIn = () => {
     setUserLocked(false)
@@ -675,6 +696,35 @@ export function FlyMap() {
           </div>
         </div>
       </ConfirmDialog>
+
+      {/* Top Floating Chips (Mission Truth & Draft status) */}
+      <div
+        data-testid="fly-map-mission-chips"
+        className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col sm:flex-row items-center gap-2 pointer-events-auto select-none"
+      >
+        {onVehicle === null && (
+          <div
+            data-testid="chip-vehicle-mission-unknown"
+            className="px-3 py-1 rounded-full bg-surface/95 border border-border shadow-md text-fg-muted text-xs font-semibold flex items-center gap-1.5"
+          >
+            <span className="w-2 h-2 rounded-full bg-fg-muted/60" aria-hidden="true" />
+            <span>{t('fly.map.vehicleMissionUnknown', 'Araçtaki görev bilinmiyor')}</span>
+          </div>
+        )}
+
+        {isDraftDifferent && (
+          <button
+            type="button"
+            data-testid="chip-draft-not-uploaded"
+            onClick={() => window.dispatchEvent(new CustomEvent('navigate-tab', { detail: 'plan' }))}
+            className="min-h-touch px-3.5 py-1.5 rounded-full bg-warning border border-warning/60 shadow-md text-black hover:bg-warning/90 transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            aria-label={t('fly.map.draftNotUploaded', 'Plan taslağı araca yüklenmedi')}
+          >
+            <span className="w-2 h-2 rounded-full bg-black/80" aria-hidden="true" />
+            <span>{t('fly.map.draftNotUploaded', 'Plan taslağı araca yüklenmedi')}</span>
+          </button>
+        )}
+      </div>
 
       {/* Floating Map Controls (Bottom-Right) */}
       <div

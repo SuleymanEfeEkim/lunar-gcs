@@ -177,6 +177,11 @@ export const useConnection = create<ConnectionState>((set, get) => {
         break
       case 'linkClosed':
         set({ ...initialLinkState })
+        useMissionStore.setState({
+          onVehicle: null,
+          isReadingVehicle: false,
+          vehicleMissionError: null,
+        })
         break
       case 'vehicleConnected':
         useSetupStore.setState({ compassRebootRequired: false })
@@ -186,6 +191,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
           lostSilentForS: null,
           lostAt: null,
         })
+        void useMissionStore.getState().readVehicleMission()
         break
       case 'vehicleLost':
         set({
@@ -372,6 +378,11 @@ export const useConnection = create<ConnectionState>((set, get) => {
     disconnect: async () => {
       await disconnectLink()
       set({ ...initialLinkState })
+      useMissionStore.setState({
+        onVehicle: null,
+        isReadingVehicle: false,
+        vehicleMissionError: null,
+      })
     },
 
     clearAlerts: () => set({ alerts: [] }),

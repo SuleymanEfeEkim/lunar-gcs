@@ -408,6 +408,12 @@
       "7": "DEBUG"
     }
   },
+  "fly": {
+    "map": {
+      "vehicleMissionUnknown": "Araçtaki görev bilinmiyor",
+      "draftNotUploaded": "Plan taslağı araca yüklenmedi"
+    }
+  },
   "map": {
     "zoomIn": "Yakınlaştır",
     "zoomOut": "Uzaklaştır",
@@ -531,7 +537,11 @@
     "startMission": {
       "btn": "Görevi başlat",
       "title": "Görevi Başlat",
-      "consequence": "Araç AUTO moduna geçecek ve yüklü görevi uçmaya başlayacak. Çevrenin güvenli olduğundan emin olun."
+      "consequence": "Araç AUTO moduna geçecek ve yüklü görevi uçmaya başlayacak. Çevrenin güvenli olduğundan emin olun.",
+      "diffTitle": "Araçtaki görev farklı",
+      "uploadAndStart": "Taslağı yükle ve başlat",
+      "startVehicle": "Araçtakini başlat",
+      "consequenceWithCount": "Araçtaki {{count}} noktadan oluşan görev başlatılacak. Araç otonom olarak rotayı takip edecek."
     }
   },
   "params": {
@@ -615,6 +625,14 @@
     }
   },
   "plan": {
+    "status": {
+      "reading": "Araçtaki görev okunuyor…",
+      "readFailed": "Araçtaki görev okunamadı",
+      "retryRead": "Tekrar oku",
+      "openVehicleMission": "Araçtaki görevi düzenlemek için aç",
+      "sameAsVehicle": "araçtakiyle aynı",
+      "notUploaded": "yüklenmedi"
+    },
     "tabs": {
       "mission": "Görev",
       "fence": "Geofence",

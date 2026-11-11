@@ -408,6 +408,12 @@
       "7": "DEBUG"
     }
   },
+  "fly": {
+    "map": {
+      "vehicleMissionUnknown": "Vehicle mission unknown",
+      "draftNotUploaded": "Draft not uploaded to vehicle"
+    }
+  },
   "map": {
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
@@ -531,7 +537,11 @@
     "startMission": {
       "btn": "Start Mission",
       "title": "Start Autonomous Mission",
-      "consequence": "Vehicle will switch to AUTO mode and begin flying the loaded mission. Ensure the area is clear."
+      "consequence": "Vehicle will switch to AUTO mode and begin flying the loaded mission. Ensure the area is clear.",
+      "diffTitle": "Vehicle mission is different",
+      "uploadAndStart": "Upload draft and start",
+      "startVehicle": "Start onboard mission",
+      "consequenceWithCount": "The mission on the vehicle ({{count}} points) will be started. The vehicle will follow the route autonomously."
     }
   },
   "params": {
@@ -615,6 +625,14 @@
     }
   },
   "plan": {
+    "status": {
+      "reading": "Reading mission on vehicle…",
+      "readFailed": "Failed to read vehicle mission",
+      "retryRead": "Retry",
+      "openVehicleMission": "Open vehicle mission to edit",
+      "sameAsVehicle": "same as vehicle",
+      "notUploaded": "not uploaded"
+    },
     "tabs": {
       "mission": "Mission",
       "fence": "Geofence",

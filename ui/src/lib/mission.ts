@@ -97,6 +97,42 @@ export const MISSION_COMMANDS = [
   { id: 177, name: 'DO_JUMP', labelTr: 'Komuta Atla (DO_JUMP)', hasLocation: false, hasAlt: false },
 ] as const
 
+/**
+ * Compare two mission item lists for truth/equality.
+ * Criteria: command, frame, lat/lon (1e-7 int), alt (±0.1 m), params, in order (home item seq=0 excluded).
+ */
+export function areMissionsEqual(
+  a: MissionItem[] | null | undefined,
+  b: MissionItem[] | null | undefined,
+): boolean {
+  if (a == null && b == null) return true
+  if (a == null || b == null) return false
+
+  const listA = a.filter((it) => it.seq !== 0)
+  const listB = b.filter((it) => it.seq !== 0)
+
+  if (listA.length !== listB.length) return false
+
+  for (let i = 0; i < listA.length; i++) {
+    const itemA = listA[i]
+    const itemB = listB[i]
+
+    if (itemA.command !== itemB.command) return false
+    if (itemA.frame !== itemB.frame) return false
+    if (itemA.x !== itemB.x) return false
+    if (itemA.y !== itemB.y) return false
+    if (Math.abs(itemA.z - itemB.z) > 0.1) return false
+    if (Math.abs((itemA.param1 ?? 0) - (itemB.param1 ?? 0)) > 0.001) return false
+    if (Math.abs((itemA.param2 ?? 0) - (itemB.param2 ?? 0)) > 0.001) return false
+    if (Math.abs((itemA.param3 ?? 0) - (itemB.param3 ?? 0)) > 0.001) return false
+    if (Math.abs((itemA.param4 ?? 0) - (itemB.param4 ?? 0)) > 0.001) return false
+  }
+
+  return true
+}
+
+export const compareMissionItems = areMissionsEqual
+
 const EARTH_RADIUS_M = 6371000.0
 
 export function haversineDistance(

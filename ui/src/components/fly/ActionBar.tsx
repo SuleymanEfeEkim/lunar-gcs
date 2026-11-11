@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ChevronUp,
   Home,
@@ -24,7 +25,13 @@ import {
   getArmBlockers,
   isUiError,
 } from '@/lib/commands'
-import { startMission } from '@/lib/mission'
+import {
+  areMissionsEqual,
+  downloadMission,
+  parsePlanJson,
+  startMission,
+} from '@/lib/mission'
+import { useMissionStore } from '@/store/mission'
 import { useConnection } from '@/store/connection'
 import { ConfirmDialog } from './ConfirmDialog'
 import { cn } from '@/lib/utils'
@@ -54,6 +61,10 @@ export function ActionBar() {
   const [takeoffDialogOpen, setTakeoffDialogOpen] = useState(false)
   const [takeoffAlt, setTakeoffAlt] = useState(10)
   const [startMissionDialogOpen, setStartMissionDialogOpen] = useState(false)
+  const [diffDialogOpen, setDiffDialogOpen] = useState(false)
+  const [vehicleMissionCount, setVehicleMissionCount] = useState<number>(0)
+  const [draftMissionCount, setDraftMissionCount] = useState<number>(0)
+  const [isCheckingMission, setIsCheckingMission] = useState(false)
   const [blockers, setBlockers] = useState<string[]>([])
   const [armRejectionReasons, setArmRejectionReasons] = useState<string[]>([])
   const [isCompact, setIsCompact] = useState(false)
@@ -168,6 +179,62 @@ export function ActionBar() {
   const handleConfirmStartMission = async () => {
     setStartMissionDialogOpen(false)
     await executeCommand('startMission', () => startMission())
+  }
+
+  const handleStartMissionClick = async () => {
+    setIsCheckingMission(true)
+    try {
+      let json: string
+      try {
+        json = await downloadMission()
+      } catch {
+        showToast('error', 'Araçtaki görev okunamadı, başlatılmadı')
+        return
+      }
+
+      const { items: freshVehicleItems } = parsePlanJson(json)
+      useMissionStore.setState({ onVehicle: freshVehicleItems })
+
+      const validVehicleItems = freshVehicleItems.filter((it) => it.seq !== 0)
+      if (validVehicleItems.length === 0) {
+        showToast('error', 'Araçta görev yok. Önce Plan sayfasından yükleyin.')
+        return
+      }
+
+      const draft = useMissionStore.getState().draft
+      const validDraft = draft.filter((it) => it.seq !== 0)
+
+      setVehicleMissionCount(validVehicleItems.length)
+      setDraftMissionCount(validDraft.length)
+
+      if (validDraft.length > 0 && !areMissionsEqual(validDraft, validVehicleItems)) {
+        setDiffDialogOpen(true)
+      } else {
+        setStartMissionDialogOpen(true)
+      }
+    } finally {
+      setIsCheckingMission(false)
+    }
+  }
+
+  const handleUploadAndStart = async () => {
+    setDiffDialogOpen(false)
+    await executeCommand('startMission', async () => {
+      const res = await useMissionStore.getState().upload(false, false)
+      if (!res.success) {
+        throw new Error(res.error || (res.issues?.[0]?.messageTr ?? 'Yükleme başarısız'))
+      }
+      await startMission()
+    })
+  }
+
+  const handleStartVehicleOnly = async () => {
+    setDiffDialogOpen(false)
+    await executeCommand('startMission', () => startMission())
+  }
+
+  const handleCancelDiff = () => {
+    setDiffDialogOpen(false)
   }
 
   const handleModeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -363,7 +430,7 @@ export function ActionBar() {
         <button
           type="button"
           data-testid="cmd-start-mission-button"
-          disabled={!isConnected || !armed || isBusy}
+          disabled={!isConnected || !armed || isBusy || isCheckingMission}
           title={
             !isConnected
               ? t('topbar.notConnected')
@@ -372,13 +439,13 @@ export function ActionBar() {
                 : (isCompact ? t('commands.startMission.btn') : undefined)
           }
           aria-label={t('commands.startMission.btn')}
-          onClick={() => setStartMissionDialogOpen(true)}
+          onClick={() => void handleStartMissionClick()}
           className={cn(
             'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-ok hover:border-ok/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
             isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[90px] px-3.5',
           )}
         >
-          {activeCommand === 'startMission' ? (
+          {activeCommand === 'startMission' || isCheckingMission ? (
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
           ) : (
             <Play className="w-4 h-4 text-ok" aria-hidden="true" />
@@ -442,16 +509,100 @@ export function ActionBar() {
         </div>
       </ConfirmDialog>
 
-      {/* Confirm Dialog: Start Mission */}
+      {/* Confirm Dialog: Start Mission (when draft is same or empty) */}
       <ConfirmDialog
         open={startMissionDialogOpen}
         onClose={() => setStartMissionDialogOpen(false)}
         onConfirm={handleConfirmStartMission}
         title={t('commands.startMission.title')}
-        consequence={t('commands.startMission.consequence')}
+        consequence={`Araçtaki ${vehicleMissionCount || (useMissionStore.getState().onVehicle?.filter((it) => it.seq !== 0).length ?? 0)} noktadan oluşan görev başlatılacak. Araç otonom olarak rotayı takip edecek.`}
         requireSlide={true}
         loading={activeCommand === 'startMission'}
       />
+
+      {/* Diff Dialog: Araçtaki görev farklı */}
+      {diffDialogOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mission-diff-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 pointer-events-auto select-none"
+          >
+            <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-warning/40 rounded-xl shadow-2xl p-5 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-warning">
+                  <AlertTriangle className="w-6 h-6 shrink-0" aria-hidden="true" />
+                  <h2 id="mission-diff-title" className="text-lg font-bold text-fg">
+                    Araçtaki görev farklı
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelDiff}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+                  aria-label={t('common.close')}
+                >
+                  <X className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="space-y-2 text-sm text-fg">
+                <p>
+                  Araçtaki görev ile plan sayfasındaki taslağınız birbirinden farklı:
+                </p>
+                <div className="p-3 rounded-lg bg-surface-2 border border-border space-y-1.5 font-mono text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-fg-muted">Araçta:</span>
+                    <span className="font-bold text-fg">{vehicleMissionCount} nokta</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-fg-muted">Taslakta:</span>
+                    <span className="font-bold text-warning">{draftMissionCount} nokta</span>
+                  </div>
+                </div>
+                <p className="text-xs text-fg-muted">
+                  Hangi görevi başlatmak istersiniz?
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-2">
+                {/* 1. Taslağı yükle ve başlat */}
+                <button
+                  type="button"
+                  data-testid="start-mission-upload-and-start"
+                  onClick={() => void handleUploadAndStart()}
+                  className="min-h-touch w-full px-4 py-2.5 rounded-xl bg-ok text-white font-bold text-sm hover:bg-ok/90 transition-colors shadow-md cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-white" aria-hidden="true" />
+                  <span>Taslağı yükle ve başlat</span>
+                </button>
+
+                {/* 2. Araçtakini başlat */}
+                <button
+                  type="button"
+                  data-testid="start-mission-start-vehicle"
+                  onClick={() => void handleStartVehicleOnly()}
+                  className="min-h-touch w-full px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-fg font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 text-info" aria-hidden="true" />
+                  <span>Araçtakini başlat</span>
+                </button>
+
+                {/* 3. İptal */}
+                <button
+                  type="button"
+                  data-testid="start-mission-cancel"
+                  onClick={handleCancelDiff}
+                  className="min-h-touch w-full px-4 py-2 rounded-xl bg-transparent hover:bg-surface-2 text-fg-muted hover:text-fg font-semibold text-sm transition-colors cursor-pointer"
+                >
+                  <span>İptal</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </>
   )
 }

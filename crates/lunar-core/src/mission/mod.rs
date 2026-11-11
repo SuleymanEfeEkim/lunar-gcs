@@ -388,10 +388,7 @@ pub fn validate_mission(
     // (relative frames 3/6) or above terrain (10/11); AMSL items (frame 0/5) are not checked here.
     for item in items {
         let height_frame = matches!(item.frame, 3 | 6 | 10 | 11);
-        if item.seq != 0
-            && height_frame
-            && item.has_location()
-            && item.command != MAV_CMD_NAV_LAND
+        if item.seq != 0 && height_frame && item.has_location() && item.command != MAV_CMD_NAV_LAND
         {
             let alt = item.alt();
             if alt <= 0.0 {
@@ -503,7 +500,10 @@ mod tests {
         home_item.frame = 0; // MAV_FRAME_GLOBAL (AMSL)
         let items = vec![home_item, MissionItem::waypoint(1, 41.0001, 29.0, 30.0)];
         let issues = validate_mission(&items, None, &[], &[], false);
-        assert!(issues.iter().all(|i| !i.message_tr.contains("120 m")), "{issues:?}");
+        assert!(
+            issues.iter().all(|i| !i.message_tr.contains("120 m")),
+            "{issues:?}"
+        );
     }
 
     #[test]

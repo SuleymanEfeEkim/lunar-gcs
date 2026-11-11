@@ -51,6 +51,8 @@ export function PlanLeftPanel() {
   const { t } = useTranslation()
 
   const items = useMissionStore((s) => s.items)
+  const onVehicle = useMissionStore((s) => s.onVehicle)
+  const copyVehicleToDraft = useMissionStore((s) => s.copyVehicleToDraft)
   const selectedItemSeq = useMissionStore((s) => s.selectedItemSeq)
   const selectItem = useMissionStore((s) => s.selectItem)
   const updateItem = useMissionStore((s) => s.updateItem)
@@ -136,11 +138,21 @@ export function PlanLeftPanel() {
               {items.length === 0 ? (
                 <div
                   data-testid="plan-empty-items-hint"
-                  className="p-6 text-center rounded-xl border border-dashed border-border bg-surface-2/50 text-fg-muted text-xs space-y-1"
+                  className="p-6 text-center rounded-xl border border-dashed border-border bg-surface-2/50 text-fg-muted text-xs space-y-2"
                 >
                   <MapPin className="w-6 h-6 mx-auto text-fg-muted/60" aria-hidden="true" />
                   <p className="font-semibold">{t('plan.items.empty', 'Henüz waypoint eklenmedi.')}</p>
                   <p className="text-[11px]">{t('plan.items.emptyHint', 'Haritaya tıklayarak yeni rota noktaları belirleyin.')}</p>
+                  {onVehicle && onVehicle.filter((it) => it.seq !== 0).length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="plan-open-vehicle-mission-panel-button"
+                      onClick={copyVehicleToDraft}
+                      className="min-h-touch mt-2 px-3 py-1.5 rounded-lg bg-info/10 hover:bg-info/20 border border-info/40 text-info font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      {t('plan.status.openVehicleMission', 'Araçtaki görevi düzenlemek için aç')}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-56 overflow-y-auto overscroll-contain pr-0.5">

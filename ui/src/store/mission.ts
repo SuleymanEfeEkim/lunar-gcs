@@ -1,8 +1,11 @@
 import { create } from 'zustand'
 import {
+  areMissionsEqual,
   buildPlanJson,
   clearMission,
+  compareMissionItems,
   downloadMission,
+  isUiError,
   parsePlanJson,
   uploadMission,
   validateMissionLocally,
@@ -13,6 +16,8 @@ import {
   type ValidationIssue,
 } from '@/lib/mission'
 import type { UiEvent } from '@/lib/telemetry'
+
+export { areMissionsEqual, compareMissionItems }
 
 export interface FencePolygonEntry {
   id: string
@@ -39,7 +44,13 @@ export interface ToastItem {
 }
 
 export interface MissionState {
-  items: MissionItem[]
+  // Two separate truths: draft (edited on Plan page) and onVehicle (confirmed by vehicle)
+  draft: MissionItem[]
+  items: MissionItem[] // Alias kept in sync with draft for backward compatibility
+  onVehicle: MissionItem[] | null // null = unknown (not read yet), [] = vehicle has no mission
+  isReadingVehicle: boolean
+  vehicleMissionError: string | null
+
   homePosition: [number, number, number] | null
   fencePolygons: FencePolygonEntry[]
   fenceCircles: FenceCircleEntry[]
@@ -57,6 +68,11 @@ export interface MissionState {
   uploadedPlan: PlanFile | null
 
   // Actions
+  setDraft: (items: MissionItem[]) => void
+  setOnVehicle: (items: MissionItem[] | null) => void
+  readVehicleMission: () => Promise<boolean>
+  copyVehicleToDraft: () => void
+
   addItem: (lat: number, lon: number, alt?: number) => void
   updateItem: (seq: number, partial: Partial<MissionItem>) => void
   removeItem: (seq: number) => void
@@ -97,7 +113,12 @@ export interface MissionState {
 }
 
 export const useMissionStore = create<MissionState>((set, get) => ({
+  draft: [],
   items: [],
+  onVehicle: null,
+  isReadingVehicle: false,
+  vehicleMissionError: null,
+
   homePosition: null,
   fencePolygons: [],
   fenceCircles: [],
@@ -114,11 +135,48 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   lastToast: null,
   uploadedPlan: null,
 
+  setDraft: (nextDraft) => set({ draft: nextDraft, items: nextDraft }),
+
+  setOnVehicle: (nextVehicle) => set({ onVehicle: nextVehicle }),
+
+  readVehicleMission: async () => {
+    set({ isReadingVehicle: true, vehicleMissionError: null })
+    try {
+      const json = await downloadMission()
+      const { items: downloadedItems } = parsePlanJson(json)
+      set({
+        onVehicle: downloadedItems,
+        isReadingVehicle: false,
+        vehicleMissionError: null,
+      })
+      return true
+    } catch (err) {
+      const msg = isUiError(err) ? err.messageTr : err instanceof Error ? err.message : String(err)
+      set({
+        onVehicle: null,
+        isReadingVehicle: false,
+        vehicleMissionError: msg,
+      })
+      return false
+    }
+  },
+
+  copyVehicleToDraft: () => {
+    const { onVehicle } = get()
+    if (!onVehicle || onVehicle.length === 0) return
+    const cloned = onVehicle.map((it, idx) => ({ ...it, seq: idx + 1 }))
+    set({
+      draft: cloned,
+      items: cloned,
+      selectedItemSeq: cloned.length > 0 ? cloned[0].seq : null,
+    })
+  },
+
   addItem: (lat, lon, alt) => {
-    const { items, defaultAltitude } = get()
+    const { draft, defaultAltitude } = get()
     const targetAlt = alt ?? defaultAltitude
-    const nextSeq = items.length + 1
-    const command = items.length === 0 ? 22 : 16 // First item TAKEOFF (22), others WAYPOINT (16)
+    const nextSeq = draft.length + 1
+    const command = draft.length === 0 ? 22 : 16 // First item TAKEOFF (22), others WAYPOINT (16)
 
     const newItem: MissionItem = {
       seq: nextSeq,
@@ -136,41 +194,46 @@ export const useMissionStore = create<MissionState>((set, get) => ({
       missionType: 0,
     }
 
+    const nextDraft = [...draft, newItem]
     set({
-      items: [...items, newItem],
+      draft: nextDraft,
+      items: nextDraft,
       selectedItemSeq: nextSeq,
     })
   },
 
   updateItem: (seq, partial) => {
-    set((state) => ({
-      items: state.items.map((it) => (it.seq === seq ? { ...it, ...partial } : it)),
-    }))
+    const nextDraft = get().draft.map((it) => (it.seq === seq ? { ...it, ...partial } : it))
+    set({
+      draft: nextDraft,
+      items: nextDraft,
+    })
   },
 
   removeItem: (seq) => {
-    const { items, selectedItemSeq } = get()
-    const filtered = items.filter((it) => it.seq !== seq)
+    const { draft, selectedItemSeq } = get()
+    const filtered = draft.filter((it) => it.seq !== seq)
     const reindexed = filtered.map((it, idx) => ({ ...it, seq: idx + 1 }))
 
     set({
+      draft: reindexed,
       items: reindexed,
       selectedItemSeq: selectedItemSeq === seq ? null : selectedItemSeq,
     })
   },
 
   moveItem: (fromIdx, toIdx) => {
-    const { items } = get()
-    if (fromIdx < 0 || fromIdx >= items.length || toIdx < 0 || toIdx >= items.length) {
+    const { draft } = get()
+    if (fromIdx < 0 || fromIdx >= draft.length || toIdx < 0 || toIdx >= draft.length) {
       return
     }
 
-    const next = [...items]
+    const next = [...draft]
     const [moved] = next.splice(fromIdx, 1)
     next.splice(toIdx, 0, moved)
 
     const reindexed = next.map((it, idx) => ({ ...it, seq: idx + 1 }))
-    set({ items: reindexed })
+    set({ draft: reindexed, items: reindexed })
   },
 
   selectItem: (seq) => set({ selectedItemSeq: seq }),
@@ -246,13 +309,13 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   },
 
   validate: async (onGround = false) => {
-    const { items, homePosition, fencePolygons, fenceCircles } = get()
+    const { draft, homePosition, fencePolygons, fenceCircles } = get()
     const homeCoords: [number, number] | null = homePosition
       ? [homePosition[0], homePosition[1]]
       : null
 
     const localIssues = validateMissionLocally(
-      items,
+      draft,
       homeCoords,
       fencePolygons.map((p) => p.points),
       fenceCircles.map((c) => ({ center: c.center, radius: c.radius })),
@@ -296,7 +359,8 @@ export const useMissionStore = create<MissionState>((set, get) => ({
       await uploadMission(planJson, confirmedWarn)
 
       const parsed = JSON.parse(planJson) as PlanFile
-      set({ uploadedPlan: parsed, isTransferring: false })
+      const { items: uploadedItems } = parsePlanJson(planJson)
+      set({ uploadedPlan: parsed, onVehicle: uploadedItems, isTransferring: false })
       showToast('success', 'Görev araca başarıyla yüklendi.')
       return { success: true }
     } catch (err) {
@@ -314,7 +378,8 @@ export const useMissionStore = create<MissionState>((set, get) => ({
       const json = await downloadMission()
       loadPlan(json)
       const parsed = JSON.parse(json) as PlanFile
-      set({ uploadedPlan: parsed, isTransferring: false })
+      const { items: downloadedItems } = parsePlanJson(json)
+      set({ uploadedPlan: parsed, onVehicle: downloadedItems, isTransferring: false })
       showToast('success', 'Görev araçtan başarıyla indirildi.')
       return true
     } catch (err) {
@@ -331,7 +396,9 @@ export const useMissionStore = create<MissionState>((set, get) => ({
     try {
       await clearMission()
       set({
+        draft: [],
         items: [],
+        onVehicle: [], // Requirement 6: after "Görevi temizle" success, onVehicle = []
         fencePolygons: [],
         fenceCircles: [],
         rallyPoints: [],
@@ -353,6 +420,7 @@ export const useMissionStore = create<MissionState>((set, get) => ({
     const { items, home, fencePolygons, fenceCircles, rallyPoints } = parsePlanJson(jsonStr)
     const plan = JSON.parse(jsonStr) as PlanFile
     set({
+      draft: items,
       items,
       homePosition: home,
       fencePolygons,
@@ -364,10 +432,10 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   },
 
   exportPlan: () => {
-    const { homePosition, items, fencePolygons, fenceCircles, rallyPoints } = get()
+    const { homePosition, draft, fencePolygons, fenceCircles, rallyPoints } = get()
     return buildPlanJson(
       homePosition,
-      items,
+      draft,
       fencePolygons,
       fenceCircles,
       rallyPoints.map((r) => r.point),
@@ -407,3 +475,33 @@ export const useMissionStore = create<MissionState>((set, get) => ({
 
   dismissToast: () => set({ lastToast: null }),
 }))
+
+// Synchronize external setState calls so draft and items are always identical
+const origSetState = useMissionStore.setState
+useMissionStore.setState = ((
+  partial: Parameters<typeof origSetState>[0],
+  replace?: boolean,
+) => {
+  if (typeof partial === 'function') {
+    return (origSetState as (updater: (s: MissionState) => Partial<MissionState>) => void)((state) => {
+      const next = (partial as (state: MissionState) => Partial<MissionState>)(state)
+      if (next && 'items' in next && !('draft' in next)) {
+        return { ...next, draft: next.items }
+      }
+      if (next && 'draft' in next && !('items' in next)) {
+        return { ...next, items: next.draft }
+      }
+      return next
+    })
+  }
+  if (partial && typeof partial === 'object') {
+    const p = partial as Partial<MissionState>
+    if ('items' in p && !('draft' in p)) {
+      return (origSetState as (p: Partial<MissionState>) => void)({ ...p, draft: p.items })
+    }
+    if ('draft' in p && !('items' in p)) {
+      return (origSetState as (p: Partial<MissionState>) => void)({ ...p, items: p.draft })
+    }
+  }
+  return (origSetState as (p: unknown, r?: boolean) => void)(partial, replace)
+}) as typeof origSetState
