@@ -103,6 +103,16 @@ pub fn run() {
             bridge::mission_clear,
             bridge::mission_start,
             bridge::mission_validate,
+            bridge::calib_start,
+            bridge::calib_accel_pos,
+            bridge::calib_cancel_accel,
+            bridge::calib_accept_compass,
+            bridge::calib_cancel_compass,
+            bridge::calib_set_rc_stream,
+            bridge::calib_start_rc,
+            bridge::calib_save_rc_trim,
+            bridge::calib_stop_rc,
+            bridge::cmd_motor_test,
         ])
         .run(tauri::generate_context!());
 

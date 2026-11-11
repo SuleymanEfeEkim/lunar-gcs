@@ -409,6 +409,146 @@ impl CommandClient {
     pub fn vehicle_identity(&self) -> Option<VehicleIdentity> {
         self.live_state.borrow().identity.clone()
     }
+
+    /// Gyroscope calibration (MAV_CMD_PREFLIGHT_CALIBRATION param1=1).
+    pub async fn calibrate_gyro(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+            [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
+    /// Level horizon calibration (MAV_CMD_PREFLIGHT_CALIBRATION param5=2).
+    pub async fn calibrate_level(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+            [0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
+    /// Barometer calibration (MAV_CMD_PREFLIGHT_CALIBRATION param3=1).
+    pub async fn calibrate_baro(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+            [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
+    /// Start 6-position accelerometer calibration (MAV_CMD_PREFLIGHT_CALIBRATION param5=1).
+    pub async fn start_accel_cal(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+            [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
+    /// Start onboard compass calibration (MAV_CMD_DO_START_MAG_CAL param1=0 all, param3=1 autosave).
+    pub async fn start_mag_cal(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_DO_START_MAG_CAL,
+            [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
+    /// Accept onboard compass calibration (MAV_CMD_DO_ACCEPT_MAG_CAL param1=0).
+    pub async fn accept_mag_cal(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_DO_ACCEPT_MAG_CAL,
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
+    /// Cancel onboard compass calibration (MAV_CMD_DO_CANCEL_MAG_CAL param1=0).
+    pub async fn cancel_mag_cal(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_DO_CANCEL_MAG_CAL,
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
+    /// Motor test (MAV_CMD_DO_MOTOR_TEST).
+    ///
+    /// Refused immediately if vehicle is armed.
+    /// param1 = motor index (1-based), param2 = 0 (percent), param3 = throttle %, param4 = seconds.
+    pub async fn motor_test(
+        &self,
+        motor: u8,
+        throttle_pct: f32,
+        duration_s: f32,
+    ) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        if self.live_state.borrow().armed {
+            return Err(CommandError::PreconditionFailed(
+                "motor test refused while armed".to_string(),
+            ));
+        }
+        if motor == 0 {
+            return Err(CommandError::InvalidInput(
+                "motor index must be >= 1".to_string(),
+            ));
+        }
+        if !throttle_pct.is_finite() || throttle_pct < 0.0 || throttle_pct > 100.0 {
+            return Err(CommandError::InvalidInput(format!(
+                "throttle percentage must be between 0 and 100, got {throttle_pct}"
+            )));
+        }
+        if !duration_s.is_finite() || duration_s <= 0.0 || duration_s > 10.0 {
+            return Err(CommandError::InvalidInput(format!(
+                "duration must be between 0 and 10 seconds, got {duration_s}"
+            )));
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_DO_MOTOR_TEST,
+            [
+                motor as f32,
+                0.0, // MOTOR_TEST_THROTTLE_PERCENT
+                throttle_pct,
+                duration_s,
+                0.0,
+                0.0,
+                0.0,
+            ],
+            CmdOpts::default(),
+        )
+        .await
+    }
 }
 
 #[cfg(test)]

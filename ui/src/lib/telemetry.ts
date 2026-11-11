@@ -116,6 +116,20 @@ export type UiEvent =
     }
   | { type: 'missionCurrent'; seq: number }
   | { type: 'missionItemReached'; seq: number }
+  | { type: 'calibAccelPosRequested'; pos: number; posName: string; posNameTr: string }
+  | { type: 'calibAccelComplete'; success: boolean; message: string }
+  | { type: 'calibCompassProgress'; compassId: number; pct: number; status: number }
+  | {
+      type: 'calibCompassReport'
+      compassId: number
+      fitness: number
+      status: number
+      autosaved: boolean
+    }
+  | { type: 'calibCompassComplete'; success: boolean; rebootRequired: boolean }
+  | { type: 'calibRcChannels'; channels: number[]; rssi: number }
+  | { type: 'calibRcProgress'; min: number[]; max: number[]; trim: number[] }
+  | { type: 'calibSimpleComplete'; kind: string; success: boolean; message: string }
 
 export interface UiError {
   code: string

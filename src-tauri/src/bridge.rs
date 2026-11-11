@@ -203,6 +203,44 @@ pub enum UiEvent {
     MissionItemReached {
         seq: u16,
     },
+    CalibAccelPosRequested {
+        pos: u32,
+        pos_name: String,
+        pos_name_tr: String,
+    },
+    CalibAccelComplete {
+        success: bool,
+        message: String,
+    },
+    CalibCompassProgress {
+        compass_id: u8,
+        pct: u8,
+        status: u8,
+    },
+    CalibCompassReport {
+        compass_id: u8,
+        fitness: f32,
+        status: u8,
+        autosaved: bool,
+    },
+    CalibCompassComplete {
+        success: bool,
+        reboot_required: bool,
+    },
+    CalibRcChannels {
+        channels: Vec<u16>,
+        rssi: u8,
+    },
+    CalibRcProgress {
+        min: Vec<u16>,
+        max: Vec<u16>,
+        trim: Vec<u16>,
+    },
+    CalibSimpleComplete {
+        kind: String,
+        success: bool,
+        message: String,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -238,6 +276,7 @@ pub struct BridgeState {
     commands: Mutex<Option<CommandClient>>,
     params: Mutex<Option<lunar_core::params::ParamClient>>,
     missions: Mutex<Option<lunar_core::mission::MissionClient>>,
+    calibrations: Mutex<Option<lunar_core::calibration::CalibrationClient>>,
     allow_blocked_arm: AtomicBool,
 }
 
@@ -248,6 +287,7 @@ impl Default for BridgeState {
             commands: Mutex::new(None),
             params: Mutex::new(None),
             missions: Mutex::new(None),
+            calibrations: Mutex::new(None),
             allow_blocked_arm: AtomicBool::new(false),
         }
     }
@@ -260,6 +300,7 @@ impl BridgeState {
         commands: Option<CommandClient>,
         params: Option<lunar_core::params::ParamClient>,
         missions: Option<lunar_core::mission::MissionClient>,
+        calibrations: Option<lunar_core::calibration::CalibrationClient>,
     ) {
         let mut guard = self
             .task
@@ -287,6 +328,12 @@ impl BridgeState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *mission_guard = missions;
+
+        let mut calib_guard = self
+            .calibrations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *calib_guard = calibrations;
     }
 }
 
@@ -336,6 +383,18 @@ fn get_params(state: &BridgeState) -> Result<lunar_core::params::ParamClient, Ui
 fn get_missions(state: &BridgeState) -> Result<lunar_core::mission::MissionClient, UiError> {
     state
         .missions
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .cloned()
+        .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no active connection"))
+}
+
+fn get_calibrations(
+    state: &BridgeState,
+) -> Result<lunar_core::calibration::CalibrationClient, UiError> {
+    state
+        .calibrations
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
@@ -550,7 +609,7 @@ pub fn list_serial_ports() -> Vec<PortInfo> {
 
 #[tauri::command]
 pub fn disconnect(state: tauri::State<'_, BridgeState>) {
-    state.replace(None, None, None, None);
+    state.replace(None, None, None, None, None);
 }
 
 #[tauri::command]
@@ -560,7 +619,7 @@ pub async fn connect(
     on_event: Channel<UiEvent>,
     state: tauri::State<'_, BridgeState>,
 ) -> Result<(), UiError> {
-    state.replace(None, None, None, None);
+    state.replace(None, None, None, None, None);
 
     let config: LinkConfig = link
         .parse()
@@ -591,6 +650,7 @@ pub async fn connect(
     let commands = conn.commands();
     let params = conn.params();
     let missions = conn.missions();
+    let calibrations = conn.calibrations();
 
     let _ = on_event.send(UiEvent::LinkOpened {
         link: config.to_string(),
@@ -598,7 +658,13 @@ pub async fn connect(
         key_fingerprint: fingerprint,
     });
     let task = tauri::async_runtime::spawn(pump(conn, on_event));
-    state.replace(Some(task), Some(commands), Some(params), Some(missions));
+    state.replace(
+        Some(task),
+        Some(commands),
+        Some(params),
+        Some(missions),
+        Some(calibrations),
+    );
     Ok(())
 }
 
@@ -710,9 +776,84 @@ async fn pump(mut conn: Connection, ui: Channel<UiEvent>) {
     let mut dirty = false;
     let mut tick = tokio::time::interval(Duration::from_millis(100));
     let mut ticks: u32 = 0;
+    let mut calib_rx = conn.calibrations().subscribe();
 
     loop {
         tokio::select! {
+            Ok(calib_ev) = calib_rx.recv() => {
+                let out = match calib_ev {
+                    lunar_core::calibration::CalibrationEvent::AccelPosRequested {
+                        pos,
+                        pos_name,
+                        pos_name_tr,
+                    } => Some(UiEvent::CalibAccelPosRequested {
+                        pos,
+                        pos_name,
+                        pos_name_tr,
+                    }),
+                    lunar_core::calibration::CalibrationEvent::AccelComplete {
+                        success,
+                        message,
+                    } => Some(UiEvent::CalibAccelComplete { success, message }),
+                    lunar_core::calibration::CalibrationEvent::CompassProgress {
+                        compass_id,
+                        pct,
+                        status,
+                    } => Some(UiEvent::CalibCompassProgress {
+                        compass_id,
+                        pct,
+                        status,
+                    }),
+                    lunar_core::calibration::CalibrationEvent::CompassReport {
+                        compass_id,
+                        fitness,
+                        status,
+                        autosaved,
+                    } => Some(UiEvent::CalibCompassReport {
+                        compass_id,
+                        fitness,
+                        status,
+                        autosaved,
+                    }),
+                    lunar_core::calibration::CalibrationEvent::CompassComplete {
+                        success,
+                        reboot_required,
+                    } => Some(UiEvent::CalibCompassComplete {
+                        success,
+                        reboot_required,
+                    }),
+                    lunar_core::calibration::CalibrationEvent::RcChannelsRaw {
+                        channels,
+                        rssi,
+                    } => Some(UiEvent::CalibRcChannels { channels, rssi }),
+                    lunar_core::calibration::CalibrationEvent::RcCalProgress {
+                        min,
+                        max,
+                        trim,
+                    } => Some(UiEvent::CalibRcProgress { min, max, trim }),
+                    lunar_core::calibration::CalibrationEvent::SimpleCalComplete {
+                        kind,
+                        success,
+                        message,
+                    } => Some(UiEvent::CalibSimpleComplete {
+                        kind,
+                        success,
+                        message,
+                    }),
+                    lunar_core::calibration::CalibrationEvent::MotorTestComplete {
+                        motor,
+                        success,
+                        message,
+                    } => Some(UiEvent::CalibSimpleComplete {
+                        kind: format!("motor_{motor}"),
+                        success,
+                        message,
+                    }),
+                };
+                if let Some(out) = out && ui.send(out).is_err() {
+                    return;
+                }
+            }
             ev = conn.next_event() => {
                 let Some(ev) = ev else { break };
                 let out = match ev {
@@ -1290,4 +1431,194 @@ pub fn mission_validate(
     );
 
     Ok(issues)
+}
+
+fn map_calib_error(err: &lunar_core::calibration::CalibrationError) -> UiError {
+    match err {
+        lunar_core::calibration::CalibrationError::NoVehicle => {
+            UiError::new("noVehicle", "Bağlı araç yok", "no active vehicle")
+        }
+        lunar_core::calibration::CalibrationError::AlreadyInProgress => UiError::new(
+            "alreadyInProgress",
+            "Kalibrasyon zaten devam ediyor",
+            "already running",
+        ),
+        lunar_core::calibration::CalibrationError::Rejected(s) => {
+            UiError::new("rejected", format!("Araç işlemi reddetti: {s}"), s.clone())
+        }
+        lunar_core::calibration::CalibrationError::Timeout => {
+            UiError::new("timeout", "Kalibrasyon zaman aşımına uğradı", "timed out")
+        }
+        lunar_core::calibration::CalibrationError::InvalidState(s) => {
+            UiError::new("invalidState", format!("Geçersiz durum: {s}"), s.clone())
+        }
+        lunar_core::calibration::CalibrationError::PreconditionFailed(s) => UiError::new(
+            "preconditionFailed",
+            format!("Güvenlik engeli: {s}"),
+            s.clone(),
+        ),
+        lunar_core::calibration::CalibrationError::InvalidInput(s) => UiError::new(
+            "invalidInput",
+            format!("Geçersiz parametre: {s}"),
+            s.clone(),
+        ),
+        lunar_core::calibration::CalibrationError::Link(e) => map_link_error(e),
+        lunar_core::calibration::CalibrationError::Command(e) => match e {
+            lunar_core::command::CommandError::Rejected { result, reasons } => {
+                let detail = if reasons.is_empty() {
+                    format!("{result:?}")
+                } else {
+                    format!("{result:?}: {}", reasons.join("; "))
+                };
+                let message_tr = if reasons.is_empty() {
+                    "Araç reddetti".to_string()
+                } else {
+                    format!("Araç reddetti: {}", reasons.join(", "))
+                };
+                UiError::new("rejected", message_tr, detail)
+            }
+            lunar_core::command::CommandError::Timeout => UiError::new(
+                "timeout",
+                "Araç yanıt vermedi (zaman aşımı)",
+                "command timed out with no ACK",
+            ),
+            lunar_core::command::CommandError::NoVehicle => {
+                UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected")
+            }
+            lunar_core::command::CommandError::Blocked(blockers) => {
+                UiError::new("blocked", "Arm engellendi", format!("{blockers:?}"))
+            }
+            lunar_core::command::CommandError::InvalidInput(msg) => UiError::new(
+                "invalidInput",
+                format!("Geçersiz parametre: {msg}"),
+                msg.clone(),
+            ),
+            lunar_core::command::CommandError::PreconditionFailed(msg) => {
+                UiError::new("preconditionFailed", msg.clone(), msg.clone())
+            }
+            lunar_core::command::CommandError::Link(err) => map_link_error(err),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn calib_start(
+    kind: String,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    match kind.as_str() {
+        "gyro" => client
+            .calibrate_gyro()
+            .await
+            .map_err(|e| map_calib_error(&e)),
+        "level" => client
+            .calibrate_level()
+            .await
+            .map_err(|e| map_calib_error(&e)),
+        "baro" => client
+            .calibrate_baro()
+            .await
+            .map_err(|e| map_calib_error(&e)),
+        "accel" => client
+            .start_accel_cal()
+            .await
+            .map_err(|e| map_calib_error(&e)),
+        "compass" => client
+            .start_compass_cal()
+            .await
+            .map_err(|e| map_calib_error(&e)),
+        _ => Err(UiError::new(
+            "invalidCalib",
+            "Geçersiz kalibrasyon türü",
+            kind,
+        )),
+    }
+}
+
+#[tauri::command]
+pub async fn calib_accel_pos(
+    pos: u32,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    client
+        .send_accel_pos(pos)
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn calib_cancel_accel(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    client
+        .cancel_accel_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn calib_accept_compass(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    client
+        .accept_compass_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn calib_cancel_compass(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    client
+        .cancel_compass_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn calib_set_rc_stream(
+    enable: bool,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    client
+        .set_rc_stream(enable)
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn calib_start_rc(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    client.start_rc_cal().await.map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn calib_save_rc_trim(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<lunar_core::calibration::RcMinMaxTrim, UiError> {
+    let client = get_calibrations(&state)?;
+    client.save_rc_trim().await.map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn calib_stop_rc(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<lunar_core::calibration::RcMinMaxTrim, UiError> {
+    let client = get_calibrations(&state)?;
+    client.stop_rc_cal().await.map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn cmd_motor_test(
+    motor: u8,
+    throttle_pct: f32,
+    duration_s: f32,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = get_calibrations(&state)?;
+    client
+        .motor_test(motor, throttle_pct, duration_s)
+        .await
+        .map_err(|e| map_calib_error(&e))
 }

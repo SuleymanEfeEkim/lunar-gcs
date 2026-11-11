@@ -15,6 +15,7 @@ import { setAllowBlockedArm as apiSetAllowBlockedArm } from '@/lib/commands'
 import { isTauri } from '@/lib/tauri'
 import { useMissionStore } from '@/store/mission'
 import { useParamsStore } from '@/store/params'
+import { useSetupStore } from '@/store/setup'
 
 /**
  * Link lifecycle as the UI shows it:
@@ -297,6 +298,16 @@ export const useConnection = create<ConnectionState>((set, get) => {
       case 'missionCurrent':
       case 'missionItemReached':
         useMissionStore.getState().handleMissionEvent(e)
+        break
+      case 'calibAccelPosRequested':
+      case 'calibAccelComplete':
+      case 'calibCompassProgress':
+      case 'calibCompassReport':
+      case 'calibCompassComplete':
+      case 'calibRcChannels':
+      case 'calibRcProgress':
+      case 'calibSimpleComplete':
+        useSetupStore.getState().handleCalibrationEvent(e)
         break
     }
   }

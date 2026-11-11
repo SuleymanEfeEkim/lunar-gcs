@@ -4,6 +4,7 @@
 //! Tauri-independent and unit-testable. Modules are added stage by stage
 //! (see `docs/ROADMAP.md`).
 
+pub mod calibration;
 pub mod command;
 pub mod connection;
 pub mod link;

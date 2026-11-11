@@ -150,6 +150,7 @@ pub struct Connection {
     commands: CommandClient,
     params: crate::params::ParamClient,
     missions: crate::mission::MissionClient,
+    calibrations: crate::calibration::CalibrationClient,
     task: JoinHandle<()>,
 }
 
@@ -186,7 +187,7 @@ impl Connection {
             allow_blocked_arm: options.allow_blocked_arm,
             ..Default::default()
         });
-        let commands = CommandClient::new(cmd_tx, live_state_rx, sender.clone());
+        let commands = CommandClient::new(cmd_tx, live_state_rx.clone(), sender.clone());
 
         let (param_tx, param_rx) = mpsc::channel(64);
         let (param_status_tx, param_status_rx) =
@@ -206,6 +207,15 @@ impl Connection {
             mission_progress_rx,
         );
 
+        let (calib_tx, calib_rx) = mpsc::channel(32);
+        let (calib_event_tx, _) = tokio::sync::broadcast::channel(128);
+        let calibrations = crate::calibration::CalibrationClient::new(
+            calib_tx,
+            calib_event_tx.clone(),
+            commands.clone(),
+            live_state_rx.clone(),
+        );
+
         let task = tokio::spawn(run(
             link,
             options,
@@ -220,6 +230,8 @@ impl Connection {
             mission_current_tx,
             mission_reached_tx,
             mission_progress_tx,
+            calib_rx,
+            calib_event_tx,
         ));
         Self {
             config,
@@ -230,6 +242,7 @@ impl Connection {
             commands,
             params,
             missions,
+            calibrations,
             task,
         }
     }
@@ -264,6 +277,11 @@ impl Connection {
     /// Mission client handle for uploading, downloading, and clearing missions/fences/rallies.
     pub fn missions(&self) -> crate::mission::MissionClient {
         self.missions.clone()
+    }
+
+    /// Calibration client handle for sensor, RC, and actuator calibrations.
+    pub fn calibrations(&self) -> crate::calibration::CalibrationClient {
+        self.calibrations.clone()
     }
 
     /// Latest link statistics (refreshed with every GCS heartbeat tick).
@@ -404,6 +422,8 @@ async fn run(
     mission_current_tx: watch::Sender<Option<u16>>,
     mission_reached_tx: watch::Sender<Option<u16>>,
     mission_progress_tx: watch::Sender<Option<crate::mission::MissionProgress>>,
+    mut calib_rx: mpsc::Receiver<crate::calibration::CalibrationTaskMsg>,
+    calib_event_tx: tokio::sync::broadcast::Sender<crate::calibration::CalibrationEvent>,
 ) {
     let sender = link.sender();
     let mut heartbeat = interval(options.heartbeat_interval);
@@ -417,6 +437,7 @@ async fn run(
         mission_reached_tx,
         mission_progress_tx,
     );
+    let mut calib_engine = crate::calibration::CalibrationEngine::new(calib_event_tx);
 
     let mut in_flight: HashMap<u16, InFlightCommand> = HashMap::new();
     let mut statustext_log: VecDeque<(Instant, String)> = VecDeque::new();
@@ -570,6 +591,7 @@ async fn run(
                                         break;
                                     }
                                 }
+                                calib_engine.on_statustext(t);
                             }
                             MavMessage::COMMAND_ACK(ack) => {
                                 if let Some(entry) = in_flight.get_mut(&(ack.command as u16)) {
@@ -635,6 +657,21 @@ async fn run(
                         mission_engine.on_frame(&frame, &sender, &events).await;
                     }
                     _ => {}
+                }
+
+                if let MavMessage::COMMAND_LONG(cl) = &frame.message
+                    && cl.command == MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS
+                {
+                    calib_engine.on_accelcal_pos_from_vehicle(cl);
+                }
+                if let MavMessage::MAG_CAL_PROGRESS(p) = &frame.message {
+                    calib_engine.on_mag_cal_progress(p);
+                }
+                if let MavMessage::MAG_CAL_REPORT(r) = &frame.message {
+                    calib_engine.on_mag_cal_report(r);
+                }
+                if let MavMessage::RC_CHANNELS(rc) = &frame.message {
+                    calib_engine.on_rc_channels(rc);
                 }
 
                 for sec_ev in monitor.on_frame(&frame, now) {
@@ -910,6 +947,13 @@ async fn run(
                             .await;
                     }
                 }
+            }
+
+            Some(calib_msg) = calib_rx.recv() => {
+                let target = vehicle.as_ref().filter(|v| v.connected).map(|v| &v.identity);
+                calib_engine
+                    .handle_task_msg(calib_msg, &sender, target)
+                    .await;
             }
 
             _ = heartbeat.tick() => {
