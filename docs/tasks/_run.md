@@ -2,7 +2,7 @@
 
 FIRST RULE: do NOT run any terminal command until you have finished editing files. Never run git, ls, dir, cat, type, npx, node, vitest, find, grep or any command not listed below — use your file tools. A single unlisted command ends your session and all work is lost.
 
-Your task file: **docs/tasks/021-other-screens-redesign.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
+Your task file: **docs/tasks/022-fly-qgc-layout.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
 
 Rules:
 - Read AGENTS.md, docs/design/DESIGN.md and .agents/skills/human-made-design/SKILL.md first.
