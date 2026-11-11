@@ -84,6 +84,10 @@ export function FlyMap() {
   const isGuided = telemetry?.customMode === 4 || telemetry?.modeName === 'GUIDED'
 
   const isGuidedRef = useRef(isGuided)
+  const statusRef = useRef(status)
+  useEffect(() => {
+    statusRef.current = status
+  }, [status])
   useEffect(() => {
     isGuidedRef.current = isGuided
     if (!isGuided && activeTargetRef.current) {
@@ -193,7 +197,8 @@ export function FlyMap() {
 
     // Guided "go here" contextmenu handler
     map.on('contextmenu', (e) => {
-      if (isGuidedRef.current) {
+      // Always open: when not in GUIDED the menu explains what is needed instead of doing nothing.
+      if (statusRef.current === 'connected') {
         e.preventDefault()
         const defaultAlt = Math.max(
           1,
@@ -324,6 +329,15 @@ export function FlyMap() {
       container.removeEventListener('keydown', handleKeyDown)
       missionMarkersRef.current.forEach((m) => m.remove())
       missionMarkersRef.current = []
+      // Markers belong to this map instance: drop them so the next map (page revisit, React
+      // StrictMode re-mount) creates fresh ones instead of moving markers of a removed map.
+      vehicleMarkerRef.current?.remove()
+      vehicleMarkerRef.current = null
+      homeMarkerRef.current?.remove()
+      homeMarkerRef.current = null
+      targetMarkerRef.current?.remove()
+      targetMarkerRef.current = null
+      hasFlownToVehicleRef.current = false
       map.remove()
       mapRef.current = null
     }
@@ -611,12 +625,18 @@ export function FlyMap() {
         <div
           data-testid="goto-context-menu"
           style={{ left: Math.min(window.innerWidth - 200, gotoMenu.x), top: gotoMenu.y }}
-          className="absolute z-40 p-1.5 rounded-xl bg-surface/95 backdrop-blur-md border border-border shadow-2xl animate-in fade-in duration-100"
+          className="absolute z-40 p-1.5 rounded-xl bg-surface border border-border shadow-2xl animate-in fade-in duration-100"
         >
+          {!isGuided && (
+            <div className="px-3 py-1.5 text-[11px] text-warn max-w-[220px]">
+              {t('commands.goto.needGuided', 'Buraya git için araç GUIDED modunda ve havada olmalı (Kalkış: GUIDED → Arm → Kalkış).')}
+            </div>
+          )}
           <button
             type="button"
+            disabled={!isGuided}
             onClick={handleOpenGotoDialog}
-            className="min-h-touch px-3 py-2 text-xs font-bold text-fg hover:text-info hover:bg-surface-2 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+            className="min-h-touch px-3 py-2 text-xs font-bold text-fg hover:text-info hover:bg-surface-2 rounded-lg flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Navigation className="w-4 h-4 text-info" aria-hidden="true" />
             <span>{t('commands.goto.menu', { alt: gotoMenu.alt })}</span>

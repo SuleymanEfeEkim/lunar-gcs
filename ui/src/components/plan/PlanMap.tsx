@@ -13,7 +13,12 @@ import {
   STREET_LAYER_ID,
   type MapLayerType,
 } from '@/components/map/mapStyle'
-import { createHomeMarkerElement } from '@/components/map/vehicleIcon'
+import {
+  createHomeMarkerElement,
+  createVehicleMarkerElement,
+  updateVehicleMarkerElement,
+} from '@/components/map/vehicleIcon'
+import { useConnection } from '@/store/connection'
 import { classifyWheel } from '@/components/map/gestures'
 import { cn } from '@/lib/utils'
 
@@ -35,6 +40,12 @@ export function PlanMap() {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
+  const vehicleMarkerRef = useRef<Marker | null>(null)
+  const centeredOnVehicleRef = useRef(false)
+  const connStatus = useConnection((s) => s.status)
+  const vLat = useConnection((s) => s.telemetry?.lat ?? null)
+  const vLon = useConnection((s) => s.telemetry?.lon ?? null)
+  const vHeading = useConnection((s) => s.telemetry?.headingDeg ?? s.telemetry?.yawDeg ?? null)
 
   const items = useMissionStore((s) => s.items)
   const addItem = useMissionStore((s) => s.addItem)
@@ -305,6 +316,10 @@ export function PlanMap() {
       waypointMarkersRef.current.forEach((m) => m.remove())
       rallyMarkersRef.current.forEach((m) => m.remove())
       homeMarkerRef.current?.remove()
+      homeMarkerRef.current = null
+      vehicleMarkerRef.current?.remove()
+      vehicleMarkerRef.current = null
+      centeredOnVehicleRef.current = false
       map.remove()
       mapRef.current = null
     }
@@ -422,6 +437,39 @@ export function PlanMap() {
       homeMarkerRef.current.setLngLat(homeCoords)
     }
   }, [homePosition, items])
+
+  // Live vehicle position on the plan map (so a mission or a GUIDED target can be placed
+  // relative to where the vehicle really is). Centres on the vehicle once if no waypoints exist.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const valid =
+      connStatus !== 'idle' &&
+      vLat != null &&
+      vLon != null &&
+      Number.isFinite(vLat) &&
+      Number.isFinite(vLon) &&
+      !(vLat === 0 && vLon === 0)
+    if (!valid) {
+      vehicleMarkerRef.current?.remove()
+      vehicleMarkerRef.current = null
+      return
+    }
+    if (!vehicleMarkerRef.current) {
+      vehicleMarkerRef.current = new Marker({ element: createVehicleMarkerElement() })
+        .setLngLat([vLon, vLat])
+        .addTo(map)
+    } else {
+      vehicleMarkerRef.current.setLngLat([vLon, vLat])
+    }
+    updateVehicleMarkerElement(vehicleMarkerRef.current.getElement(), vHeading, connStatus === 'lost')
+    if (!centeredOnVehicleRef.current) {
+      centeredOnVehicleRef.current = true
+      if (!items.some((it) => it.x !== 0 && it.y !== 0)) {
+        map.jumpTo({ center: [vLon, vLat], zoom: 17 })
+      }
+    }
+  }, [connStatus, vLat, vLon, vHeading, items])
 
   // Update Fence Layers
   useEffect(() => {
