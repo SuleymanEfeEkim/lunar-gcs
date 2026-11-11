@@ -121,6 +121,8 @@ docs/design/before/1920-disconnected-fly.png
 docs/design/DESIGN.md
 docs/design/fly-mockup.html
 docs/design/fly-screen.md
+docs/design/wip/app-street.png
+docs/design/wip/app-street2.png
 docs/design/wip/dark-1280-connected-fly.png
 docs/design/wip/dark-1280-disconnected-fly.png
 docs/design/wip/light-1280-connected-fly.png
@@ -129,6 +131,10 @@ docs/design/wip/light-1440-connected-fly.png
 docs/design/wip/light-1440-disconnected-fly.png
 docs/design/wip/light-1920-connected-fly.png
 docs/design/wip/light-1920-disconnected-fly.png
+docs/design/wip/profile-default.png
+docs/design/wip/profile-teknofest.png
+docs/design/wip/profile-test.png
+docs/NATIVE-UI.md
 docs/ROADMAP.md
 docs/SECURITY.md
 docs/SITL.md
@@ -164,11 +170,13 @@ docs/tasks/019-mission-truth.md
 docs/tasks/020-fly-screen-redesign.md
 docs/tasks/021-other-screens-redesign.md
 docs/tasks/022-fly-qgc-layout.md
+docs/tasks/023-native-shell.md
 docs/tasks/README.md
 package.json
 package-lock.json
 plugins/ornek-a/plugin.toml
 plugins/ornek-b/plugin.toml
+README.md
 src-tauri/build.rs
 src-tauri/capabilities/default.json
 src-tauri/Cargo.toml
@@ -213,8 +221,14 @@ ui/src/components/fly/ConfirmDialog.tsx
 ui/src/components/fly/ConnectionCard.tsx
 ui/src/components/fly/CriticalAlertStrip.tsx
 ui/src/components/fly/fly.test.tsx
+ui/src/components/fly/FlyTools.test.tsx
+ui/src/components/fly/FlyTools.tsx
 ui/src/components/fly/format.ts
+ui/src/components/fly/InstrumentPanel.test.tsx
+ui/src/components/fly/InstrumentPanel.tsx
 ui/src/components/fly/LinkCard.tsx
+ui/src/components/fly/ModeMenu.test.tsx
+ui/src/components/fly/ModeMenu.tsx
 ui/src/components/fly/SecurityAlerts.tsx
 ui/src/components/fly/StatusTextLog.tsx
 ui/src/components/fly/TelemetryCard.tsx
@@ -241,6 +255,8 @@ ui/src/components/params/ParamsFailsafePanel.test.tsx
 ui/src/components/params/ParamsFailsafePanel.tsx
 ui/src/components/params/ParamsTable.tsx
 ui/src/components/params/ParamsToolbar.tsx
+ui/src/components/pfd/AttitudeIndicator.tsx
+ui/src/components/pfd/CompassRose.tsx
 ui/src/components/pfd/pfd.test.tsx
 ui/src/components/pfd/Pfd.tsx
 ui/src/components/plan/PlanLeftPanel.tsx

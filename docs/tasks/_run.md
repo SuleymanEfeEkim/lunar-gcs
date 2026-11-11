@@ -2,15 +2,16 @@
 
 FIRST RULE: do NOT run any terminal command until you have finished editing files. Never run git, ls, dir, cat, type, npx, node, vitest, find, grep or any command not listed below — use your file tools. A single unlisted command ends your session and all work is lost.
 
-Your task file: **docs/tasks/022-fly-qgc-layout.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
+Your task file: **docs/tasks/023-native-shell.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
 
 Rules:
-- Read AGENTS.md, docs/design/DESIGN.md and .agents/skills/human-made-design/SKILL.md first.
+- Read AGENTS.md, docs/NATIVE-UI.md, docs/design/DESIGN.md and .agents/skills/human-made-design/SKILL.md first.
 - You have NO directory-listing tool: the list of repository files is in docs/tasks/_files.txt. Use only your file read/write/edit tools to explore and change files.
 - The ONLY terminal commands you may run, typed EXACTLY like this (any other command, flag or variation aborts your whole session):
   - cargo fmt --all
   - cargo clippy --workspace --all-targets -- -D warnings
   - cargo test --workspace
+  - cargo build -p lunar-gcs, cargo check -p lunar-gcs, cargo check -p lunar-app, cargo test -p lunar-app
   - npm --workspace ui run typecheck
   - npm --workspace ui run lint
   - npm --workspace ui run test

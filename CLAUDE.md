@@ -8,7 +8,7 @@ Bu repo, Süleyman Efe Ekim'in (LUNAR UAV) yer kontrol istasyonu (GCS) projesidi
 3. `lunaruav-drone-framework.zip` — eski Google AI Studio arayüz prototipi. **Sadece görsel referans.** Tüm verisi sahte; kod tabanı olarak KULLANMA, kopyalama.
 
 ## Sabit kararlar (değiştirmeden önce kullanıcıya sor)
-- Tauri 2 + Rust (tokio, `mavlink` crate, ardupilotmega dialect, MAVLink v2) + React/TypeScript/Vite/Tailwind/shadcn/ui.
+- **Saf Rust, web motoru yok** (karar 11 Kasım 2026: Edge/WebView2 istenmiyor): Rust (tokio, `mavlink` crate, ardupilotmega dialect, MAVLink v2) + **egui/eframe + walkers** arayüz. Geçiş planı: `docs/NATIVE-UI.md`. Eski Tauri + React uygulaması (`src-tauri/`, `ui/`) eşitlik sağlanana kadar durur, sonra silinir; ona yeni özellik eklenmez.
 - İlk hedef: **sadece ArduCopter**. PX4 sonra.
 - Öncelik: **TEKNOFEST MVP** (bkz. ROADMAP 8.1). Mobil ve firmware yükleme sonra.
 - Test: **ArduPilot SITL**. Kendi fizik simülatörü yazılmaz; `lunar-sim` sadece SITL'i senaryolu başlatır.
