@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { ChevronsRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { slideHoldMs } from '@/lib/slideConfig'
 
 /** Fraction of the track the handle must reach to confirm. */
 const CONFIRM_AT = 0.95
-/** Keyboard alternative: hold Enter/Space this long. */
-export const HOLD_MS = 1500
+
 const HANDLE = 44
 
 /**
@@ -46,7 +46,7 @@ export function SlideToConfirm({
     let id = 0
     const start = performance.now()
     const step = () => {
-      const p = Math.min(1, (performance.now() - start) / HOLD_MS)
+      const p = Math.min(1, (performance.now() - start) / slideHoldMs())
       setProgress(p)
       if (p >= 1) {
         setHolding(false)

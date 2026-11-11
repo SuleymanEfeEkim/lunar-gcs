@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, act } from '@testing-library/react'
+import { confirmSlide } from '@/test/slide'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { ConfirmDialog } from './ConfirmDialog'
 import i18n from '@/i18n'
 
@@ -57,10 +58,10 @@ describe('ConfirmDialog', () => {
     expect(screen.getByTestId('arm-blockers-list')).toBeInTheDocument()
     expect(screen.getByText('İmzasız bağlantı')).toBeInTheDocument()
     const slider = screen.getByTestId('slide-to-confirm')
-    expect(slider).toBeDisabled()
+    expect(slider).toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('enables slider when blockers exist but allowBlockedOverride is true', () => {
+  it('enables slider when blockers exist but allowBlockedOverride is true', async () => {
     const onConfirm = vi.fn()
     render(
       <ConfirmDialog
@@ -75,9 +76,9 @@ describe('ConfirmDialog', () => {
     )
     expect(screen.getByTestId('arm-blockers-list')).toBeInTheDocument()
     const slider = screen.getByTestId('slide-to-confirm')
-    expect(slider).not.toBeDisabled()
+    expect(slider).not.toHaveAttribute('aria-disabled')
 
-    fireEvent.change(slider, { target: { value: '100' } })
+    await confirmSlide(slider)
     expect(onConfirm).toHaveBeenCalled()
   })
 
@@ -96,8 +97,7 @@ describe('ConfirmDialog', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('holding Enter key triggers confirmation after 1s', () => {
-    vi.useFakeTimers()
+  it('Enter on the window does NOT confirm; only the focused slide control does', async () => {
     const onConfirm = vi.fn()
     render(
       <ConfirmDialog
@@ -110,10 +110,9 @@ describe('ConfirmDialog', () => {
     )
 
     fireEvent.keyDown(window, { key: 'Enter' })
-    act(() => {
-      vi.advanceTimersByTime(1100)
-    })
-    expect(onConfirm).toHaveBeenCalled()
-    vi.useRealTimers()
-  })
-})
+    await new Promise((r) => setTimeout(r, 60))
+    expect(onConfirm).not.toHaveBeenCalled()
+
+    await confirmSlide(screen.getByTestId('slide-to-confirm'))
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+  })})

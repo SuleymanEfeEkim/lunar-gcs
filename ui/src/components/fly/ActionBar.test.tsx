@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { confirmSlide } from '@/test/slide'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ActionBar } from './ActionBar'
 import { useConnection } from '@/store/connection'
@@ -151,7 +152,7 @@ describe('ActionBar', () => {
     expect(screen.getByText('Araç imzalamıyor (doğrulanmış imza yok)')).toBeInTheDocument()
 
     const slider = screen.getByTestId('slide-to-confirm')
-    expect(slider).toBeDisabled()
+    expect(slider).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('toast only on accepted result (mock invoke)', async () => {
@@ -199,7 +200,7 @@ describe('ActionBar', () => {
       expect(screen.getByTestId('slide-to-confirm')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByTestId('slide-to-confirm'), { target: { value: '100' } })
+    await confirmSlide(screen.getByTestId('slide-to-confirm'))
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('cmd_arm', { force: false })
@@ -258,7 +259,7 @@ describe('ActionBar', () => {
       expect(screen.getByTestId('slide-to-confirm')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByTestId('slide-to-confirm'), { target: { value: '100' } })
+    await confirmSlide(screen.getByTestId('slide-to-confirm'))
 
     await waitFor(() => {
       expect(screen.getByTestId('action-bar-toast')).toHaveTextContent(

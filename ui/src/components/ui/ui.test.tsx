@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { connectionState } from '@/lib/connectionState'
 import { SlideToConfirm } from './SlideToConfirm'
+import { HOLD_MS, setSlideHoldMsForTests } from '@/lib/slideConfig'
 import { TelemetryRow } from './TelemetryRow'
 import { InstrumentCell } from './InstrumentCell'
 import { Button } from './Button'
@@ -23,6 +24,7 @@ describe('connectionState (DESIGN.md §6)', () => {
 
 describe('SlideToConfirm', () => {
   it('keyboard: short press does not confirm, 1.5 s hold does', async () => {
+    setSlideHoldMsForTests(HOLD_MS)
     vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] })
     const onConfirm = vi.fn()
     render(<SlideToConfirm label="Arm" onConfirm={onConfirm} />)
@@ -41,6 +43,7 @@ describe('SlideToConfirm', () => {
     })
     expect(onConfirm).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
+    setSlideHoldMsForTests(15)
   })
 
   it('disabled does nothing', async () => {

@@ -34,6 +34,7 @@ import {
 import { useMissionStore } from '@/store/mission'
 import { useConnection } from '@/store/connection'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 
 interface ToastItem {
@@ -242,7 +243,7 @@ export function ActionBar() {
     void executeCommand('mode', () => cmdSetMode(nextMode))
   }
 
-  const disabledTooltip = !isConnected ? t('topbar.notConnected') : undefined
+  const disabledTooltip = !isConnected ? 'Önce araca bağlanın' : undefined
   const isBusy = activeCommand != null
 
   return (
@@ -293,49 +294,49 @@ export function ActionBar() {
         aria-label={t('commands.barLabel')}
         className="flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-2xl bg-surface/90 dark:bg-surface/95 backdrop-blur-md border border-border shadow-2xl pointer-events-auto select-none"
       >
-        {/* Arm / Disarm Button */}
+        {/* Arm / Disarm (DESIGN.md §8): risky kind — secondary look, never the loudest button.
+            Both open a confirmation; arm needs slide-to-confirm with the propeller warning. */}
         {armed ? (
-          <button
-            type="button"
+          <Button
+            kind="risky"
             data-testid="cmd-disarm-button"
             disabled={!isConnected || isBusy}
-            title={disabledTooltip ?? (isCompact ? 'Disarm' : undefined)}
+            disabledReason={disabledTooltip ?? 'Komut gönderiliyor'}
+            title={isCompact ? 'Disarm' : undefined}
             aria-label="Disarm"
+            iconOnly={isCompact}
             onClick={handleOpenDisarm}
-            className={cn(
-              'min-h-touch py-2.5 rounded-xl font-bold text-sm bg-danger text-white hover:bg-danger/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md shrink-0',
-              isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[96px] px-4',
-            )}
+            icon={
+              activeCommand === 'disarm' ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Power className="w-4 h-4 text-danger" aria-hidden="true" />
+              )
+            }
           >
-            {activeCommand === 'disarm' ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Power className="w-4 h-4" aria-hidden="true" />
-            )}
-            {!isCompact && <span>Disarm</span>}
-          </button>
+            Disarm
+          </Button>
         ) : (
-          <button
-            type="button"
+          <Button
+            kind="risky"
             data-testid="cmd-arm-button"
             disabled={!isConnected || isBusy}
-            title={disabledTooltip ?? (isCompact ? 'Arm' : undefined)}
+            disabledReason={disabledTooltip ?? 'Komut gönderiliyor'}
+            title={isCompact ? 'Arm' : undefined}
             aria-label="Arm"
+            iconOnly={isCompact}
             onClick={() => void handleOpenArm()}
-            className={cn(
-              'min-h-touch py-2.5 rounded-xl font-bold text-sm bg-ok text-white hover:bg-ok/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md shrink-0',
-              isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[96px] px-4',
-            )}
+            icon={
+              activeCommand === 'arm' ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Power className="w-4 h-4 text-warn" aria-hidden="true" />
+              )
+            }
           >
-            {activeCommand === 'arm' ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Power className="w-4 h-4" aria-hidden="true" />
-            )}
-            {!isCompact && <span>Arm</span>}
-          </button>
+            Arm…
+          </Button>
         )}
-
         <div className="w-[1px] h-8 bg-border shrink-0" aria-hidden="true" />
 
         {/* Flight Mode Select */}

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { confirmSlide } from '@/test/slide'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { SetupPage } from './SetupPage'
 import { useSetupStore } from '@/store/setup'
@@ -663,7 +664,7 @@ describe('SetupPage and Calibration Wizard', () => {
 
     // Slide to confirm
     const slideRange = screen.getByTestId('slide-to-confirm')
-    fireEvent.change(slideRange, { target: { value: '100' } })
+    await confirmSlide(slideRange)
 
     await act(async () => {
       await Promise.resolve()
@@ -708,7 +709,7 @@ describe('SetupPage and Calibration Wizard', () => {
 
     // Slide to confirm
     const slideRange = screen.getByTestId('slide-to-confirm')
-    fireEvent.change(slideRange, { target: { value: '100' } })
+    await confirmSlide(slideRange)
 
     await act(async () => {
       await Promise.resolve()

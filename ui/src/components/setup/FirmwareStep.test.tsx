@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { confirmSlide } from '@/test/slide'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FirmwareStep } from './FirmwareStep'
 import { useConnection } from '@/store/connection'
@@ -162,7 +163,7 @@ describe('FirmwareStep Component', () => {
 
     // Slide to confirm
     const slider = screen.getByTestId('slide-to-confirm')
-    fireEvent.change(slider, { target: { value: '100' } })
+    await confirmSlide(slider)
 
     await act(async () => {
       await Promise.resolve()
