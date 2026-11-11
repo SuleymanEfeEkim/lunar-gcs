@@ -385,7 +385,7 @@ export function PlanMap() {
       const isSelected = it.seq === selectedItemSeq
       const el = document.createElement('div')
       el.className = cn(
-        'rounded-full font-bold shadow-lg flex items-center justify-center transition-transform select-none cursor-grab active:cursor-grabbing font-mono',
+        'rounded-full font-bold shadow-float flex items-center justify-center transition-transform select-none cursor-grab active:cursor-grabbing font-mono',
         isSelected
           ? 'w-8 h-8 bg-info text-white border-2 border-white ring-4 ring-info/50 text-xs scale-110 z-20'
           : 'w-6 h-6 bg-surface text-fg border-2 border-info text-[11px] hover:scale-105 z-10',
@@ -547,7 +547,7 @@ export function PlanMap() {
     rallyPoints.forEach((rp, idx) => {
       const el = document.createElement('div')
       el.className =
-        'w-6 h-6 rounded-lg bg-warning border-2 border-white shadow-lg flex items-center justify-center text-xs font-black text-black select-none pointer-events-none'
+        'w-6 h-6 rounded-ctl bg-warn text-white border border-surface shadow-float flex items-center justify-center text-meta font-semibold select-none pointer-events-none tabular-nums'
       el.textContent = `R${idx + 1}`
 
       const marker = new Marker({ element: el })
@@ -577,7 +577,7 @@ export function PlanMap() {
         data-testid="plan-map-container"
         tabIndex={0}
         style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
-        className="absolute inset-0 w-full h-full bg-[#e2ecd9] dark:bg-[#151b1f] touch-none overscroll-contain outline-none"
+        className="absolute inset-0 w-full h-full bg-surface-2 touch-none overscroll-contain outline-none"
       >
         {isTestEnv && (
           <div
@@ -591,7 +591,7 @@ export function PlanMap() {
 
       {/* Drawing In-Progress Action Floating Pill */}
       {drawingPoly.length > 0 && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface border border-border shadow-xl text-xs animate-in fade-in slide-in-from-top-2">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-1.5 rounded-ctl bg-surface border border-border shadow-float text-meta animate-in fade-in">
           <span className="font-semibold text-fg">
             Çokgen: {drawingPoly.length} köşe belirlendi
           </span>
@@ -599,7 +599,7 @@ export function PlanMap() {
             <button
               type="button"
               onClick={handleFinishDrawingPoly}
-              className="px-2 py-0.5 rounded-lg bg-ok text-white font-bold flex items-center gap-1 cursor-pointer hover:bg-ok/90"
+              className="px-2 py-0.5 rounded-ctl bg-ok text-white font-semibold flex items-center gap-1 cursor-pointer hover:bg-ok/90"
             >
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Tamamla</span>
@@ -608,7 +608,7 @@ export function PlanMap() {
           <button
             type="button"
             onClick={handleCancelDrawing}
-            className="px-2 py-0.5 rounded-lg bg-surface-2 text-fg font-semibold flex items-center gap-1 cursor-pointer hover:bg-surface-3"
+            className="px-2 py-0.5 rounded-ctl bg-surface-2 text-fg font-medium flex items-center gap-1 cursor-pointer hover:bg-surface-2/80"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span>İptal</span>
@@ -617,14 +617,14 @@ export function PlanMap() {
       )}
 
       {drawingCircleCenter && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface border border-border shadow-xl text-xs animate-in fade-in slide-in-from-top-2">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-1.5 rounded-ctl bg-surface border border-border shadow-float text-meta animate-in fade-in">
           <span className="font-semibold text-fg">
             Merkez seçildi — Yarıçap için ikinci bir noktaya tıklayın
           </span>
           <button
             type="button"
             onClick={handleCancelDrawing}
-            className="px-2 py-0.5 rounded-lg bg-surface-2 text-fg font-semibold flex items-center gap-1 cursor-pointer hover:bg-surface-3"
+            className="px-2 py-0.5 rounded-ctl bg-surface-2 text-fg font-medium flex items-center gap-1 cursor-pointer hover:bg-surface-2/80"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span>İptal</span>
@@ -635,15 +635,15 @@ export function PlanMap() {
       {/* Floating Controls (Layers & Zoom) */}
       <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 pointer-events-auto">
         {/* Layer Switcher */}
-        <div className="flex items-center p-1 rounded-xl bg-surface/90 border border-border shadow-md text-xs font-semibold">
+        <div className="flex items-center p-0.5 rounded-ctl bg-surface border border-border shadow-float text-meta font-medium">
           <button
             type="button"
             onClick={() => setActiveLayer('satellite')}
             className={cn(
-              'min-h-touch px-2.5 py-1 rounded-lg transition-colors cursor-pointer',
+              'min-h-touch px-2.5 py-1 rounded-ctl transition-colors cursor-pointer',
               activeLayer === 'satellite'
-                ? 'bg-primary text-primary-fg font-bold shadow-sm'
-                : 'text-fg-muted hover:text-fg',
+                ? 'bg-info-bg text-info font-semibold'
+                : 'text-fg-muted hover:text-fg hover:bg-surface-2',
             )}
           >
             {t('map.layers.satellite', 'Uydu')}
@@ -652,10 +652,10 @@ export function PlanMap() {
             type="button"
             onClick={() => setActiveLayer('street')}
             className={cn(
-              'min-h-touch px-2.5 py-1 rounded-lg transition-colors cursor-pointer',
+              'min-h-touch px-2.5 py-1 rounded-ctl transition-colors cursor-pointer',
               activeLayer === 'street'
-                ? 'bg-primary text-primary-fg font-bold shadow-sm'
-                : 'text-fg-muted hover:text-fg',
+                ? 'bg-info-bg text-info font-semibold'
+                : 'text-fg-muted hover:text-fg hover:bg-surface-2',
             )}
           >
             {t('map.layers.street', 'Sokak')}
@@ -663,11 +663,11 @@ export function PlanMap() {
         </div>
 
         {/* Zoom Controls */}
-        <div className="flex flex-col rounded-xl bg-surface/90 border border-border shadow-md overflow-hidden">
+        <div className="flex flex-col rounded-ctl bg-surface border border-border shadow-float overflow-hidden">
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
-            className="w-10 h-10 flex items-center justify-center text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+            className="w-8 h-8 flex items-center justify-center text-fg hover:bg-surface-2 transition-colors cursor-pointer"
             aria-label={t('map.zoomIn', 'Yakınlaştır')}
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
@@ -676,7 +676,7 @@ export function PlanMap() {
           <button
             type="button"
             onClick={() => mapRef.current?.zoomOut()}
-            className="w-10 h-10 flex items-center justify-center text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+            className="w-8 h-8 flex items-center justify-center text-fg hover:bg-surface-2 transition-colors cursor-pointer"
             aria-label={t('map.zoomOut', 'Uzaklaştır')}
           >
             <Minus className="w-4 h-4" aria-hidden="true" />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Play, Pause, RotateCcw } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useConnection } from '@/store/connection'
 
 type FieldKey = 'alt' | 'speed' | 'climb' | 'roll' | 'pitch' | 'battery' | 'loss'
@@ -13,14 +14,15 @@ interface FieldConfig {
   color: string
 }
 
+// Categorical series colours — intentionally not the semantic ok/warn/danger hues (DESIGN.md §2).
 const ALL_FIELDS: FieldConfig[] = [
-  { key: 'alt', labelTr: 'İrtifa', labelEn: 'Altitude', unit: 'm', color: '#0284c7' },
-  { key: 'speed', labelTr: 'Yer Hızı', labelEn: 'Speed', unit: 'm/s', color: '#10b981' },
-  { key: 'climb', labelTr: 'Tırmanma', labelEn: 'Climb', unit: 'm/s', color: '#f59e0b' },
-  { key: 'roll', labelTr: 'Roll', labelEn: 'Roll', unit: '°', color: '#8b5cf6' },
-  { key: 'pitch', labelTr: 'Pitch', labelEn: 'Pitch', unit: '°', color: '#ec4899' },
-  { key: 'battery', labelTr: 'Batarya', labelEn: 'Battery', unit: 'V', color: '#ef4444' },
-  { key: 'loss', labelTr: 'Paket Kaybı', labelEn: 'Loss', unit: '%', color: '#f97316' },
+  { key: 'alt', labelTr: 'İrtifa', labelEn: 'Altitude', unit: 'm', color: '#3d6fb0' },
+  { key: 'speed', labelTr: 'Yer Hızı', labelEn: 'Speed', unit: 'm/s', color: '#2b8c8c' },
+  { key: 'climb', labelTr: 'Tırmanma', labelEn: 'Climb', unit: 'm/s', color: '#7d62c9' },
+  { key: 'roll', labelTr: 'Roll', labelEn: 'Roll', unit: '°', color: '#5f6b7a' },
+  { key: 'pitch', labelTr: 'Pitch', labelEn: 'Pitch', unit: '°', color: '#a3587f' },
+  { key: 'battery', labelTr: 'Batarya', labelEn: 'Battery', unit: 'V', color: '#86704a' },
+  { key: 'loss', labelTr: 'Paket Kaybı', labelEn: 'Loss', unit: '%', color: '#4f8a5c' },
 ]
 
 interface DataPoint {
@@ -37,7 +39,6 @@ interface DataPoint {
 export function LivePlot() {
   const { t, i18n } = useTranslation()
   const isTr = (i18n.resolvedLanguage ?? i18n.language ?? 'tr').startsWith('tr')
-
 
   const [selectedKeys, setSelectedKeys] = useState<FieldKey[]>(['alt', 'speed'])
   const [isPaused, setIsPaused] = useState(false)
@@ -198,30 +199,30 @@ export function LivePlot() {
   return (
     <div className="space-y-4 flex flex-col h-full min-h-0">
       {/* Field selection checkboxes */}
-      <div className="bg-surface border border-border p-4 rounded-xl shadow-xs space-y-3 shrink-0">
+      <div className="bg-surface border border-border p-4 rounded-ctl space-y-3 shrink-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-fg">{t('analyze.plot.title')}</h3>
-            <p className="text-xs text-fg-muted">{t('analyze.plot.selectPrompt')}</p>
+            <h3 className="label-caps text-fg-muted">{t('analyze.plot.title')}</h3>
+            <p className="text-xs text-fg-muted mt-0.5">{t('analyze.plot.selectPrompt')}</p>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
+              kind="secondary"
               onClick={() => setIsPaused(!isPaused)}
-              className="min-h-touch px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-fg hover:bg-surface-2 flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+              icon={isPaused ? <Play className="w-3.5 h-3.5 text-ok" /> : <Pause className="w-3.5 h-3.5 text-warn" />}
             >
-              {isPaused ? <Play className="w-3.5 h-3.5 text-ok" /> : <Pause className="w-3.5 h-3.5 text-amber-500" />}
               <span>{isPaused ? t('analyze.plot.resume') : t('analyze.plot.pause')}</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              kind="secondary"
               onClick={handleClear}
-              className="min-h-touch px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-2 flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
               <span>{t('analyze.plot.clear')}</span>
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -237,19 +238,19 @@ export function LivePlot() {
                 key={f.key}
                 type="button"
                 onClick={() => toggleField(f.key)}
-                className={`min-h-touch px-3 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-2 transition-all cursor-pointer ${
+                className={`min-h-touch px-3 py-1.5 rounded-ctl text-control font-semibold border flex items-center gap-2 transition-colors cursor-pointer ${
                   isSelected
-                    ? 'border-transparent shadow-xs text-white'
+                    ? 'border-transparent text-white'
                     : 'bg-surface border-border text-fg-muted hover:border-fg-muted/50'
                 }`}
                 style={{ backgroundColor: isSelected ? f.color : undefined }}
               >
                 <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ backgroundColor: isSelected ? '#ffffff' : f.color }}
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: isSelected ? 'var(--color-surface)' : f.color }}
                 />
                 <span>{label}</span>
-                <span className={`font-mono text-[11px] px-1.5 py-0.2 rounded ${isSelected ? 'bg-black/20' : 'bg-surface-2 text-fg font-bold'}`}>
+                <span className={`font-mono tabular-nums text-[11px] px-1.5 py-0.2 rounded-badge ${isSelected ? 'bg-surface-2' : 'bg-surface-2 text-fg font-bold'}`}>
                   {live} {f.unit}
                 </span>
               </button>
@@ -259,7 +260,7 @@ export function LivePlot() {
       </div>
 
       {/* SVG Chart Container */}
-      <div className="flex-1 min-h-[300px] bg-surface border border-border rounded-xl p-3 flex flex-col shadow-xs overflow-hidden">
+      <div className="flex-1 min-h-[300px] bg-surface border border-border rounded-ctl p-3 flex flex-col overflow-hidden">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-full select-none"
@@ -291,7 +292,7 @@ export function LivePlot() {
                 x={paddingLeft - 8}
                 y={tick.y + 4}
                 textAnchor="end"
-                className="fill-fg-muted font-mono text-[10px]"
+                className="fill-fg-muted font-mono tabular-nums text-[10px]"
               >
                 {tick.val.toFixed(1)}
               </text>
@@ -314,7 +315,7 @@ export function LivePlot() {
                 x={tick.x}
                 y={paddingTop + plotHeight + 18}
                 textAnchor="middle"
-                className="fill-fg-muted font-mono text-[10px]"
+                className="fill-fg-muted font-mono tabular-nums text-[10px]"
               >
                 {tick.label}
               </text>

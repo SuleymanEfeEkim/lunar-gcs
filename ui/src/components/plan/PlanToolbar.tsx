@@ -20,6 +20,8 @@ import {
 import { useMissionStore } from '@/store/mission'
 import { useConnection } from '@/store/connection'
 import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
+import { Button } from '@/components/ui/Button'
+import { StatusBadge } from '@/components/ui/StatusBadge'
 import { cn } from '@/lib/utils'
 import { areMissionsEqual, type ValidationIssue } from '@/lib/mission'
 
@@ -166,19 +168,19 @@ export function PlanToolbar() {
         className="flex flex-wrap items-center justify-between gap-2 p-2 bg-surface border-b border-border select-none shrink-0"
       >
         {/* Left: Mode / Category Tabs */}
-        <div className="flex items-center gap-1 bg-surface-2 p-1 rounded-xl border border-border">
+        <div className="flex items-center gap-1 bg-surface-2 p-0.5 rounded-ctl border border-border">
           <button
             type="button"
             data-testid="plan-tab-mission"
             onClick={() => setActiveTab('mission')}
             className={cn(
-              'min-h-touch px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer',
+              'min-h-touch px-3 py-1.5 rounded-ctl text-control font-medium flex items-center gap-1.5 transition-colors cursor-pointer',
               activeTab === 'mission'
-                ? 'bg-primary text-primary-fg shadow-sm'
-                : 'text-fg-muted hover:text-fg hover:bg-surface-3',
+                ? 'bg-info-bg text-info font-semibold'
+                : 'text-fg-muted hover:text-fg hover:bg-surface-2',
             )}
           >
-            <MapPin className="w-4 h-4" aria-hidden="true" />
+            <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{t('plan.tabs.mission')}</span>
           </button>
 
@@ -187,13 +189,13 @@ export function PlanToolbar() {
             data-testid="plan-tab-fence"
             onClick={() => setActiveTab('fence')}
             className={cn(
-              'min-h-touch px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer',
+              'min-h-touch px-3 py-1.5 rounded-ctl text-control font-medium flex items-center gap-1.5 transition-colors cursor-pointer',
               activeTab === 'fence'
-                ? 'bg-primary text-primary-fg shadow-sm'
-                : 'text-fg-muted hover:text-fg hover:bg-surface-3',
+                ? 'bg-info-bg text-info font-semibold'
+                : 'text-fg-muted hover:text-fg hover:bg-surface-2',
             )}
           >
-            <Shield className="w-4 h-4" aria-hidden="true" />
+            <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{t('plan.tabs.fence')}</span>
           </button>
 
@@ -202,13 +204,13 @@ export function PlanToolbar() {
             data-testid="plan-tab-rally"
             onClick={() => setActiveTab('rally')}
             className={cn(
-              'min-h-touch px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer',
+              'min-h-touch px-3 py-1.5 rounded-ctl text-control font-medium flex items-center gap-1.5 transition-colors cursor-pointer',
               activeTab === 'rally'
-                ? 'bg-primary text-primary-fg shadow-sm'
-                : 'text-fg-muted hover:text-fg hover:bg-surface-3',
+                ? 'bg-info-bg text-info font-semibold'
+                : 'text-fg-muted hover:text-fg hover:bg-surface-2',
             )}
           >
-            <Flag className="w-4 h-4" aria-hidden="true" />
+            <Flag className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{t('plan.tabs.rally')}</span>
           </button>
         </div>
@@ -216,8 +218,8 @@ export function PlanToolbar() {
         {/* Center / Right: Default Alt & Actions */}
         <div className="flex items-center flex-wrap gap-2">
           {/* Default Altitude */}
-          <div className="flex items-center gap-1.5 bg-surface-2 px-2.5 py-1 rounded-xl border border-border text-xs">
-            <span className="font-semibold text-fg-muted whitespace-nowrap">
+          <div className="flex items-center gap-1.5 bg-surface-2 px-2.5 py-1 rounded-ctl border border-border text-meta">
+            <span className="text-fg-muted whitespace-nowrap">
               {t('plan.toolbar.defaultAlt')}:
             </span>
             <input
@@ -226,10 +228,10 @@ export function PlanToolbar() {
               max={120}
               value={defaultAltitude}
               onChange={(e) => setDefaultAltitude(Math.max(1, Math.min(120, Number(e.target.value))))}
-              className="w-14 px-1.5 py-0.5 rounded bg-surface border border-border text-fg font-bold text-center outline-none focus:border-info"
+              className="w-14 px-1.5 py-0.5 rounded-ctl bg-surface border border-border text-fg font-semibold tabular-nums text-center outline-none focus:border-info"
               aria-label={t('plan.toolbar.defaultAlt')}
             />
-            <span className="text-fg-muted font-bold">m</span>
+            <span className="text-fg-muted">m</span>
           </div>
 
           <div className="w-[1px] h-7 bg-border hidden sm:block" aria-hidden="true" />
@@ -243,89 +245,88 @@ export function PlanToolbar() {
             className="hidden"
             aria-hidden="true"
           />
-          <button
-            type="button"
+          <Button
+            kind="secondary"
             data-testid="plan-open-button"
             onClick={() => fileInputRef.current?.click()}
             title={t('plan.toolbar.open')}
-            className="min-h-touch px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-fg font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            icon={<FolderOpen className="w-4 h-4 text-fg-muted" aria-hidden="true" />}
           >
-            <FolderOpen className="w-4 h-4 text-info" aria-hidden="true" />
-            <span>{t('plan.toolbar.open')}</span>
-          </button>
+            {t('plan.toolbar.open')}
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            kind="secondary"
             data-testid="plan-save-button"
             onClick={handleSavePlan}
             title={t('plan.toolbar.save')}
-            className="min-h-touch px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-fg font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            icon={<Save className="w-4 h-4 text-fg-muted" aria-hidden="true" />}
           >
-            <Save className="w-4 h-4 text-info" aria-hidden="true" />
-            <span>{t('plan.toolbar.save')}</span>
-          </button>
+            {t('plan.toolbar.save')}
+          </Button>
 
           <div className="w-[1px] h-7 bg-border hidden sm:block" aria-hidden="true" />
 
           {/* Download from Vehicle */}
-          <button
-            type="button"
+          <Button
+            kind="secondary"
             data-testid="plan-download-button"
             disabled={!isConnected || isTransferring}
-            title={disabledTooltip ?? t('plan.toolbar.download')}
+            disabledReason={disabledTooltip ?? t('plan.toolbar.download')}
             onClick={() => void handleDownload()}
-            className="min-h-touch px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-fg disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            icon={
+              isTransferring && progress && !progress.isUpload ? (
+                <Loader2 className="w-4 h-4 animate-spin text-info" aria-hidden="true" />
+              ) : (
+                <ArrowDownToLine className="w-4 h-4 text-fg-muted" aria-hidden="true" />
+              )
+            }
           >
-            {isTransferring && progress && !progress.isUpload ? (
-              <Loader2 className="w-4 h-4 animate-spin text-info" aria-hidden="true" />
-            ) : (
-              <ArrowDownToLine className="w-4 h-4 text-info" aria-hidden="true" />
-            )}
-            <span>{t('plan.toolbar.download')}</span>
-          </button>
+            {t('plan.toolbar.download')}
+          </Button>
 
-          {/* Upload to Vehicle */}
-          <button
-            type="button"
+          {/* Upload to Vehicle: Primary action */}
+          <Button
+            kind="primary"
             data-testid="plan-upload-button"
             disabled={!isConnected || isTransferring}
-            title={disabledTooltip ?? t('plan.toolbar.upload')}
+            disabledReason={disabledTooltip ?? t('plan.toolbar.upload')}
             onClick={() => void handleStartUpload()}
-            className="min-h-touch px-3.5 py-1.5 rounded-xl bg-ok text-white hover:bg-ok/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+            icon={
+              isTransferring && progress && progress.isUpload ? (
+                <Loader2 className="w-4 h-4 animate-spin text-white" aria-hidden="true" />
+              ) : (
+                <ArrowUpFromLine className="w-4 h-4 text-white" aria-hidden="true" />
+              )
+            }
           >
-            {isTransferring && progress && progress.isUpload ? (
-              <Loader2 className="w-4 h-4 animate-spin text-white" aria-hidden="true" />
-            ) : (
-              <ArrowUpFromLine className="w-4 h-4 text-white" aria-hidden="true" />
-            )}
-            <span>{t('plan.toolbar.upload')}</span>
-          </button>
+            {t('plan.toolbar.upload')}
+          </Button>
 
           {/* Clear Vehicle Mission */}
-          <button
-            type="button"
+          <Button
+            kind="ghost"
             data-testid="plan-clear-button"
             disabled={!isConnected || isTransferring}
-            title={disabledTooltip ?? t('plan.toolbar.clear')}
+            disabledReason={disabledTooltip ?? t('plan.toolbar.clear')}
             onClick={() => setClearDialogOpen(true)}
-            className="min-h-touch px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-danger/10 hover:text-danger hover:border-danger/40 border border-border text-fg disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            icon={<Trash2 className="w-4 h-4 text-fg-muted" aria-hidden="true" />}
           >
-            <Trash2 className="w-4 h-4 text-danger" aria-hidden="true" />
-            <span>{t('plan.toolbar.clear')}</span>
-          </button>
+            {t('plan.toolbar.clear')}
+          </Button>
         </div>
 
         {/* Status Line: Vehicle vs Draft Truth */}
         <div
           data-testid="plan-status-line"
-          className="w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 text-xs"
+          className="w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-meta"
         >
           {/* Left: Reading / Error / Status counts */}
           <div className="flex items-center flex-wrap gap-2.5">
             {isReadingVehicle ? (
               <div
                 data-testid="plan-status-reading"
-                className="flex items-center gap-1.5 text-info font-semibold"
+                className="flex items-center gap-1.5 text-info font-medium"
               >
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 <span>{t('plan.status.reading', 'Araçtaki görev okunuyor…')}</span>
@@ -333,7 +334,7 @@ export function PlanToolbar() {
             ) : vehicleMissionError ? (
               <div
                 data-testid="plan-status-error"
-                className="flex items-center flex-wrap gap-2 text-danger font-semibold"
+                className="flex items-center flex-wrap gap-2 text-danger font-medium"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{t('plan.status.readFailed', 'Araçtaki görev okunamadı')}: {vehicleMissionError}</span>
@@ -341,18 +342,18 @@ export function PlanToolbar() {
                   type="button"
                   data-testid="plan-retry-read-button"
                   onClick={() => void readVehicleMission()}
-                  className="min-h-touch px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 border border-border text-fg font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                  className="min-h-touch px-2.5 py-1 rounded-ctl bg-surface border border-border text-fg font-medium text-meta flex items-center gap-1 cursor-pointer hover:bg-surface-2 transition-colors"
                 >
                   <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{t('plan.status.retryRead', 'Tekrar oku')}</span>
                 </button>
               </div>
             ) : (
-              <div className="flex items-center flex-wrap gap-2.5 font-medium">
+              <div className="flex items-center flex-wrap gap-2.5">
                 {/* Vehicle Mission Status */}
                 <span className="flex items-center gap-1 text-fg">
-                  <span className="text-fg-muted font-normal">Araçta:</span>
-                  <span className="font-bold font-mono">
+                  <span className="text-fg-muted">Araçta:</span>
+                  <span className="font-semibold tabular-nums">
                     {!isConnected
                       ? 'Bağlı değil'
                       : onVehicle === null
@@ -365,19 +366,17 @@ export function PlanToolbar() {
 
                 {/* Draft Status */}
                 <span className="flex items-center gap-1.5">
-                  <span className="text-fg-muted font-normal">Taslak:</span>
-                  <span className="font-bold font-mono text-fg">{draftCount} nokta</span>
+                  <span className="text-fg-muted">Taslak:</span>
+                  <span className="font-semibold tabular-nums text-fg">{draftCount} nokta</span>
                   <span className="text-fg-muted">—</span>
                   {onVehicle !== null && isSameAsVehicle ? (
-                    <span className="inline-flex items-center gap-1 font-bold text-ok">
-                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{t('plan.status.sameAsVehicle', 'araçtakiyle aynı')}</span>
-                    </span>
+                    <StatusBadge tone="ok" dot>
+                      {t('plan.status.sameAsVehicle', 'araçtakiyle aynı')}
+                    </StatusBadge>
                   ) : (
-                    <span className="inline-flex items-center gap-1 font-bold text-warning">
-                      <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{t('plan.status.notUploaded', 'yüklenmedi')}</span>
-                    </span>
+                    <StatusBadge tone="warn" dot>
+                      {t('plan.status.notUploaded', 'yüklenmedi')}
+                    </StatusBadge>
                   )}
                 </span>
               </div>
@@ -390,7 +389,7 @@ export function PlanToolbar() {
               type="button"
               data-testid="plan-open-vehicle-mission-button"
               onClick={copyVehicleToDraft}
-              className="min-h-touch px-3 py-1 rounded-lg bg-info/10 hover:bg-info/20 border border-info/40 text-info font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-touch px-3 py-1 rounded-ctl bg-info-bg border border-info/40 text-info font-medium text-meta flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-info/20"
             >
               <span>{t('plan.status.openVehicleMission', 'Araçtaki görevi düzenlemek için aç')}</span>
             </button>
@@ -402,15 +401,15 @@ export function PlanToolbar() {
       {progress && (
         <div
           data-testid="plan-transfer-progress"
-          className="w-full bg-surface-2 border-b border-border px-4 py-1.5 flex items-center gap-3 text-xs"
+          className="w-full bg-surface-2 border-b border-border px-4 py-1.5 flex items-center gap-3 text-meta"
         >
           <Loader2 className="w-3.5 h-3.5 animate-spin text-info shrink-0" aria-hidden="true" />
-          <span className="font-semibold text-fg">
+          <span className="font-medium text-fg">
             {progress.isUpload
               ? `${t('plan.toolbar.uploading')} (${progress.done} / ${progress.total})`
               : `${t('plan.toolbar.downloading')} (${progress.done} / ${progress.total})`}
           </span>
-          <div className="flex-1 bg-surface-3 h-2 rounded-full overflow-hidden border border-border">
+          <div className="flex-1 bg-surface h-1.5 rounded-full overflow-hidden border border-border">
             <div
               className="bg-info h-full transition-all duration-150"
               style={{
@@ -418,7 +417,7 @@ export function PlanToolbar() {
               }}
             />
           </div>
-          <span className="font-bold text-fg-muted font-mono">
+          <span className="text-fg-muted tabular-nums">
             {Math.round((progress.done / Math.max(1, progress.total)) * 100)}%
           </span>
         </div>
@@ -435,25 +434,25 @@ export function PlanToolbar() {
               role="status"
               data-testid="plan-toast"
               className={cn(
-                'px-4 py-2.5 rounded-xl shadow-2xl border flex items-center gap-2.5 text-sm font-semibold pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2 select-none',
+                'px-4 py-2 rounded-ctl shadow-float border flex items-center gap-2.5 text-meta font-medium pointer-events-auto transition-all animate-in fade-in select-none',
                 lastToast.type === 'success'
-                  ? 'bg-ok border-ok text-white shadow-ok/20'
-                  : 'bg-danger border-danger text-white shadow-danger/20',
+                  ? 'bg-surface border-ok text-ok'
+                  : 'bg-surface border-danger text-danger',
               )}
             >
               {lastToast.type === 'success' ? (
-                <CheckCircle2 className="w-5 h-5 shrink-0 text-white" aria-hidden="true" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-ok" aria-hidden="true" />
               ) : (
-                <AlertCircle className="w-5 h-5 shrink-0 text-white" aria-hidden="true" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-danger" aria-hidden="true" />
               )}
               <span className="truncate">{lastToast.message}</span>
               <button
                 type="button"
                 onClick={dismissToast}
-                className="w-5 h-5 ml-1 rounded flex items-center justify-center opacity-80 hover:opacity-100 transition-opacity cursor-pointer text-white"
+                className="w-5 h-5 ml-1 rounded-ctl flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
                 aria-label={t('alerts.dismiss')}
               >
-                <X className="w-4 h-4 text-white" aria-hidden="true" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>,
@@ -478,31 +477,31 @@ export function PlanToolbar() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="danger-validation-title"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 pointer-events-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim pointer-events-auto"
           >
-            <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-danger/40 rounded-xl shadow-2xl p-5 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-border rounded-ctl shadow-float p-5 space-y-4 animate-in fade-in duration-150">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 text-danger">
-                  <AlertCircle className="w-6 h-6 shrink-0" aria-hidden="true" />
-                  <h2 id="danger-validation-title" className="text-lg font-bold">
+                  <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  <h2 id="danger-validation-title" className="text-base font-semibold">
                     {t('plan.toolbar.validationTitle')}
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDangerDialogOpen(false)}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-ctl flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
                   aria-label={t('common.close')}
                 >
                   <X className="w-5 h-5" aria-hidden="true" />
                 </button>
               </div>
 
-              <p className="text-sm text-fg-muted">
+              <p className="text-body text-fg-muted">
                 {t('plan.toolbar.validationErrors')}
               </p>
 
-              <div className="space-y-2 p-3 rounded-lg bg-danger/10 border border-danger/20 text-xs">
+              <div className="space-y-1.5 p-3 rounded-ctl bg-danger-bg border border-danger/30 text-meta">
                 {validationIssues.map((issue, idx) => (
                   <div key={idx} className="flex items-start gap-2 text-danger">
                     <span className="font-bold">•</span>
@@ -512,13 +511,12 @@ export function PlanToolbar() {
               </div>
 
               <div className="flex justify-end pt-2">
-                <button
-                  type="button"
+                <Button
+                  kind="secondary"
                   onClick={() => setDangerDialogOpen(false)}
-                  className="min-h-touch px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-fg font-bold text-sm cursor-pointer"
                 >
                   {t('common.close')}
-                </button>
+                </Button>
               </div>
             </div>
           </div>,
@@ -536,10 +534,10 @@ export function PlanToolbar() {
         confirmText={t('plan.toolbar.upload')}
         loading={isTransferring}
       >
-        <div className="space-y-2 p-3 rounded-lg bg-warning/10 border border-warning/20 text-xs mt-2">
+        <div className="space-y-1.5 p-3 rounded-ctl bg-warn-bg border border-warn/30 text-meta mt-2">
           {validationIssues.map((issue, idx) => (
-            <div key={idx} className="flex items-start gap-2 text-fg">
-              <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
+            <div key={idx} className="flex items-start gap-2 text-warn">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{issue.messageTr}</span>
             </div>
           ))}

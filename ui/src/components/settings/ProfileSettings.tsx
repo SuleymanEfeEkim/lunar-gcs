@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Edit2, Plus, Trash2, Radio } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useSettingsStore, type ConnectionProfile } from '@/store/settings'
 import { listSigningKeys, type KeyInfo } from '@/lib/telemetry'
 import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
@@ -88,18 +89,18 @@ export function ProfileSettings() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-fg">{t('settings.profiles.title')}</h2>
+          <h2 className="text-title text-fg">{t('settings.profiles.title')}</h2>
           <p className="text-xs text-fg-muted mt-1">{t('settings.profiles.desc')}</p>
         </div>
         {!isCreating && !editingProfile && (
-          <button
+          <Button
             type="button"
+            kind="primary"
             onClick={startCreate}
-            className="min-h-touch px-4 py-2 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto"
+            icon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            <span>{t('settings.profiles.add')}</span>
-          </button>
+            {t('settings.profiles.add')}
+          </Button>
         )}
       </div>
 
@@ -107,14 +108,14 @@ export function ProfileSettings() {
       {(isCreating || editingProfile) && (
         <form
           onSubmit={handleSubmit}
-          className="p-5 bg-surface border border-info/40 rounded-xl space-y-4 shadow-sm"
+          className="p-4 bg-surface border border-border rounded-ctl space-y-4"
         >
-          <h3 className="text-sm font-bold text-fg">
+          <h3 className="text-sm font-semibold text-fg">
             {editingProfile ? t('settings.profiles.edit') : t('settings.profiles.add')}
           </h3>
 
           {formError && (
-            <div className="p-3 text-xs font-semibold rounded-lg bg-danger/10 text-danger border border-danger/20">
+            <div className="p-3 text-xs font-semibold rounded-ctl bg-danger-bg text-danger border border-danger/30">
               {formError}
             </div>
           )}
@@ -130,7 +131,7 @@ export function ProfileSettings() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('settings.profiles.namePlaceholder')}
-                className="w-full min-h-touch px-3 py-2 bg-bg border border-border rounded-lg text-sm text-fg outline-none focus:border-info"
+                className="w-full min-h-[44px] px-3 py-1.5 bg-surface border border-border rounded-ctl text-control text-fg outline-none focus:border-info"
               />
             </div>
 
@@ -144,9 +145,9 @@ export function ProfileSettings() {
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="udp:0.0.0.0:14550 veya serial:/dev/ttyUSB0:57600"
-                className="w-full min-h-touch px-3 py-2 bg-bg border border-border rounded-lg text-sm font-mono text-fg outline-none focus:border-info"
+                className="w-full min-h-[44px] px-3 py-1.5 bg-surface border border-border rounded-ctl text-control font-mono text-fg outline-none focus:border-info"
               />
-              <p className="text-[11px] text-fg-muted">
+              <p className="text-[11px] text-fg-muted mt-0.5">
                 {t(
                   'settings.profiles.advancedHelp',
                   'Gelişmiş bağlantı dizesi (örn. udp:0.0.0.0:14550, tcp:127.0.0.1:5762, serial:/dev/ttyUSB0:57600)',
@@ -163,7 +164,7 @@ export function ProfileSettings() {
               id="profile-key"
               value={keyName}
               onChange={(e) => setKeyName(e.target.value)}
-              className="w-full min-h-touch px-3 py-2 bg-bg border border-border rounded-lg text-sm text-fg outline-none focus:border-info cursor-pointer"
+              className="w-full min-h-[44px] px-3 py-1.5 bg-surface border border-border rounded-ctl text-control text-fg outline-none focus:border-info cursor-pointer"
             >
               <option value="">{t('settings.profiles.noKey')}</option>
               {keys.map((k) => (
@@ -174,20 +175,20 @@ export function ProfileSettings() {
             </select>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
+          <div className="flex items-center justify-end gap-2.5 pt-1">
+            <Button
               type="button"
+              kind="secondary"
               onClick={cancelForm}
-              className="min-h-touch px-4 py-2 border border-border rounded-lg text-sm font-medium text-fg hover:bg-surface-2 transition-colors cursor-pointer"
             >
               {t('settings.profiles.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="min-h-touch px-5 py-2 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover active:scale-[0.98] transition-all cursor-pointer shadow-xs"
+              kind="primary"
             >
               {t('settings.profiles.save')}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -195,27 +196,27 @@ export function ProfileSettings() {
       {/* Profiles list */}
       <div className="space-y-3">
         {profiles.length === 0 ? (
-          <div className="p-8 text-center text-fg-muted border border-dashed border-border rounded-xl">
+          <div className="p-8 text-center text-fg-muted border border-dashed border-border rounded-ctl">
             {t('settings.profiles.empty')}
           </div>
         ) : (
           profiles.map((p) => (
             <div
               key={p.id}
-              className="p-4 bg-surface border border-border rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+              className="p-4 bg-surface border border-border rounded-ctl flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-info/10 text-info flex items-center justify-center shrink-0 mt-0.5">
-                  <Radio className="w-5 h-5" />
+                <div className="w-8 h-8 rounded-ctl bg-info-bg text-info flex items-center justify-center shrink-0 mt-0.5">
+                  <Radio className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-fg">{p.name}</h4>
+                  <h4 className="text-sm font-semibold text-fg">{p.name}</h4>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-surface-2 text-fg-muted border border-border/50">
+                    <span className="font-mono text-xs px-1.5 py-0.5 rounded-badge bg-surface-2 text-fg-muted border border-border">
                       {p.address}
                     </span>
                     {p.keyName && (
-                      <span className="text-xs px-2 py-0.5 rounded bg-ok/10 text-ok font-medium border border-ok/20">
+                      <span className="text-xs px-1.5 py-0.5 rounded-badge bg-ok-bg text-ok font-medium border border-ok/30">
                         🔑 {p.keyName}
                       </span>
                     )}
@@ -224,22 +225,22 @@ export function ProfileSettings() {
               </div>
 
               <div className="flex items-center gap-2 self-end sm:self-auto">
-                <button
+                <Button
                   type="button"
+                  kind="secondary"
                   onClick={() => startEdit(p)}
-                  className="min-h-touch px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-fg hover:bg-surface-2 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  icon={<Edit2 className="w-3.5 h-3.5" />}
                 >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>{t('settings.profiles.edit')}</span>
-                </button>
-                <button
+                  {t('settings.profiles.edit')}
+                </Button>
+                <Button
                   type="button"
+                  kind="secondary"
                   onClick={() => setProfileToDelete(p)}
-                  className="min-h-touch px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-danger hover:bg-danger/10 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  icon={<Trash2 className="w-3.5 h-3.5 text-danger" />}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{t('settings.profiles.delete')}</span>
-                </button>
+                  {t('settings.profiles.delete')}
+                </Button>
               </div>
             </div>
           ))

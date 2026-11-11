@@ -25,7 +25,7 @@ export function ParamsPage() {
       {/* Page Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-fg">
+          <h1 className="text-title text-fg">
             {t('pages.params.title')}
           </h1>
           <p className="text-sm text-fg-muted mt-0.5">
@@ -38,10 +38,10 @@ export function ParamsPage() {
       {error && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 p-3.5 bg-red-500/10 border border-red-500/30 rounded-lg text-red-900 dark:text-red-200 text-sm"
+          className="flex items-center justify-between gap-3 p-3.5 bg-danger-bg border border-danger/30 rounded-ctl text-danger text-sm"
         >
           <div className="flex items-center gap-2.5">
-            <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
+            <AlertCircle className="w-4 h-4 text-danger shrink-0" />
             <div>
               <span className="font-semibold mr-1.5">{error.messageTr}</span>
               {error.detail && <span className="text-xs opacity-75 font-mono">({error.detail})</span>}
@@ -50,7 +50,7 @@ export function ParamsPage() {
           <button
             type="button"
             onClick={resetError}
-            className="p-1 text-fg-muted hover:text-fg cursor-pointer rounded"
+            className="p-1 text-danger/70 hover:text-danger cursor-pointer rounded-ctl"
             aria-label={t('common.close')}
           >
             <X className="w-4 h-4" />

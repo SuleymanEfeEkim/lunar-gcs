@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Compass, Loader2 } from 'lucide-react'
+import { Check, Compass } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
+import { StatusBadge } from '@/components/ui/StatusBadge'
 import { computeActiveSlot, useSetupStore } from '@/store/setup'
 import { useParamsStore } from '@/store/params'
 import { cn } from '@/lib/utils'
@@ -96,17 +98,17 @@ export function FlightModesStep() {
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <h3 className="text-xl font-bold text-fg">{t('setup.steps.flightModes.title')}</h3>
+        <h3 className="text-base font-semibold text-fg">{t('setup.steps.flightModes.title')}</h3>
         <p className="text-sm text-fg-muted mt-1">{t('setup.steps.flightModes.desc')}</p>
       </div>
 
       {/* Mode Channel Selector */}
-      <div className="p-4 bg-panel rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 bg-surface rounded-ctl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <label htmlFor="fltmode-ch-select" className="text-sm font-semibold text-fg block">
             {t('setup.flightModes.channelLabel')}
           </label>
-          <div className="text-xs text-fg-muted font-mono">
+          <div className="text-xs text-fg-muted font-mono tabular-nums">
             {currentPwm > 0
               ? t('setup.flightModes.currentPwm', { pwm: currentPwm })
               : t('setup.rc.noSignal')}
@@ -117,7 +119,7 @@ export function FlightModesStep() {
           id="fltmode-ch-select"
           value={fltmodeCh}
           onChange={(e) => setFltmodeChOverride(Number(e.target.value))}
-          className="min-h-[44px] px-4 py-2 bg-surface text-fg font-medium rounded-lg border border-border focus:ring-2 focus:ring-primary focus:outline-none"
+          className="min-h-[44px] px-3 py-1.5 bg-surface text-fg font-medium rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
         >
           {[1, 2, 3, 4, 5, 6, 7, 8].map((ch) => (
             <option key={ch} value={ch}>
@@ -128,7 +130,7 @@ export function FlightModesStep() {
       </div>
 
       {/* 6 Mode Slots List */}
-      <div className="space-y-2.5">
+      <div className="space-y-2">
         {[1, 2, 3, 4, 5, 6].map((slot) => {
           const isActive = activeSlot === slot
           const range = PWM_RANGES[slot - 1]
@@ -138,19 +140,19 @@ export function FlightModesStep() {
             <div
               key={slot}
               className={cn(
-                'p-3.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3',
+                'p-3 rounded-ctl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3',
                 isActive
-                  ? 'bg-blue-50/90 dark:bg-blue-950/40 border-blue-500 ring-2 ring-blue-500 shadow-md'
+                  ? 'bg-info-bg border-info ring-1 ring-info'
                   : 'bg-surface border-border',
               )}
             >
               <div className="flex items-center gap-3">
                 <div
                   className={cn(
-                    'w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0',
+                    'w-7 h-7 rounded-ctl flex items-center justify-center text-xs font-semibold shrink-0',
                     isActive
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-panel border border-border text-fg-muted',
+                      ? 'bg-info text-white'
+                      : 'bg-surface-2 border border-border text-fg-muted',
                   )}
                 >
                   {slot}
@@ -158,16 +160,14 @@ export function FlightModesStep() {
 
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-fg">
+                    <span className="text-sm font-semibold text-fg">
                       {t('setup.flightModes.slot', { num: slot })}
                     </span>
                     {isActive && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white animate-pulse">
-                        {t('setup.flightModes.activeSlot')}
-                      </span>
+                      <StatusBadge tone="info">{t('setup.flightModes.activeSlot')}</StatusBadge>
                     )}
                   </div>
-                  <span className="text-xs text-fg-muted font-mono">
+                  <span className="text-xs text-fg-muted font-mono tabular-nums">
                     {t('setup.flightModes.pwmRange', { min: range.min, max: range.max })}
                   </span>
                 </div>
@@ -181,10 +181,10 @@ export function FlightModesStep() {
                   setModeOverrides((prev) => ({ ...prev, [slot]: val }))
                 }}
                 className={cn(
-                  'min-h-[44px] min-w-[200px] px-3 py-2 rounded-lg border font-semibold text-sm focus:ring-2 focus:ring-primary focus:outline-none',
+                  'min-h-[44px] min-w-[200px] px-3 py-1.5 rounded-ctl border text-control font-medium text-sm focus:border-info focus:outline-hidden',
                   isActive
-                    ? 'bg-surface text-blue-900 dark:text-blue-100 border-blue-400'
-                    : 'bg-panel text-fg border-border',
+                    ? 'bg-surface text-info font-semibold border-info'
+                    : 'bg-surface-2 text-fg border-border',
                 )}
               >
                 {COPTER_MODES.map((mode) => (
@@ -199,33 +199,19 @@ export function FlightModesStep() {
       </div>
 
       {/* Save Button */}
-      <div className="flex items-center gap-3 pt-2">
-        <button
+      <div className="flex items-center gap-3 pt-1">
+        <Button
           type="button"
+          kind="primary"
           onClick={() => void handleSave()}
           disabled={saving || isWriting}
-          className="min-h-[44px] px-6 py-2.5 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 disabled:opacity-50 text-sm shadow-sm"
+          icon={saveSuccess ? <Check className="w-4 h-4 text-ok" /> : <Compass className="w-4 h-4" />}
         >
-          {saving || isWriting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{t('setup.flightModes.saving')}</span>
-            </>
-          ) : saveSuccess ? (
-            <>
-              <Check className="w-4 h-4 text-emerald-300" />
-              <span>{t('setup.flightModes.saved')}</span>
-            </>
-          ) : (
-            <>
-              <Compass className="w-4 h-4" />
-              <span>{t('setup.flightModes.saveBtn')}</span>
-            </>
-          )}
-        </button>
+          {saveSuccess ? t('setup.flightModes.saved') : t('setup.flightModes.saveBtn')}
+        </Button>
 
         {saveSuccess && (
-          <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-ok flex items-center gap-1.5">
             <Check className="w-4 h-4" />
             <span>{t('setup.flightModes.savedMessage')}</span>
           </span>

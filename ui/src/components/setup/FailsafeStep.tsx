@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Check, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ShieldAlert } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useParamsStore } from '@/store/params'
 import { useSetupStore } from '@/store/setup'
 import { cn } from '@/lib/utils'
@@ -85,41 +86,41 @@ export function FailsafeStep() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h3 className="text-xl font-bold text-fg">{t('setup.steps.failsafe.title')}</h3>
+        <h3 className="text-base font-semibold text-fg">{t('setup.steps.failsafe.title')}</h3>
         <p className="text-sm text-fg-muted mt-1">{t('setup.steps.failsafe.desc')}</p>
       </div>
 
       {/* Issues Banner */}
       {failsafeIssues.length > 0 ? (
-        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-500 space-y-2">
-          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-            <h4 className="text-sm font-bold">{t('setup.failsafe.issuesTitle')}</h4>
+        <div className="p-3.5 rounded-ctl bg-warn-bg border border-warn/30 space-y-1.5">
+          <div className="flex items-center gap-2 text-warn">
+            <AlertTriangle className="w-4 h-4 text-warn shrink-0" />
+            <h4 className="text-sm font-semibold">{t('setup.failsafe.issuesTitle')}</h4>
           </div>
-          <ul className="list-disc list-inside text-xs text-amber-800 dark:text-amber-300 space-y-1">
+          <ul className="list-disc list-inside text-xs text-warn/90 space-y-1">
             {failsafeIssues.map((issue, idx) => (
               <li key={idx}>
-                <span className="font-bold">{issue.param}:</span> {issue.messageTr}
+                <span className="font-semibold">{issue.param}:</span> {issue.messageTr}
               </li>
             ))}
           </ul>
         </div>
       ) : (
-        <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500 text-emerald-900 dark:text-emerald-200 flex items-center gap-2.5">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div className="p-3.5 rounded-ctl bg-ok-bg border border-ok/30 text-ok flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-ok shrink-0" />
           <span className="text-xs font-semibold">{t('setup.failsafe.noIssues')}</span>
         </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* RC Loss Failsafe Card */}
-        <div className="p-4 bg-panel rounded-xl border border-border space-y-3">
-          <h4 className="text-sm font-bold text-fg flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-primary" />
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+          <h4 className="label-caps text-fg-muted flex items-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-info" />
             <span>{t('setup.failsafe.throttleTitle')}</span>
           </h4>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <label htmlFor="fs-thr-enable-select" className="text-xs font-semibold text-fg-muted block">
               {t('setup.failsafe.throttleEnable')}
             </label>
@@ -127,7 +128,7 @@ export function FailsafeStep() {
               id="fs-thr-enable-select"
               value={thrEnable}
               onChange={(e) => setThrEnableOverride(Number(e.target.value))}
-              className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-lg border border-border text-xs font-medium"
+              className="w-full min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control font-medium focus:border-info focus:outline-hidden"
             >
               <option value={0}>0: Devre Dışı (Disabled)</option>
               <option value={1}>1: Her Zaman RTL (Always RTL)</option>
@@ -147,19 +148,19 @@ export function FailsafeStep() {
               type="number"
               value={thrVal}
               onChange={(e) => setThrValOverride(Number(e.target.value))}
-              className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-lg border border-border text-xs font-mono"
+              className="w-full min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
             />
           </div>
         </div>
 
         {/* GCS Telemetry Failsafe Card */}
-        <div className="p-4 bg-panel rounded-xl border border-border space-y-3">
-          <h4 className="text-sm font-bold text-fg flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-primary" />
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+          <h4 className="label-caps text-fg-muted flex items-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-info" />
             <span>{t('setup.failsafe.gcsTitle')}</span>
           </h4>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <label htmlFor="fs-gcs-enable-select" className="text-xs font-semibold text-fg-muted block">
               {t('setup.failsafe.gcsEnable')}
             </label>
@@ -167,7 +168,7 @@ export function FailsafeStep() {
               id="fs-gcs-enable-select"
               value={gcsEnable}
               onChange={(e) => setGcsEnableOverride(Number(e.target.value))}
-              className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-lg border border-border text-xs font-medium"
+              className="w-full min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control font-medium focus:border-info focus:outline-hidden"
             >
               <option value={0}>0: Devre Dışı (Disabled)</option>
               <option value={1}>1: Her Zaman RTL (Always RTL)</option>
@@ -178,9 +179,9 @@ export function FailsafeStep() {
         </div>
 
         {/* Battery Failsafe Card */}
-        <div className="p-4 bg-panel rounded-xl border border-border space-y-3">
-          <h4 className="text-sm font-bold text-fg flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-500" />
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+          <h4 className="label-caps text-fg-muted flex items-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-warn" />
             <span>{t('setup.failsafe.batteryTitle')}</span>
           </h4>
 
@@ -193,7 +194,7 @@ export function FailsafeStep() {
                 id="batt-low-act-select"
                 value={bLowAct}
                 onChange={(e) => setBLowActOverride(Number(e.target.value))}
-                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded border border-border text-xs"
+                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
               >
                 <option value={0}>0: Yok</option>
                 <option value={1}>1: RTL</option>
@@ -212,7 +213,7 @@ export function FailsafeStep() {
                 step="0.1"
                 value={bLowVolt}
                 onChange={(e) => setBLowVoltOverride(parseFloat(e.target.value) || 0)}
-                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded border border-border text-xs font-mono"
+                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
               />
             </div>
 
@@ -224,7 +225,7 @@ export function FailsafeStep() {
                 id="batt-crt-act-select"
                 value={bCrtAct}
                 onChange={(e) => setBCrtActOverride(Number(e.target.value))}
-                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded border border-border text-xs"
+                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
               >
                 <option value={0}>0: Yok</option>
                 <option value={1}>1: RTL</option>
@@ -242,16 +243,16 @@ export function FailsafeStep() {
                 step="0.1"
                 value={bCrtVolt}
                 onChange={(e) => setBCrtVoltOverride(parseFloat(e.target.value) || 0)}
-                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded border border-border text-xs font-mono"
+                className="w-full min-h-[44px] px-2 py-1 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
               />
             </div>
           </div>
         </div>
 
         {/* Geofence Card */}
-        <div className="p-4 bg-panel rounded-xl border border-border space-y-3">
-          <h4 className="text-sm font-bold text-fg flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-indigo-500" />
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+          <h4 className="label-caps text-fg-muted flex items-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-info" />
             <span>{t('setup.failsafe.fenceTitle')}</span>
           </h4>
 
@@ -262,10 +263,10 @@ export function FailsafeStep() {
                 type="button"
                 onClick={() => setFEnableOverride(fEnable === 1 ? 0 : 1)}
                 className={cn(
-                  'min-h-[44px] px-4 py-1.5 rounded-lg border text-xs font-bold transition-colors',
+                  'min-h-[44px] px-3 py-1.5 rounded-ctl border text-control font-semibold transition-colors cursor-pointer',
                   fEnable === 1
-                    ? 'bg-primary text-primary-fg border-primary'
-                    : 'bg-surface text-fg-muted border-border',
+                    ? 'bg-info text-white border-info'
+                    : 'bg-surface-2 text-fg-muted border-border',
                 )}
               >
                 {fEnable === 1 ? 'Etkin (1)' : 'Devre Dışı (0)'}
@@ -280,7 +281,7 @@ export function FailsafeStep() {
                 id="fence-action-select"
                 value={fAction}
                 onChange={(e) => setFActionOverride(Number(e.target.value))}
-                className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-lg border border-border text-xs"
+                className="w-full min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
               >
                 <option value={0}>0: Yalnızca Raporla (Report Only)</option>
                 <option value={1}>1: RTL veya Land</option>
@@ -297,7 +298,7 @@ export function FailsafeStep() {
                 type="number"
                 value={fAltMax}
                 onChange={(e) => setFAltMaxOverride(Number(e.target.value))}
-                className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-lg border border-border text-xs font-mono"
+                className="w-full min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
               />
             </div>
           </div>
@@ -305,30 +306,19 @@ export function FailsafeStep() {
       </div>
 
       {/* Save Button */}
-      <div className="flex items-center gap-3 pt-2">
-        <button
+      <div className="flex items-center gap-3 pt-1">
+        <Button
           type="button"
+          kind="primary"
           onClick={() => void handleSave()}
           disabled={saving || isWriting}
-          className="min-h-[44px] px-6 py-2.5 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 disabled:opacity-50 text-sm shadow-sm"
+          icon={saveSuccess ? <Check className="w-4 h-4 text-ok" /> : undefined}
         >
-          {saving || isWriting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{t('setup.failsafe.saving')}</span>
-            </>
-          ) : saveSuccess ? (
-            <>
-              <Check className="w-4 h-4 text-emerald-300" />
-              <span>{t('setup.failsafe.saved')}</span>
-            </>
-          ) : (
-            <span>{t('setup.failsafe.saveBtn')}</span>
-          )}
-        </button>
+          {saveSuccess ? t('setup.failsafe.saved') : t('setup.failsafe.saveBtn')}
+        </Button>
 
         {saveSuccess && (
-          <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-ok flex items-center gap-1.5">
             <Check className="w-4 h-4" />
             <span>{t('setup.failsafe.saved')}</span>
           </span>

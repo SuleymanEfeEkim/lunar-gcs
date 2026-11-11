@@ -103,21 +103,21 @@ export function PluginsPage() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border shrink-0">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-fg">
+          <h1 className="text-title text-fg">
             {t('plugins.title')}
           </h1>
           <p className="text-xs text-fg-muted mt-0.5">{t('plugins.desc')}</p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-surface-2 text-fg-muted border border-border/60">
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-mono tabular-nums px-2 py-0.5 rounded-badge bg-surface-2 text-fg-muted border border-border">
             {t('plugins.activeCount', { active: activeCount, total: plugins.length })}
           </span>
           <button
             type="button"
             onClick={() => void reloadPlugins()}
             disabled={loading}
-            className="min-h-touch min-w-[44px] p-2 rounded-lg border border-border bg-surface hover:bg-surface-2 text-fg flex items-center justify-center cursor-pointer transition-colors shadow-xs"
+            className="min-h-touch min-w-[44px] p-2 rounded-ctl border border-border bg-surface hover:bg-surface-2 text-fg flex items-center justify-center cursor-pointer transition-colors"
             title="Yeniden Tara"
           >
             <RotateCw className={cn('w-4 h-4', loading && 'animate-spin')} />
@@ -126,27 +126,27 @@ export function PluginsPage() {
       </div>
 
       {/* Main Two-Column Layout */}
-      <div className="flex-1 min-h-0 pt-4 flex flex-col md:flex-row gap-5 overflow-hidden">
+      <div className="flex-1 min-h-0 pt-4 flex flex-col md:flex-row gap-4 overflow-hidden">
         {/* Left Column: Search & Plugins List */}
         <div className="w-full md:w-80 lg:w-96 flex flex-col gap-3 shrink-0 h-full min-h-0">
           <div className="relative shrink-0">
-            <Search className="w-4 h-4 text-fg-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-fg-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('plugins.searchPlaceholder')}
-              className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-surface border border-border rounded-lg text-sm text-fg outline-none focus:border-info"
+              className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-surface border border-border rounded-ctl text-control text-fg outline-none focus:border-info"
             />
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
             {loading && plugins.length === 0 ? (
               <div className="p-8 flex justify-center text-fg-muted">
-                <Loader2 className="w-6 h-6 animate-spin" />
+                <Loader2 className="w-5 h-5 animate-spin text-info" />
               </div>
             ) : filteredPlugins.length === 0 ? (
-              <div className="p-8 text-center text-fg-muted border border-dashed border-border rounded-xl">
+              <div className="p-8 text-center text-fg-muted border border-dashed border-border rounded-ctl">
                 {t('plugins.empty')}
               </div>
             ) : (
@@ -157,17 +157,17 @@ export function PluginsPage() {
                     key={p.id}
                     onClick={() => setSelectedPluginId(p.id)}
                     className={cn(
-                      'p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 select-none',
+                      'p-3 rounded-ctl border transition-colors cursor-pointer flex flex-col gap-2 select-none',
                       isSelected
-                        ? 'bg-surface border-primary shadow-xs ring-1 ring-primary/40'
-                        : 'bg-surface/60 border-border hover:bg-surface hover:border-border/80',
+                        ? 'bg-surface border-info ring-1 ring-info'
+                        : 'bg-surface border-border hover:bg-surface-2',
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <Boxes className="w-4 h-4 text-info shrink-0" />
-                          <h3 className="text-sm font-bold text-fg truncate">{p.name}</h3>
+                          <h3 className="text-sm font-semibold text-fg truncate">{p.name}</h3>
                         </div>
                         <span className="font-mono text-[11px] text-fg-muted block truncate mt-0.5">
                           {p.id} · v{p.version}
@@ -181,10 +181,10 @@ export function PluginsPage() {
                           void handleToggle(p)
                         }}
                         className={cn(
-                          'min-h-[44px] min-w-[44px] p-2 rounded-lg border flex items-center justify-center transition-all cursor-pointer shrink-0',
+                          'min-h-[44px] min-w-[44px] p-2 rounded-ctl border flex items-center justify-center transition-colors cursor-pointer shrink-0',
                           p.enabled
-                            ? 'bg-ok/10 text-ok border-ok/30 hover:bg-ok/20'
-                            : 'bg-surface-2 text-fg-muted border-border hover:bg-surface-2/80 hover:text-fg',
+                            ? 'bg-ok-bg text-ok border-ok/30 hover:bg-ok-bg/80'
+                            : 'bg-surface-2 text-fg-muted border-border hover:bg-surface hover:text-fg',
                         )}
                         title={p.enabled ? t('plugins.disable') : t('plugins.enable')}
                       >
@@ -192,10 +192,10 @@ export function PluginsPage() {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
                       <PluginStateBadge state={p.state} />
                       {p.capabilities.length > 0 && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-2 text-fg-muted truncate max-w-[120px]">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-badge bg-surface-2 text-fg-muted truncate max-w-[120px]">
                           {p.capabilities[0]}
                         </span>
                       )}

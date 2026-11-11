@@ -13,6 +13,7 @@ import { BatteryStep } from '@/components/setup/BatteryStep'
 import { FailsafeStep } from '@/components/setup/FailsafeStep'
 import { MotorTestStep } from '@/components/setup/MotorTestStep'
 import { EscStep } from '@/components/setup/EscStep'
+import { Button } from '@/components/ui/Button'
 
 export function SetupPage() {
   const { t } = useTranslation()
@@ -76,33 +77,33 @@ export function SetupPage() {
           </div>
 
           {/* Bottom wizard navigation bar: Geri / İleri */}
-          <div className="shrink-0 px-4 py-3 sm:px-6 bg-panel border-t border-border flex items-center justify-between gap-3">
-            <button
-              type="button"
+          <div className="shrink-0 px-4 py-2.5 sm:px-6 bg-surface border-t border-border flex items-center justify-between gap-3">
+            <Button
+              kind="secondary"
               onClick={prevStep}
               disabled={isFirst}
-              className="min-h-[44px] px-4 py-2 bg-surface text-fg font-semibold rounded-lg border border-border hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 text-sm cursor-pointer"
+              disabledReason="İlk adım"
+              icon={<ChevronLeft className="w-4 h-4" />}
             >
-              <ChevronLeft className="w-4 h-4" />
               <span>{t('setup.nav.prevBtn')}</span>
-            </button>
+            </Button>
 
-            <span className="text-xs font-semibold text-fg-muted">
+            <span className="text-meta font-medium text-fg-muted tabular-nums">
               {t('setup.nav.stepIndicator', {
                 current: currentIndex + 1,
                 total: SETUP_STEPS.length,
               })}
             </span>
 
-            <button
-              type="button"
+            <Button
+              kind="primary"
               onClick={nextStep}
               disabled={isLast}
-              className="min-h-[44px] px-5 py-2 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 text-sm cursor-pointer shadow-sm"
+              disabledReason="Son adım"
             >
               <span>{t('setup.nav.nextBtn')}</span>
               <ChevronRight className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
         </div>
       </div>

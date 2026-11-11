@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BatteryCharging, Check, Loader2, Zap } from 'lucide-react'
+import { BatteryCharging, Check, Zap } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useConnection } from '@/store/connection'
 import { useParamsStore } from '@/store/params'
 import { useSetupStore } from '@/store/setup'
@@ -66,39 +67,39 @@ export function BatteryStep() {
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <h3 className="text-xl font-bold text-fg">{t('setup.steps.battery.title')}</h3>
+        <h3 className="text-base font-semibold text-fg">{t('setup.steps.battery.title')}</h3>
         <p className="text-sm text-fg-muted mt-1">{t('setup.steps.battery.desc')}</p>
       </div>
 
       {/* Live Readout Card */}
-      <div className="p-5 bg-panel rounded-xl border border-border space-y-4">
-        <h4 className="text-sm font-bold text-fg flex items-center gap-2">
-          <Zap className="w-4 h-4 text-amber-500" />
+      <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+        <h4 className="label-caps text-fg-muted flex items-center gap-1.5">
+          <Zap className="w-3.5 h-3.5 text-info" />
           <span>{t('setup.battery.liveReadings')}</span>
         </h4>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-3 bg-surface rounded-lg border border-border">
+          <div className="p-3 bg-surface-2 rounded-ctl border border-border">
             <span className="text-xs text-fg-muted block">Gerilim (Voltage)</span>
-            <span className="text-lg font-mono font-bold text-fg">
+            <span className="text-base font-mono font-semibold tabular-nums text-fg">
               {telemetry?.batteryVoltageV != null
                 ? `${telemetry.batteryVoltageV.toFixed(2)} V`
                 : t('common.noData')}
             </span>
           </div>
 
-          <div className="p-3 bg-surface rounded-lg border border-border">
+          <div className="p-3 bg-surface-2 rounded-ctl border border-border">
             <span className="text-xs text-fg-muted block">Akım (Current)</span>
-            <span className="text-lg font-mono font-bold text-fg">
+            <span className="text-base font-mono font-semibold tabular-nums text-fg">
               {telemetry?.batteryCurrentA != null
                 ? `${telemetry.batteryCurrentA.toFixed(2)} A`
                 : t('common.noData')}
             </span>
           </div>
 
-          <div className="p-3 bg-surface rounded-lg border border-border">
+          <div className="p-3 bg-surface-2 rounded-ctl border border-border">
             <span className="text-xs text-fg-muted block">Kalan (Remaining)</span>
-            <span className="text-lg font-mono font-bold text-fg">
+            <span className="text-base font-mono font-semibold tabular-nums text-fg">
               {telemetry?.batteryRemainingPct != null
                 ? `%${telemetry.batteryRemainingPct}`
                 : t('common.noData')}
@@ -110,7 +111,7 @@ export function BatteryStep() {
       {/* Configuration Inputs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* BATT_MONITOR */}
-        <div className="p-4 bg-surface rounded-xl border border-border space-y-2">
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-2">
           <label htmlFor="batt-monitor-select" className="text-xs font-semibold text-fg block">
             {t('setup.battery.monitorLabel')}
           </label>
@@ -118,7 +119,7 @@ export function BatteryStep() {
             id="batt-monitor-select"
             value={monitor}
             onChange={(e) => setMonitorOverride(Number(e.target.value))}
-            className="w-full min-h-[44px] px-3 py-2 bg-panel text-fg rounded-lg border border-border text-sm"
+            className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
           >
             <option value={0}>0: Devre Dışı (Disabled)</option>
             <option value={3}>3: Yalnızca Gerilim (Voltage Only)</option>
@@ -127,7 +128,7 @@ export function BatteryStep() {
         </div>
 
         {/* BATT_CAPACITY */}
-        <div className="p-4 bg-surface rounded-xl border border-border space-y-2">
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-2">
           <label htmlFor="batt-capacity-input" className="text-xs font-semibold text-fg block">
             {t('setup.battery.capacityLabel')}
           </label>
@@ -139,12 +140,12 @@ export function BatteryStep() {
             step={100}
             value={capacity}
             onChange={(e) => setCapacityOverride(Number(e.target.value))}
-            className="w-full min-h-[44px] px-3 py-2 bg-panel text-fg rounded-lg border border-border text-sm font-mono"
+            className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
           />
         </div>
 
         {/* BATT_VOLT_MULT */}
-        <div className="p-4 bg-surface rounded-xl border border-border space-y-2">
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-2">
           <label htmlFor="batt-volt-mult-input" className="text-xs font-semibold text-fg block">
             {t('setup.battery.voltMultLabel')}
           </label>
@@ -154,12 +155,12 @@ export function BatteryStep() {
             step="0.01"
             value={voltMult}
             onChange={(e) => setVoltMultOverride(parseFloat(e.target.value) || 0)}
-            className="w-full min-h-[44px] px-3 py-2 bg-panel text-fg rounded-lg border border-border text-sm font-mono"
+            className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
           />
         </div>
 
         {/* BATT_AMP_PERVLT */}
-        <div className="p-4 bg-surface rounded-xl border border-border space-y-2">
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-2">
           <label htmlFor="batt-amp-pervlt-input" className="text-xs font-semibold text-fg block">
             {t('setup.battery.ampPerVoltLabel')}
           </label>
@@ -169,15 +170,15 @@ export function BatteryStep() {
             step="0.01"
             value={ampPerVlt}
             onChange={(e) => setAmpPerVltOverride(parseFloat(e.target.value) || 0)}
-            className="w-full min-h-[44px] px-3 py-2 bg-panel text-fg rounded-lg border border-border text-sm font-mono"
+            className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
           />
         </div>
       </div>
 
       {/* Voltage Calibration Calculator */}
-      <div className="p-4 bg-panel rounded-xl border border-border space-y-3">
-        <h4 className="text-sm font-bold text-fg flex items-center gap-2">
-          <BatteryCharging className="w-4 h-4 text-primary" />
+      <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+        <h4 className="label-caps text-fg-muted flex items-center gap-1.5">
+          <BatteryCharging className="w-3.5 h-3.5 text-info" />
           <span>{t('setup.battery.calibHelperTitle')}</span>
         </h4>
         <div className="flex flex-col sm:flex-row items-center gap-3">
@@ -187,44 +188,33 @@ export function BatteryStep() {
             placeholder={t('setup.battery.actualVoltInput')}
             value={measuredInput}
             onChange={(e) => setMeasuredInput(e.target.value)}
-            className="w-full sm:flex-1 min-h-[44px] px-3 py-2 bg-surface text-fg rounded-lg border border-border text-sm font-mono"
+            className="w-full sm:flex-1 min-h-[44px] px-3 py-2 bg-surface text-fg rounded-ctl border border-border text-control font-mono focus:border-info focus:outline-hidden"
           />
-          <button
+          <Button
             type="button"
+            kind="secondary"
             onClick={handleCalculateMult}
             disabled={!measuredInput || !telemetry?.batteryVoltageV}
-            className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-surface hover:bg-surface-hover text-fg font-medium rounded-lg border border-border transition-colors text-xs font-semibold disabled:opacity-50"
           >
             {t('setup.battery.calcBtn')}
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Save Button */}
-      <div className="flex items-center gap-3 pt-2">
-        <button
+      <div className="flex items-center gap-3 pt-1">
+        <Button
           type="button"
+          kind="primary"
           onClick={() => void handleSave()}
           disabled={saving || isWriting}
-          className="min-h-[44px] px-6 py-2.5 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 disabled:opacity-50 text-sm shadow-sm"
+          icon={saveSuccess ? <Check className="w-4 h-4 text-ok" /> : undefined}
         >
-          {saving || isWriting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{t('setup.battery.saving')}</span>
-            </>
-          ) : saveSuccess ? (
-            <>
-              <Check className="w-4 h-4 text-emerald-300" />
-              <span>{t('setup.battery.saved')}</span>
-            </>
-          ) : (
-            <span>{t('setup.battery.saveBtn')}</span>
-          )}
-        </button>
+          {saveSuccess ? t('setup.battery.saved') : t('setup.battery.saveBtn')}
+        </Button>
 
         {saveSuccess && (
-          <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-ok flex items-center gap-1.5">
             <Check className="w-4 h-4" />
             <span>{t('setup.battery.saved')}</span>
           </span>

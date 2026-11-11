@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, CheckCircle2, ChevronRight, XCircle } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useSetupStore } from '@/store/setup'
 import { cn } from '@/lib/utils'
 
@@ -16,27 +17,27 @@ function PositionCard({ pos, title, subtitle, isActive, isDone, svg }: PositionC
   return (
     <div
       className={cn(
-        'p-4 rounded-xl border transition-all flex flex-col items-center justify-between min-h-[160px] relative',
+        'p-3.5 rounded-ctl border transition-colors flex flex-col items-center justify-between min-h-[160px] relative',
         isActive
-          ? 'bg-blue-50/80 dark:bg-blue-950/30 border-blue-500 ring-2 ring-blue-500 shadow-md'
+          ? 'bg-info-bg border-info ring-1 ring-info'
           : isDone
-            ? 'bg-panel border-emerald-500/50 opacity-90'
-            : 'bg-panel border-border opacity-70',
+            ? 'bg-surface border-ok/40'
+            : 'bg-surface border-border opacity-70',
       )}
     >
-      <div className="absolute top-2 left-2 text-xs font-bold px-2 py-0.5 rounded-full bg-surface text-fg-muted border border-border">
+      <div className="absolute top-2 left-2 text-xs font-mono font-semibold px-1.5 py-0.5 rounded-badge bg-surface-2 text-fg-muted border border-border">
         #{pos}
       </div>
 
       {isDone && (
-        <div className="absolute top-2 right-2 text-emerald-600">
-          <CheckCircle2 className="w-5 h-5" />
+        <div className="absolute top-2 right-2 text-ok">
+          <CheckCircle2 className="w-4 h-4" />
         </div>
       )}
 
       {isActive && (
-        <div className="absolute top-2 right-2 flex items-center gap-1 text-blue-600 dark:text-blue-400 text-xs font-bold animate-pulse">
-          <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400" />
+        <div className="absolute top-2 right-2 flex items-center gap-1 text-info text-xs font-semibold">
+          <span className="w-1.5 h-1.5 rounded-full bg-info animate-pulse" />
           BEKLENİYOR
         </div>
       )}
@@ -46,7 +47,7 @@ function PositionCard({ pos, title, subtitle, isActive, isDone, svg }: PositionC
       </div>
 
       <div className="text-center w-full mt-1">
-        <h5 className={cn('text-sm font-bold', isActive ? 'text-blue-600 dark:text-blue-400' : 'text-fg')}>
+        <h5 className={cn('text-sm font-semibold', isActive ? 'text-info' : 'text-fg')}>
           {title}
         </h5>
         <p className="text-xs text-fg-muted truncate">{subtitle}</p>
@@ -70,35 +71,35 @@ export function AccelStep() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h3 className="text-xl font-bold text-fg">{t('setup.steps.accel.title')}</h3>
+        <h3 className="text-base font-semibold text-fg">{t('setup.steps.accel.title')}</h3>
         <p className="text-sm text-fg-muted mt-1">{t('setup.steps.accel.desc')}</p>
       </div>
 
       {/* Status banner */}
       {accelStatus === 'success' && (
-        <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500 text-emerald-900 dark:text-emerald-200 flex items-center gap-3">
-          <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+        <div className="p-3.5 rounded-ctl bg-ok-bg border border-ok/30 text-ok flex items-center gap-3">
+          <CheckCircle2 className="w-5 h-5 text-ok shrink-0" />
           <div>
-            <h4 className="text-sm font-bold">{t('setup.accel.successTitle')}</h4>
+            <h4 className="text-sm font-semibold">{t('setup.accel.successTitle')}</h4>
             <p className="text-xs opacity-90">{accelMessage || t('setup.accel.successDesc')}</p>
           </div>
         </div>
       )}
 
       {accelStatus === 'failed' && (
-        <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-500 text-red-900 dark:text-red-200 flex items-center gap-3">
-          <AlertCircle className="w-6 h-6 text-red-600 shrink-0" />
+        <div className="p-3.5 rounded-ctl bg-danger-bg border border-danger/30 text-danger flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 text-danger shrink-0" />
           <div>
-            <h4 className="text-sm font-bold">{t('setup.accel.failedTitle')}</h4>
+            <h4 className="text-sm font-semibold">{t('setup.accel.failedTitle')}</h4>
             <p className="text-xs opacity-90">{accelMessage || t('setup.accel.failedDesc')}</p>
           </div>
         </div>
       )}
 
       {/* Action Controls */}
-      <div className="p-4 bg-surface rounded-xl border border-border flex flex-wrap items-center justify-between gap-4">
+      <div className="p-4 bg-surface rounded-ctl border border-border flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
-          <h4 className="text-sm font-bold text-fg">
+          <h4 className="text-sm font-semibold text-fg">
             {isRunning
               ? accelPos
                 ? t('setup.accel.placeVehicleAtPos', { pos: accelPos })
@@ -112,36 +113,36 @@ export function AccelStep() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {!isRunning ? (
-            <button
+            <Button
               type="button"
+              kind="primary"
               onClick={() => void startAccel()}
-              className="min-h-[44px] px-6 py-2.5 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 shadow-sm"
             >
               <span>{t('setup.accel.startBtn')}</span>
               <ChevronRight className="w-4 h-4" />
-            </button>
+            </Button>
           ) : (
             <>
               {accelPos != null && (
-                <button
+                <Button
                   type="button"
+                  kind="primary"
                   onClick={() => void sendAccelPosition(accelPos)}
-                  className="min-h-[44px] px-6 py-2.5 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 active:scale-[0.98] transition-all flex items-center gap-2 shadow-md animate-bounce"
+                  icon={<CheckCircle2 className="w-4 h-4" />}
                 >
-                  <CheckCircle2 className="w-5 h-5" />
-                  <span>{t('setup.accel.readyBtn')}</span>
-                </button>
+                  {t('setup.accel.readyBtn')}
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
+                kind="secondary"
                 onClick={() => void cancelAccel()}
-                className="min-h-[44px] px-4 py-2.5 bg-surface text-fg-muted hover:text-red-600 font-medium rounded-lg border border-border hover:bg-red-50 dark:hover:bg-red-950/20 transition-all flex items-center gap-1.5"
+                icon={<XCircle className="w-4 h-4" />}
               >
-                <XCircle className="w-4 h-4" />
-                <span>{t('common.cancel')}</span>
-              </button>
+                {t('common.cancel')}
+              </Button>
             </>
           )}
         </div>

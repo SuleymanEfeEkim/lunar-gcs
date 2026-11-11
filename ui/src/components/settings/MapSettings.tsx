@@ -11,24 +11,24 @@ export function MapSettings() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-fg">{t('settings.map.title')}</h2>
+        <h2 className="text-title text-fg">{t('settings.map.title')}</h2>
         <p className="text-xs text-fg-muted mt-1">Uçuş ve Plan ekranlarındaki harita katmanı ve izleme davranışları</p>
       </div>
 
       <div className="space-y-4">
         {/* Default Layer */}
-        <div className="bg-surface border border-border p-4 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="bg-surface border border-border p-4 rounded-ctl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <label htmlFor="map-layer-select" className="text-sm font-semibold text-fg block">
               {t('settings.map.defaultLayer')}
             </label>
-            <p className="text-xs text-fg-muted">Uygulama açılışında seçilen harita döşeme katmanı</p>
+            <p className="text-xs text-fg-muted mt-0.5">Uygulama açılışında seçilen harita döşeme katmanı</p>
           </div>
           <select
             id="map-layer-select"
             value={defaultLayer}
             onChange={(e) => setDefaultLayer(e.target.value as MapLayer)}
-            className="min-h-touch px-3 py-2 bg-bg border border-border rounded-lg text-sm text-fg outline-none focus:border-info cursor-pointer"
+            className="min-h-[44px] px-3 py-1.5 bg-surface border border-border rounded-ctl text-control text-fg outline-none focus:border-info cursor-pointer"
           >
             <option value="satellite">{t('settings.map.layers.satellite')}</option>
             <option value="street">{t('settings.map.layers.street')}</option>
@@ -38,7 +38,7 @@ export function MapSettings() {
         </div>
 
         {/* Follow Vehicle */}
-        <div className="bg-surface border border-border p-4 rounded-lg flex items-start justify-between gap-4 shadow-xs">
+        <div className="bg-surface border border-border p-4 rounded-ctl flex items-start justify-between gap-4">
           <div className="space-y-1">
             <label
               htmlFor="follow-vehicle-toggle"
@@ -56,7 +56,7 @@ export function MapSettings() {
               type="checkbox"
               checked={followVehicleDefault}
               onChange={(e) => setFollowVehicleDefault(e.target.checked)}
-              className="w-5 h-5 rounded border-border text-info focus:ring-info cursor-pointer"
+              className="w-4 h-4 rounded-ctl border-border text-info focus:ring-0 cursor-pointer"
             />
           </div>
         </div>

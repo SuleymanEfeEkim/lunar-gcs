@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Loader2, Radio, Sliders } from 'lucide-react'
+import { Check, Radio, Sliders } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useSetupStore } from '@/store/setup'
 import { useParamsStore } from '@/store/params'
 import { cn } from '@/lib/utils'
@@ -118,16 +119,16 @@ export function RcStep() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h3 className="text-xl font-bold text-fg">{t('setup.steps.rc.title')}</h3>
+        <h3 className="text-base font-semibold text-fg">{t('setup.steps.rc.title')}</h3>
         <p className="text-sm text-fg-muted mt-1">{t('setup.steps.rc.desc')}</p>
       </div>
 
       {/* Stick Calibration Controls Bar */}
-      <div className="p-5 bg-panel rounded-xl border border-border space-y-4">
+      <div className="p-4 bg-surface rounded-ctl border border-border space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h4 className="text-sm font-bold text-fg flex items-center gap-2">
-              <Radio className="w-4 h-4 text-primary" />
+            <h4 className="text-sm font-semibold text-fg flex items-center gap-2">
+              <Radio className="w-4 h-4 text-info" />
               <span>{t('setup.rc.calTitle')}</span>
             </h4>
             <p className="text-xs text-fg-muted max-w-xl">
@@ -135,40 +136,40 @@ export function RcStep() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {!rcIsCalibrating ? (
-              <button
+              <Button
                 type="button"
+                kind="primary"
                 onClick={() => void startRcCalibration()}
-                className="min-h-[44px] px-5 py-2.5 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 shadow-sm text-sm"
+                icon={<Sliders className="w-4 h-4" />}
               >
-                <Sliders className="w-4 h-4" />
-                <span>{t('setup.rc.startCalBtn')}</span>
-              </button>
+                {t('setup.rc.startCalBtn')}
+              </Button>
             ) : (
               <>
-                <button
+                <Button
                   type="button"
+                  kind="secondary"
                   onClick={() => void saveRcTrimSticks()}
-                  className="min-h-[44px] px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 active:scale-[0.98] transition-all text-xs"
                 >
                   {t('setup.rc.saveTrimBtn')}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  kind="primary"
                   onClick={() => void stopRcCalibration()}
-                  className="min-h-[44px] px-5 py-2.5 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 active:scale-[0.98] transition-all flex items-center gap-2 shadow-sm text-sm"
+                  icon={<Check className="w-4 h-4" />}
                 >
-                  <Check className="w-4 h-4" />
-                  <span>{t('setup.rc.stopCalBtn')}</span>
-                </button>
+                  {t('setup.rc.stopCalBtn')}
+                </Button>
               </>
             )}
           </div>
         </div>
 
         {!hasLiveSignal && (
-          <div className="p-3 rounded-lg bg-surface border border-border/80 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2">
+          <div className="p-3 rounded-ctl bg-warn-bg border border-warn/30 text-xs text-warn flex items-center gap-2">
             <span>⚠️</span>
             <span>{t('setup.rc.noSignal')}</span>
           </div>
@@ -176,11 +177,11 @@ export function RcStep() {
       </div>
 
       {/* Live Channel Bars */}
-      <div className="p-5 bg-surface rounded-xl border border-border space-y-4">
+      <div className="p-4 bg-surface rounded-ctl border border-border space-y-4">
         <div className="flex items-center justify-between">
-          <h4 className="text-sm font-bold text-fg">{t('setup.rc.channelsTitle')}</h4>
+          <h4 className="label-caps text-fg-muted">{t('setup.rc.channelsTitle')}</h4>
           {rcRssi > 0 && (
-            <span className="text-xs font-semibold text-fg-muted">
+            <span className="text-xs font-semibold tabular-nums text-fg-muted">
               RSSI: %{rcRssi}
             </span>
           )}
@@ -202,27 +203,27 @@ export function RcStep() {
             return (
               <div
                 key={chNum}
-                className="p-3 bg-panel rounded-lg border border-border space-y-1.5"
+                className="p-3 bg-surface-2 rounded-ctl border border-border space-y-1.5"
               >
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-fg">CH{chNum}</span>
+                    <span className="font-semibold text-fg">CH{chNum}</span>
                     {reversed && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300">
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-badge bg-danger-bg text-danger border border-danger/30">
                         REV
                       </span>
                     )}
                   </div>
-                  <div className="font-mono text-xs font-semibold text-fg">
+                  <div className="font-mono text-xs font-semibold tabular-nums text-fg">
                     {pwm > 0 ? `${pwm} µs` : t('common.noData')}
                   </div>
                 </div>
 
                 {/* Bar representation */}
-                <div className="relative w-full h-5 bg-surface-2 rounded overflow-hidden border border-border/60">
+                <div className="relative w-full h-3 bg-surface rounded-ctl overflow-hidden border border-border">
                   {/* Trim marker pip */}
                   <div
-                    className="absolute top-0 bottom-0 w-0.5 bg-fg-muted/60 z-10"
+                    className="absolute top-0 bottom-0 w-0.5 bg-fg-muted z-10"
                     style={{ left: `${trimPct}%` }}
                     title={`Trim: ${trim}`}
                   />
@@ -230,14 +231,14 @@ export function RcStep() {
                   <div
                     className={cn(
                       'h-full transition-all duration-75',
-                      rcIsCalibrating ? 'bg-amber-500' : 'bg-primary',
+                      rcIsCalibrating ? 'bg-warn' : 'bg-info',
                     )}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
 
                 {/* Min / Max / Trim info */}
-                <div className="flex items-center justify-between text-[11px] text-fg-muted font-mono pt-0.5">
+                <div className="flex items-center justify-between text-[11px] text-fg-muted font-mono tabular-nums pt-0.5">
                   <span>
                     {t('setup.rc.min')}: {min}
                   </span>
@@ -257,8 +258,8 @@ export function RcStep() {
       {/* RCMAP & Reversing Configuration */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* RCMAP Selection */}
-        <div className="p-5 bg-surface rounded-xl border border-border space-y-3">
-          <h4 className="text-sm font-bold text-fg">{t('setup.rc.mappingTitle')}</h4>
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+          <h4 className="label-caps text-fg-muted">{t('setup.rc.mappingTitle')}</h4>
           <div className="space-y-2 text-xs">
             {/* Roll */}
             <div className="flex items-center justify-between gap-3">
@@ -266,7 +267,7 @@ export function RcStep() {
               <select
                 value={mapRoll}
                 onChange={(e) => setMapRollOverride(Number(e.target.value))}
-                className="min-h-[44px] px-3 py-1.5 bg-panel text-fg rounded-md border border-border"
+                className="min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
               >
                 {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
                   <option key={c} value={c}>
@@ -282,7 +283,7 @@ export function RcStep() {
               <select
                 value={mapPitch}
                 onChange={(e) => setMapPitchOverride(Number(e.target.value))}
-                className="min-h-[44px] px-3 py-1.5 bg-panel text-fg rounded-md border border-border"
+                className="min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
               >
                 {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
                   <option key={c} value={c}>
@@ -298,7 +299,7 @@ export function RcStep() {
               <select
                 value={mapThrottle}
                 onChange={(e) => setMapThrottleOverride(Number(e.target.value))}
-                className="min-h-[44px] px-3 py-1.5 bg-panel text-fg rounded-md border border-border"
+                className="min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
               >
                 {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
                   <option key={c} value={c}>
@@ -314,7 +315,7 @@ export function RcStep() {
               <select
                 value={mapYaw}
                 onChange={(e) => setMapYawOverride(Number(e.target.value))}
-                className="min-h-[44px] px-3 py-1.5 bg-panel text-fg rounded-md border border-border"
+                className="min-h-[44px] px-3 py-1.5 bg-surface text-fg rounded-ctl border border-border text-control focus:border-info focus:outline-hidden"
               >
                 {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
                   <option key={c} value={c}>
@@ -327,8 +328,8 @@ export function RcStep() {
         </div>
 
         {/* RCx_REVERSED Toggles */}
-        <div className="p-5 bg-surface rounded-xl border border-border space-y-3">
-          <h4 className="text-sm font-bold text-fg">{t('setup.rc.reverseTitle')}</h4>
+        <div className="p-4 bg-surface rounded-ctl border border-border space-y-3">
+          <h4 className="label-caps text-fg-muted">{t('setup.rc.reverseTitle')}</h4>
           <div className="grid grid-cols-2 gap-2 text-xs">
             {[1, 2, 3, 4, 5, 6, 7, 8].map((ch) => {
               const isRev = isChannelReversed(ch)
@@ -338,10 +339,10 @@ export function RcStep() {
                   type="button"
                   onClick={() => toggleReverse(ch)}
                   className={cn(
-                    'min-h-[44px] px-3 py-2 rounded-lg border font-medium flex items-center justify-between transition-colors',
+                    'min-h-[44px] px-3 py-2 rounded-ctl border text-control font-medium flex items-center justify-between transition-colors cursor-pointer',
                     isRev
-                      ? 'bg-red-50 dark:bg-red-950/30 border-red-500 text-red-700 dark:text-red-300 font-bold'
-                      : 'bg-panel border-border text-fg hover:bg-surface-hover',
+                      ? 'bg-danger-bg border-danger/40 text-danger font-semibold'
+                      : 'bg-surface-2 border-border text-fg hover:bg-surface',
                   )}
                 >
                   <span>{t('setup.rc.channel', { num: ch })}</span>
@@ -357,29 +358,18 @@ export function RcStep() {
 
       {/* Save Button */}
       <div className="flex items-center gap-3">
-        <button
+        <Button
           type="button"
+          kind="primary"
           onClick={() => void handleSaveRcParams()}
           disabled={savingParams || isWriting}
-          className="min-h-[44px] px-6 py-2.5 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 disabled:opacity-50 text-sm shadow-sm"
+          icon={saveSuccess ? <Check className="w-4 h-4 text-ok" /> : undefined}
         >
-          {savingParams || isWriting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{t('setup.rc.saving')}</span>
-            </>
-          ) : saveSuccess ? (
-            <>
-              <Check className="w-4 h-4 text-emerald-300" />
-              <span>{t('setup.rc.saved')}</span>
-            </>
-          ) : (
-            <span>{t('setup.rc.saveParamsBtn')}</span>
-          )}
-        </button>
+          {saveSuccess ? t('setup.rc.saved') : t('setup.rc.saveParamsBtn')}
+        </Button>
 
         {saveSuccess && (
-          <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-ok flex items-center gap-1.5">
             <Check className="w-4 h-4" />
             <span>{t('setup.rc.saved')}</span>
           </span>

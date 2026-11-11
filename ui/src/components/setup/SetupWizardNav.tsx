@@ -12,15 +12,15 @@ export function SetupWizardNav() {
   return (
     <>
       {/* Mobile / Narrow view (< 1100px): Dropdown Select */}
-      <div className="hidden max-[1100px]:block p-3 border-b border-border bg-panel">
-        <label htmlFor="setup-step-select" className="block text-xs font-semibold text-fg-muted uppercase tracking-wider mb-1">
+      <div className="hidden max-[1100px]:block p-3 border-b border-border bg-surface">
+        <label htmlFor="setup-step-select" className="block text-label label-caps text-fg-muted mb-1 font-semibold">
           {t('setup.nav.selectStep')}
         </label>
         <select
           id="setup-step-select"
           value={activeStep}
           onChange={(e) => setActiveStep(e.target.value as SetupStepId)}
-          className="w-full min-h-[44px] px-3 py-2 bg-surface text-fg font-medium rounded-md border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+          className="w-full min-h-touch px-3 py-2 bg-surface text-fg font-medium rounded-ctl border border-border focus:outline-none focus:border-info cursor-pointer text-control"
         >
           {SETUP_STEPS.map((step, idx) => (
             <option key={step.id} value={step.id}>
@@ -33,18 +33,18 @@ export function SetupWizardNav() {
       {/* Desktop view (>= 1100px): Left Sidebar Step List */}
       <nav
         aria-label={t('setup.nav.ariaLabel')}
-        className="max-[1100px]:hidden w-64 shrink-0 border-r border-border bg-panel flex flex-col h-full overflow-y-auto p-3 space-y-1.5"
+        className="max-[1100px]:hidden w-60 shrink-0 border-r border-border bg-surface flex flex-col h-full overflow-y-auto p-2 space-y-1"
       >
-        <div className="px-3 py-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-fg-muted">
+        <div className="px-3 py-2 border-b border-border mb-1">
+          <h2 className="text-label label-caps text-fg-muted font-semibold">
             {t('setup.nav.title')}
           </h2>
-          <p className="text-xs text-fg-muted/80 mt-0.5">
+          <p className="text-meta text-fg-muted mt-0.5">
             {t('setup.nav.subtitle')}
           </p>
         </div>
 
-        <div className="space-y-1 pt-1">
+        <div className="space-y-0.5">
           {SETUP_STEPS.map((step, index) => {
             const isActive = activeStep === step.id
             const isCompleted = completedSteps[step.id]
@@ -55,33 +55,32 @@ export function SetupWizardNav() {
                 type="button"
                 onClick={() => setActiveStep(step.id)}
                 className={cn(
-                  'w-full min-h-[44px] px-3 py-2.5 rounded-lg text-left text-sm font-medium transition-colors flex items-center gap-3',
+                  'w-full min-h-touch px-3 py-2 rounded-ctl text-left text-control font-medium transition-colors flex items-center gap-2.5 cursor-pointer',
                   isActive
-                    ? 'bg-primary text-primary-fg font-semibold shadow-sm'
-                    : 'text-fg hover:bg-surface-hover hover:text-fg',
+                    ? 'bg-info-bg text-info font-semibold border-l-2 border-l-info'
+                    : 'text-fg-muted hover:text-fg hover:bg-surface-2',
                 )}
               >
                 <span className="shrink-0 flex items-center justify-center">
                   {isCompleted ? (
                     <CheckCircle2
                       className={cn(
-                        'w-5 h-5',
-                        isActive ? 'text-primary-fg' : 'text-emerald-600',
+                        'w-4 h-4 text-ok',
                       )}
                       aria-label={t('setup.nav.completed')}
                     />
                   ) : (
                     <Circle
                       className={cn(
-                        'w-5 h-5',
-                        isActive ? 'text-primary-fg/70' : 'text-fg-muted/50',
+                        'w-4 h-4',
+                        isActive ? 'text-info/70' : 'text-fg-muted/40',
                       )}
                     />
                   )}
                 </span>
                 <div className="flex-1 min-w-0">
                   <div className="truncate flex items-center gap-1.5">
-                    <span className="text-xs opacity-75">{index + 1}.</span>
+                    <span className="text-meta tabular-nums opacity-75">{index + 1}.</span>
                     <span>{t(step.titleKey)}</span>
                   </div>
                 </div>

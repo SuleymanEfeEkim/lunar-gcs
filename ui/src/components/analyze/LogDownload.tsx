@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Download, Folder, Loader2, XCircle, CheckCircle2, HardDrive } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import {
   cancelLogDownload,
   getLogProgress,
@@ -127,26 +128,26 @@ export function LogDownload() {
   return (
     <div className="space-y-4 flex flex-col h-full min-h-0">
       {/* Top Configuration & Actions Card */}
-      <div className="p-5 bg-surface border border-border rounded-xl shadow-xs space-y-4 shrink-0">
+      <div className="p-4 bg-surface border border-border rounded-ctl space-y-4 shrink-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold text-fg">{t('analyze.logs.title')}</h3>
+            <h3 className="label-caps text-fg-muted">{t('analyze.logs.title')}</h3>
             <p className="text-xs text-fg-muted mt-0.5">{t('analyze.logs.desc')}</p>
           </div>
 
-          <button
+          <Button
             type="button"
+            kind="primary"
             onClick={() => void handleFetchList()}
             disabled={loadingList || !isConnected}
-            className="min-h-touch px-5 py-2 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed self-start sm:self-auto"
+            icon={loadingList ? <Loader2 className="w-4 h-4 animate-spin" /> : <HardDrive className="w-4 h-4" />}
           >
-            {loadingList ? <Loader2 className="w-4 h-4 animate-spin" /> : <HardDrive className="w-4 h-4" />}
-            <span>{loadingList ? t('analyze.logs.loadingList') : t('analyze.logs.listBtn')}</span>
-          </button>
+            {loadingList ? t('analyze.logs.loadingList') : t('analyze.logs.listBtn')}
+          </Button>
         </div>
 
         {/* Destination folder input */}
-        <div className="space-y-1.5 pt-1 border-t border-border/50">
+        <div className="space-y-1.5 pt-1 border-t border-border">
           <label htmlFor="log-dest-folder" className="text-xs font-semibold text-fg flex items-center gap-1.5">
             <Folder className="w-3.5 h-3.5 text-info" />
             <span>{t('analyze.logs.downloadFolder')}</span>
@@ -157,14 +158,14 @@ export function LogDownload() {
             value={destFolder}
             onChange={(e) => setDestFolder(e.target.value)}
             disabled={activeDownloadId !== null}
-            className="w-full min-h-[44px] px-3 py-2 bg-bg border border-border rounded-lg text-sm font-mono text-fg outline-none focus:border-info disabled:opacity-60"
+            className="w-full min-h-[44px] px-3 py-1.5 bg-surface border border-border rounded-ctl text-control font-mono text-fg outline-none focus:border-info disabled:opacity-60"
           />
         </div>
       </div>
 
       {/* Error alert */}
       {errorMsg && (
-        <div className="p-3.5 text-xs font-semibold rounded-lg bg-danger/10 text-danger border border-danger/20 flex items-center gap-2">
+        <div className="p-3 text-xs font-semibold rounded-ctl bg-danger-bg text-danger border border-danger/30 flex items-center gap-2">
           <XCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -172,21 +173,21 @@ export function LogDownload() {
 
       {/* Active Download Progress Card */}
       {progress && (
-        <div className="p-4 bg-primary/5 border border-primary/30 rounded-xl space-y-3 shadow-xs animate-in fade-in duration-200">
+        <div className="p-4 bg-surface border border-border rounded-ctl space-y-3 animate-in fade-in duration-200">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               {progress.status === 'complete' ? (
                 <CheckCircle2 className="w-5 h-5 text-ok shrink-0" />
               ) : (
-                <Loader2 className="w-5 h-5 text-primary animate-spin shrink-0" />
+                <Loader2 className="w-5 h-5 text-info animate-spin shrink-0" />
               )}
               <div>
-                <h4 className="text-sm font-bold text-fg">
+                <h4 className="text-sm font-semibold text-fg">
                   {progress.status === 'complete'
                     ? t('analyze.logs.complete')
                     : t('analyze.logs.downloading', { id: progress.id, pct: Math.round(progress.pct) })}
                 </h4>
-                <p className="text-xs text-fg-muted font-mono mt-0.5">
+                <p className="text-xs text-fg-muted font-mono tabular-nums mt-0.5">
                   {t('analyze.logs.received', {
                     received: formatSize(progress.receivedBytes),
                     total: formatSize(progress.totalBytes),
@@ -196,22 +197,22 @@ export function LogDownload() {
             </div>
 
             {progress.status !== 'complete' && (
-              <button
+              <Button
                 type="button"
+                kind="secondary"
                 onClick={() => void handleCancelDownload()}
-                className="min-h-touch px-3.5 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-danger hover:bg-danger/10 flex items-center gap-1.5 cursor-pointer transition-colors"
+                icon={<XCircle className="w-4 h-4 text-danger" />}
               >
-                <XCircle className="w-4 h-4" />
-                <span>{t('analyze.logs.cancelBtn')}</span>
-              </button>
+                {t('analyze.logs.cancelBtn')}
+              </Button>
             )}
           </div>
 
           {/* Progress Bar */}
-          <div className="w-full h-3 bg-surface-2 rounded-full overflow-hidden border border-border/50">
+          <div className="w-full h-2 bg-surface-2 rounded-ctl overflow-hidden border border-border">
             <div
-              className={`h-full transition-all duration-200 rounded-full ${
-                progress.status === 'complete' ? 'bg-ok' : 'bg-primary'
+              className={`h-full transition-all duration-200 ${
+                progress.status === 'complete' ? 'bg-ok' : 'bg-info'
               }`}
               style={{ width: `${Math.min(100, Math.max(0, progress.pct))}%` }}
             />
@@ -220,18 +221,18 @@ export function LogDownload() {
       )}
 
       {/* Logs Table */}
-      <div className="flex-1 min-h-0 bg-surface border border-border rounded-xl overflow-hidden flex flex-col shadow-xs">
+      <div className="flex-1 min-h-0 bg-surface border border-border rounded-ctl overflow-hidden flex flex-col">
         <div className="overflow-x-auto overflow-y-auto flex-1 min-h-0">
           <table className="w-full text-left text-xs text-fg border-collapse">
-            <thead className="bg-surface-2/70 text-fg-muted font-semibold sticky top-0 border-b border-border z-10">
+            <thead className="bg-surface-2 text-fg-muted label-caps sticky top-0 border-b border-border z-10 select-none">
               <tr>
-                <th className="py-2.5 px-4 w-20">{t('analyze.logs.colId')}</th>
-                <th className="py-2.5 px-4">{t('analyze.logs.colTime')}</th>
-                <th className="py-2.5 px-4 text-right w-32">{t('analyze.logs.colSize')}</th>
-                <th className="py-2.5 px-4 text-right w-32">{t('analyze.logs.colAction')}</th>
+                <th className="py-2 px-3 w-20">{t('analyze.logs.colId')}</th>
+                <th className="py-2 px-3">{t('analyze.logs.colTime')}</th>
+                <th className="py-2 px-3 text-right w-32">{t('analyze.logs.colSize')}</th>
+                <th className="py-2 px-3 text-right w-32">{t('analyze.logs.colAction')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/60">
+            <tbody className="divide-y divide-border/40">
               {logs.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-12 text-center text-fg-muted">
@@ -243,26 +244,22 @@ export function LogDownload() {
                   const isCurrent = activeDownloadId === log.id
 
                   return (
-                    <tr key={log.id} className="hover:bg-surface-2/40 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-fg">#{log.id}</td>
-                      <td className="py-3 px-4 text-fg-muted">{formatTime(log.timeUtc)}</td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold text-fg">
+                    <tr key={log.id} className="hover:bg-surface-2 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-semibold text-fg tabular-nums">#{log.id}</td>
+                      <td className="py-2.5 px-3 text-fg-muted tabular-nums">{formatTime(log.timeUtc)}</td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-fg tabular-nums">
                         {formatSize(log.size)}
                       </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
+                      <td className="py-2.5 px-3 text-right">
+                        <Button
                           type="button"
+                          kind="secondary"
                           onClick={() => void handleStartDownload(log)}
                           disabled={activeDownloadId !== null}
-                          className="min-h-touch px-3 py-1.5 rounded-lg bg-primary text-primary-fg text-xs font-semibold hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          icon={isCurrent ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
                         >
-                          {isCurrent ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5" />
-                          )}
-                          <span>{t('analyze.logs.downloadBtn')}</span>
-                        </button>
+                          {t('analyze.logs.downloadBtn')}
+                        </Button>
                       </td>
                     </tr>
                   )

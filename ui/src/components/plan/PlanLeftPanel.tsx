@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useMissionStore } from '@/store/mission'
 import { calculateFlightTime, calculateRouteDistance } from '@/lib/mission'
+import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 
 const SUPPORTED_COMMANDS = [
@@ -90,38 +91,38 @@ export function PlanLeftPanel() {
         {/* TAB 1: MISSION */}
         {activeTab === 'mission' && (
           <>
-            {/* Totals Summary Card */}
+            {/* Totals Summary */}
             <div
               data-testid="plan-totals-card"
-              className="p-3 rounded-xl bg-surface-2 border border-border space-y-2 shadow-sm"
+              className="p-3 rounded-ctl bg-surface border border-border space-y-2"
             >
-              <div className="text-xs font-bold uppercase tracking-wider text-fg-muted flex items-center justify-between">
+              <div className="text-label label-caps text-fg-muted font-semibold flex items-center justify-between">
                 <span>{t('plan.totals.cardTitle', 'Görev Özeti')}</span>
-                <span className="font-mono text-fg font-bold">
+                <span className="tabular-nums text-fg font-semibold">
                   {items.length} {t('plan.totals.itemsCount', 'öğe')}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <div className="flex items-center gap-2 p-2 rounded-lg bg-surface border border-border">
+                <div className="flex items-center gap-2 p-2 rounded-ctl bg-surface-2 border border-border">
                   <Compass className="w-4 h-4 text-info shrink-0" aria-hidden="true" />
                   <div>
-                    <div className="text-[10px] text-fg-muted font-semibold">
+                    <div className="text-meta text-fg-muted">
                       {t('plan.totals.distance', 'Mesafe')}
                     </div>
-                    <div className="text-sm font-bold text-fg font-mono">
+                    <div className="text-value font-semibold text-fg tabular-nums">
                       {formatDistance(totalDistM)}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 p-2 rounded-lg bg-surface border border-border">
-                  <Clock className="w-4 h-4 text-warning shrink-0" aria-hidden="true" />
+                <div className="flex items-center gap-2 p-2 rounded-ctl bg-surface-2 border border-border">
+                  <Clock className="w-4 h-4 text-warn shrink-0" aria-hidden="true" />
                   <div>
-                    <div className="text-[10px] text-fg-muted font-semibold">
+                    <div className="text-meta text-fg-muted">
                       {t('plan.totals.estTime', 'Tahmini Süre')}
                     </div>
-                    <div className="text-sm font-bold text-fg font-mono">
+                    <div className="text-value font-semibold text-fg tabular-nums">
                       {formatFlightTime(totalTimeS)}
                     </div>
                   </div>
@@ -131,31 +132,31 @@ export function PlanLeftPanel() {
 
             {/* Waypoints List */}
             <div className="space-y-1.5">
-              <div className="text-xs font-bold text-fg-muted flex items-center justify-between px-1">
-                <span>{t('plan.items.listTitle', 'Waypoint Sıralaması')}</span>
+              <div className="text-label label-caps text-fg-muted font-semibold px-1">
+                {t('plan.items.listTitle', 'Waypoint Sıralaması')}
               </div>
 
               {items.length === 0 ? (
                 <div
                   data-testid="plan-empty-items-hint"
-                  className="p-6 text-center rounded-xl border border-dashed border-border bg-surface-2/50 text-fg-muted text-xs space-y-2"
+                  className="p-6 text-center rounded-ctl border border-dashed border-border bg-surface-2/40 text-fg-muted text-meta space-y-2"
                 >
-                  <MapPin className="w-6 h-6 mx-auto text-fg-muted/60" aria-hidden="true" />
+                  <MapPin className="w-5 h-5 mx-auto text-fg-muted" aria-hidden="true" />
                   <p className="font-semibold">{t('plan.items.empty', 'Henüz waypoint eklenmedi.')}</p>
-                  <p className="text-[11px]">{t('plan.items.emptyHint', 'Haritaya tıklayarak yeni rota noktaları belirleyin.')}</p>
+                  <p className="text-meta">{t('plan.items.emptyHint', 'Haritaya tıklayarak yeni rota noktaları belirleyin.')}</p>
                   {onVehicle && onVehicle.filter((it) => it.seq !== 0).length > 0 && (
-                    <button
-                      type="button"
+                    <Button
+                      kind="secondary"
                       data-testid="plan-open-vehicle-mission-panel-button"
                       onClick={copyVehicleToDraft}
-                      className="min-h-touch mt-2 px-3 py-1.5 rounded-lg bg-info/10 hover:bg-info/20 border border-info/40 text-info font-bold text-xs transition-colors cursor-pointer"
+                      className="mt-2"
                     >
                       {t('plan.status.openVehicleMission', 'Araçtaki görevi düzenlemek için aç')}
-                    </button>
+                    </Button>
                   )}
                 </div>
               ) : (
-                <div className="space-y-1.5 max-h-56 overflow-y-auto overscroll-contain pr-0.5">
+                <div className="space-y-1 max-h-56 overflow-y-auto overscroll-contain pr-0.5">
                   {items.map((it, idx) => {
                     const isSelected = it.seq === selectedItemSeq
                     return (
@@ -164,27 +165,27 @@ export function PlanLeftPanel() {
                         data-testid={`plan-item-row-${it.seq}`}
                         onClick={() => selectItem(it.seq)}
                         className={cn(
-                          'p-2 rounded-xl border flex items-center justify-between gap-2 text-xs transition-all cursor-pointer',
+                          'p-2 rounded-ctl border flex items-center justify-between gap-2 text-meta transition-colors cursor-pointer',
                           isSelected
-                            ? 'bg-info/10 border-info shadow-sm'
+                            ? 'bg-info-bg border-info'
                             : 'bg-surface hover:bg-surface-2 border-border',
                         )}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span
                             className={cn(
-                              'w-6 h-6 rounded-full font-bold flex items-center justify-center shrink-0 text-xs font-mono',
-                              isSelected ? 'bg-info text-white' : 'bg-surface-3 text-fg',
+                              'w-5 h-5 rounded-full font-semibold flex items-center justify-center shrink-0 text-meta tabular-nums',
+                              isSelected ? 'bg-info text-white' : 'bg-surface-2 text-fg border border-border',
                             )}
                           >
                             {it.seq}
                           </span>
                           <div className="min-w-0">
-                            <div className="font-bold text-fg truncate">
+                            <div className="font-semibold text-fg truncate">
                               {getCommandName(it.command)}
                             </div>
-                            <div className="text-[11px] text-fg-muted font-mono">
-                              İrtifa: {Math.round(it.z)}m
+                            <div className="text-meta text-fg-muted tabular-nums">
+                              İrtifa: {Math.round(it.z)} m
                             </div>
                           </div>
                         </div>
@@ -198,7 +199,7 @@ export function PlanLeftPanel() {
                             type="button"
                             disabled={idx === 0}
                             onClick={() => moveItem(idx, idx - 1)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center bg-surface-2 hover:bg-surface-3 disabled:opacity-30 disabled:cursor-not-allowed text-fg cursor-pointer"
+                            className="w-7 h-7 rounded-ctl border border-border flex items-center justify-center bg-surface hover:bg-surface-2 disabled:opacity-30 disabled:cursor-not-allowed text-fg cursor-pointer transition-colors"
                             aria-label={t('plan.items.moveUp', 'Yukarı taşı')}
                           >
                             <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -207,7 +208,7 @@ export function PlanLeftPanel() {
                             type="button"
                             disabled={idx === items.length - 1}
                             onClick={() => moveItem(idx, idx + 1)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center bg-surface-2 hover:bg-surface-3 disabled:opacity-30 disabled:cursor-not-allowed text-fg cursor-pointer"
+                            className="w-7 h-7 rounded-ctl border border-border flex items-center justify-center bg-surface hover:bg-surface-2 disabled:opacity-30 disabled:cursor-not-allowed text-fg cursor-pointer transition-colors"
                             aria-label={t('plan.items.moveDown', 'Aşağı taşı')}
                           >
                             <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -215,7 +216,7 @@ export function PlanLeftPanel() {
                           <button
                             type="button"
                             onClick={() => removeItem(it.seq)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center bg-danger/10 text-danger hover:bg-danger/20 transition-colors cursor-pointer"
+                            className="w-7 h-7 rounded-ctl border border-danger/30 flex items-center justify-center bg-danger-bg text-danger hover:bg-danger/20 transition-colors cursor-pointer"
                             aria-label={t('plan.items.delete', 'Sil')}
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -232,11 +233,11 @@ export function PlanLeftPanel() {
             {selectedItem && (
               <div
                 data-testid="plan-item-detail-panel"
-                className="p-3 rounded-xl bg-surface-2 border border-border space-y-3 shadow-sm animate-in fade-in duration-100"
+                className="p-3 rounded-ctl bg-surface border border-border space-y-3"
               >
                 <div className="flex items-center justify-between border-b border-border pb-2">
-                  <div className="text-xs font-bold text-fg flex items-center gap-1.5">
-                    <span className="w-5 h-5 rounded-full bg-info text-white flex items-center justify-center font-mono text-[10px]">
+                  <div className="text-meta font-semibold text-fg flex items-center gap-1.5">
+                    <span className="w-4 h-4 rounded-full bg-info text-white flex items-center justify-center text-[10px] tabular-nums">
                       {selectedItem.seq}
                     </span>
                     <span>{t('plan.items.editorTitle', 'Nokta Detayları')}</span>
@@ -244,7 +245,7 @@ export function PlanLeftPanel() {
                   <button
                     type="button"
                     onClick={() => selectItem(null)}
-                    className="text-[11px] text-fg-muted hover:text-fg font-semibold cursor-pointer"
+                    className="text-meta text-fg-muted hover:text-fg font-medium cursor-pointer"
                   >
                     {t('common.close', 'Kapat')}
                   </button>
@@ -252,14 +253,14 @@ export function PlanLeftPanel() {
 
                 {/* Command Selector */}
                 <div className="space-y-1">
-                  <label htmlFor="plan-item-command-select" className="text-[11px] font-bold text-fg-muted">
+                  <label htmlFor="plan-item-command-select" className="text-meta text-fg-muted block">
                     {t('plan.items.command', 'Komut')}
                   </label>
                   <select
                     id="plan-item-command-select"
                     value={selectedItem.command}
                     onChange={(e) => updateItem(selectedItem.seq, { command: Number(e.target.value) })}
-                    className="min-h-touch w-full px-2.5 py-1.5 rounded-lg bg-surface border border-border text-fg text-xs font-semibold outline-none focus:border-info cursor-pointer"
+                    className="min-h-touch w-full px-2.5 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control font-medium outline-none focus:border-info cursor-pointer"
                   >
                     {SUPPORTED_COMMANDS.map((cmd) => (
                       <option key={cmd.id} value={cmd.id}>
@@ -271,7 +272,7 @@ export function PlanLeftPanel() {
 
                 {/* Altitude (z) */}
                 <div className="space-y-1">
-                  <label htmlFor="plan-item-altitude-input" className="text-[11px] font-bold text-fg-muted">
+                  <label htmlFor="plan-item-altitude-input" className="text-meta text-fg-muted block">
                     {t('plan.items.altitude', 'İrtifa (m)')}
                   </label>
                   <input
@@ -281,7 +282,7 @@ export function PlanLeftPanel() {
                     max={120}
                     value={selectedItem.z}
                     onChange={(e) => updateItem(selectedItem.seq, { z: Number(e.target.value) })}
-                    className="min-h-touch w-full px-2.5 py-1.5 rounded-lg bg-surface border border-border text-fg text-xs font-bold font-mono outline-none focus:border-info"
+                    className="min-h-touch w-full px-2.5 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control font-semibold tabular-nums outline-none focus:border-info"
                   />
                 </div>
 
@@ -289,7 +290,7 @@ export function PlanLeftPanel() {
                 {selectedItem.command === 16 && (
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label htmlFor="plan-item-param1-hold-time" className="text-[11px] font-bold text-fg-muted">
+                      <label htmlFor="plan-item-param1-hold-time" className="text-meta text-fg-muted block">
                         {t('plan.items.holdTime', 'Bekleme (sn)')}
                       </label>
                       <input
@@ -298,11 +299,11 @@ export function PlanLeftPanel() {
                         min={0}
                         value={selectedItem.param1}
                         onChange={(e) => updateItem(selectedItem.seq, { param1: Number(e.target.value) })}
-                        className="w-full px-2 py-1 rounded bg-surface border border-border text-fg text-xs font-mono outline-none"
+                        className="w-full px-2 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control tabular-nums outline-none focus:border-info"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor="plan-item-param2-accept-radius" className="text-[11px] font-bold text-fg-muted">
+                      <label htmlFor="plan-item-param2-accept-radius" className="text-meta text-fg-muted block">
                         {t('plan.items.acceptanceRadius', 'Yarıçap (m)')}
                       </label>
                       <input
@@ -311,7 +312,7 @@ export function PlanLeftPanel() {
                         min={0}
                         value={selectedItem.param2}
                         onChange={(e) => updateItem(selectedItem.seq, { param2: Number(e.target.value) })}
-                        className="w-full px-2 py-1 rounded bg-surface border border-border text-fg text-xs font-mono outline-none"
+                        className="w-full px-2 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control tabular-nums outline-none focus:border-info"
                       />
                     </div>
                   </div>
@@ -319,7 +320,7 @@ export function PlanLeftPanel() {
 
                 {selectedItem.command === 19 && (
                   <div className="space-y-1">
-                    <label htmlFor="plan-item-param1-loiter-time" className="text-[11px] font-bold text-fg-muted">
+                    <label htmlFor="plan-item-param1-loiter-time" className="text-meta text-fg-muted block">
                       {t('plan.items.holdTime', 'Bekleme Süresi (sn)')}
                     </label>
                     <input
@@ -328,14 +329,14 @@ export function PlanLeftPanel() {
                       min={1}
                       value={selectedItem.param1}
                       onChange={(e) => updateItem(selectedItem.seq, { param1: Number(e.target.value) })}
-                      className="w-full px-2 py-1 rounded bg-surface border border-border text-fg text-xs font-mono outline-none"
+                      className="w-full px-2 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control tabular-nums outline-none focus:border-info"
                     />
                   </div>
                 )}
 
                 {selectedItem.command === 178 && (
                   <div className="space-y-1">
-                    <label htmlFor="plan-item-param2-speed" className="text-[11px] font-bold text-fg-muted">
+                    <label htmlFor="plan-item-param2-speed" className="text-meta text-fg-muted block">
                       {t('plan.items.speed', 'Hedef Hız (m/s)')}
                     </label>
                     <input
@@ -345,7 +346,7 @@ export function PlanLeftPanel() {
                       max={30}
                       value={selectedItem.param2}
                       onChange={(e) => updateItem(selectedItem.seq, { param2: Number(e.target.value) })}
-                      className="w-full px-2 py-1 rounded bg-surface border border-border text-fg text-xs font-mono outline-none"
+                      className="w-full px-2 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control tabular-nums outline-none focus:border-info"
                     />
                   </div>
                 )}
@@ -353,7 +354,7 @@ export function PlanLeftPanel() {
                 {selectedItem.command === 177 && (
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label htmlFor="plan-item-param1-jump-seq" className="text-[11px] font-bold text-fg-muted">
+                      <label htmlFor="plan-item-param1-jump-seq" className="text-meta text-fg-muted block">
                         {t('plan.items.targetSeq', 'Hedef Sıra')}
                       </label>
                       <input
@@ -362,11 +363,11 @@ export function PlanLeftPanel() {
                         min={1}
                         value={selectedItem.param1}
                         onChange={(e) => updateItem(selectedItem.seq, { param1: Number(e.target.value) })}
-                        className="w-full px-2 py-1 rounded bg-surface border border-border text-fg text-xs font-mono outline-none"
+                        className="w-full px-2 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control tabular-nums outline-none focus:border-info"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor="plan-item-param2-jump-repeat" className="text-[11px] font-bold text-fg-muted">
+                      <label htmlFor="plan-item-param2-jump-repeat" className="text-meta text-fg-muted block">
                         {t('plan.items.repeatCount', 'Tekrar Sayısı')}
                       </label>
                       <input
@@ -375,7 +376,7 @@ export function PlanLeftPanel() {
                         min={1}
                         value={selectedItem.param2}
                         onChange={(e) => updateItem(selectedItem.seq, { param2: Number(e.target.value) })}
-                        className="w-full px-2 py-1 rounded bg-surface border border-border text-fg text-xs font-mono outline-none"
+                        className="w-full px-2 py-1.5 rounded-ctl bg-surface border border-border text-fg text-control tabular-nums outline-none focus:border-info"
                       />
                     </div>
                   </div>
@@ -389,23 +390,23 @@ export function PlanLeftPanel() {
         {activeTab === 'fence' && (
           <div data-testid="plan-fence-panel" className="space-y-3">
             {/* Drawing Mode Selector */}
-            <div className="p-3 rounded-xl bg-surface-2 border border-border space-y-2.5">
-              <div className="text-xs font-bold text-fg flex items-center gap-1.5">
-                <Shield className="w-4 h-4 text-primary" aria-hidden="true" />
+            <div className="p-3 rounded-ctl bg-surface border border-border space-y-2.5">
+              <div className="text-label label-caps text-fg-muted font-semibold flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-info" aria-hidden="true" />
                 <span>{t('plan.fence.drawingTitle', 'Geofence Sınır Araçları')}</span>
               </div>
 
               {/* Mode Toggle: Polygon vs Circle */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-surface rounded-lg border border-border text-xs font-semibold">
+              <div className="grid grid-cols-2 gap-1 p-0.5 bg-surface-2 rounded-ctl border border-border text-control font-medium">
                 <button
                   type="button"
                   data-testid="fence-mode-polygon"
                   onClick={() => setFenceDrawMode('polygon')}
                   className={cn(
-                    'min-h-touch py-1 px-2 rounded flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                    'min-h-touch py-1 px-2 rounded-ctl flex items-center justify-center gap-1.5 transition-colors cursor-pointer',
                     fenceDrawMode === 'polygon'
-                      ? 'bg-primary text-primary-fg font-bold shadow-sm'
-                      : 'text-fg-muted hover:text-fg',
+                      ? 'bg-info-bg text-info font-semibold'
+                      : 'text-fg-muted hover:text-fg hover:bg-surface-2',
                   )}
                 >
                   <Pentagon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -416,10 +417,10 @@ export function PlanLeftPanel() {
                   data-testid="fence-mode-circle"
                   onClick={() => setFenceDrawMode('circle')}
                   className={cn(
-                    'min-h-touch py-1 px-2 rounded flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                    'min-h-touch py-1 px-2 rounded-ctl flex items-center justify-center gap-1.5 transition-colors cursor-pointer',
                     fenceDrawMode === 'circle'
-                      ? 'bg-primary text-primary-fg font-bold shadow-sm'
-                      : 'text-fg-muted hover:text-fg',
+                      ? 'bg-info-bg text-info font-semibold'
+                      : 'text-fg-muted hover:text-fg hover:bg-surface-2',
                   )}
                 >
                   <Circle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -429,18 +430,18 @@ export function PlanLeftPanel() {
 
               {/* Inclusion / Exclusion Switch */}
               <div className="space-y-1">
-                <span className="text-[11px] font-bold text-fg-muted">
+                <span className="text-meta text-fg-muted block">
                   {t('plan.fence.typeLabel', 'Sınır Türü:')}
                 </span>
-                <div className="grid grid-cols-2 gap-1.5 text-xs font-semibold">
+                <div className="grid grid-cols-2 gap-1.5 text-control font-medium">
                   <button
                     type="button"
                     onClick={() => setFenceInclusion(true)}
                     className={cn(
-                      'min-h-touch py-1.5 px-2 rounded-lg border flex items-center justify-center gap-1 transition-all cursor-pointer',
+                      'min-h-touch py-1.5 px-2 rounded-ctl border flex items-center justify-center gap-1 transition-colors cursor-pointer',
                       fenceInclusion
-                        ? 'bg-ok/15 border-ok text-ok font-bold'
-                        : 'bg-surface border-border text-fg-muted hover:text-fg',
+                        ? 'bg-ok-bg border-ok text-ok font-semibold'
+                        : 'bg-surface border-border text-fg-muted hover:text-fg hover:bg-surface-2',
                     )}
                   >
                     <span>{t('plan.fence.inclusion', 'Dahil Et (İçeride Kal)')}</span>
@@ -449,10 +450,10 @@ export function PlanLeftPanel() {
                     type="button"
                     onClick={() => setFenceInclusion(false)}
                     className={cn(
-                      'min-h-touch py-1.5 px-2 rounded-lg border flex items-center justify-center gap-1 transition-all cursor-pointer',
+                      'min-h-touch py-1.5 px-2 rounded-ctl border flex items-center justify-center gap-1 transition-colors cursor-pointer',
                       !fenceInclusion
-                        ? 'bg-danger/15 border-danger text-danger font-bold'
-                        : 'bg-surface border-border text-fg-muted hover:text-fg',
+                        ? 'bg-danger-bg border-danger text-danger font-semibold'
+                        : 'bg-surface border-border text-fg-muted hover:text-fg hover:bg-surface-2',
                     )}
                   >
                     <span>{t('plan.fence.exclusion', 'Hariç Tut (Uzak Dur)')}</span>
@@ -461,7 +462,7 @@ export function PlanLeftPanel() {
               </div>
 
               {/* Instructions */}
-              <p className="text-[11px] text-fg-muted leading-relaxed">
+              <p className="text-meta text-fg-muted leading-relaxed">
                 {fenceDrawMode === 'polygon'
                   ? t(
                       'plan.fence.polygonHint',
@@ -477,28 +478,28 @@ export function PlanLeftPanel() {
             {/* Existing Polygons */}
             {fencePolygons.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-fg-muted px-1">
+                <div className="text-label label-caps text-fg-muted font-semibold px-1">
                   {t('plan.fence.polygonList', 'Çokgen Sınırlar')} ({fencePolygons.length})
                 </div>
                 {fencePolygons.map((poly) => (
                   <div
                     key={poly.id}
-                    className="p-2.5 rounded-xl border border-border bg-surface flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-ctl border border-border bg-surface flex items-center justify-between gap-2 text-meta"
                   >
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => toggleFencePolygonInclusion(poly.id)}
                         className={cn(
-                          'px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors',
+                          'px-1.5 h-5 rounded-badge text-meta font-semibold cursor-pointer transition-colors',
                           poly.inclusion
-                            ? 'bg-ok/15 text-ok border border-ok/30'
-                            : 'bg-danger/15 text-danger border border-danger/30',
+                            ? 'bg-ok-bg text-ok border border-ok/30'
+                            : 'bg-danger-bg text-danger border border-danger/30',
                         )}
                       >
                         {poly.inclusion ? 'Dahil' : 'Hariç'}
                       </button>
-                      <span className="font-semibold text-fg">
+                      <span className="font-semibold text-fg tabular-nums">
                         {poly.points.length} {t('plan.fence.vertices', 'köşe')}
                       </span>
                     </div>
@@ -506,7 +507,7 @@ export function PlanLeftPanel() {
                     <button
                       type="button"
                       onClick={() => removeFencePolygon(poly.id)}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center bg-danger/10 text-danger hover:bg-danger/20 transition-colors cursor-pointer"
+                      className="w-7 h-7 rounded-ctl flex items-center justify-center bg-danger-bg text-danger border border-danger/30 hover:bg-danger/20 transition-colors cursor-pointer"
                       aria-label={t('common.clear', 'Sil')}
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -519,28 +520,28 @@ export function PlanLeftPanel() {
             {/* Existing Circles */}
             {fenceCircles.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-fg-muted px-1">
+                <div className="text-label label-caps text-fg-muted font-semibold px-1">
                   {t('plan.fence.circleList', 'Çember Sınırlar')} ({fenceCircles.length})
                 </div>
                 {fenceCircles.map((circle) => (
                   <div
                     key={circle.id}
-                    className="p-2.5 rounded-xl border border-border bg-surface flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-ctl border border-border bg-surface flex items-center justify-between gap-2 text-meta"
                   >
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => toggleFenceCircleInclusion(circle.id)}
                         className={cn(
-                          'px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors',
+                          'px-1.5 h-5 rounded-badge text-meta font-semibold cursor-pointer transition-colors',
                           circle.inclusion
-                            ? 'bg-ok/15 text-ok border border-ok/30'
-                            : 'bg-danger/15 text-danger border border-danger/30',
+                            ? 'bg-ok-bg text-ok border border-ok/30'
+                            : 'bg-danger-bg text-danger border border-danger/30',
                         )}
                       >
                         {circle.inclusion ? 'Dahil' : 'Hariç'}
                       </button>
-                      <span className="font-mono font-bold text-fg">
+                      <span className="font-semibold text-fg tabular-nums">
                         R = {Math.round(circle.radius)} m
                       </span>
                     </div>
@@ -548,7 +549,7 @@ export function PlanLeftPanel() {
                     <button
                       type="button"
                       onClick={() => removeFenceCircle(circle.id)}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center bg-danger/10 text-danger hover:bg-danger/20 transition-colors cursor-pointer"
+                      className="w-7 h-7 rounded-ctl flex items-center justify-center bg-danger-bg text-danger border border-danger/30 hover:bg-danger/20 transition-colors cursor-pointer"
                       aria-label={t('common.clear', 'Sil')}
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -559,14 +560,14 @@ export function PlanLeftPanel() {
             )}
 
             {(fencePolygons.length > 0 || fenceCircles.length > 0) && (
-              <button
-                type="button"
+              <Button
+                kind="ghost"
                 onClick={clearFences}
-                className="min-h-touch w-full py-2 px-3 rounded-xl border border-danger/30 bg-danger/10 hover:bg-danger/20 text-danger text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full text-danger border-danger/30 hover:bg-danger-bg"
+                icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
               >
-                <Trash2 className="w-4 h-4" aria-hidden="true" />
-                <span>{t('plan.fence.clearAll', 'Tüm Sınırları Temizle')}</span>
-              </button>
+                {t('plan.fence.clearAll', 'Tüm Sınırları Temizle')}
+              </Button>
             )}
           </div>
         )}
@@ -574,12 +575,12 @@ export function PlanLeftPanel() {
         {/* TAB 3: RALLY */}
         {activeTab === 'rally' && (
           <div data-testid="plan-rally-panel" className="space-y-3">
-            <div className="p-3 rounded-xl bg-surface-2 border border-border space-y-2">
-              <div className="text-xs font-bold text-fg flex items-center gap-1.5">
-                <Compass className="w-4 h-4 text-primary" aria-hidden="true" />
+            <div className="p-3 rounded-ctl bg-surface border border-border space-y-2">
+              <div className="text-label label-caps text-fg-muted font-semibold flex items-center gap-1.5">
+                <Compass className="w-4 h-4 text-info" aria-hidden="true" />
                 <span>{t('plan.rally.title', 'Acil İniş / Rally Noktaları')}</span>
               </div>
-              <p className="text-[11px] text-fg-muted leading-relaxed">
+              <p className="text-meta text-fg-muted leading-relaxed">
                 {t(
                   'plan.rally.hint',
                   'Haritada herhangi bir yere tıklayarak güvenli toplanma veya acil durum iniş noktası belirleyin.',
@@ -588,7 +589,7 @@ export function PlanLeftPanel() {
             </div>
 
             {rallyPoints.length === 0 ? (
-              <div className="p-6 text-center rounded-xl border border-dashed border-border bg-surface-2/50 text-fg-muted text-xs space-y-1">
+              <div className="p-6 text-center rounded-ctl border border-dashed border-border bg-surface-2/40 text-fg-muted text-meta space-y-1">
                 <p className="font-semibold">{t('plan.rally.empty', 'Rally noktası eklenmedi.')}</p>
               </div>
             ) : (
@@ -596,13 +597,13 @@ export function PlanLeftPanel() {
                 {rallyPoints.map((rally, idx) => (
                   <div
                     key={rally.id}
-                    className="p-2.5 rounded-xl border border-border bg-surface flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-ctl border border-border bg-surface flex items-center justify-between gap-2 text-meta"
                   >
                     <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-surface-3 text-fg font-bold flex items-center justify-center text-[10px] font-mono">
+                      <span className="w-5 h-5 rounded-ctl bg-surface-2 text-fg font-semibold flex items-center justify-center text-[10px] tabular-nums border border-border">
                         R{idx + 1}
                       </span>
-                      <div className="font-mono text-[11px] text-fg font-semibold">
+                      <div className="tabular-nums text-meta text-fg font-medium">
                         {rally.point[0].toFixed(5)}, {rally.point[1].toFixed(5)} ({Math.round(rally.point[2])}m)
                       </div>
                     </div>
@@ -610,7 +611,7 @@ export function PlanLeftPanel() {
                     <button
                       type="button"
                       onClick={() => removeRallyPoint(rally.id)}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center bg-danger/10 text-danger hover:bg-danger/20 transition-colors cursor-pointer"
+                      className="w-7 h-7 rounded-ctl flex items-center justify-center bg-danger-bg text-danger border border-danger/30 hover:bg-danger/20 transition-colors cursor-pointer"
                       aria-label={t('common.clear', 'Sil')}
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -618,14 +619,14 @@ export function PlanLeftPanel() {
                   </div>
                 ))}
 
-                <button
-                  type="button"
+                <Button
+                  kind="ghost"
                   onClick={clearRallyPoints}
-                  className="min-h-touch w-full py-2 px-3 rounded-xl border border-danger/30 bg-danger/10 hover:bg-danger/20 text-danger text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full text-danger border-danger/30 hover:bg-danger-bg"
+                  icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
                 >
-                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  <span>{t('plan.rally.clearAll', 'Tüm Rally Noktalarını Temizle')}</span>
-                </button>
+                  {t('plan.rally.clearAll', 'Tüm Rally Noktalarını Temizle')}
+                </Button>
               </div>
             )}
           </div>

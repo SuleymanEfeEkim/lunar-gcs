@@ -12,6 +12,8 @@ import {
   Usb,
   XCircle,
 } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
+import { StatusBadge } from '@/components/ui/StatusBadge'
 import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
 import {
   firmwareDetectBoard,
@@ -217,18 +219,18 @@ export function FirmwareStep() {
     <div className="space-y-6 max-w-4xl" data-testid="firmware-step">
       {/* Step Header */}
       <div>
-        <h3 className="text-xl font-bold text-fg flex items-center gap-2">
-          <Cpu className="w-5 h-5 text-primary" />
+        <h3 className="text-base font-semibold text-fg flex items-center gap-2">
+          <Cpu className="w-5 h-5 text-fg-muted" />
           {t('setup.firmware.title')}
         </h3>
         <p className="text-sm text-fg-muted mt-1">{t('setup.firmware.desc')}</p>
       </div>
 
       {/* Propeller & Power Warning Banner */}
-      <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/50 flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-        <div className="text-sm">
-          <p className="font-semibold text-amber-900 dark:text-amber-200">
+      <div className="p-3.5 rounded-ctl bg-warn-bg border border-warn/30 flex items-start gap-3">
+        <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
+        <div className="text-sm text-warn">
+          <p className="font-semibold">
             {t('setup.firmware.propellerWarning')}
           </p>
         </div>
@@ -236,13 +238,13 @@ export function FirmwareStep() {
 
       {/* USB Requirement Banner if connected over radio/network */}
       {isNonUsb && (
-        <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-700/50 flex items-start gap-3">
-          <Usb className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-          <div className="text-sm">
-            <p className="font-bold text-red-900 dark:text-red-200">
+        <div className="p-3.5 rounded-ctl bg-danger-bg border border-danger/30 flex items-start gap-3">
+          <Usb className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+          <div className="text-sm text-danger">
+            <p className="font-bold">
               {t('setup.firmware.usbRequired')}
             </p>
-            <p className="text-xs text-red-700 dark:text-red-300 mt-0.5">
+            <p className="text-xs text-danger/80 mt-0.5">
               Kablosuz telemetri radyosu (SiK/RFD) veya ağ bağlantısı (UDP/TCP) üzerinden firmware yüklenemez.
             </p>
           </div>
@@ -250,56 +252,49 @@ export function FirmwareStep() {
       )}
 
       {/* Detected Board Card */}
-      <div className="p-5 rounded-xl bg-panel border border-border shadow-xs space-y-3">
+      <div className="p-4 rounded-ctl bg-surface border border-border space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold text-fg-muted uppercase tracking-wider flex items-center gap-1.5">
-            <HardDrive className="w-4 h-4 text-primary" />
+          <span className="label-caps flex items-center gap-1.5 text-fg-muted">
+            <HardDrive className="w-3.5 h-3.5 text-fg-muted" />
             {t('setup.firmware.detectedBoard')}
           </span>
-          <button
+          <Button
             type="button"
+            kind="secondary"
             onClick={() => void refreshBoardAndManifest()}
             disabled={isDetecting || isFlashing}
-            className="min-h-[44px] px-3 py-1.5 rounded-lg border border-border bg-surface hover:bg-surface-hover text-fg text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            icon={<RefreshCw className={`w-3.5 h-3.5 ${isDetecting ? 'animate-spin' : ''}`} />}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isDetecting ? 'animate-spin' : ''}`} />
-            <span>Yenile</span>
-          </button>
+            Yenile
+          </Button>
         </div>
 
         {detectError && (
-          <p className="text-xs text-red-600 dark:text-red-400 font-medium">{detectError}</p>
+          <p className="text-xs text-danger font-medium">{detectError}</p>
         )}
 
         {board ? (
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <div className="px-3 py-2 rounded-lg bg-surface border border-border flex items-center gap-2">
-              <span className="text-sm font-bold text-fg">{board.name}</span>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="px-3 py-1.5 rounded-ctl bg-surface-2 border border-border flex items-center gap-2">
+              <span className="text-sm font-semibold text-fg">{board.name}</span>
               {board.boardId > 0 && (
-                <span className="text-xs px-2 py-0.5 rounded bg-primary/10 text-primary font-mono font-semibold">
+                <span className="text-xs px-1.5 py-0.5 rounded-badge bg-info-bg text-info font-mono font-medium">
                   ID: {board.boardId}
                 </span>
               )}
             </div>
 
             {board.port && (
-              <span className="text-xs px-2.5 py-1.5 rounded-lg bg-surface border border-border text-fg-muted font-mono">
+              <span className="text-xs px-2.5 py-1.5 rounded-ctl bg-surface-2 border border-border text-fg-muted font-mono">
                 Port: {board.port}
               </span>
             )}
 
-            <span
-              className={`text-xs px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1 ${
-                board.isBootloader
-                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
-                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-current" />
+            <StatusBadge tone={board.isBootloader ? 'warn' : 'ok'}>
               {board.isBootloader
                 ? t('setup.firmware.statusBootloader')
                 : t('setup.firmware.statusOperational')}
-            </span>
+            </StatusBadge>
           </div>
         ) : (
           <div className="py-2 text-sm text-fg-muted italic">
@@ -310,13 +305,13 @@ export function FirmwareStep() {
 
       {/* Available Releases Selection */}
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider">
+        <h4 className="label-caps text-fg-muted">
           {t('setup.firmware.releasesTitle')}
-        </h3>
+        </h4>
 
         {loadingManifest ? (
-          <div className="p-8 rounded-xl bg-panel border border-border flex items-center justify-center gap-2 text-sm text-fg-muted">
-            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+          <div className="p-8 rounded-ctl bg-surface border border-border flex items-center justify-center gap-2 text-sm text-fg-muted">
+            <Loader2 className="w-4 h-4 animate-spin text-info" />
             <span>Sürüm listesi yükleniyor...</span>
           </div>
         ) : (
@@ -326,20 +321,20 @@ export function FirmwareStep() {
               type="button"
               disabled={isFlashing}
               onClick={() => setSelectedOption('official')}
-              className={`min-h-[44px] p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+              className={`min-h-[44px] p-3.5 rounded-ctl border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                 selectedOption === 'official'
-                  ? 'bg-primary/5 border-primary shadow-xs ring-1 ring-primary'
-                  : 'bg-panel border-border hover:bg-surface'
+                  ? 'bg-info-bg/40 border-info ring-1 ring-info'
+                  : 'bg-surface border-border hover:bg-surface-2'
               }`}
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-fg flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span className="font-semibold text-sm text-fg flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-ok" />
                     {t('setup.firmware.releaseOfficial')}
                   </span>
                   {officialItem && (
-                    <span className="text-xs px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-mono font-bold">
+                    <span className="text-xs px-1.5 py-0.5 rounded-badge bg-ok-bg text-ok font-mono font-semibold">
                       v{officialItem.version}
                     </span>
                   )}
@@ -358,19 +353,19 @@ export function FirmwareStep() {
               type="button"
               disabled={isFlashing}
               onClick={() => setSelectedOption('beta')}
-              className={`min-h-[44px] p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+              className={`min-h-[44px] p-3.5 rounded-ctl border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                 selectedOption === 'beta'
-                  ? 'bg-primary/5 border-primary shadow-xs ring-1 ring-primary'
-                  : 'bg-panel border-border hover:bg-surface'
+                  ? 'bg-info-bg/40 border-info ring-1 ring-info'
+                  : 'bg-surface border-border hover:bg-surface-2'
               }`}
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-fg">
+                  <span className="font-semibold text-sm text-fg">
                     {t('setup.firmware.releaseBeta')}
                   </span>
                   {betaItem && (
-                    <span className="text-xs px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 font-mono font-bold">
+                    <span className="text-xs px-1.5 py-0.5 rounded-badge bg-info-bg text-info font-mono font-semibold">
                       v{betaItem.version}
                     </span>
                   )}
@@ -389,19 +384,19 @@ export function FirmwareStep() {
               type="button"
               disabled={isFlashing}
               onClick={() => setSelectedOption('dev')}
-              className={`min-h-[44px] p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+              className={`min-h-[44px] p-3.5 rounded-ctl border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                 selectedOption === 'dev'
-                  ? 'bg-primary/5 border-primary shadow-xs ring-1 ring-primary'
-                  : 'bg-panel border-border hover:bg-surface'
+                  ? 'bg-info-bg/40 border-info ring-1 ring-info'
+                  : 'bg-surface border-border hover:bg-surface-2'
               }`}
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-fg">
+                  <span className="font-semibold text-sm text-fg">
                     {t('setup.firmware.releaseDev')}
                   </span>
                   {devItem && (
-                    <span className="text-xs px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono font-bold">
+                    <span className="text-xs px-1.5 py-0.5 rounded-badge bg-warn-bg text-warn font-mono font-semibold">
                       v{devItem.version}
                     </span>
                   )}
@@ -420,10 +415,10 @@ export function FirmwareStep() {
 
       {/* Custom File Upload Option */}
       <div
-        className={`p-4 rounded-xl border transition-all ${
+        className={`p-3.5 rounded-ctl border transition-colors ${
           selectedOption === 'custom'
-            ? 'bg-primary/5 border-primary shadow-xs ring-1 ring-primary'
-            : 'bg-panel border-border'
+            ? 'bg-info-bg/40 border-info ring-1 ring-info'
+            : 'bg-surface border-border'
         }`}
       >
         <button
@@ -431,8 +426,8 @@ export function FirmwareStep() {
           onClick={() => setSelectedOption('custom')}
           className="w-full text-left flex items-center justify-between cursor-pointer"
         >
-          <span className="font-bold text-sm text-fg flex items-center gap-2">
-            <FileCode className="w-4 h-4 text-primary" />
+          <span className="font-semibold text-sm text-fg flex items-center gap-2">
+            <FileCode className="w-4 h-4 text-fg-muted" />
             {t('setup.firmware.customFileTitle')}
           </span>
           <span className="text-xs text-fg-muted">{t('setup.firmware.customFileDesc')}</span>
@@ -445,7 +440,7 @@ export function FirmwareStep() {
               value={customPath}
               onChange={(e) => setCustomPath(e.target.value)}
               placeholder={t('setup.firmware.customFilePlaceholder')}
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border bg-surface text-fg text-sm font-mono placeholder:text-fg-muted/60 focus:outline-hidden focus:ring-2 focus:ring-primary"
+              className="w-full min-h-[44px] px-3 py-2 rounded-ctl border border-border bg-surface text-fg text-sm font-mono placeholder:text-fg-muted/60 focus:outline-hidden focus:border-info"
             />
           </div>
         )}
@@ -453,30 +448,30 @@ export function FirmwareStep() {
 
       {/* Real Progress Box */}
       {flashProgress && (
-        <div className="p-5 rounded-xl bg-panel border border-border shadow-xs space-y-3">
+        <div className="p-4 rounded-ctl bg-surface border border-border space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-fg flex items-center gap-2">
+            <span className="text-sm font-semibold text-fg flex items-center gap-2">
               {flashProgress.stage === 'done' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="w-4 h-4 text-ok" />
               ) : flashProgress.stage === 'failed' ? (
-                <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
+                <XCircle className="w-4 h-4 text-danger" />
               ) : (
-                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                <Loader2 className="w-4 h-4 animate-spin text-info" />
               )}
               {phaseText}
             </span>
-            <span className="text-xs font-mono font-bold text-fg-muted">{barPct}%</span>
+            <span className="text-xs font-mono font-semibold tabular-nums text-fg-muted">{barPct}%</span>
           </div>
 
           {/* Progress bar */}
-          <div className="w-full h-2 rounded-full bg-surface overflow-hidden">
+          <div className="w-full h-2 rounded-ctl bg-surface-2 border border-border overflow-hidden">
             <div
               className={`h-full transition-all duration-300 ${
                 flashProgress.stage === 'failed'
-                  ? 'bg-red-500'
+                  ? 'bg-danger'
                   : flashProgress.stage === 'done'
-                    ? 'bg-emerald-500'
-                    : 'bg-primary'
+                    ? 'bg-ok'
+                    : 'bg-info'
               }`}
               style={{ width: `${barPct}%` }}
             />
@@ -484,7 +479,7 @@ export function FirmwareStep() {
 
           {/* Post-erase recovery notice if failed */}
           {flashError && flashError.includes("Kart bootloader'da kaldı") && (
-            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/50 text-xs text-amber-900 dark:text-amber-200">
+            <div className="p-3 rounded-ctl bg-warn-bg border border-warn/30 text-xs text-warn">
               <span className="font-bold">Not:</span> Kartınız silinmiş durumda ancak bootloader aktiftir. Tekrar yükleme deneyebilirsiniz.
             </div>
           )}
@@ -493,21 +488,16 @@ export function FirmwareStep() {
 
       {/* Action Button & Note */}
       <div className="pt-2 flex flex-col items-start gap-2">
-        <button
+        <Button
           type="button"
+          kind="primary"
           onClick={handleStartFlash}
           disabled={!canFlash}
-          className="min-h-[44px] px-6 py-2.5 rounded-lg bg-primary text-primary-fg font-bold text-sm shadow-sm hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2 cursor-pointer"
+          disabledReason={isNonUsb ? t('setup.firmware.usbRequired') : undefined}
+          icon={isFlashing ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
         >
-          {isFlashing ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Yükleniyor...</span>
-            </>
-          ) : (
-            <span>{t('setup.firmware.flashBtn')}</span>
-          )}
-        </button>
+          {t('setup.firmware.flashBtn')}
+        </Button>
 
         {/* Mandatory requirement note */}
         <p className="text-xs text-fg-muted italic">

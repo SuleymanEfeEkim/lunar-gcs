@@ -7,11 +7,11 @@ import {
   Download,
   FileDown,
   FileUp,
-  Loader2,
   Lock,
   Search,
   X,
 } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useParamsStore, type ParamFilter } from '@/store/params'
 import { cn } from '@/lib/utils'
 
@@ -116,38 +116,31 @@ export function ParamsToolbar() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Left: Pull button and status */}
         <div className="flex items-center gap-3">
-          <button
+          <Button
             type="button"
+            kind="primary"
             onClick={() => void pull()}
             disabled={isPulling}
-            className={cn(
-              'flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm min-h-[44px] cursor-pointer transition-colors',
-              'bg-primary text-primary-fg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed',
-            )}
+            icon={!isPulling ? <Download className="w-4 h-4" /> : undefined}
             title={t('params.toolbar.pullHelp')}
           >
-            {isPulling ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
             <span>{isPulling ? t('params.toolbar.pulling') : t('params.toolbar.pull')}</span>
             {progressText && !isPulling && (
-              <span className="ml-1 text-xs px-2 py-0.5 rounded-full bg-white/20">
+              <span className="ml-1 text-xs px-1.5 py-0.5 rounded-badge bg-white/20 font-mono font-medium">
                 {progressText}
               </span>
             )}
-          </button>
+          </Button>
 
           {isPulling && (
             <div className="flex flex-col gap-1 min-w-[140px]">
-              <div className="flex items-center justify-between text-xs text-fg-muted font-mono">
+              <div className="flex items-center justify-between text-xs text-fg-muted font-mono tabular-nums">
                 <span>{progressText}</span>
                 <span>{progressPercent}%</span>
               </div>
-              <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+              <div className="w-full h-2 bg-surface-2 rounded-ctl border border-border overflow-hidden">
                 <div
-                  className="h-full bg-primary transition-all duration-200"
+                  className="h-full bg-info transition-all duration-200"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
@@ -158,46 +151,37 @@ export function ParamsToolbar() {
         {/* Right: Actions (Write, Save, Load, Cache Diff) */}
         <div className="flex flex-wrap items-center gap-2">
           {dirtyCount > 0 && (
-            <button
+            <Button
               type="button"
+              kind="risky"
               onClick={handleWriteClick}
               disabled={isWriting}
-              className={cn(
-                'flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm min-h-[44px] cursor-pointer transition-colors',
-                'bg-amber-500 text-black hover:bg-amber-600 disabled:opacity-50',
-              )}
+              icon={hasProtectedDirty ? <Lock className="w-4 h-4" /> : <Check className="w-4 h-4" />}
             >
-              {isWriting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : hasProtectedDirty ? (
-                <Lock className="w-4 h-4" />
-              ) : (
-                <Check className="w-4 h-4" />
-              )}
               <span>{t('params.toolbar.writeN', { count: dirtyCount })}</span>
-            </button>
+            </Button>
           )}
 
-          <button
+          <Button
             type="button"
+            kind="secondary"
             onClick={() => void exportFile()}
             disabled={params.length === 0}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card hover:bg-muted/50 text-sm font-medium min-h-[44px] cursor-pointer transition-colors disabled:opacity-50"
+            icon={<FileDown className="w-4 h-4 text-fg-muted" />}
             title={t('params.toolbar.saveHelp')}
           >
-            <FileDown className="w-4 h-4 text-fg-muted" />
             <span>{t('params.toolbar.save')}</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            kind="secondary"
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card hover:bg-muted/50 text-sm font-medium min-h-[44px] cursor-pointer transition-colors"
+            icon={<FileUp className="w-4 h-4 text-fg-muted" />}
             title={t('params.toolbar.loadHelp')}
           >
-            <FileUp className="w-4 h-4 text-fg-muted" />
             <span>{t('params.toolbar.load')}</span>
-          </button>
+          </Button>
 
           <input
             ref={fileInputRef}
@@ -208,16 +192,16 @@ export function ParamsToolbar() {
             aria-hidden="true"
           />
 
-          <button
+          <Button
             type="button"
+            kind="secondary"
             onClick={() => void compareCache()}
             disabled={params.length === 0}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card hover:bg-muted/50 text-sm font-medium min-h-[44px] cursor-pointer transition-colors disabled:opacity-50"
+            icon={<Database className="w-4 h-4 text-fg-muted" />}
             title={t('params.toolbar.compareCacheHelp')}
           >
-            <Database className="w-4 h-4 text-fg-muted" />
             <span>{t('params.toolbar.compareCache')}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -231,13 +215,13 @@ export function ParamsToolbar() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('params.toolbar.searchPlaceholder')}
-            className="w-full pl-9 pr-8 py-2 border border-border rounded-lg bg-card text-sm text-fg placeholder:text-fg-muted min-h-[44px] focus:outline-none focus:ring-2 focus:ring-primary/40"
+            className="w-full pl-9 pr-8 py-2 border border-border rounded-ctl bg-surface text-sm text-fg placeholder:text-fg-muted min-h-[44px] focus:outline-hidden focus:border-info text-control"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-fg-muted hover:text-fg cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-fg-muted hover:text-fg cursor-pointer rounded-ctl"
               aria-label={t('common.clear')}
             >
               <X className="w-4 h-4" />
@@ -249,7 +233,7 @@ export function ParamsToolbar() {
         <div className="flex flex-wrap items-center gap-2">
           <span
             data-testid="params-count-label"
-            className="text-xs font-mono text-fg-muted font-medium shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-border"
+            className="text-xs font-mono tabular-nums text-fg-muted font-medium shrink-0 px-2.5 py-1.5 rounded-ctl bg-surface border border-border"
           >
             {params.length} parametre{dirtyCount > 0 ? `, ${dirtyCount} değişti` : ''}
           </span>
@@ -264,18 +248,18 @@ export function ParamsToolbar() {
                   role="radio"
                   aria-checked={isSelected}
                   className={cn(
-                    'px-3 py-1.5 rounded-full text-xs font-medium min-h-[36px] cursor-pointer transition-colors flex items-center gap-1.5 border',
+                    'px-2.5 py-1 rounded-badge text-xs font-medium min-h-touch cursor-pointer transition-colors flex items-center gap-1.5 border',
                     isSelected
-                      ? 'bg-primary text-primary-fg border-primary'
-                      : 'bg-card text-fg-muted hover:text-fg border-border hover:bg-muted/50',
+                      ? 'bg-info-bg text-info border-info font-semibold'
+                      : 'bg-surface text-fg-muted hover:text-fg border-border hover:bg-surface-2',
                   )}
                 >
                   <span>{chip.label}</span>
                   {chip.count !== undefined && (
                     <span
                       className={cn(
-                        'px-1.5 py-0.2 rounded-full text-[10px] font-mono',
-                        isSelected ? 'bg-black/20 text-white' : 'bg-muted text-fg',
+                        'px-1 py-0.2 rounded-badge text-[10px] font-mono tabular-nums',
+                        isSelected ? 'bg-info text-white' : 'bg-surface-2 text-fg-muted',
                       )}
                     >
                       {chip.count}
@@ -295,48 +279,48 @@ export function ParamsToolbar() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-critical-title"
-            className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 pointer-events-auto"
+            className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4 pointer-events-auto"
           >
-            <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 text-fg">
-              <div className="flex items-center gap-3 text-red-600 dark:text-red-400">
-                <Lock className="w-6 h-6 flex-shrink-0" />
-                <h2 id="confirm-critical-title" className="text-lg font-bold">
+            <div className="bg-surface border border-border rounded-ctl shadow-float max-w-lg w-full p-6 space-y-4 text-fg">
+              <div className="flex items-center gap-2.5 text-danger">
+                <Lock className="w-5 h-5 flex-shrink-0" />
+                <h2 id="confirm-critical-title" className="text-base font-semibold">
                   {t('params.dialog.criticalTitle')}
                 </h2>
               </div>
               <p className="text-sm text-fg-muted leading-relaxed">
                 {t('params.dialog.criticalMessage')}
               </p>
-              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-xs text-red-800 dark:text-red-200">
+              <div className="p-3 bg-danger-bg border border-danger/30 rounded-ctl text-xs text-danger">
                 {t('params.dialog.criticalWarning')}
               </div>
-              <label className="flex items-start gap-3 cursor-pointer pt-2">
+              <label className="flex items-start gap-3 cursor-pointer pt-1">
                 <input
                   type="checkbox"
                   checked={criticalConfirmed}
                   onChange={(e) => setCriticalConfirmed(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 rounded text-red-600 focus:ring-red-500"
+                  className="mt-0.5 w-4 h-4 rounded-ctl border-border text-danger focus:ring-0 focus:outline-hidden"
                 />
                 <span className="text-sm font-medium">
                   {t('params.dialog.criticalCheckbox')}
                 </span>
               </label>
-              <div className="flex justify-end gap-3 pt-3">
-                <button
+              <div className="flex justify-end gap-2.5 pt-2">
+                <Button
                   type="button"
+                  kind="secondary"
                   onClick={() => setConfirmCriticalModalOpen(false)}
-                  className="px-4 py-2 border border-border rounded-lg text-sm font-medium min-h-[44px] hover:bg-muted/50 cursor-pointer"
                 >
                   {t('common.cancel')}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  kind="risky"
                   onClick={handleConfirmCriticalWrite}
                   disabled={!criticalConfirmed}
-                  className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-bold min-h-[44px] hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {t('params.dialog.confirmAndWrite')}
-                </button>
+                </Button>
               </div>
             </div>
           </div>,

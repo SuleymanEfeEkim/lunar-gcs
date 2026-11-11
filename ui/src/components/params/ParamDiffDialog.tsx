@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Check, Loader2, Lock, X } from 'lucide-react'
+import { AlertTriangle, Check, Lock, X } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { useParamsStore } from '@/store/params'
 import { cn } from '@/lib/utils'
 
@@ -60,13 +61,13 @@ export function ParamDiffDialog() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="diff-dialog-title"
-      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 pointer-events-auto"
+      className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4 pointer-events-auto"
     >
-      <div className="bg-card border border-border rounded-xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden text-fg">
+      <div className="bg-surface border border-border rounded-ctl shadow-float max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden text-fg">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-border">
           <div>
-            <h2 id="diff-dialog-title" className="text-base font-bold">
+            <h2 id="diff-dialog-title" className="text-base font-semibold">
               {diffDialog.title}
             </h2>
             <p className="text-xs text-fg-muted mt-0.5">
@@ -76,7 +77,7 @@ export function ParamDiffDialog() {
           <button
             type="button"
             onClick={closeDiff}
-            className="p-2 text-fg-muted hover:text-fg rounded-lg hover:bg-muted min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
+            className="p-2 text-fg-muted hover:text-fg rounded-ctl hover:bg-surface-2 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
             aria-label={t('common.close')}
           >
             <X className="w-5 h-5" />
@@ -90,15 +91,15 @@ export function ParamDiffDialog() {
               {t('params.diff.noDifferences')}
             </div>
           ) : (
-            <div className="border border-border rounded-lg overflow-hidden divide-y divide-border text-xs">
+            <div className="border border-border rounded-ctl overflow-hidden divide-y divide-border text-xs">
               {/* Header row */}
-              <div className="grid grid-cols-12 gap-2 p-2.5 bg-muted/40 font-semibold text-fg-muted">
+              <div className="grid grid-cols-12 gap-2 p-2.5 bg-surface-2 label-caps text-fg-muted items-center">
                 <div className="col-span-1 flex items-center">
                   <input
                     type="checkbox"
                     checked={allSelected}
                     onChange={toggleSelectAll}
-                    className="w-4 h-4 rounded text-primary"
+                    className="w-4 h-4 rounded-ctl text-info"
                     aria-label={t('params.diff.selectAll')}
                   />
                 </div>
@@ -114,8 +115,8 @@ export function ParamDiffDialog() {
                   <label
                     key={d.name}
                     className={cn(
-                      'grid grid-cols-12 gap-2 p-2.5 items-center cursor-pointer hover:bg-muted/30 transition-colors',
-                      isChecked ? 'bg-primary/5' : '',
+                      'grid grid-cols-12 gap-2 p-2.5 items-center cursor-pointer hover:bg-surface-2 transition-colors',
+                      isChecked ? 'bg-info-bg/30' : '',
                     )}
                   >
                     <div className="col-span-1 flex items-center">
@@ -123,24 +124,24 @@ export function ParamDiffDialog() {
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => toggleItem(d.name)}
-                        className="w-4 h-4 rounded text-primary"
+                        className="w-4 h-4 rounded-ctl text-info"
                       />
                     </div>
                     <div className="col-span-5 flex items-center gap-1.5 min-w-0 pr-1">
                       <span className="font-mono font-medium truncate">{d.name}</span>
                       {d.isProtected && (
                         <span
-                          className="px-1 py-0.2 rounded text-[10px] font-semibold bg-red-500/15 text-red-600 dark:text-red-400 flex items-center gap-0.5 flex-shrink-0"
+                          className="px-1 py-0.2 rounded-badge text-[10px] font-semibold bg-danger-bg text-danger border border-danger/30 flex items-center gap-0.5 shrink-0"
                           title={t('params.protectedBadge')}
                         >
                           <Lock className="w-2.5 h-2.5" />
                         </span>
                       )}
                     </div>
-                    <div className="col-span-3 font-mono text-fg-muted truncate">
+                    <div className="col-span-3 font-mono text-fg-muted truncate tabular-nums">
                       {d.currentValue !== null ? d.currentValue : '—'}
                     </div>
-                    <div className="col-span-3 font-mono font-semibold text-primary truncate">
+                    <div className="col-span-3 font-mono font-semibold text-info truncate tabular-nums">
                       {d.fileValue}
                     </div>
                   </label>
@@ -151,20 +152,20 @@ export function ParamDiffDialog() {
 
           {/* Protected confirmation box if any selected is protected */}
           {hasProtectedSelected && (
-            <div className="p-3.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2.5">
-              <div className="flex items-center gap-2 text-red-700 dark:text-red-300 font-semibold text-xs">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <div className="p-3.5 bg-danger-bg border border-danger/30 rounded-ctl space-y-2.5">
+              <div className="flex items-center gap-2 text-danger font-semibold text-xs">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{t('params.diff.criticalWarningTitle')}</span>
               </div>
-              <p className="text-xs text-red-900 dark:text-red-200 leading-relaxed">
+              <p className="text-xs text-danger/90 leading-relaxed">
                 {t('params.diff.criticalWarningText')}
               </p>
-              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1 text-danger">
                 <input
                   type="checkbox"
                   checked={criticalConfirmed}
                   onChange={(e) => setCriticalConfirmed(e.target.checked)}
-                  className="w-4 h-4 rounded text-red-600 focus:ring-red-500"
+                  className="w-4 h-4 rounded-ctl text-danger focus:ring-0"
                 />
                 <span>{t('params.dialog.criticalCheckbox')}</span>
               </label>
@@ -173,38 +174,31 @@ export function ParamDiffDialog() {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between p-4 border-t border-border bg-muted/10">
-          <span className="text-xs text-fg-muted">
+        <div className="flex items-center justify-between p-4 border-t border-border bg-surface-2">
+          <span className="text-xs text-fg-muted tabular-nums">
             {t('params.diff.selectedCount', { count: selectedNames.size })}
           </span>
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
+              kind="secondary"
               onClick={closeDiff}
-              className="px-4 py-2 border border-border rounded-lg text-sm font-medium min-h-[44px] hover:bg-muted/50 cursor-pointer"
             >
               {t('common.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              kind="primary"
               onClick={handleApply}
               disabled={
                 selectedNames.size === 0 ||
                 isWriting ||
                 (hasProtectedSelected && !criticalConfirmed)
               }
-              className={cn(
-                'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold min-h-[44px] cursor-pointer transition-colors',
-                'bg-primary text-primary-fg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed',
-              )}
+              icon={<Check className="w-4 h-4" />}
             >
-              {isWriting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Check className="w-4 h-4" />
-              )}
-              <span>{t('params.diff.writeSelected', { count: selectedNames.size })}</span>
-            </button>
+              {t('params.diff.writeSelected', { count: selectedNames.size })}
+            </Button>
           </div>
         </div>
       </div>

@@ -657,7 +657,7 @@ export function FlyMap() {
         data-testid="fly-map-container"
         tabIndex={0}
         style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
-        className="absolute inset-0 w-full h-full bg-[#e2ecd9] dark:bg-[#151b1f] touch-none overscroll-contain outline-none"
+        className="absolute inset-0 w-full h-full bg-surface-2 touch-none overscroll-contain outline-none"
       >
         {isTestEnv && (
           <div

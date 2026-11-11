@@ -36,10 +36,10 @@ export function SettingsPage() {
       {/* Left Navigation (Desktop) / Horizontal Tabs (Narrow) */}
       <nav
         aria-label="Ayarlar Gezinme"
-        className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-border bg-surface p-2 md:p-4 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto"
+        className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-border bg-surface p-2 md:p-3 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto"
       >
-        <div className="hidden md:block mb-3 px-2">
-          <h1 className="text-xl font-bold tracking-tight text-fg">{t('settings.title')}</h1>
+        <div className="hidden md:block mb-3 px-2 pt-1">
+          <h1 className="text-title text-fg">{t('settings.title')}</h1>
         </div>
 
         {navItems.map((item) => {
@@ -51,9 +51,9 @@ export function SettingsPage() {
               type="button"
               onClick={() => setActiveTab(item.id)}
               className={cn(
-                'min-h-[44px] px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-all cursor-pointer whitespace-nowrap',
+                'min-h-[44px] px-3 py-2 rounded-ctl text-control font-semibold flex items-center gap-2.5 transition-colors cursor-pointer whitespace-nowrap',
                 isActive
-                  ? 'bg-primary text-primary-fg shadow-xs'
+                  ? 'bg-info-bg text-info border-l-2 border-l-info'
                   : 'text-fg-muted hover:text-fg hover:bg-surface-2',
               )}
             >

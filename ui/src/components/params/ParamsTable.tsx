@@ -14,7 +14,7 @@ import { formatParamValue } from '@/lib/params'
 import { useParamsStore } from '@/store/params'
 import { cn } from '@/lib/utils'
 
-const ROW_HEIGHT = 56
+const ROW_HEIGHT = 32
 const OVERSCAN = 6
 
 export function ParamsTable() {
@@ -101,16 +101,16 @@ export function ParamsTable() {
 
   if (totalCount === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 border border-border rounded-xl bg-card text-center">
+      <div className="flex flex-col items-center justify-center p-12 border border-border rounded-ctl bg-surface text-center">
         <p className="text-fg-muted text-sm">{t('params.table.empty')}</p>
       </div>
     )
   }
 
   return (
-    <div className="border border-border rounded-xl bg-card overflow-hidden flex flex-col h-full">
-      {/* Table header */}
-      <div className="grid grid-cols-12 gap-3 px-4 py-3 bg-muted/40 border-b border-border text-xs font-semibold text-fg-muted uppercase tracking-wider">
+    <div className="border border-border rounded-ctl bg-surface overflow-hidden flex flex-col h-full">
+      {/* Sticky Table header */}
+      <div className="grid grid-cols-12 gap-3 px-3 py-2 bg-surface-2 border-b border-border label-caps text-fg-muted shrink-0 select-none">
         <div className="col-span-4 sm:col-span-3">{t('params.table.colName')}</div>
         <div className="col-span-4 sm:col-span-3">{t('params.table.colValue')}</div>
         <div className="col-span-2 sm:col-span-2">{t('params.table.colUnits')}</div>
@@ -121,7 +121,7 @@ export function ParamsTable() {
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto relative divide-y divide-border/50"
+        className="flex-1 overflow-y-auto relative divide-y divide-border/30"
         role="table"
         aria-rowcount={totalCount}
       >
@@ -159,43 +159,44 @@ export function ParamsTable() {
                   onClick={() => selectParam(p.name)}
                   style={{ height: ROW_HEIGHT }}
                   className={cn(
-                    'grid grid-cols-12 gap-3 px-4 items-center text-sm transition-colors cursor-pointer',
+                    'grid grid-cols-12 gap-3 px-3 items-center text-xs transition-colors cursor-pointer select-none',
                     isSelected
-                      ? 'bg-primary/10 border-l-4 border-l-primary'
-                      : 'hover:bg-muted/40 border-l-4 border-l-transparent',
-                    isDraft && 'bg-amber-500/10 dark:bg-amber-500/15',
-                    isRecentExternal && 'animate-pulse bg-blue-500/20',
+                      ? 'bg-info-bg/40 border-l-[3px] border-l-info'
+                      : isDraft
+                        ? 'bg-warn-bg/20 border-l-[3px] border-l-warn hover:bg-surface-2'
+                        : 'hover:bg-surface-2 border-l-[3px] border-l-transparent',
+                    isRecentExternal && 'animate-pulse bg-info-bg/30',
                   )}
                 >
                   {/* Name column */}
-                  <div className="col-span-4 sm:col-span-3 min-w-0 pr-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono font-bold text-fg truncate" title={p.name}>
-                        {p.name}
+                  <div className="col-span-4 sm:col-span-3 min-w-0 pr-1 flex items-center gap-1.5 overflow-hidden">
+                    <span className="font-mono font-bold text-fg truncate text-xs" title={p.name}>
+                      {p.name}
+                    </span>
+                    {p.isProtected && (
+                      <span
+                        className="px-1 py-0.2 rounded-badge text-[10px] font-semibold bg-danger-bg text-danger border border-danger/30 flex items-center gap-0.5 shrink-0"
+                        title={t('params.protectedBadge')}
+                      >
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>{t('params.protectedShort')}</span>
                       </span>
-                      {p.isProtected && (
-                        <span
-                          className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-red-500/15 text-red-700 dark:text-red-300 flex items-center gap-0.5"
-                          title={t('params.protectedBadge')}
-                        >
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>{t('params.protectedShort')}</span>
-                        </span>
-                      )}
-                      {isRecentExternal && (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-700 dark:text-blue-300 flex items-center gap-0.5">
-                          <Sparkles className="w-2.5 h-2.5" />
-                          <span>{t('params.externalChangeBadge')}</span>
-                        </span>
-                      )}
-                      {needsReboot && (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-purple-500/20 text-purple-700 dark:text-purple-300">
-                          {t('params.rebootBadge')}
-                        </span>
-                      )}
-                    </div>
-                    {p.metadata?.humanName && (
-                      <p className="text-xs text-fg-muted truncate">{p.metadata.humanName}</p>
+                    )}
+                    {isDraft && (
+                      <span className="px-1 py-0.2 rounded-badge text-[10px] font-semibold bg-warn-bg text-warn border border-warn/30 shrink-0">
+                        değişti
+                      </span>
+                    )}
+                    {isRecentExternal && (
+                      <span className="px-1 py-0.2 rounded-badge text-[10px] font-semibold bg-info-bg text-info border border-info/30 flex items-center gap-0.5 shrink-0">
+                        <Sparkles className="w-2.5 h-2.5" />
+                        <span>{t('params.externalChangeBadge')}</span>
+                      </span>
+                    )}
+                    {needsReboot && (
+                      <span className="px-1 py-0.2 rounded-badge text-[10px] font-semibold bg-warn-bg text-warn border border-warn/30 shrink-0">
+                        {t('params.rebootBadge')}
+                      </span>
                     )}
                   </div>
 
@@ -204,16 +205,16 @@ export function ParamsTable() {
                     className="col-span-4 sm:col-span-3 min-w-0"
                     onClick={(e) => e.stopPropagation()} // Prevent selecting row on value edit
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       {hasEnum ? (
                         <select
                           value={displayVal}
                           onChange={(e) => setDraftValue(p.name, parseFloat(e.target.value))}
                           className={cn(
-                            'w-full px-2 py-1 text-xs border rounded-lg bg-card min-h-[36px] font-mono cursor-pointer',
+                            'w-full h-6 min-h-0 px-1.5 py-0 text-xs rounded-ctl border font-mono text-control cursor-pointer focus:outline-hidden focus:border-info',
                             isDraft
-                              ? 'border-amber-500 text-amber-950 dark:text-amber-200'
-                              : 'border-border text-fg',
+                              ? 'border-warn bg-warn-bg/20 text-warn font-semibold'
+                              : 'border-border bg-surface text-fg',
                           )}
                         >
                           {p.metadata?.values?.map(([code, label]) => (
@@ -233,21 +234,21 @@ export function ParamsTable() {
                               setBitmaskOpen(bitmaskOpen === p.name ? null : p.name)
                             }
                             className={cn(
-                              'w-full px-2 py-1 text-xs border rounded-lg bg-card min-h-[36px] font-mono text-left truncate flex items-center justify-between cursor-pointer',
+                              'w-full h-6 min-h-0 px-1.5 py-0 text-xs rounded-ctl border font-mono text-left truncate flex items-center justify-between cursor-pointer text-control focus:outline-hidden focus:border-info',
                               isDraft
-                                ? 'border-amber-500 text-amber-950 dark:text-amber-200'
-                                : 'border-border text-fg',
+                                ? 'border-warn bg-warn-bg/20 text-warn font-semibold'
+                                : 'border-border bg-surface text-fg',
                             )}
                           >
-                            <span>{formatParamValue(displayVal, p.paramType)}</span>
-                            <span className="text-[10px] text-fg-muted ml-1">Bitmask ▾</span>
+                            <span className="tabular-nums">{formatParamValue(displayVal, p.paramType)}</span>
+                            <span className="text-[10px] text-fg-muted ml-1">Bits ▾</span>
                           </button>
 
                           {bitmaskOpen === p.name && (
-                            <div className="absolute z-30 left-0 top-full mt-1 w-64 bg-card border border-border shadow-xl rounded-lg p-2.5 space-y-1.5 text-xs">
-                              <div className="flex items-center justify-between font-bold pb-1 border-b border-border">
+                            <div className="absolute z-30 left-0 top-full mt-1 w-64 bg-surface border border-border shadow-float rounded-ctl p-2.5 space-y-1.5 text-xs">
+                              <div className="flex items-center justify-between font-semibold pb-1 border-b border-border">
                                 <span>{p.name} Bits</span>
-                                <span className="font-mono">{displayVal}</span>
+                                <span className="font-mono tabular-nums">{displayVal}</span>
                               </div>
                               <div className="max-h-48 overflow-y-auto space-y-1">
                                 {p.metadata?.bitmask?.map(([bitCode, bitLabel]) => {
@@ -256,7 +257,7 @@ export function ParamsTable() {
                                   return (
                                     <label
                                       key={bitCode}
-                                      className="flex items-center gap-2 px-1.5 py-1 hover:bg-muted/50 rounded cursor-pointer"
+                                      className="flex items-center gap-2 px-1.5 py-1 hover:bg-surface-2 rounded-ctl cursor-pointer"
                                     >
                                       <input
                                         type="checkbox"
@@ -268,9 +269,9 @@ export function ParamsTable() {
                                             : currentInt & ~mask
                                           setDraftValue(p.name, nextInt)
                                         }}
-                                        className="w-3.5 h-3.5 rounded text-primary"
+                                        className="w-3.5 h-3.5 rounded-ctl text-info"
                                       />
-                                      <span className="font-mono text-fg-muted">{bitCode}:</span>
+                                      <span className="font-mono text-fg-muted tabular-nums">{bitCode}:</span>
                                       <span className="truncate">{bitLabel}</span>
                                     </label>
                                   )
@@ -279,7 +280,7 @@ export function ParamsTable() {
                               <button
                                 type="button"
                                 onClick={() => setBitmaskOpen(null)}
-                                className="w-full text-center py-1 mt-1 bg-muted/60 hover:bg-muted rounded text-[11px] font-medium"
+                                className="w-full text-center py-1 mt-1 bg-surface-2 hover:bg-surface rounded-ctl border border-border text-[11px] font-medium cursor-pointer"
                               >
                                 {t('common.done')}
                               </button>
@@ -298,50 +299,50 @@ export function ParamsTable() {
                             }
                           }}
                           className={cn(
-                            'w-full px-2 py-1 text-xs border rounded-lg bg-card min-h-[36px] font-mono',
+                            'w-full h-6 min-h-0 px-1.5 py-0 text-xs rounded-ctl border font-mono tabular-nums text-control focus:outline-hidden focus:border-info',
                             isDraft
-                              ? 'border-amber-500 text-amber-950 dark:text-amber-200'
-                              : 'border-border text-fg',
+                              ? 'border-warn bg-warn-bg/20 text-warn font-semibold'
+                              : 'border-border bg-surface text-fg',
                           )}
                         />
                       )}
 
                       {/* Dirty row actions: Revert and Single Write */}
                       {isDraft && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => revertDraft(p.name)}
-                            className="p-1.5 text-fg-muted hover:text-fg hover:bg-muted rounded min-h-[32px] min-w-[32px] flex items-center justify-center cursor-pointer"
+                            className="p-1 text-fg-muted hover:text-fg hover:bg-surface-2 rounded-ctl h-6 w-6 flex items-center justify-center cursor-pointer"
                             title={t('params.revertHelp')}
                           >
-                            <RotateCcw className="w-3.5 h-3.5" />
+                            <RotateCcw className="w-3 h-3" />
                           </button>
                           <button
                             type="button"
                             onClick={() => void writeParam(p.name, p.isProtected)}
-                            className="p-1.5 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 rounded min-h-[32px] min-w-[32px] flex items-center justify-center cursor-pointer font-bold"
+                            className="p-1 text-ok hover:bg-ok-bg rounded-ctl h-6 w-6 flex items-center justify-center cursor-pointer font-bold"
                             title={t('params.writeSingleHelp')}
                           >
-                            <Check className="w-3.5 h-3.5" />
+                            <Check className="w-3 h-3" />
                           </button>
                         </div>
                       )}
 
                       {/* Write status indicator */}
                       {writeRes && (
-                        <div className="flex-shrink-0" title={writeRes.message}>
+                        <div className="shrink-0" title={writeRes.message}>
                           {writeRes.status === 'ok' && (
-                            <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-green-400" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-ok" />
                           )}
                           {writeRes.status === 'mismatch' && (
-                            <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
+                            <AlertCircle className="w-3.5 h-3.5 text-danger" />
                           )}
                           {writeRes.status === 'timeout' && (
-                            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                            <Clock className="w-3.5 h-3.5 text-warn" />
                           )}
                           {writeRes.status === 'error' && (
-                            <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400" />
+                            <AlertTriangle className="w-3.5 h-3.5 text-danger" />
                           )}
                         </div>
                       )}

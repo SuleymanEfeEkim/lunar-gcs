@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { KeyRound, Plus, ShieldCheck, Trash2, Loader2, Info } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { createSigningKey, deleteSigningKey, listSigningKeys, type KeyInfo } from '@/lib/telemetry'
 import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
 
@@ -96,28 +97,28 @@ export function SigningKeySettings() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-fg">{t('settings.keys.title')}</h2>
+          <h2 className="text-title text-fg">{t('settings.keys.title')}</h2>
           <p className="text-xs text-fg-muted mt-1">{t('settings.keys.desc')}</p>
         </div>
         {!isCreating && (
-          <button
+          <Button
             type="button"
+            kind="primary"
             onClick={() => {
               setIsCreating(true)
               setName('')
               setPassphrase('')
               setFormError(null)
             }}
-            className="min-h-touch px-4 py-2 bg-primary text-primary-fg font-semibold rounded-lg hover:bg-primary-hover active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto"
+            icon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            <span>{t('settings.keys.create')}</span>
-          </button>
+            {t('settings.keys.create')}
+          </Button>
         )}
       </div>
 
       {/* Security note */}
-      <div className="p-3 rounded-lg bg-surface border border-border/80 flex items-center gap-2.5 text-xs text-fg-muted">
+      <div className="p-3 rounded-ctl bg-surface border border-border flex items-center gap-2.5 text-xs text-fg-muted">
         <Info className="w-4 h-4 text-info shrink-0" />
         <span>{t('settings.keys.neverDisplayed')}</span>
       </div>
@@ -126,12 +127,12 @@ export function SigningKeySettings() {
       {isCreating && (
         <form
           onSubmit={handleCreate}
-          className="p-5 bg-surface border border-info/40 rounded-xl space-y-4 shadow-sm"
+          className="p-4 bg-surface border border-border rounded-ctl space-y-4"
         >
-          <h3 className="text-sm font-bold text-fg">{t('settings.keys.create')}</h3>
+          <h3 className="text-sm font-semibold text-fg">{t('settings.keys.create')}</h3>
 
           {formError && (
-            <div className="p-3 text-xs font-semibold rounded-lg bg-danger/10 text-danger border border-danger/20">
+            <div className="p-3 text-xs font-semibold rounded-ctl bg-danger-bg text-danger border border-danger/30">
               {formError}
             </div>
           )}
@@ -146,7 +147,7 @@ export function SigningKeySettings() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={t('settings.keys.namePlaceholder')}
-              className="w-full min-h-touch px-3 py-2 bg-bg border border-border rounded-lg text-sm text-fg outline-none focus:border-info"
+              className="w-full min-h-[44px] px-3 py-1.5 bg-surface border border-border rounded-ctl text-control text-fg outline-none focus:border-info"
             />
           </div>
 
@@ -161,7 +162,7 @@ export function SigningKeySettings() {
                   name="gen-method"
                   checked={method === 'random'}
                   onChange={() => setMethod('random')}
-                  className="w-4 h-4 text-info focus:ring-info cursor-pointer"
+                  className="w-4 h-4 text-info focus:ring-0 cursor-pointer"
                 />
                 <span>{t('settings.keys.random')}</span>
               </label>
@@ -172,7 +173,7 @@ export function SigningKeySettings() {
                   name="gen-method"
                   checked={method === 'passphrase'}
                   onChange={() => setMethod('passphrase')}
-                  className="w-4 h-4 text-info focus:ring-info cursor-pointer"
+                  className="w-4 h-4 text-info focus:ring-0 cursor-pointer"
                 />
                 <span>{t('settings.keys.passphrase')}</span>
               </label>
@@ -190,28 +191,28 @@ export function SigningKeySettings() {
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
                 placeholder={t('settings.keys.passphrasePlaceholder')}
-                className="w-full min-h-touch px-3 py-2 bg-bg border border-border rounded-lg text-sm text-fg outline-none focus:border-info"
+                className="w-full min-h-[44px] px-3 py-1.5 bg-surface border border-border rounded-ctl text-control text-fg outline-none focus:border-info"
               />
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
+          <div className="flex items-center justify-end gap-2.5 pt-1">
+            <Button
               type="button"
+              kind="secondary"
               onClick={() => setIsCreating(false)}
               disabled={createLoading}
-              className="min-h-touch px-4 py-2 border border-border rounded-lg text-sm font-medium text-fg hover:bg-surface-2 transition-colors cursor-pointer"
             >
               {t('settings.profiles.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              kind="primary"
               disabled={createLoading}
-              className="min-h-touch px-5 py-2 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover active:scale-[0.98] transition-all cursor-pointer shadow-xs flex items-center gap-2"
+              icon={createLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
             >
-              {createLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{createLoading ? t('settings.keys.creating') : t('settings.keys.create')}</span>
-            </button>
+              {t('settings.keys.create')}
+            </Button>
           </div>
         </form>
       )}
@@ -220,46 +221,46 @@ export function SigningKeySettings() {
       <div className="space-y-3">
         {loading ? (
           <div className="p-8 flex justify-center text-fg-muted">
-            <Loader2 className="w-6 h-6 animate-spin" />
+            <Loader2 className="w-5 h-5 animate-spin text-info" />
           </div>
         ) : keys.length === 0 ? (
-          <div className="p-8 text-center text-fg-muted border border-dashed border-border rounded-xl">
+          <div className="p-8 text-center text-fg-muted border border-dashed border-border rounded-ctl">
             {t('settings.keys.empty')}
           </div>
         ) : (
           keys.map((k) => (
             <div
               key={k.name}
-              className="p-4 bg-surface border border-border rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+              className="p-4 bg-surface border border-border rounded-ctl flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-ok/10 text-ok flex items-center justify-center shrink-0 mt-0.5">
-                  <KeyRound className="w-5 h-5" />
+                <div className="w-8 h-8 rounded-ctl bg-ok-bg text-ok flex items-center justify-center shrink-0 mt-0.5">
+                  <KeyRound className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-fg">{k.name}</h4>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-ok/10 text-ok font-semibold border border-ok/20 flex items-center gap-1">
+                    <h4 className="text-sm font-semibold text-fg">{k.name}</h4>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-badge bg-ok-bg text-ok font-semibold border border-ok/30 flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" />
                       SHA-256
                     </span>
                   </div>
                   <div className="mt-1">
-                    <span className="text-xs text-fg-muted font-mono bg-surface-2 px-2 py-0.5 rounded border border-border/50">
+                    <span className="text-xs text-fg-muted font-mono bg-surface-2 px-1.5 py-0.5 rounded-badge border border-border">
                       {t('settings.keys.fingerprint')}: {k.fingerprint}
                     </span>
                   </div>
                 </div>
               </div>
 
-              <button
+              <Button
                 type="button"
+                kind="secondary"
                 onClick={() => setKeyToDelete(k)}
-                className="min-h-touch px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-danger hover:bg-danger/10 flex items-center gap-1.5 cursor-pointer transition-colors self-end sm:self-auto"
+                icon={<Trash2 className="w-3.5 h-3.5 text-danger" />}
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{t('settings.keys.delete')}</span>
-              </button>
+                {t('settings.keys.delete')}
+              </Button>
             </div>
           ))
         )}

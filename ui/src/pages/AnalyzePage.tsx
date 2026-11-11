@@ -23,13 +23,13 @@ export function AnalyzePage() {
       {/* Top Header & Tab Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border shrink-0">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-fg">
+          <h1 className="text-title text-fg">
             {t('analyze.title')}
           </h1>
         </div>
 
         {/* Tab buttons */}
-        <div className="flex items-center gap-1.5 bg-surface border border-border p-1 rounded-xl shadow-xs overflow-x-auto">
+        <div className="flex items-center gap-1 bg-surface-2 border border-border p-0.5 rounded-ctl overflow-x-auto">
           {tabs.map((tab) => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id
@@ -39,10 +39,10 @@ export function AnalyzePage() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
-                  'min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap select-none',
+                  'min-h-[44px] px-3.5 py-1.5 rounded-ctl text-control font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap select-none',
                   isActive
-                    ? 'bg-primary text-primary-fg shadow-xs'
-                    : 'text-fg-muted hover:text-fg hover:bg-surface-2',
+                    ? 'bg-info-bg text-info font-semibold'
+                    : 'text-fg-muted hover:text-fg hover:bg-surface',
                 )}
               >
                 <Icon className="w-4 h-4 shrink-0" />

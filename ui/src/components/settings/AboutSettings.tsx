@@ -24,45 +24,45 @@ export function AboutSettings() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-fg">{t('settings.about.title')}</h2>
+        <h2 className="text-title text-fg">{t('settings.about.title')}</h2>
         <p className="text-xs text-fg-muted mt-1">Uygulama sürüm bilgileri ve lisanslar</p>
       </div>
 
       <div className="space-y-4">
         {/* Version Info Card */}
-        <div className="bg-surface border border-border p-5 rounded-xl space-y-4 shadow-xs">
+        <div className="bg-surface border border-border p-4 rounded-ctl space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-black text-lg">
+            <div className="w-9 h-9 rounded-ctl bg-info-bg text-info flex items-center justify-center font-bold text-base">
               L
             </div>
             <div>
-              <h3 className="text-base font-bold text-fg">LunarUAV GCS</h3>
-              <p className="text-xs text-fg-muted">Modular ArduPilot Ground Control Station</p>
+              <h3 className="text-sm font-semibold text-fg">LunarUAV GCS</h3>
+              <p className="text-xs text-fg-muted mt-0.5">Modular ArduPilot Ground Control Station</p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/50 text-sm">
-            <div className="p-3 bg-surface-2/40 rounded-lg border border-border/50">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border text-sm">
+            <div className="p-3 bg-surface-2 rounded-ctl border border-border">
               <span className="text-xs text-fg-muted block">{t('settings.about.appVersion')}</span>
-              <span className="font-mono font-bold text-fg text-base">{appInfo?.app_version ?? '0.1.0'}</span>
+              <span className="font-mono font-semibold text-fg text-sm tabular-nums">{appInfo?.app_version ?? '0.1.0'}</span>
             </div>
-            <div className="p-3 bg-surface-2/40 rounded-lg border border-border/50">
+            <div className="p-3 bg-surface-2 rounded-ctl border border-border">
               <span className="text-xs text-fg-muted block">{t('settings.about.coreVersion')}</span>
-              <span className="font-mono font-bold text-fg text-base">{appInfo?.core_version ?? '0.1.0'}</span>
+              <span className="font-mono font-semibold text-fg text-sm tabular-nums">{appInfo?.core_version ?? '0.1.0'}</span>
             </div>
           </div>
         </div>
 
         {/* License & Open Source */}
-        <div className="bg-surface border border-border p-5 rounded-xl space-y-3 shadow-xs">
+        <div className="bg-surface border border-border p-4 rounded-ctl space-y-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-ok" />
-            <h3 className="text-sm font-bold text-fg">{t('settings.about.licence')}</h3>
+            <h3 className="text-sm font-semibold text-fg">{t('settings.about.licence')}</h3>
           </div>
           <p className="text-xs text-fg-muted leading-relaxed">
             {t('settings.about.licenceDesc')}
           </p>
-          <div className="p-3 rounded-lg bg-surface-2/40 border border-border/50 flex items-start gap-2.5 text-xs text-fg-muted">
+          <div className="p-3 rounded-ctl bg-surface-2 border border-border flex items-start gap-2.5 text-xs text-fg-muted">
             <Info className="w-4 h-4 text-info shrink-0 mt-0.5" />
             <span>
               Bu yazılım ArduPilot / MAVLink protokolü ile uyumludur. GPL lisanslı harici yazılımlardan doğrudan kod kopyalanmamış olup temiz oda tasarımına (cleanroom) uygundur.
