@@ -383,9 +383,16 @@ pub fn validate_mission(
         return issues;
     }
 
-    // 2. Validate altitudes
+    // 2. Validate altitudes. Seq 0 is the home position, stored as AMSL (e.g. 587 m) — never a
+    // flight altitude. The 0 / 120 m limits only make sense for heights above home
+    // (relative frames 3/6) or above terrain (10/11); AMSL items (frame 0/5) are not checked here.
     for item in items {
-        if item.has_location() && item.command != MAV_CMD_NAV_LAND {
+        let height_frame = matches!(item.frame, 3 | 6 | 10 | 11);
+        if item.seq != 0
+            && height_frame
+            && item.has_location()
+            && item.command != MAV_CMD_NAV_LAND
+        {
             let alt = item.alt();
             if alt <= 0.0 {
                 issues.push(ValidationIssue {
@@ -487,6 +494,16 @@ mod tests {
         assert_eq!(issues[1].severity, ValidationSeverity::Danger);
         assert!(issues[0].message_tr.contains("0 veya negatif"));
         assert!(issues[1].message_tr.contains("120 m üzerinde"));
+    }
+
+    #[test]
+    fn test_validation_ignores_home_amsl_altitude() {
+        // Found on SITL: the home item (seq 0, AMSL 587 m) was reported as "over 120 m".
+        let mut home_item = MissionItem::waypoint(0, 41.0, 29.0, 587.1);
+        home_item.frame = 0; // MAV_FRAME_GLOBAL (AMSL)
+        let items = vec![home_item, MissionItem::waypoint(1, 41.0001, 29.0, 30.0)];
+        let issues = validate_mission(&items, None, &[], &[], false);
+        assert!(issues.iter().all(|i| !i.message_tr.contains("120 m")), "{issues:?}");
     }
 
     #[test]
