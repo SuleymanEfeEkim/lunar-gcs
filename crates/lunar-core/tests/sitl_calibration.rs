@@ -64,10 +64,10 @@ async fn sitl_level_calibration_ack() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs running ArduCopter SITL"]
 async fn sitl_compass_cal_start_and_cancel() {
-    let (conn, _v) = open_sitl().await;
+    let (mut conn, _v) = open_sitl().await;
     let calib = conn.calibrations();
+    let commands = conn.commands();
     let mut events = calib.subscribe();
-    let _drain = spawn_drain(conn);
 
     println!("[SITL] starting compass calibration...");
     calib
@@ -93,6 +93,25 @@ async fn sitl_compass_cal_start_and_cancel() {
         .await
         .expect("cancel_compass_cal failed");
     println!("[SITL] compass calibration cancelled successfully");
+
+    println!("[SITL] rebooting vehicle after compass test...");
+    commands
+        .reboot_autopilot()
+        .await
+        .expect("reboot_autopilot failed");
+    println!("[SITL] reboot command sent, waiting for heartbeat...");
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        match tokio::time::timeout_at(deadline, conn.next_event()).await {
+            Ok(Some(ConnectionEvent::VehicleConnected(_))) => {
+                println!("[SITL] vehicle heartbeat received after reboot");
+                break;
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("timed out waiting for heartbeat after reboot"),
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

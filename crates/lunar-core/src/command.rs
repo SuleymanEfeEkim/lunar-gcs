@@ -312,6 +312,29 @@ impl CommandClient {
         .await
     }
 
+    /// Reboot the autopilot via `MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN` (param1 = 1.0).
+    /// Refused if the vehicle is currently armed (`CommandError::PreconditionFailed`).
+    pub async fn reboot_autopilot(&self) -> Result<MavResult, CommandError> {
+        let (has_identity, armed) = {
+            let state = self.live_state.borrow();
+            (state.identity.is_some(), state.armed)
+        };
+        if !has_identity {
+            return Err(CommandError::NoVehicle);
+        }
+        if armed {
+            return Err(CommandError::PreconditionFailed(
+                "vehicle must be disarmed before reboot".to_string(),
+            ));
+        }
+        self.command_long(
+            MavCmd::MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+            [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            CmdOpts::default(),
+        )
+        .await
+    }
+
     /// Navigate to target coordinate in GUIDED mode via `SET_POSITION_TARGET_GLOBAL_INT`.
     /// Validates latitude (-90..=90), longitude (-180..=180), and altitude (1..=120 m).
     pub async fn goto(&self, lat: f64, lon: f64, rel_alt_m: f32) -> Result<(), CommandError> {
@@ -1171,6 +1194,42 @@ mod tests {
             .await;
 
         let res = start_task.await.unwrap();
+        assert_eq!(res.unwrap(), MavResult::MAV_RESULT_ACCEPTED);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_reboot_autopilot_refused_when_armed_sent_when_disarmed() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let client = conn.commands();
+
+        // 1. Armed -> PreconditionFailed
+        vehicle.send(&vehicle_heartbeat(0, true)).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let res = client.reboot_autopilot().await;
+        assert!(matches!(res, Err(CommandError::PreconditionFailed(_))));
+
+        // 2. Disarmed -> sent and ACK accepted
+        vehicle.send(&vehicle_heartbeat(0, false)).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+
+        let reboot_task = tokio::spawn(async move { client.reboot_autopilot().await });
+
+        let cmd = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("vehicle did not receive MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN");
+        assert_eq!(cmd.command, MavCmd::MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN);
+        assert_eq!(cmd.param1, 1.0);
+
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+
+        let res = reboot_task.await.unwrap();
         assert_eq!(res.unwrap(), MavResult::MAV_RESULT_ACCEPTED);
     }
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { listSigningKeys, type KeyInfo } from '@/lib/telemetry'
 import { useConnection } from '@/store/connection'
+import { useSettingsStore } from '@/store/settings'
 import { getConnectionStatusInfo } from './format'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +24,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
   const [keys, setKeys] = useState<KeyInfo[]>([])
   const [cardWidth, setCardWidth] = useState<number>(600)
   const cardRef = useRef<HTMLDivElement | null>(null)
+  const profiles = useSettingsStore((s) => s.profiles)
 
   useEffect(() => {
     if (!cardRef.current) return
@@ -125,23 +127,24 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
         <p className="text-[11px] text-fg-muted leading-tight">{t('connection.formatsHelp')}</p>
       </div>
 
-      <div className={cn('flex items-center gap-2 w-full', stackButtons ? 'flex-col' : 'flex-row')}>
-        <button
-          type="button"
-          onClick={() => setLinkAddress('udp:0.0.0.0:14550')}
-          disabled={!isIdle}
-          className="w-full flex-1 min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {t('connection.quickPickSitlUdp')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setLinkAddress('tcp:127.0.0.1:5762')}
-          disabled={!isIdle}
-          className="w-full flex-1 min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {t('connection.quickPickSitlTcp')}
-        </button>
+      <div className={cn('flex items-center gap-2 w-full flex-wrap', stackButtons && 'flex-col')}>
+        {profiles.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => {
+              setLinkAddress(p.address)
+              if (p.keyName !== undefined) {
+                setSelectedKey(p.keyName || '')
+              }
+            }}
+            disabled={!isIdle}
+            className="flex-1 min-w-[120px] min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed truncate"
+            title={`${p.name}: ${p.address}`}
+          >
+            {p.name}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-col gap-1.5 w-full">

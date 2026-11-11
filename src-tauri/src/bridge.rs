@@ -15,7 +15,7 @@ use lunar_core::link::{
     LinkConfig, LinkOptions, LinkStats, MavMessage, RejectReason, Signature, usb_ids,
 };
 use lunar_core::security::arm_gate::ArmBlocker;
-use lunar_core::security::{KeyStore, Signer};
+use lunar_core::security::{KeyStore, Signer, SigningKey};
 use lunar_core::vehicle::copter_mode_name;
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
@@ -277,6 +277,9 @@ pub struct BridgeState {
     params: Mutex<Option<lunar_core::params::ParamClient>>,
     missions: Mutex<Option<lunar_core::mission::MissionClient>>,
     calibrations: Mutex<Option<lunar_core::calibration::CalibrationClient>>,
+    logs: Mutex<Option<lunar_core::logs::LogClient>>,
+    inspector: Mutex<Option<lunar_core::connection::InspectorClient>>,
+    plugin_host: Mutex<lunar_plugin_host::PluginHost>,
     allow_blocked_arm: AtomicBool,
 }
 
@@ -288,12 +291,16 @@ impl Default for BridgeState {
             params: Mutex::new(None),
             missions: Mutex::new(None),
             calibrations: Mutex::new(None),
+            logs: Mutex::new(None),
+            inspector: Mutex::new(None),
+            plugin_host: Mutex::new(lunar_plugin_host::PluginHost::new()),
             allow_blocked_arm: AtomicBool::new(false),
         }
     }
 }
 
 impl BridgeState {
+    #[allow(clippy::too_many_arguments)]
     fn replace(
         &self,
         task: Option<JoinHandle<()>>,
@@ -301,6 +308,8 @@ impl BridgeState {
         params: Option<lunar_core::params::ParamClient>,
         missions: Option<lunar_core::mission::MissionClient>,
         calibrations: Option<lunar_core::calibration::CalibrationClient>,
+        logs: Option<lunar_core::logs::LogClient>,
+        inspector: Option<lunar_core::connection::InspectorClient>,
     ) {
         let mut guard = self
             .task
@@ -334,6 +343,18 @@ impl BridgeState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *calib_guard = calibrations;
+
+        let mut log_guard = self
+            .logs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *log_guard = logs;
+
+        let mut insp_guard = self
+            .inspector
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *insp_guard = inspector;
     }
 }
 
@@ -572,6 +593,9 @@ fn map_cmd_error(err: CommandError) -> UiError {
                 "vehicle must be armed before starting mission" => {
                     "Görevi başlatmak için araç önce arm edilmeli".to_string()
                 }
+                "vehicle must be disarmed before reboot" => {
+                    "Yeniden başlatmak için araç önce disarm edilmeli".to_string()
+                }
                 _ => msg.clone(),
             };
             UiError::new("preconditionFailed", tr, msg)
@@ -596,6 +620,52 @@ pub fn list_signing_keys() -> Result<Vec<KeyInfo>, UiError> {
 }
 
 #[tauri::command]
+pub fn create_signing_key(name: String, passphrase: Option<String>) -> Result<KeyInfo, UiError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(UiError::new(
+            "invalidName",
+            "Anahtar adı boş olamaz",
+            "empty key name",
+        ));
+    }
+    let key = match passphrase.as_deref().filter(|p| !p.trim().is_empty()) {
+        Some(p) => SigningKey::from_passphrase(p.trim())
+            .map_err(|e| UiError::new("keyGen", "Paroladan anahtar üretilemedi", e))?,
+        None => SigningKey::generate()
+            .map_err(|e| UiError::new("keyGen", "Rastgele anahtar üretilemedi", e))?,
+    };
+    let store = KeyStore::default_location();
+    store
+        .save(name, &key, false)
+        .map_err(|e| UiError::new("keySave", format!("'{name}' anahtarı kaydedilemedi"), e))?;
+    Ok(KeyInfo {
+        name: name.to_string(),
+        fingerprint: key.fingerprint(),
+    })
+}
+
+#[tauri::command]
+pub fn delete_signing_key(name: String) -> Result<(), UiError> {
+    let name = name.trim();
+    let store = KeyStore::default_location();
+    let valid = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !valid {
+        return Err(UiError::new("invalidName", "Geçersiz anahtar adı", name));
+    }
+    let path = store.dir().join(format!("{name}.key"));
+    if path.exists() {
+        std::fs::remove_file(&path)
+            .map_err(|e| UiError::new("keyDelete", "Anahtar dosyası silinemedi", e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn list_serial_ports() -> Vec<PortInfo> {
     usb_ids::list_serial_ports()
         .into_iter()
@@ -609,7 +679,7 @@ pub fn list_serial_ports() -> Vec<PortInfo> {
 
 #[tauri::command]
 pub fn disconnect(state: tauri::State<'_, BridgeState>) {
-    state.replace(None, None, None, None, None);
+    state.replace(None, None, None, None, None, None, None);
 }
 
 #[tauri::command]
@@ -619,7 +689,7 @@ pub async fn connect(
     on_event: Channel<UiEvent>,
     state: tauri::State<'_, BridgeState>,
 ) -> Result<(), UiError> {
-    state.replace(None, None, None, None, None);
+    state.replace(None, None, None, None, None, None, None);
 
     let config: LinkConfig = link
         .parse()
@@ -651,6 +721,8 @@ pub async fn connect(
     let params = conn.params();
     let missions = conn.missions();
     let calibrations = conn.calibrations();
+    let logs = conn.logs();
+    let inspector = conn.inspector();
 
     let _ = on_event.send(UiEvent::LinkOpened {
         link: config.to_string(),
@@ -664,6 +736,8 @@ pub async fn connect(
         Some(params),
         Some(missions),
         Some(calibrations),
+        Some(logs),
+        Some(inspector),
     );
     Ok(())
 }
@@ -1621,4 +1695,124 @@ pub async fn cmd_motor_test(
         .motor_test(motor, throttle_pct, duration_s)
         .await
         .map_err(|e| map_calib_error(&e))
+}
+
+#[tauri::command]
+pub async fn cmd_reboot_autopilot(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = get_client(&state)?;
+    client.reboot_autopilot().await.map_err(map_cmd_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn inspector_stats(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Vec<lunar_core::connection::MessageRateStat>, UiError> {
+    let guard = state
+        .inspector
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(insp) = guard.as_ref() {
+        Ok(insp.stats())
+    } else {
+        Ok(Vec::new())
+    }
+}
+
+#[tauri::command]
+pub async fn logs_list(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Vec<lunar_core::logs::LogEntry>, UiError> {
+    let client = {
+        let guard = state
+            .logs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .clone()
+            .ok_or_else(|| UiError::new("noVehicle", "Araç bağlı değil", "no active connection"))?
+    };
+    client
+        .list_logs()
+        .await
+        .map_err(|e| UiError::new("logList", "Log listesi alınamadı", e))
+}
+
+#[tauri::command]
+pub async fn logs_download(
+    id: u16,
+    size: u32,
+    destination_path: String,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<(), UiError> {
+    let client = {
+        let guard = state
+            .logs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .clone()
+            .ok_or_else(|| UiError::new("noVehicle", "Araç bağlı değil", "no active connection"))?
+    };
+    let path = std::path::PathBuf::from(destination_path);
+    client
+        .start_download(id, size, path)
+        .await
+        .map_err(|e| UiError::new("logDownload", "Log indirme başarısız", e))
+}
+
+#[tauri::command]
+pub async fn logs_cancel(state: tauri::State<'_, BridgeState>) -> Result<(), UiError> {
+    let client = {
+        let guard = state
+            .logs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .clone()
+            .ok_or_else(|| UiError::new("noVehicle", "Araç bağlı değil", "no active connection"))?
+    };
+    client.cancel_download().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn logs_progress(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Option<lunar_core::logs::LogDownloadProgress>, UiError> {
+    let guard = state
+        .logs
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(client) = guard.as_ref() {
+        Ok(client.progress().borrow().clone())
+    } else {
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub fn plugins_list(
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Vec<lunar_plugin_host::PluginDetail>, UiError> {
+    let mut host = state
+        .plugin_host
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    host.rescan();
+    Ok(host.list_plugins())
+}
+
+#[tauri::command]
+pub fn plugin_enable(
+    id: String,
+    enable: bool,
+    state: tauri::State<'_, BridgeState>,
+) -> Result<Vec<String>, UiError> {
+    let mut host = state
+        .plugin_host
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let affected = host.enable_plugin(&id, enable);
+    Ok(affected)
 }

@@ -139,6 +139,104 @@ impl AlertThrottle {
     }
 }
 
+/// Message rate statistics for a single MAVLink message type seen from the vehicle.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageRateStat {
+    pub message_id: u32,
+    pub name: String,
+    pub count: u64,
+    pub rate_hz: f32,
+    pub last_received_ms_ago: u64,
+    pub last_json: String,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct InspectorTracker {
+    messages: HashMap<u32, MessageInspectorEntry>,
+}
+
+#[derive(Debug)]
+struct MessageInspectorEntry {
+    name: String,
+    count: u64,
+    timestamps: VecDeque<Instant>,
+    last_received: Instant,
+    last_json: String,
+}
+
+/// Handle for querying MAVLink inspector statistics.
+#[derive(Debug, Clone)]
+pub struct InspectorClient {
+    tracker: std::sync::Arc<std::sync::Mutex<InspectorTracker>>,
+}
+
+impl InspectorClient {
+    pub(crate) fn new(tracker: std::sync::Arc<std::sync::Mutex<InspectorTracker>>) -> Self {
+        Self { tracker }
+    }
+
+    pub fn stats(&self) -> Vec<MessageRateStat> {
+        self.tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot(Instant::now())
+    }
+}
+
+impl InspectorTracker {
+    fn record(&mut self, id: u32, name: &str, now: Instant, debug_json: String) {
+        let entry = self
+            .messages
+            .entry(id)
+            .or_insert_with(|| MessageInspectorEntry {
+                name: name.to_string(),
+                count: 0,
+                timestamps: VecDeque::new(),
+                last_received: now,
+                last_json: String::new(),
+            });
+        entry.count += 1;
+        entry.last_received = now;
+        entry.last_json = debug_json;
+        entry.timestamps.push_back(now);
+        while let Some(&t) = entry.timestamps.front() {
+            if now.saturating_duration_since(t) > Duration::from_secs(5) {
+                entry.timestamps.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn snapshot(&mut self, now: Instant) -> Vec<MessageRateStat> {
+        let mut stats = Vec::with_capacity(self.messages.len());
+        for (&id, entry) in &mut self.messages {
+            while let Some(&t) = entry.timestamps.front() {
+                if now.saturating_duration_since(t) > Duration::from_secs(5) {
+                    entry.timestamps.pop_front();
+                } else {
+                    break;
+                }
+            }
+            let rate_hz = entry.timestamps.len() as f32 / 5.0;
+            let last_received_ms_ago = now
+                .saturating_duration_since(entry.last_received)
+                .as_millis() as u64;
+            stats.push(MessageRateStat {
+                message_id: id,
+                name: entry.name.clone(),
+                count: entry.count,
+                rate_hz,
+                last_received_ms_ago,
+                last_json: entry.last_json.clone(),
+            });
+        }
+        stats.sort_by_key(|s| s.message_id);
+        stats
+    }
+}
+
 /// A running connection. Dropping it closes the link.
 #[derive(Debug)]
 pub struct Connection {
@@ -151,6 +249,8 @@ pub struct Connection {
     params: crate::params::ParamClient,
     missions: crate::mission::MissionClient,
     calibrations: crate::calibration::CalibrationClient,
+    logs: crate::logs::LogClient,
+    inspector: std::sync::Arc<std::sync::Mutex<InspectorTracker>>,
     task: JoinHandle<()>,
 }
 
@@ -216,6 +316,11 @@ impl Connection {
             live_state_rx.clone(),
         );
 
+        let (log_tx, log_rx) = mpsc::channel(32);
+        let (log_progress_tx, log_progress_rx) = watch::channel(None);
+        let logs = crate::logs::LogClient::new(log_tx, log_progress_rx);
+        let inspector = std::sync::Arc::new(std::sync::Mutex::new(InspectorTracker::default()));
+
         let task = tokio::spawn(run(
             link,
             options,
@@ -232,6 +337,9 @@ impl Connection {
             mission_progress_tx,
             calib_rx,
             calib_event_tx,
+            log_rx,
+            log_progress_tx,
+            inspector.clone(),
         ));
         Self {
             config,
@@ -243,6 +351,8 @@ impl Connection {
             params,
             missions,
             calibrations,
+            logs,
+            inspector,
             task,
         }
     }
@@ -282,6 +392,24 @@ impl Connection {
     /// Calibration client handle for sensor, RC, and actuator calibrations.
     pub fn calibrations(&self) -> crate::calibration::CalibrationClient {
         self.calibrations.clone()
+    }
+
+    /// DataFlash log download client handle.
+    pub fn logs(&self) -> crate::logs::LogClient {
+        self.logs.clone()
+    }
+
+    /// Latest inspector message rate statistics.
+    pub fn inspector_stats(&self) -> Vec<MessageRateStat> {
+        self.inspector
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot(Instant::now())
+    }
+
+    /// Handle for querying inspector stats.
+    pub fn inspector(&self) -> InspectorClient {
+        InspectorClient::new(self.inspector.clone())
     }
 
     /// Latest link statistics (refreshed with every GCS heartbeat tick).
@@ -424,6 +552,9 @@ async fn run(
     mission_progress_tx: watch::Sender<Option<crate::mission::MissionProgress>>,
     mut calib_rx: mpsc::Receiver<crate::calibration::CalibrationTaskMsg>,
     calib_event_tx: tokio::sync::broadcast::Sender<crate::calibration::CalibrationEvent>,
+    mut log_rx: mpsc::Receiver<crate::logs::LogTaskMsg>,
+    log_progress_tx: watch::Sender<Option<crate::logs::LogDownloadProgress>>,
+    inspector: std::sync::Arc<std::sync::Mutex<InspectorTracker>>,
 ) {
     let sender = link.sender();
     let mut heartbeat = interval(options.heartbeat_interval);
@@ -438,6 +569,7 @@ async fn run(
         mission_progress_tx,
     );
     let mut calib_engine = crate::calibration::CalibrationEngine::new(calib_event_tx);
+    let mut log_engine = crate::logs::LogEngine::new(log_progress_tx);
 
     let mut in_flight: HashMap<u16, InFlightCommand> = HashMap::new();
     let mut statustext_log: VecDeque<(Instant, String)> = VecDeque::new();
@@ -491,6 +623,23 @@ async fn run(
                     Some(Incoming::Frame(frame)) => *frame,
                 };
                 let now = Instant::now();
+
+                let msg_id = mavlink::Message::message_id(&frame.message);
+                let msg_name = {
+                    let s = format!("{:?}", frame.message);
+                    s.split(['(', ' ']).next().unwrap_or("UNKNOWN").to_string()
+                };
+                let debug_str = format!("{:#?}", frame.message);
+                let pretty_json = serde_json::to_string_pretty(&serde_json::json!({
+                    "message": msg_name,
+                    "id": msg_id,
+                    "raw": debug_str,
+                }))
+                .unwrap_or(debug_str);
+
+                if let Ok(mut guard) = inspector.lock() {
+                    guard.record(msg_id, &msg_name, now, pretty_json);
+                }
 
                 let frame_sysid = u8::try_from(frame.header.system_id).unwrap_or(u8::MAX);
                 if let Some(v) = &vehicle
@@ -674,6 +823,11 @@ async fn run(
                         MavMessage::MAG_CAL_PROGRESS(p) => calib_engine.on_mag_cal_progress(p),
                         MavMessage::MAG_CAL_REPORT(r) => calib_engine.on_mag_cal_report(r),
                         MavMessage::RC_CHANNELS(rc) => calib_engine.on_rc_channels(rc),
+                        MavMessage::LOG_ENTRY(e) => log_engine.on_log_entry(e),
+                        MavMessage::LOG_DATA(d) => {
+                            let target = vehicle.as_ref().filter(|v| v.connected).map(|v| &v.identity);
+                            log_engine.on_log_data(d, target, &sender).await;
+                        }
                         _ => {}
                     }
                 }
@@ -960,10 +1114,17 @@ async fn run(
                     .await;
             }
 
+            Some(log_msg) = log_rx.recv() => {
+                let target = vehicle.as_ref().filter(|v| v.connected).map(|v| &v.identity);
+                log_engine.handle_task_msg(log_msg, target, &sender);
+            }
+
             _ = heartbeat.tick() => {
                 if let Err(err) = sender.send(&gcs_heartbeat()).await {
                     tracing::warn!(%err, "failed to queue GCS heartbeat");
                 }
+                let target = vehicle.as_ref().filter(|v| v.connected).map(|v| &v.identity);
+                log_engine.tick(target, &sender).await;
                 let current_stats = link.stats();
                 stats.send_replace(current_stats);
                 for sec_ev in monitor.on_stats(&current_stats, Instant::now()) {

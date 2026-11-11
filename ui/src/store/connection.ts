@@ -179,6 +179,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
         set({ ...initialLinkState })
         break
       case 'vehicleConnected':
+        useSetupStore.setState({ compassRebootRequired: false })
         set({
           status: 'connected',
           vehicle: { systemId: e.systemId, vehicleType: e.vehicleType, autopilot: e.autopilot },
@@ -279,7 +280,11 @@ export const useConnection = create<ConnectionState>((set, get) => {
         }
         break
       }
-      case 'statusText':
+      case 'statusText': {
+        const lower = e.text.toLowerCase()
+        if (lower.includes('reboot')) {
+          useSetupStore.setState({ compassRebootRequired: true })
+        }
         set({
           statusTexts: [
             { id: nextId++, at: Date.now(), severity: e.severity, text: e.text },
@@ -287,6 +292,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
           ].slice(0, MAX_STATUS_TEXTS),
         })
         break
+      }
       case 'paramProgress':
       case 'paramPullComplete':
       case 'paramPullIncomplete':

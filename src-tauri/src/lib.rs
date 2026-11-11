@@ -79,6 +79,8 @@ pub fn run() {
             bridge::connect,
             bridge::disconnect,
             bridge::list_signing_keys,
+            bridge::create_signing_key,
+            bridge::delete_signing_key,
             bridge::list_serial_ports,
             bridge::cmd_arm,
             bridge::cmd_disarm,
@@ -113,6 +115,14 @@ pub fn run() {
             bridge::calib_save_rc_trim,
             bridge::calib_stop_rc,
             bridge::cmd_motor_test,
+            bridge::cmd_reboot_autopilot,
+            bridge::inspector_stats,
+            bridge::logs_list,
+            bridge::logs_download,
+            bridge::logs_cancel,
+            bridge::logs_progress,
+            bridge::plugins_list,
+            bridge::plugin_enable,
         ])
         .run(tauri::generate_context!());
 

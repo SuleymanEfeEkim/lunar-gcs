@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useConnection } from '@/store/connection'
+import { useSettingsStore } from '@/store/settings'
 import type { ValueTileField } from '@/store/layout'
 import { cn } from '@/lib/utils'
 import { VALUE_TILE_FIELDS } from './fields'
@@ -29,33 +30,46 @@ export function ValueTile({
   const { t } = useTranslation()
   const telemetry = useConnection((s) => s.telemetry)
   const stats = useConnection((s) => s.stats)
+  const altUnit = useSettingsStore((s) => s.altUnit)
+  const speedUnit = useSettingsStore((s) => s.speedUnit)
 
   const getFieldInfo = () => {
     switch (field) {
       case 'altRelM': {
         const val = telemetry?.altRelM
+        const isFt = altUnit === 'ft'
+        const displayVal = val != null ? (isFt ? val * 3.28084 : val) : null
         return {
           label: t('widgets.fields.altRelM'),
-          unit: 'm',
-          formatted: val != null ? val.toFixed(1) : '—',
-          sub: undefined,
+          unit: isFt ? 'ft' : 'm',
+          formatted: displayVal != null ? displayVal.toFixed(1) : '—',
+          sub: isFt && val != null ? `${val.toFixed(1)} m` : undefined,
         }
       }
       case 'groundspeedMs': {
         const val = telemetry?.groundspeedMs
+        const isKmh = speedUnit === 'km/h'
+        const displayVal = val != null ? (isKmh ? val * 3.6 : val) : null
         return {
           label: t('widgets.fields.groundspeedMs'),
-          unit: 'm/s',
-          formatted: val != null ? val.toFixed(1) : '—',
-          sub: val != null ? `${(val * 3.6).toFixed(1)} km/h` : undefined,
+          unit: isKmh ? 'km/h' : 'm/s',
+          formatted: displayVal != null ? displayVal.toFixed(1) : '—',
+          sub: !isKmh && val != null ? `${(val * 3.6).toFixed(1)} km/h` : undefined,
         }
       }
       case 'climbMs': {
         const val = telemetry?.climbMs
+        const isKmh = speedUnit === 'km/h'
+        const displayVal = val != null ? (isKmh ? val * 3.6 : val) : null
         return {
           label: t('widgets.fields.climbMs'),
-          unit: 'm/s',
-          formatted: val != null ? (val >= 0 ? `+${val.toFixed(1)}` : val.toFixed(1)) : '—',
+          unit: isKmh ? 'km/h' : 'm/s',
+          formatted:
+            displayVal != null
+              ? displayVal >= 0
+                ? `+${displayVal.toFixed(1)}`
+                : displayVal.toFixed(1)
+              : '—',
           sub: undefined,
         }
       }

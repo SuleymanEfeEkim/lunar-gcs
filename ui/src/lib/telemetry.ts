@@ -172,6 +172,19 @@ export async function listSigningKeys(): Promise<KeyInfo[]> {
   return invoke<KeyInfo[]>('list_signing_keys')
 }
 
+export async function createSigningKey(
+  name: string,
+  passphrase?: string | null,
+): Promise<KeyInfo> {
+  if (!isTauri()) return { name, fingerprint: 'mock-fp' }
+  return invoke<KeyInfo>('create_signing_key', { name, passphrase: passphrase || null })
+}
+
+export async function deleteSigningKey(name: string): Promise<void> {
+  if (!isTauri()) return
+  await invoke('delete_signing_key', { name })
+}
+
 export async function listSerialPorts(): Promise<PortInfo[]> {
   if (!isTauri()) return []
   return invoke<PortInfo[]>('list_serial_ports')

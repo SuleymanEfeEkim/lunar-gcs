@@ -36,24 +36,51 @@ export function formatHeading(value: number | null | undefined): string {
 }
 
 /**
- * Format relative altitude (m, 1 decimal).
+ * Format relative altitude (m or ft, 1 decimal).
  */
-export function formatAltitude(value: number | null | undefined): string {
-  return formatNumber(value, 1, 'm')
+export function formatAltitude(
+  value: number | null | undefined,
+  unit: 'm' | 'ft' = 'm',
+): string {
+  if (value == null || Number.isNaN(value)) {
+    return '—'
+  }
+  if (unit === 'ft') {
+    return `${(value * 3.28084).toFixed(1)} ft`
+  }
+  return `${value.toFixed(1)} m`
 }
 
 /**
- * Format ground speed (m/s, 1 decimal).
+ * Format ground speed (m/s or km/h, 1 decimal).
  */
-export function formatSpeed(value: number | null | undefined): string {
-  return formatNumber(value, 1, 'm/s')
+export function formatSpeed(
+  value: number | null | undefined,
+  unit: 'm/s' | 'km/h' = 'm/s',
+): string {
+  if (value == null || Number.isNaN(value)) {
+    return '—'
+  }
+  if (unit === 'km/h') {
+    return `${(value * 3.6).toFixed(1)} km/h`
+  }
+  return `${value.toFixed(1)} m/s`
 }
 
 /**
- * Format climb rate (m/s, 1 decimal).
+ * Format climb rate (m/s or km/h, 1 decimal).
  */
-export function formatClimb(value: number | null | undefined): string {
-  return formatNumber(value, 1, 'm/s')
+export function formatClimb(
+  value: number | null | undefined,
+  unit: 'm/s' | 'km/h' = 'm/s',
+): string {
+  if (value == null || Number.isNaN(value)) {
+    return '—'
+  }
+  if (unit === 'km/h') {
+    return `${(value * 3.6).toFixed(1)} km/h`
+  }
+  return `${value.toFixed(1)} m/s`
 }
 
 /**

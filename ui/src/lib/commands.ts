@@ -73,6 +73,11 @@ export async function cmdGoto(lat: number, lon: number, alt: number): Promise<vo
   await invoke('cmd_goto', { lat, lon, alt })
 }
 
+export async function cmdRebootAutopilot(): Promise<void> {
+  if (!isTauri()) return
+  await invoke('cmd_reboot_autopilot')
+}
+
 export async function setAllowBlockedArm(allow: boolean): Promise<void> {
   if (!isTauri()) return
   await invoke('set_allow_blocked_arm', { allow })

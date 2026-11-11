@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useConnection } from '@/store/connection'
+import { useSettingsStore } from '@/store/settings'
 import {
   formatAltitude,
   formatClimb,
@@ -23,6 +24,8 @@ export interface TelemetryCardProps {
 export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
   const { t } = useTranslation()
   const telemetry = useConnection((s) => s.telemetry)
+  const altUnit = useSettingsStore((s) => s.altUnit)
+  const speedUnit = useSettingsStore((s) => s.speedUnit)
 
   const mode =
     telemetry?.modeName ?? (telemetry?.customMode != null ? String(telemetry.customMode) : null)
@@ -128,7 +131,7 @@ export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
           <span className="text-[10px] text-fg-muted font-medium truncate">
             {t('telemetry.altitudeRel')}
           </span>
-          <div className="mt-1 min-w-0">{renderValue(formatAltitude(telemetry?.altRelM))}</div>
+          <div className="mt-1 min-w-0">{renderValue(formatAltitude(telemetry?.altRelM, altUnit))}</div>
         </div>
 
         {/* Heading */}
@@ -144,7 +147,7 @@ export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
           <span className="text-[10px] text-fg-muted font-medium truncate">
             {t('telemetry.groundspeed')}
           </span>
-          <div className="mt-1 min-w-0">{renderValue(formatSpeed(telemetry?.groundspeedMs))}</div>
+          <div className="mt-1 min-w-0">{renderValue(formatSpeed(telemetry?.groundspeedMs, speedUnit))}</div>
         </div>
 
         {/* Climb */}
@@ -152,7 +155,7 @@ export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
           <span className="text-[10px] text-fg-muted font-medium truncate">
             {t('telemetry.climb')}
           </span>
-          <div className="mt-1 min-w-0">{renderValue(formatClimb(telemetry?.climbMs))}</div>
+          <div className="mt-1 min-w-0">{renderValue(formatClimb(telemetry?.climbMs, speedUnit))}</div>
         </div>
 
         {/* Latitude */}

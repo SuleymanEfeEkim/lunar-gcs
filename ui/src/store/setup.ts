@@ -11,6 +11,7 @@ import {
   calibStopRc,
   cmdMotorTest,
 } from '@/lib/calibration'
+import { cmdRebootAutopilot } from '@/lib/commands'
 import type { UiEvent } from '@/lib/telemetry'
 
 export type SetupStepId =
@@ -115,6 +116,7 @@ export interface SetupState {
   startCompass: () => Promise<void>
   acceptCompass: () => Promise<void>
   cancelCompass: () => Promise<void>
+  rebootAutopilot: () => Promise<void>
 
   setRcStreamActive: (enable: boolean) => Promise<void>
   startRcCalibration: () => Promise<void>
@@ -329,6 +331,15 @@ export const useSetupStore = create<SetupState>((set, get) => ({
     try {
       await calibCancelCompass()
       set({ compassStatus: 'idle' })
+    } catch {
+      // ignore
+    }
+  },
+
+  rebootAutopilot: async () => {
+    try {
+      await cmdRebootAutopilot()
+      set({ compassRebootRequired: false })
     } catch {
       // ignore
     }

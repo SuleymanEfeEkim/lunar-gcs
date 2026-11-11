@@ -1,0 +1,11 @@
+[plugin]
+id = "ornek-b"
+name = "Örnek Eklenti B"
+version = "0.1.0"
+description = "demo-source yeteneğine bağımlı örnek eklenti"
+authors = ["LUNAR UAV"]
+capabilities = []
+permissions = ["telemetry_read", "vehicle_command"]
+
+[requires]
+capabilities = ["demo-source"]

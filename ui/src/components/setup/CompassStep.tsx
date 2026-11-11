@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, CheckCircle2, Compass, Info, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { useSetupStore } from '@/store/setup'
+import { ConfirmDialog } from '@/components/fly/ConfirmDialog'
 import { cn } from '@/lib/utils'
 
 export function CompassStep() {
   const { t } = useTranslation()
+  const [showRebootConfirm, setShowRebootConfirm] = useState(false)
   const compassStatus = useSetupStore((s) => s.compassStatus)
   const compassProgress = useSetupStore((s) => s.compassProgress)
   const compassReports = useSetupStore((s) => s.compassReports)
@@ -13,6 +16,7 @@ export function CompassStep() {
   const startCompass = useSetupStore((s) => s.startCompass)
   const acceptCompass = useSetupStore((s) => s.acceptCompass)
   const cancelCompass = useSetupStore((s) => s.cancelCompass)
+  const rebootAutopilot = useSetupStore((s) => s.rebootAutopilot)
 
   const isRunning = compassStatus === 'running'
   const isWaitingAccept = compassStatus === 'waiting_accept'
@@ -91,6 +95,17 @@ export function CompassStep() {
               </button>
             </div>
           ) : null}
+
+          {(compassStatus === 'success' || compassRebootRequired) && (
+            <button
+              type="button"
+              onClick={() => setShowRebootConfirm(true)}
+              className="min-h-[44px] px-5 py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-[0.98] text-white font-semibold rounded-lg shadow-sm transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <RotateCw className="w-4 h-4" />
+              <span>{t('setup.compass.rebootBtn')}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -171,6 +186,19 @@ export function CompassStep() {
           )}
         </div>
       )}
+      {/* Reboot Autopilot Confirmation */}
+      <ConfirmDialog
+        open={showRebootConfirm}
+        onClose={() => setShowRebootConfirm(false)}
+        onConfirm={async () => {
+          setShowRebootConfirm(false)
+          await rebootAutopilot()
+        }}
+        requireSlide={false}
+        title={t('setup.compass.rebootDialogTitle')}
+        consequence={t('setup.compass.rebootDialogDesc')}
+        confirmText={t('setup.compass.rebootConfirm')}
+      />
     </div>
   )
 }
