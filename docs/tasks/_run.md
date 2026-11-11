@@ -1,6 +1,6 @@
 # How to run your current task (read this first)
 
-Your task file: **docs/tasks/015-settings-analyze-plugins.md**. A previous run already did part of it (plugin host manifest/resolver/state/host in crates/lunar-plugin-host, reboot command, ui/src/store/settings.ts, ui/src/lib/analyze.ts, ui/src/lib/plugins.ts, plugins/). Read that code, keep it, finish everything left: the pages ui/src/pages/SettingsPage.tsx, AnalyzePage.tsx, PluginsPage.tsx with their components, the log download core (crates/lunar-core/src/logs), the MAVLink inspector stats, bridge commands, all tests. Run every command in the foreground and wait for it; never start background tasks. Never run a command that is not in the list below.
+Your task file: **docs/tasks/016-camera-widget.md**. Implement every section. Run every command in the foreground and wait for it; never start background tasks. Never run a command that is not in the list below (also: cargo test -p lunar-video is allowed).
 
 Rules:
 - Read AGENTS.md first.
