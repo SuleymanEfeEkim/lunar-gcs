@@ -1,6 +1,6 @@
 # How to run your current task (read this first)
 
-Your task file: **docs/tasks/014-setup-calibration.md**. A previous run already finished the Rust core (crates/lunar-core/src/calibration, bridge commands) and started the UI (ui/src/components/setup/AccelStep.tsx, FrameStep.tsx, LevelStep.tsx, SetupWizardNav.tsx, ui/src/store/setup.ts, ui/src/lib/calibration.ts). Read that code, keep it, and finish everything left: all remaining setup steps and ui/src/pages/SetupPage.tsx, the UI tests, and the UI tests. Note: the core caps motor test at 20 % throttle and 5 s (MOTOR_TEST_MAX_THROTTLE_PCT / MOTOR_TEST_MAX_DURATION_S in command.rs) — cap the UI sliders the same way. Run every command in the foreground and wait for it; never start background tasks.
+Your task file: **docs/tasks/015-settings-analyze-plugins.md**. Implement every section (A, B, C, D). Run every command in the foreground and wait for it; never start background tasks.
 
 Rules:
 - Read AGENTS.md first.

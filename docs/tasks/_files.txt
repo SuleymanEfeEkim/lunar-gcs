@@ -151,8 +151,15 @@ ui/src/components/plan/PlanLeftPanel.tsx
 ui/src/components/plan/PlanMap.tsx
 ui/src/components/plan/PlanToolbar.tsx
 ui/src/components/setup/AccelStep.tsx
+ui/src/components/setup/BatteryStep.tsx
+ui/src/components/setup/CompassStep.tsx
+ui/src/components/setup/EscStep.tsx
+ui/src/components/setup/FailsafeStep.tsx
+ui/src/components/setup/FlightModesStep.tsx
 ui/src/components/setup/FrameStep.tsx
 ui/src/components/setup/LevelStep.tsx
+ui/src/components/setup/MotorTestStep.tsx
+ui/src/components/setup/RcStep.tsx
 ui/src/components/setup/SetupWizardNav.tsx
 ui/src/components/widgets/fields.ts
 ui/src/components/widgets/registry.ts
@@ -182,6 +189,7 @@ ui/src/pages/ParamsPage.tsx
 ui/src/pages/PlanPage.tsx
 ui/src/pages/PluginsPage.tsx
 ui/src/pages/SettingsPage.tsx
+ui/src/pages/SetupPage.test.tsx
 ui/src/pages/SetupPage.tsx
 ui/src/store/connection.ts
 ui/src/store/layout.test.ts

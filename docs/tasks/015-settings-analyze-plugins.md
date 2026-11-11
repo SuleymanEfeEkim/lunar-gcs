@@ -19,5 +19,9 @@ Sections (left list on wide screens, stacked on narrow): Genel (language, theme,
 - Example plugins `plugins/ornek-a` (provides capability `demo-source`) and `plugins/ornek-b` (depends on capability `demo-source`).
 - UI: list with state badges, details panel (manifest, permissions, dependencies tree), enable/disable with "bunu kapatırsan şunlar da kapanır" in-app confirm listing dependents.
 
+## D. Vehicle reboot (found on SITL during 014)
+- Core: `CommandClient::reboot_autopilot()` = MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN (246) p1=1; refused while armed (PreconditionFailed); ACK required. Unit test: refused when armed, sent when disarmed. You may edit `crates/lunar-core/src/command.rs` (new helper + tests only) and `crates/lunar-core/tests/sitl_calibration.rs`.
+- Bridge command + UI: Setup › Pusula shows "Aracı yeniden başlat" after a compass calibration (and when a STATUSTEXT says "requires reboot"); in-app confirm. In `sitl_calibration.rs` reboot the vehicle after the compass test and wait for the heartbeat again.
+
 ## Verify (only these commands, typed exactly)
 'cargo fmt --all', 'cargo clippy --workspace --all-targets -- -D warnings', 'cargo test --workspace', 'npm --workspace ui run typecheck', 'npm --workspace ui run lint', 'npm --workspace ui run test'.
