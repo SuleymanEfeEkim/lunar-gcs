@@ -250,12 +250,14 @@ pub struct KeyInfo {
     pub fingerprint: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PortInfo {
     pub name: String,
     pub autopilot: Option<&'static str>,
     pub product: Option<String>,
+    pub kind: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -437,7 +439,25 @@ fn map_link_error(err: &lunar_core::link::LinkError) -> UiError {
             UiError::new("connectTimeout", "Bağlantı zaman aşımına uğradı", addr)
         }
         lunar_core::link::LinkError::Serial(e) => {
-            UiError::new("serialError", "Seri port hatası", e)
+            let lower = e.to_lowercase();
+            if lower.contains("access is denied")
+                || lower.contains("permission denied")
+                || lower.contains("os error 5")
+                || lower.contains("ebusy")
+                || lower.contains("eacces")
+                || lower.contains("device or resource busy")
+            {
+                let port = e.split(':').next().unwrap_or("Port").trim();
+                UiError::new(
+                    "portBusy",
+                    format!(
+                        "{port} başka bir program tarafından kullanılıyor (Mission Planner açık olabilir)"
+                    ),
+                    e,
+                )
+            } else {
+                UiError::new("serialError", format!("Seri port hatası: {e}"), e)
+            }
         }
         lunar_core::link::LinkError::Closed => {
             UiError::new("linkClosed", "Bağlantı koptu veya kapandı", "link closed")
@@ -675,6 +695,8 @@ pub fn list_serial_ports() -> Vec<PortInfo> {
             name: p.name,
             autopilot: p.autopilot,
             product: p.product,
+            kind: p.kind.as_str().to_string(),
+            label: p.label,
         })
         .collect()
 }
@@ -717,7 +739,7 @@ pub async fn connect(
         },
     )
     .await
-    .map_err(|e| UiError::new("open", "Bağlantı açılamadı", e))?;
+    .map_err(|e| map_link_error(&e))?;
 
     let commands = conn.commands();
     let params = conn.params();

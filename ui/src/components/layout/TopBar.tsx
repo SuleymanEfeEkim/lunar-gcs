@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import type { TabId } from './TabNav'
 import { ConnectionMenu } from './ConnectionMenu'
 import { LayoutMenu } from './LayoutMenu'
+import { ConnectionBar } from '@/components/connection/ConnectionBar'
 
 export interface TopBarProps {
   activeTab?: TabId
@@ -302,12 +303,12 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
         </div>
       </div>
 
-      {/* Right side controls: LayoutMenu (only on Fly tab) + Overflow '…' popover button when width < 1100 px */}
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+      {/* Right side controls: ConnectionBar (always visible) + LayoutMenu (only on Fly tab) + Overflow '…' popover button when width < 1100 px */}
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
         {activeTab === 'fly' && <LayoutMenu />}
 
         {hideLinkQuality && (
-          <div className="relative shrink-0 ml-1" ref={popoverRef}>
+          <div className="relative shrink-0" ref={popoverRef}>
             <button
               type="button"
               data-testid="topbar-more-button"
@@ -351,6 +352,10 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
             )}
           </div>
         )}
+
+        <div className="h-4 w-px bg-border shrink-0" aria-hidden="true" />
+
+        <ConnectionBar />
       </div>
     </header>
   )

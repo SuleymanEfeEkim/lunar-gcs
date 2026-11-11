@@ -142,10 +142,28 @@ export interface KeyInfo {
   fingerprint: string
 }
 
+export type PortKind = 'autopilot' | 'radio' | 'bluetooth' | 'other'
+
 export interface PortInfo {
   name: string
   autopilot: string | null
   product: string | null
+  kind?: PortKind
+  label?: string
+}
+
+export function formatPortLabel(port: PortInfo): string {
+  if (port.label) return port.label
+  if (port.kind === 'autopilot' || port.autopilot) {
+    return `${port.name} — ${port.autopilot ?? 'Otopilot'} (USB)`
+  }
+  if (port.kind === 'radio') {
+    return `${port.name} — Telemetri radyosu (USB-seri)`
+  }
+  if (port.kind === 'bluetooth') {
+    return `${port.name} — Bluetooth`
+  }
+  return `${port.name} — ${port.product || 'Seri port'}`
 }
 
 export function isUiError(e: unknown): e is UiError {

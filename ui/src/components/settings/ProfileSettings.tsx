@@ -143,9 +143,15 @@ export function ProfileSettings() {
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder={t('settings.profiles.addressPlaceholder')}
+                placeholder="udp:0.0.0.0:14550 veya serial:/dev/ttyUSB0:57600"
                 className="w-full min-h-touch px-3 py-2 bg-bg border border-border rounded-lg text-sm font-mono text-fg outline-none focus:border-info"
               />
+              <p className="text-[11px] text-fg-muted">
+                {t(
+                  'settings.profiles.advancedHelp',
+                  'Gelişmiş bağlantı dizesi (örn. udp:0.0.0.0:14550, tcp:127.0.0.1:5762, serial:/dev/ttyUSB0:57600)',
+                )}
+              </p>
             </div>
           </div>
 

@@ -308,7 +308,7 @@ Kabaca toplam: MVP (Aşama 0-7) yarı zamanlı bir öğrenci temposuyla **birka�
 ## 8. Ek kararlar (10 Kasım 2026)
 
 ### 8.1 Öncelik: TEKNOFEST
-Şu anki hedef TEKNOFEST'te kullanılacak sağlam bir MVP. Yarışma kategorisi henüz netleşmedi; netleşince plugin öncelikleri (görüntü işleme, payload, otonom görev) ona göre sıralanacak. Mobil (Aşama 10) ve firmware yükleme (Aşama 9) geriye kaydı; Cube Orange elde olmadığı için donanım gerektiren işler (firmware, USB algılama, sensör kalibrasyonu, ESC/motor testi) donanım gelince yapılacak.
+Şu anki hedef TEKNOFEST'te kullanılacak sağlam bir MVP. Yarışma kategorisi henüz netleşmedi; netleşince plugin öncelikleri (görüntü işleme, payload, otonom görev) ona göre sıralanacak. Mobil (Aşama 10) geriye kaydı. Firmware yükleme (Aşama 9) kullanıcı isteğiyle 11 Kasım 2026'da öne alındı (USB kablo şart; sahte bootloader ile test, gerçek kart donanım bekliyor); Cube Orange elde olmadığı için donanım gerektiren işler (firmware, USB algılama, sensör kalibrasyonu, ESC/motor testi) donanım gelince yapılacak.
 
 ### 8.2 Simülasyon: SITL + lunar-sim
 - Kendi fizik simülatörümüzü YAZMIYORUZ. Gerçek ArduCopter firmware'ini çalıştıran **ArduPilot SITL** kullanılır (Windows'ta en hızlı yol: Mission Planner → Simulation → Multirotor; sonra WSL2/CachyOS'ta `sim_vehicle.py`).

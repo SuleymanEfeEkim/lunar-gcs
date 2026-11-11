@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { Lock, LockOpen, X } from 'lucide-react'
+import { Lock, LockOpen } from 'lucide-react'
 import { useConnection } from '@/store/connection'
-import { ConnectionCard } from '@/components/fly/ConnectionCard'
 
 export function ConnectionMenu() {
   const { t } = useTranslation()
@@ -17,12 +16,10 @@ export function ConnectionMenu() {
   const reconnect = useConnection((s) => s.reconnect)
 
   const [popoverOpen, setPopoverOpen] = useState(false)
-  const [modalOpen, setModalOpen] = useState(false)
   const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0 })
 
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
-  const modalRef = useRef<HTMLDivElement | null>(null)
 
   const updatePopoverPos = () => {
     if (!triggerRef.current) return
@@ -63,24 +60,18 @@ export function ConnectionMenu() {
     return () => window.removeEventListener('mousedown', handleClickOutside)
   }, [popoverOpen])
 
-  // Esc key closes popover or modal and returns focus to trigger
+  // Esc key closes popover and returns focus to trigger
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (modalOpen) {
-          e.preventDefault()
-          setModalOpen(false)
-          triggerRef.current?.focus()
-        } else if (popoverOpen) {
-          e.preventDefault()
-          setPopoverOpen(false)
-          triggerRef.current?.focus()
-        }
+      if (e.key === 'Escape' && popoverOpen) {
+        e.preventDefault()
+        setPopoverOpen(false)
+        triggerRef.current?.focus()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [popoverOpen, modalOpen])
+  }, [popoverOpen])
 
   const renderBadge = () => {
     switch (status) {
@@ -133,11 +124,6 @@ export function ConnectionMenu() {
         aria-label={t('link.signing.unsigned')}
       />
     )
-  }
-
-  const handleCloseModal = () => {
-    setModalOpen(false)
-    triggerRef.current?.focus()
   }
 
   return (
@@ -252,53 +238,6 @@ export function ConnectionMenu() {
                   {t('connection.reconnect')}
                 </button>
               )}
-
-              <button
-                type="button"
-                data-testid="connection-settings-button"
-                onClick={() => {
-                  setPopoverOpen(false)
-                  setModalOpen(true)
-                }}
-                className="w-full min-h-touch px-3 py-2 rounded text-xs font-semibold bg-surface-2 hover:bg-border text-fg border border-border transition-colors cursor-pointer text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-info"
-              >
-                {t('connection.settings')}
-              </button>
-            </div>
-          </div>,
-          document.body,
-        )}
-
-      {/* Connection Settings Modal */}
-      {modalOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('connection.settings')}
-            data-testid="connection-settings-modal"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 select-none"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                handleCloseModal()
-              }
-            }}
-          >
-            <div
-              ref={modalRef}
-              className="relative w-full max-w-lg max-h-[calc(100vh-2rem)] overflow-auto bg-surface rounded-xl shadow-2xl border border-border p-4"
-            >
-              <button
-                type="button"
-                data-testid="connection-modal-close-button"
-                onClick={handleCloseModal}
-                aria-label={t('common.close')}
-                className="absolute top-3 right-3 z-10 p-2 rounded-md hover:bg-surface-2 text-fg-muted hover:text-fg transition-colors cursor-pointer min-h-touch min-w-[44px] flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-info"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <ConnectionCard />
             </div>
           </div>,
           document.body,

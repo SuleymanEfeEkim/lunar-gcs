@@ -176,7 +176,7 @@ describe('TopBar ConnectionMenu', () => {
     expect(screen.queryByTestId('connection-disconnect-button')).not.toBeInTheDocument()
   })
 
-  it('opens connection settings modal and closes on Esc', () => {
+  it('connection menu opens and closes on Esc, modal is removed', () => {
     useConnection.setState({
       status: 'idle',
       lastLink: null,
@@ -187,15 +187,13 @@ describe('TopBar ConnectionMenu', () => {
     const trigger = screen.getByTestId('connection-menu-trigger')
     fireEvent.click(trigger)
 
-    expect(screen.queryByTestId('connection-reconnect-button')).not.toBeInTheDocument()
-    const settingsBtn = screen.getByTestId('connection-settings-button')
-    fireEvent.click(settingsBtn)
+    expect(screen.getByTestId('connection-menu-popover')).toBeInTheDocument()
+    // "Bağlantı ayarları" modal is removed per 017
+    expect(screen.queryByTestId('connection-settings-button')).not.toBeInTheDocument()
 
-    expect(screen.getByTestId('connection-settings-modal')).toBeInTheDocument()
-
-    // Esc closes modal
+    // Esc closes popover
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByTestId('connection-settings-modal')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('connection-menu-popover')).not.toBeInTheDocument()
   })
 
   it('renders parameter pulling progress pill when parameters are downloading', () => {
