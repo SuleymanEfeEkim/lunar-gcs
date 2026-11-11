@@ -8,6 +8,12 @@ CLAUDE.md
 clippy.toml
 crates/lunar-agent/Cargo.toml
 crates/lunar-agent/src/main.rs
+crates/lunar-app/Cargo.toml
+crates/lunar-app/src/conn_state.rs
+crates/lunar-app/src/health.rs
+crates/lunar-app/src/lib.rs
+crates/lunar-app/src/session.rs
+crates/lunar-app/src/telemetry.rs
 crates/lunar-cli/Cargo.toml
 crates/lunar-cli/src/main.rs
 crates/lunar-core/assets/apm.pdef.xml
@@ -58,6 +64,16 @@ crates/lunar-firmware/src/manifest.rs
 crates/lunar-firmware/src/protocol.rs
 crates/lunar-firmware/src/tests.rs
 crates/lunar-firmware/tests/real_manifest.rs
+crates/lunar-gcs/Cargo.toml
+crates/lunar-gcs/src/app.rs
+crates/lunar-gcs/src/main.rs
+crates/lunar-gcs/src/theme.rs
+crates/lunar-gcs/src/widgets/instrument_panel.rs
+crates/lunar-gcs/src/widgets/map_view.rs
+crates/lunar-gcs/src/widgets/messages_window.rs
+crates/lunar-gcs/src/widgets/mod.rs
+crates/lunar-gcs/src/widgets/tools_strip.rs
+crates/lunar-gcs/src/widgets/top_bar.rs
 crates/lunar-plugin-host/Cargo.toml
 crates/lunar-plugin-host/src/host.rs
 crates/lunar-plugin-host/src/lib.rs
@@ -131,6 +147,7 @@ docs/design/wip/light-1440-connected-fly.png
 docs/design/wip/light-1440-disconnected-fly.png
 docs/design/wip/light-1920-connected-fly.png
 docs/design/wip/light-1920-disconnected-fly.png
+docs/design/wip/native-n1.png
 docs/design/wip/profile-default.png
 docs/design/wip/profile-teknofest.png
 docs/design/wip/profile-test.png
@@ -171,6 +188,7 @@ docs/tasks/020-fly-screen-redesign.md
 docs/tasks/021-other-screens-redesign.md
 docs/tasks/022-fly-qgc-layout.md
 docs/tasks/023-native-shell.md
+docs/tasks/024-native-nav-fly.md
 docs/tasks/README.md
 package.json
 package-lock.json
