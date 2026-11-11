@@ -14,6 +14,7 @@ repository = "https://github.com/SuleymanEfeEkim/lunaruav-gcs"
 
 [workspace.dependencies]
 lunar-core = { path = "crates/lunar-core" }
+lunar-video = { path = "crates/lunar-video" }
 lunar-plugin-host = { path = "crates/lunar-plugin-host" }
 lunar-plugin-sdk = { path = "crates/lunar-plugin-sdk" }
 anyhow = "1"
