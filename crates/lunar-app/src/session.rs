@@ -5,9 +5,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use lunar_core::command::CommandClient;
 use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions};
 use lunar_core::link::{LinkConfig, LinkError, MavMessage};
 
+use crate::commands::{CommandOutcome, UiError};
 use crate::telemetry::Telemetry;
 
 /// Status of the active GCS session.
@@ -161,6 +163,11 @@ enum SessionCmd {
 pub struct Session {
     cmd_tx: tokio::sync::mpsc::UnboundedSender<SessionCmd>,
     shared: Arc<std::sync::RwLock<SessionSnapshot>>,
+    commands: Arc<std::sync::RwLock<Option<CommandClient>>>,
+    outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
+    outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
+    rt_handle: Option<tokio::runtime::Handle>,
+    repaint: Arc<dyn Fn() + Send + Sync>,
     _bg_thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -178,7 +185,14 @@ impl Session {
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<SessionCmd>();
         let shared = Arc::new(std::sync::RwLock::new(SessionSnapshot::default()));
         let shared_clone = Arc::clone(&shared);
-        let repaint_box = Arc::new(repaint);
+        let commands = Arc::new(std::sync::RwLock::new(None));
+        let commands_clone = Arc::clone(&commands);
+        let (outcome_tx, outcome_rx) = tokio::sync::mpsc::unbounded_channel::<CommandOutcome>();
+        let outcome_rx = Arc::new(std::sync::Mutex::new(outcome_rx));
+        let repaint_box: Arc<dyn Fn() + Send + Sync> = Arc::new(repaint);
+        let repaint_for_thread = Arc::clone(&repaint_box);
+
+        let (handle_tx, handle_rx) = std::sync::mpsc::sync_channel::<tokio::runtime::Handle>(1);
 
         let bg_thread = std::thread::Builder::new()
             .name("lunar-session-worker".to_string())
@@ -194,17 +208,165 @@ impl Session {
                     }
                 };
 
+                let _ = handle_tx.send(rt.handle().clone());
+
                 rt.block_on(async move {
-                    run_session_worker(&mut cmd_rx, &shared_clone, repaint_box, custom_opts).await;
+                    run_session_worker(
+                        &mut cmd_rx,
+                        &shared_clone,
+                        &commands_clone,
+                        repaint_for_thread,
+                        custom_opts,
+                    )
+                    .await;
                 });
             })
             .ok();
 
+        let rt_handle = handle_rx.recv().ok();
+
         Self {
             cmd_tx,
             shared,
+            commands,
+            outcome_tx,
+            outcome_rx,
+            rt_handle,
+            repaint: repaint_box,
             _bg_thread: bg_thread,
         }
+    }
+
+    /// Returns the currently active `CommandClient`, if any.
+    pub fn command_client(&self) -> Option<CommandClient> {
+        self.commands
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Polls a single pending command outcome.
+    pub fn poll_outcome(&self) -> Option<CommandOutcome> {
+        self.outcome_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .try_recv()
+            .ok()
+    }
+
+    /// Drains and returns all pending command outcomes.
+    pub fn poll_outcomes(&self) -> Vec<CommandOutcome> {
+        let mut list = Vec::new();
+        if let Ok(mut rx) = self.outcome_rx.lock() {
+            while let Ok(outcome) = rx.try_recv() {
+                list.push(outcome);
+            }
+        }
+        list
+    }
+
+    /// Asynchronously executes a command future on the session runtime and posts the outcome.
+    pub fn execute_command(
+        &self,
+        name: impl Into<String>,
+        fut: impl std::future::Future<Output = Result<(), UiError>> + Send + 'static,
+    ) {
+        let name = name.into();
+        let outcome_tx = self.outcome_tx.clone();
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                let result = fut.await;
+                let _ = outcome_tx.send(CommandOutcome { name, result });
+                repaint();
+            });
+        } else {
+            let _ = outcome_tx.send(CommandOutcome {
+                name,
+                result: Err(UiError::new("Bağlı araç yok", "runtime not available")),
+            });
+            repaint();
+        }
+    }
+
+    /// Dispatches an Arm command.
+    pub fn send_arm(&self, force: bool) {
+        let client = self.command_client();
+        self.execute_command("Arm", async move {
+            crate::commands::arm(client.as_ref(), force).await
+        });
+    }
+
+    /// Dispatches a Disarm command.
+    pub fn send_disarm(&self, force: bool) {
+        let client = self.command_client();
+        self.execute_command("Disarm", async move {
+            crate::commands::disarm(client.as_ref(), force).await
+        });
+    }
+
+    /// Dispatches a mode change command.
+    pub fn send_set_mode(&self, mode: u32) {
+        let client = self.command_client();
+        let mode_name = lunar_core::vehicle::copter_mode_name(mode).unwrap_or("Mod");
+        self.execute_command(format!("Mod ({mode_name})"), async move {
+            crate::commands::set_mode(client.as_ref(), mode).await
+        });
+    }
+
+    /// Dispatches a Takeoff command.
+    pub fn send_takeoff(&self, alt_m: f32) {
+        let client = self.command_client();
+        self.execute_command("Kalkış", async move {
+            crate::commands::takeoff(client.as_ref(), alt_m).await
+        });
+    }
+
+    /// Dispatches a Land command.
+    pub fn send_land(&self) {
+        let client = self.command_client();
+        self.execute_command("İniş", async move {
+            crate::commands::land(client.as_ref()).await
+        });
+    }
+
+    /// Dispatches an RTL command.
+    pub fn send_rtl(&self) {
+        let client = self.command_client();
+        self.execute_command(
+            "RTL",
+            async move { crate::commands::rtl(client.as_ref()).await },
+        );
+    }
+
+    /// Dispatches a start mission command.
+    pub fn send_start_mission(&self) {
+        let client = self.command_client();
+        self.execute_command("Görev başlat", async move {
+            crate::commands::start_mission(client.as_ref()).await
+        });
+    }
+
+    /// Dispatches a Pause command (sets BRAKE mode 17).
+    pub fn send_pause(&self) {
+        let client = self.command_client();
+        self.execute_command("Duraklat", async move {
+            crate::commands::set_mode(client.as_ref(), 17).await
+        });
+    }
+
+    /// Dispatches a Goto command.
+    pub fn send_goto(&self, lat: f64, lon: f64, alt: f32) {
+        let client = self.command_client();
+        self.execute_command("Buraya git", async move {
+            crate::commands::goto(client.as_ref(), lat, lon, alt).await
+        });
+    }
+
+    /// Returns active arm blockers if connected.
+    pub fn arm_blockers(&self) -> Result<Vec<String>, UiError> {
+        let client = self.command_client();
+        crate::commands::arm_blockers(client.as_ref())
     }
 
     /// Asynchronously initiates a connection to the specified link target.
@@ -255,6 +417,7 @@ impl Drop for Session {
 async fn run_session_worker(
     cmd_rx: &mut tokio::sync::mpsc::UnboundedReceiver<SessionCmd>,
     shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
+    commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     default_custom_opts: Option<ConnectionOptions>,
 ) {
@@ -270,17 +433,22 @@ async fn run_session_worker(
                     match cmd {
                         SessionCmd::Connect { link, options } => {
                             current_conn = None;
-                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, &repaint, &mut current_conn).await;
+                            *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, &repaint, &mut current_conn).await;
                         }
                         SessionCmd::Disconnect => {
                             current_conn = None;
+                            *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
                             lock.push_event(EventSeverity::Info, "Bağlantı kesildi".to_string(), EventSource::Gcs);
                             drop(lock);
                             repaint();
                         }
-                        SessionCmd::Shutdown => break,
+                        SessionCmd::Shutdown => {
+                            *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            break;
+                        }
                     }
                 }
                 ev = conn.next_event() => {
@@ -318,6 +486,7 @@ async fn run_session_worker(
                         }
                         Some(ConnectionEvent::LinkClosed) | None => {
                             current_conn = None;
+                            *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
                             lock.push_event(EventSeverity::Warning, "Bağlantı kapandı".to_string(), EventSource::Gcs);
@@ -350,12 +519,16 @@ async fn run_session_worker(
                         &link,
                         options.or(default_custom_opts.clone()),
                         shared,
+                        commands,
                         &repaint,
                         &mut current_conn,
                     )
                     .await;
                 }
                 SessionCmd::Disconnect => {
+                    *commands
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     let mut lock = shared
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -363,7 +536,12 @@ async fn run_session_worker(
                     drop(lock);
                     repaint();
                 }
-                SessionCmd::Shutdown => break,
+                SessionCmd::Shutdown => {
+                    *commands
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    break;
+                }
             }
         }
     }
@@ -373,6 +551,7 @@ async fn handle_connect(
     link_str: &str,
     options: Option<ConnectionOptions>,
     shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
+    commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     repaint: &Arc<dyn Fn() + Send + Sync>,
     conn_out: &mut Option<Connection>,
 ) {
@@ -417,7 +596,11 @@ async fn handle_connect(
     match Connection::open_with(config, link_opts, opts).await {
         Ok(c) => {
             let is_signing = c.is_signing();
+            let cmd_client = c.commands();
             *conn_out = Some(c);
+            *commands
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cmd_client);
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -434,6 +617,9 @@ async fn handle_connect(
         }
         Err(e) => {
             let err_msg = map_link_error(&e);
+            *commands
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);

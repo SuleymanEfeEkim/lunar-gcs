@@ -4,6 +4,7 @@ use egui::{Button, RichText, Ui};
 
 use crate::theme::ThemeColors;
 
+#[allow(dead_code)]
 pub fn render_tools_strip(ui: &mut Ui, colors: &ThemeColors) {
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 8.0);

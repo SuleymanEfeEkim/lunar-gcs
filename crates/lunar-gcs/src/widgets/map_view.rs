@@ -68,6 +68,8 @@ pub struct MapState {
     pub has_jumped_to_vehicle: bool,
     pub following_vehicle: bool,
     pub track: Vec<(f64, f64)>,
+    pub target_pos: Option<(f64, f64, f32)>,
+    pub pending_goto_click: Option<(egui::Pos2, f64, f64)>,
 }
 
 impl MapState {
@@ -102,12 +104,21 @@ impl MapState {
             has_jumped_to_vehicle: false,
             following_vehicle: true,
             track: Vec::new(),
+            target_pos: None,
+            pending_goto_click: None,
         }
     }
 
     pub fn update_telemetry(&mut self, snapshot: &SessionSnapshot) {
         if let (Some(lat), Some(lon)) = (snapshot.telemetry.lat, snapshot.telemetry.lon) {
             let current_pos = lat_lon(lat, lon);
+
+            if let Some((t_lat, t_lon, _)) = self.target_pos {
+                let dist = crate::widgets::instrument_panel::haversine(lat, lon, t_lat, t_lon);
+                if dist < 2.0 {
+                    self.target_pos = None;
+                }
+            }
 
             let should_append = match self.track.last() {
                 Some(&(last_lat, last_lon)) => {
@@ -142,6 +153,8 @@ struct FlightMapPlugin {
     is_lost: bool,
     home_pos: Option<Position>,
     track: Vec<(f64, f64)>,
+    target_pos: Option<(f64, f64, f32)>,
+    clicked_goto: std::sync::Arc<std::sync::Mutex<Option<(egui::Pos2, f64, f64)>>>,
     colors: ThemeColors,
 }
 
@@ -149,7 +162,7 @@ impl Plugin for FlightMapPlugin {
     fn run(
         self: Box<Self>,
         ui: &mut Ui,
-        _response: &egui::Response,
+        response: &egui::Response,
         projector: &Projector,
         _map_memory: &MapMemory,
     ) {
@@ -189,7 +202,32 @@ impl Plugin for FlightMapPlugin {
             );
         }
 
-        // 3. Draw vehicle marker
+        // 3. Draw target marker if active (Goto target)
+        if let Some((t_lat, t_lon, t_alt)) = self.target_pos {
+            let p = projector.project(lat_lon(t_lat, t_lon)).to_pos2();
+            painter.circle_filled(p, 14.0_f32, self.colors.info_bg);
+            painter.circle_stroke(p, 14.0_f32, Stroke::new(2.0_f32, self.colors.info));
+            painter.line_segment(
+                [p - egui::vec2(10.0, 0.0), p + egui::vec2(10.0, 0.0)],
+                Stroke::new(1.5_f32, self.colors.info),
+            );
+            painter.line_segment(
+                [p - egui::vec2(0.0, 10.0), p + egui::vec2(0.0, 10.0)],
+                Stroke::new(1.5_f32, self.colors.info),
+            );
+            let badge_rect =
+                egui::Rect::from_center_size(p + egui::vec2(0.0, 22.0), egui::vec2(44.0, 16.0));
+            painter.rect_filled(badge_rect, CornerRadius::same(2), self.colors.info);
+            painter.text(
+                badge_rect.center(),
+                Align2::CENTER_CENTER,
+                format!("{t_alt:.0}m"),
+                FontId::new(10.0, egui::FontFamily::Proportional),
+                Color32::WHITE,
+            );
+        }
+
+        // 4. Draw vehicle marker
         if let Some(vpos) = self.vehicle_pos {
             let p = projector.project(vpos).to_pos2();
             let heading = self.heading_deg.unwrap_or(0.0).to_radians();
@@ -216,6 +254,16 @@ impl Plugin for FlightMapPlugin {
                 Stroke::new(2.0_f32, Color32::from_rgb(0x11, 0x11, 0x11)),
             ));
         }
+
+        // 5. Detect secondary click (right-click) for "Buraya git"
+        if response.secondary_clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let unproj = projector.unproject(pos.to_vec2());
+            if let Ok(mut lock) = self.clicked_goto.lock() {
+                *lock = Some((pos, unproj.y(), unproj.x()));
+            }
+        }
     }
 }
 
@@ -237,12 +285,17 @@ pub fn render_map(
     };
     let is_lost = snapshot.status == SessionStatus::Lost;
 
+    let clicked_goto = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let clicked_goto_clone = std::sync::Arc::clone(&clicked_goto);
+
     let plugin = FlightMapPlugin {
         vehicle_pos,
         heading_deg: snapshot.telemetry.heading_deg,
         is_lost,
         home_pos,
         track: state.track.clone(),
+        target_pos: state.target_pos,
+        clicked_goto,
         colors: *colors,
     };
 
@@ -255,6 +308,12 @@ pub fn render_map(
     let map = Map::new(Some(tiles), &mut state.map_memory, state.center_pos).with_plugin(plugin);
 
     let response = ui.add(map);
+
+    if let Ok(mut lock) = clicked_goto_clone.lock()
+        && let Some(click) = lock.take()
+    {
+        state.pending_goto_click = Some(click);
+    }
 
     if response.dragged() {
         state.following_vehicle = false;

@@ -146,7 +146,7 @@ fn draw_artificial_horizon(
     let painter = ui.painter().with_clip_rect(rect);
 
     if !is_fresh || roll_deg.is_none() || pitch_deg.is_none() {
-        // Dim background and show "VERİ YOK"
+        // Dim background and show "Veri yok"
         painter.rect_filled(rect, CornerRadius::same(4), colors.surface2);
         painter.rect_stroke(
             rect,
@@ -157,7 +157,7 @@ fn draw_artificial_horizon(
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "VERİ YOK",
+            "Veri yok",
             FontId::new(16.0, egui::FontFamily::Proportional),
             colors.danger,
         );
@@ -343,7 +343,7 @@ fn draw_compass_rose(
     ));
 }
 
-fn haversine(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+pub fn haversine(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     const R: f64 = 6_371_000.0;
     let phi1 = lat1.to_radians();
     let phi2 = lat2.to_radians();
