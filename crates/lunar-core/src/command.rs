@@ -119,7 +119,14 @@ pub struct CommandClient {
     pub(crate) cmd_tx: mpsc::Sender<CommandTaskMsg>,
     pub(crate) live_state: watch::Receiver<LiveVehicleState>,
     pub(crate) sender: LinkSender,
+    /// When our last ARM command was accepted. The armed bit only arrives with the next
+    /// HEARTBEAT (up to ~1 s later); safety guards treat that gap as armed.
+    pub(crate) arm_accepted_at: std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>,
 }
+
+/// After an accepted ARM, guards treat the vehicle as armed for this long even if no
+/// armed HEARTBEAT has arrived yet.
+const ARM_ACK_GRACE: Duration = Duration::from_secs(3);
 
 impl CommandClient {
     pub(crate) fn new(
@@ -131,7 +138,29 @@ impl CommandClient {
             cmd_tx,
             live_state,
             sender,
+            arm_accepted_at: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
+    }
+
+    fn set_arm_accepted(&self, at: Option<std::time::Instant>) {
+        let mut guard = self
+            .arm_accepted_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = at;
+    }
+
+    /// True if the vehicle reports armed, or our ARM was accepted moments ago and the armed
+    /// HEARTBEAT may simply not have arrived yet. Used by motor test / reboot / calibration guards.
+    pub fn is_armed_or_arming(&self) -> bool {
+        if self.live_state.borrow().armed {
+            return true;
+        }
+        let guard = self
+            .arm_accepted_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.is_some_and(|at| at.elapsed() < ARM_ACK_GRACE)
     }
 
     /// Send a `COMMAND_LONG` to the locked vehicle, awaiting `COMMAND_ACK`.
@@ -189,12 +218,17 @@ impl CommandClient {
         }
         let param1 = 1.0;
         let param2 = if force { 21196.0 } else { 0.0 };
-        self.command_long(
-            MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
-            [param1, param2, 0.0, 0.0, 0.0, 0.0, 0.0],
-            CmdOpts::default(),
-        )
-        .await
+        let result = self
+            .command_long(
+                MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                [param1, param2, 0.0, 0.0, 0.0, 0.0, 0.0],
+                CmdOpts::default(),
+            )
+            .await?;
+        if result == MavResult::MAV_RESULT_ACCEPTED {
+            self.set_arm_accepted(Some(std::time::Instant::now()));
+        }
+        Ok(result)
     }
 
     /// Disarm vehicle motors. Disarming is never blocked by security gates.
@@ -205,12 +239,17 @@ impl CommandClient {
         }
         let param1 = 0.0;
         let param2 = if force { 21196.0 } else { 0.0 };
-        self.command_long(
-            MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
-            [param1, param2, 0.0, 0.0, 0.0, 0.0, 0.0],
-            CmdOpts::default(),
-        )
-        .await
+        let result = self
+            .command_long(
+                MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                [param1, param2, 0.0, 0.0, 0.0, 0.0, 0.0],
+                CmdOpts::default(),
+            )
+            .await?;
+        if result == MavResult::MAV_RESULT_ACCEPTED {
+            self.set_arm_accepted(None);
+        }
+        Ok(result)
     }
 
     /// Change ArduPilot custom mode via `MAV_CMD_DO_SET_MODE`.
@@ -322,7 +361,7 @@ impl CommandClient {
         if !has_identity {
             return Err(CommandError::NoVehicle);
         }
-        if armed {
+        if armed || self.is_armed_or_arming() {
             return Err(CommandError::PreconditionFailed(
                 "vehicle must be disarmed before reboot".to_string(),
             ));
@@ -538,7 +577,7 @@ impl CommandClient {
         if self.live_state.borrow().identity.is_none() {
             return Err(CommandError::NoVehicle);
         }
-        if self.live_state.borrow().armed {
+        if self.is_armed_or_arming() {
             return Err(CommandError::PreconditionFailed(
                 "motor test refused while armed".to_string(),
             ));
@@ -1231,5 +1270,37 @@ mod tests {
 
         let res = reboot_task.await.unwrap();
         assert_eq!(res.unwrap(), MavResult::MAV_RESULT_ACCEPTED);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_motor_test_refused_right_after_arm_ack_before_heartbeat() {
+        let (mut conn, mut vehicle) = setup_test_conn(true).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let client = conn.commands();
+
+        let arm_client = client.clone();
+        let arm_task = tokio::spawn(async move { arm_client.arm(false).await });
+        let cmd = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("vehicle did not receive ARM");
+        assert_eq!(cmd.command, MavCmd::MAV_CMD_COMPONENT_ARM_DISARM);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(
+            arm_task.await.unwrap().unwrap(),
+            MavResult::MAV_RESULT_ACCEPTED
+        );
+
+        // No armed HEARTBEAT yet: the guard must still refuse.
+        assert!(!client.live_state.borrow().armed);
+        let res = client.motor_test(1, 10.0, 1.0).await;
+        assert!(matches!(res, Err(CommandError::PreconditionFailed(_))));
+        let res = client.reboot_autopilot().await;
+        assert!(matches!(res, Err(CommandError::PreconditionFailed(_))));
     }
 }

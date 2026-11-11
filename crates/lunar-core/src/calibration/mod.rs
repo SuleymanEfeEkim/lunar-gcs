@@ -70,6 +70,7 @@ pub struct CalibrationClient {
     tx: mpsc::Sender<CalibrationTaskMsg>,
     event_tx: broadcast::Sender<CalibrationEvent>,
     commands: CommandClient,
+    #[allow(dead_code)] // kept for upcoming calibration preconditions
     live_state: watch::Receiver<LiveVehicleState>,
 }
 
@@ -78,6 +79,7 @@ impl CalibrationClient {
         tx: mpsc::Sender<CalibrationTaskMsg>,
         event_tx: broadcast::Sender<CalibrationEvent>,
         commands: CommandClient,
+        #[allow(dead_code)] // kept for upcoming calibration preconditions
         live_state: watch::Receiver<LiveVehicleState>,
     ) -> Self {
         Self {
@@ -268,7 +270,7 @@ impl CalibrationClient {
         throttle_pct: f32,
         duration_s: f32,
     ) -> Result<(), CalibrationError> {
-        if self.live_state.borrow().armed {
+        if self.commands.is_armed_or_arming() {
             return Err(CalibrationError::PreconditionFailed(
                 "motor test refused while armed".to_string(),
             ));

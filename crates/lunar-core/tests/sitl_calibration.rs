@@ -64,10 +64,11 @@ async fn sitl_level_calibration_ack() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs running ArduCopter SITL"]
 async fn sitl_compass_cal_start_and_cancel() {
-    let (mut conn, _v) = open_sitl().await;
+    let (conn, _v) = open_sitl().await;
     let calib = conn.calibrations();
     let commands = conn.commands();
     let mut events = calib.subscribe();
+    let drain = spawn_drain(conn);
 
     println!("[SITL] starting compass calibration...");
     calib
@@ -101,17 +102,11 @@ async fn sitl_compass_cal_start_and_cancel() {
         .expect("reboot_autopilot failed");
     println!("[SITL] reboot command sent, waiting for heartbeat...");
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        match tokio::time::timeout_at(deadline, conn.next_event()).await {
-            Ok(Some(ConnectionEvent::VehicleConnected(_))) => {
-                println!("[SITL] vehicle heartbeat received after reboot");
-                break;
-            }
-            Ok(Some(_)) => {}
-            Ok(None) | Err(_) => panic!("timed out waiting for heartbeat after reboot"),
-        }
-    }
+    // SITL drops the TCP link while rebooting: reconnect and wait for EKF/GPS to settle.
+    drain.abort();
+    tokio::time::sleep(Duration::from_secs(25)).await;
+    let (_conn, _v) = open_sitl().await;
+    println!("[SITL] vehicle heartbeat received after reboot");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -163,7 +158,18 @@ async fn sitl_motor_test_refused_when_armed() {
 
     // Guided + arm
     commands.set_mode(4).await.expect("set_mode GUIDED failed");
-    commands.arm(false).await.expect("arm failed");
+    // Right after a reboot (previous test) GPS/EKF need a while: retry pre-arm failures.
+    let arm_deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        match commands.arm(false).await {
+            Ok(_) => break,
+            Err(e) if tokio::time::Instant::now() < arm_deadline => {
+                println!("[SITL] arm not ready yet: {e}");
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+            Err(e) => panic!("arm failed: {e}"),
+        }
+    }
 
     // Wait for armed state in live state
     tokio::time::sleep(Duration::from_millis(500)).await;
