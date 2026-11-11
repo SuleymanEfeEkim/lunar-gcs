@@ -343,6 +343,29 @@ fn get_missions(state: &BridgeState) -> Result<lunar_core::mission::MissionClien
         .ok_or_else(|| UiError::new("noVehicle", "Bağlı araç yok", "no active connection"))
 }
 
+fn map_link_error(err: &lunar_core::link::LinkError) -> UiError {
+    match err {
+        lunar_core::link::LinkError::Io(e) => {
+            UiError::new("linkIo", "Giriş/çıkış (I/O) bağlantı hatası", e.to_string())
+        }
+        lunar_core::link::LinkError::InvalidAddress(addr) => {
+            UiError::new("invalidAddress", "Geçersiz bağlantı adresi", addr)
+        }
+        lunar_core::link::LinkError::ConnectTimeout(addr) => {
+            UiError::new("connectTimeout", "Bağlantı zaman aşımına uğradı", addr)
+        }
+        lunar_core::link::LinkError::Serial(e) => {
+            UiError::new("serialError", "Seri port hatası", e)
+        }
+        lunar_core::link::LinkError::Closed => {
+            UiError::new("linkClosed", "Bağlantı koptu veya kapandı", "link closed")
+        }
+        lunar_core::link::LinkError::Encode(e) => {
+            UiError::new("encodeError", "Mesaj kodlama hatası", e)
+        }
+    }
+}
+
 fn map_mission_error(err: lunar_core::mission::MissionError) -> UiError {
     match err {
         lunar_core::mission::MissionError::AckError(reason) => UiError::new(
@@ -352,14 +375,14 @@ fn map_mission_error(err: lunar_core::mission::MissionError) -> UiError {
         ),
         lunar_core::mission::MissionError::Timeout => UiError::new(
             "timeout",
-            "Görev işlemi zaman aşımına uğradı (araç yanıt vermedi)",
+            "Araç yanıt vermedi (zaman aşımı)",
             "mission operation timed out",
         ),
         lunar_core::mission::MissionError::NoVehicle => {
             UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected")
         }
         lunar_core::mission::MissionError::LinkClosed => {
-            UiError::new("linkClosed", "Bağlantı koptu", "link closed")
+            UiError::new("linkClosed", "Bağlantı koptu veya kapandı", "link closed")
         }
         lunar_core::mission::MissionError::AlreadyInProgress(t) => UiError::new(
             "alreadyInProgress",
@@ -369,9 +392,10 @@ fn map_mission_error(err: lunar_core::mission::MissionError) -> UiError {
         lunar_core::mission::MissionError::InvalidItem(msg) => {
             UiError::new("invalidItem", format!("Geçersiz görev öğesi: {msg}"), msg)
         }
-        lunar_core::mission::MissionError::Link(e) => {
-            UiError::new("link", "Link iletişim hatası", e.to_string())
+        lunar_core::mission::MissionError::Validation(msg) => {
+            UiError::new("validationFailed", msg.clone(), msg)
         }
+        lunar_core::mission::MissionError::Link(e) => map_link_error(&e),
     }
 }
 
@@ -407,14 +431,14 @@ fn map_param_error(err: lunar_core::params::ParamError) -> UiError {
         ),
         lunar_core::params::ParamError::Timeout(name) => UiError::new(
             "timeout",
-            format!("'{name}' parametresi için araçtan yanıt alınamadı (zaman aşımı)"),
+            format!("'{name}' parametresi için araç yanıt vermedi (zaman aşımı)"),
             name,
         ),
         lunar_core::params::ParamError::NoVehicle => {
             UiError::new("noVehicle", "Bağlı araç yok", "no vehicle connected")
         }
         lunar_core::params::ParamError::LinkClosed => {
-            UiError::new("linkClosed", "Bağlantı koptu", "link closed")
+            UiError::new("linkClosed", "Bağlantı koptu veya kapandı", "link closed")
         }
         lunar_core::params::ParamError::PullInProgress => UiError::new(
             "pullInProgress",
@@ -423,7 +447,7 @@ fn map_param_error(err: lunar_core::params::ParamError) -> UiError {
         ),
         lunar_core::params::ParamError::PullTimeout => UiError::new(
             "pullTimeout",
-            "Parametre indirme zaman aşımına uğradı",
+            "Parametre indirme zaman aşımına uğradı (araç yanıt vermedi)",
             "pull timeout",
         ),
     }
@@ -438,15 +462,15 @@ fn map_cmd_error(err: CommandError) -> UiError {
                 format!("{result:?}: {}", reasons.join("; "))
             };
             let message_tr = if reasons.is_empty() {
-                "Komut araç tarafından reddedildi".to_string()
+                "Araç reddetti".to_string()
             } else {
-                format!("Komut reddedildi: {}", reasons.join(", "))
+                format!("Araç reddetti: {}", reasons.join(", "))
             };
             UiError::new("rejected", message_tr, detail)
         }
         CommandError::Timeout => UiError::new(
             "timeout",
-            "Komut zaman aşımına uğradı (araçtan yanıt gelmedi)",
+            "Araç yanıt vermedi (zaman aşımı)",
             "command timed out with no ACK",
         ),
         CommandError::NoVehicle => {
@@ -476,14 +500,24 @@ fn map_cmd_error(err: CommandError) -> UiError {
             )
         }
         CommandError::InvalidInput(msg) => {
-            UiError::new("invalidInput", format!("Geçersiz girdi: {msg}"), msg)
+            UiError::new("invalidInput", format!("Geçersiz parametre: {msg}"), msg)
         }
-        CommandError::PreconditionFailed(msg) => UiError::new(
-            "preconditionFailed",
-            format!("İşlem koşulu sağlanamadı: {msg}"),
-            msg,
-        ),
-        CommandError::Link(err) => UiError::new("link", "Bağlantı hatası", err),
+        CommandError::PreconditionFailed(msg) => {
+            let tr = match msg.as_str() {
+                "vehicle must be armed before takeoff" => {
+                    "Kalkış için araç önce arm edilmeli".to_string()
+                }
+                "vehicle must be in GUIDED mode for takeoff" => {
+                    "Kalkış için GUIDED modunda olmalı".to_string()
+                }
+                "vehicle must be armed before starting mission" => {
+                    "Görevi başlatmak için araç önce arm edilmeli".to_string()
+                }
+                _ => msg.clone(),
+            };
+            UiError::new("preconditionFailed", tr, msg)
+        }
+        CommandError::Link(err) => map_link_error(&err),
     }
 }
 
@@ -547,6 +581,7 @@ pub async fn connect(
         LinkOptions { signer },
         ConnectionOptions {
             allow_blocked_arm,
+            auto_param_pull: true,
             ..ConnectionOptions::default()
         },
     )
@@ -1086,6 +1121,7 @@ pub async fn params_export_param_file(
 #[tauri::command]
 pub async fn mission_upload(
     plan: String,
+    confirm_far: Option<bool>,
     state: tauri::State<'_, BridgeState>,
 ) -> Result<(), UiError> {
     let client = get_missions(&state)?;
@@ -1127,21 +1163,38 @@ pub async fn mission_upload(
         ));
     }
 
+    let confirm = confirm_far.unwrap_or(false);
+
     client
-        .upload(lunar_core::mission::MissionType::Mission, m_items, home)
+        .upload(
+            lunar_core::mission::MissionType::Mission,
+            m_items,
+            home,
+            confirm,
+        )
         .await
         .map_err(map_mission_error)?;
 
     if !f_items.is_empty() {
         client
-            .upload(lunar_core::mission::MissionType::Fence, f_items, None)
+            .upload(
+                lunar_core::mission::MissionType::Fence,
+                f_items,
+                home,
+                confirm,
+            )
             .await
             .map_err(map_mission_error)?;
     }
 
     if !r_items.is_empty() {
         client
-            .upload(lunar_core::mission::MissionType::Rally, r_items, None)
+            .upload(
+                lunar_core::mission::MissionType::Rally,
+                r_items,
+                home,
+                confirm,
+            )
             .await
             .map_err(map_mission_error)?;
     }

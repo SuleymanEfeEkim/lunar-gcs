@@ -428,9 +428,9 @@ export function buildPlanJson(
   return JSON.stringify(plan, null, 2)
 }
 
-export async function uploadMission(planJson: string): Promise<void> {
+export async function uploadMission(planJson: string, confirmFar = false): Promise<void> {
   if (!isTauri()) return
-  await invoke('mission_upload', { plan: planJson })
+  await invoke('mission_upload', { plan: planJson, confirmFar })
 }
 
 export async function downloadMission(): Promise<string> {

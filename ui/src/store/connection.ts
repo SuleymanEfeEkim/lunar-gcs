@@ -14,6 +14,7 @@ import {
 import { setAllowBlockedArm as apiSetAllowBlockedArm } from '@/lib/commands'
 import { isTauri } from '@/lib/tauri'
 import { useMissionStore } from '@/store/mission'
+import { useParamsStore } from '@/store/params'
 
 /**
  * Link lifecycle as the UI shows it:
@@ -31,6 +32,14 @@ export interface BaseAlertEntry {
   id: number
   at: number
   severity?: AlertSeverity
+  repeatCount?: number
+}
+
+export function getAlertKey(alert: SecurityAlertEntry): string {
+  if (alert.kind === undefined) {
+    return `reject:${alert.systemId}:${alert.componentId}:${alert.reason}:${alert.messageId}`
+  }
+  return `sec:${alert.kind}:${alert.systemId ?? ''}:${alert.componentId ?? ''}:${alert.messageId ?? ''}:${alert.command ?? ''}:${alert.radioReason ?? ''}:${alert.from ?? ''}:${alert.to ?? ''}`
 }
 
 export interface SigningRejectAlertEntry extends BaseAlertEntry {
@@ -206,12 +215,31 @@ export const useConnection = create<ConnectionState>((set, get) => {
       }
       case 'securityAlert': {
         const { type: _type, ...alert } = e
-        set({
-          alerts: [
-            { id: nextId++, at: Date.now(), severity: 'danger' as AlertSeverity, ...alert },
-            ...get().alerts,
-          ].slice(0, MAX_ALERTS),
-        })
+        const newEntry: SecurityAlertEntry = {
+          id: nextId++,
+          at: Date.now(),
+          severity: 'danger' as AlertSeverity,
+          repeatCount: 1,
+          ...alert,
+        }
+        const key = getAlertKey(newEntry)
+        const currentAlerts = get().alerts
+        const existingIdx = currentAlerts.findIndex((a) => getAlertKey(a) === key)
+        if (existingIdx >= 0) {
+          const existing = currentAlerts[existingIdx]
+          const updated: SecurityAlertEntry = {
+            ...existing,
+            at: newEntry.at,
+            count: alert.count,
+            repeatCount: (existing.repeatCount ?? 1) + 1,
+          }
+          const nextAlerts = [updated, ...currentAlerts.filter((_, idx) => idx !== existingIdx)]
+          set({ alerts: nextAlerts.slice(0, MAX_ALERTS) })
+        } else {
+          set({
+            alerts: [newEntry, ...currentAlerts].slice(0, MAX_ALERTS),
+          })
+        }
         break
       }
       case 'security': {
@@ -222,12 +250,32 @@ export const useConnection = create<ConnectionState>((set, get) => {
         } else if (data.kind === 'linkRecovered') {
           severity = 'ok'
         }
-        set({
-          alerts: [
-            { id: nextId++, at: Date.now(), severity, ...data },
-            ...get().alerts,
-          ].slice(0, MAX_ALERTS),
-        })
+        const newEntry: SecurityAlertEntry = {
+          id: nextId++,
+          at: Date.now(),
+          severity,
+          repeatCount: 1,
+          ...data,
+        }
+        const key = getAlertKey(newEntry)
+        const currentAlerts = get().alerts
+        const existingIdx = currentAlerts.findIndex((a) => getAlertKey(a) === key)
+        if (existingIdx >= 0) {
+          const existing = currentAlerts[existingIdx]
+          const updated: SecurityAlertEntry = {
+            ...existing,
+            ...data,
+            at: newEntry.at,
+            severity,
+            repeatCount: (existing.repeatCount ?? 1) + 1,
+          }
+          const nextAlerts = [updated, ...currentAlerts.filter((_, idx) => idx !== existingIdx)]
+          set({ alerts: nextAlerts.slice(0, MAX_ALERTS) })
+        } else {
+          set({
+            alerts: [newEntry, ...currentAlerts].slice(0, MAX_ALERTS),
+          })
+        }
         break
       }
       case 'statusText':
@@ -237,6 +285,13 @@ export const useConnection = create<ConnectionState>((set, get) => {
             ...get().statusTexts,
           ].slice(0, MAX_STATUS_TEXTS),
         })
+        break
+      case 'paramProgress':
+      case 'paramPullComplete':
+      case 'paramPullIncomplete':
+      case 'paramChanged':
+      case 'externalParamChange':
+        useParamsStore.getState().handleParamEvent(e)
         break
       case 'missionProgress':
       case 'missionCurrent':

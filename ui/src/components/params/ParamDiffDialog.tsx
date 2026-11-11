@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, Check, Loader2, Lock, X } from 'lucide-react'
 import { useParamsStore } from '@/store/params'
@@ -54,12 +55,12 @@ export function ParamDiffDialog() {
     void applyDiffSelection(itemsToWrite, criticalConfirmed)
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="diff-dialog-title"
-      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 pointer-events-auto"
     >
       <div className="bg-card border border-border rounded-xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden text-fg">
         {/* Header */}
@@ -207,6 +208,7 @@ export function ParamDiffDialog() {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -242,4 +242,48 @@ describe('ParamsPage and Components', () => {
     expect(screen.getByRole('dialog', { name: 'Test Diff Dialog' })).toBeInTheDocument()
     expect(screen.getByText('2000')).toBeInTheDocument()
   })
+
+  it('store with 1434 synthetic params renders, search narrows, and virtualisation renders < 100 DOM rows', () => {
+    const syntheticParams: UiParam[] = Array.from({ length: 1434 }, (_, i) => ({
+      name: i === 42 ? 'SPECIAL_PARAM' : `PARAM_${i}`,
+      value: i * 1.5,
+      rawF32: i * 1.5,
+      paramType: 9,
+      index: i,
+      isProtected: i % 10 === 0,
+      metadata: {
+        name: i === 42 ? 'SPECIAL_PARAM' : `PARAM_${i}`,
+        humanName: i === 42 ? 'Special Test Parameter' : `Parameter ${i}`,
+        documentation: `Documentation for param ${i}`,
+        user: i % 2 === 0 ? 'Standard' : 'Advanced',
+        units: null,
+        rebootRequired: false,
+      },
+    }))
+
+    act(() => {
+      useParamsStore.setState({
+        params: syntheticParams,
+        pullStatus: { status: 'complete', total: 1434 },
+      })
+    })
+
+    const { container } = render(<ParamsPage />)
+
+    // Verify count label displays 1434 parametre
+    expect(screen.getByText(/1434 parametre/)).toBeInTheDocument()
+
+    // Virtualization check: DOM rows in the table should be < 100
+    const rows = container.querySelectorAll('[role="row"]')
+    expect(rows.length).toBeLessThan(100)
+    expect(rows.length).toBeGreaterThan(0)
+
+    // Search narrows to the single matching item
+    const searchInput = screen.getByPlaceholderText('İsim, görünen ad veya açıklama ile ara…')
+    fireEvent.change(searchInput, { target: { value: 'SPECIAL' } })
+
+    expect(screen.getByText('SPECIAL_PARAM')).toBeInTheDocument()
+    const narrowedRows = container.querySelectorAll('[role="row"]')
+    expect(narrowedRows.length).toBe(1)
+  })
 })

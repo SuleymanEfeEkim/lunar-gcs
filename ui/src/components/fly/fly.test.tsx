@@ -7,6 +7,7 @@ import { ConnectionCard } from './ConnectionCard'
 import { TelemetryCard } from './TelemetryCard'
 import { SecurityAlerts } from './SecurityAlerts'
 import { CriticalAlertStrip } from './CriticalAlertStrip'
+import { ConfirmDialog } from './ConfirmDialog'
 import { TopBar } from '@/components/layout/TopBar'
 
 describe('Fly demo panels', () => {
@@ -210,5 +211,59 @@ describe('Fly demo panels', () => {
 
     expect(screen.queryByText('Yabancı GCS tespit edildi')).not.toBeInTheDocument()
     unmount()
+  })
+
+  it('groups duplicate alerts: increments repeatCount and TopBar shows group count', () => {
+    useConnection.setState({
+      alerts: [
+        {
+          id: 1,
+          at: Date.now() - 5000,
+          systemId: 1,
+          componentId: 1,
+          reason: 'unsigned',
+          count: 1,
+          messageId: 76,
+          repeatCount: 5,
+        },
+      ],
+    })
+
+    const { unmount: unmountAlerts } = render(<SecurityAlerts />)
+    expect(screen.getByText('×5')).toBeInTheDocument()
+    expect(screen.getByText(/son: \d\d:\d\d:\d\d/)).toBeInTheDocument()
+    unmountAlerts()
+
+    const { unmount: unmountTop } = render(<TopBar />)
+    expect(screen.getByText('1')).toBeInTheDocument()
+    unmountTop()
+  })
+
+  it('ConfirmDialog: when blocked, renders "Geliştirici ayarlarını aç" button and rejection reasons', () => {
+    let navigated = false
+    window.addEventListener('navigate-tab', () => {
+      navigated = true
+    })
+
+    render(
+      <ConfirmDialog
+        open={true}
+        onClose={() => {}}
+        onConfirm={() => {}}
+        title="Motorları Başlat (ARM)"
+        consequence="Pervaneler dönmeye başlayacak"
+        blockers={['İmzasız bağlantı']}
+        allowBlockedOverride={false}
+        rejectionReasons={['PreArm: Compass not calibrated', 'PreArm: Bad AHRS']}
+      />,
+    )
+
+    expect(screen.getByText('Geliştirici ayarlarını aç')).toBeInTheDocument()
+    expect(screen.getByText('PreArm: Compass not calibrated')).toBeInTheDocument()
+    expect(screen.getByText('PreArm: Bad AHRS')).toBeInTheDocument()
+
+    const btn = screen.getByTestId('open-dev-settings-button')
+    fireEvent.click(btn)
+    expect(navigated).toBe(true)
   })
 })

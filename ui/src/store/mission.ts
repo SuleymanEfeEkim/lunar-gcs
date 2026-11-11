@@ -293,7 +293,7 @@ export const useMissionStore = create<MissionState>((set, get) => ({
       }
 
       const planJson = exportPlan()
-      await uploadMission(planJson)
+      await uploadMission(planJson, confirmedWarn)
 
       const parsed = JSON.parse(planJson) as PlanFile
       set({ uploadedPlan: parsed, isTransferring: false })

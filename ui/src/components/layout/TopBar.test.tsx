@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { TopBar } from './TopBar'
 import { useConnection } from '@/store/connection'
+import { useParamsStore } from '@/store/params'
 import { useLayout } from '@/store/layout'
 import i18n from '@/i18n'
 
@@ -195,5 +196,23 @@ describe('TopBar ConnectionMenu', () => {
     // Esc closes modal
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByTestId('connection-settings-modal')).not.toBeInTheDocument()
+  })
+
+  it('renders parameter pulling progress pill when parameters are downloading', () => {
+    useParamsStore.setState({
+      isPulling: true,
+      pullStatus: { status: 'pulling', received: 150, total: 1434 },
+    })
+
+    render(<TopBar />)
+
+    expect(screen.getByTestId('topbar-param-progress')).toBeInTheDocument()
+    expect(screen.getByText(/Parametreler 150\/1434/)).toBeInTheDocument()
+
+    // Clean up
+    useParamsStore.setState({
+      isPulling: false,
+      pullStatus: { status: 'complete', total: 1434 },
+    })
   })
 })

@@ -1,4 +1,9 @@
-import type { StyleSpecification } from 'maplibre-gl'
+import { setWorkerUrl, type StyleSpecification } from 'maplibre-gl'
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
+
+if (typeof window !== 'undefined') {
+  setWorkerUrl(maplibreWorkerUrl)
+}
 
 export type MapLayerType = 'satellite' | 'street'
 

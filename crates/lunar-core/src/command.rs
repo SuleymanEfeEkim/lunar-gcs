@@ -432,6 +432,7 @@ mod tests {
             stream_max_retries: 0,
             monitor: crate::security::MonitorConfig::default(),
             allow_blocked_arm,
+            ..ConnectionOptions::default()
         }
     }
 

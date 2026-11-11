@@ -16,6 +16,7 @@ export interface ConfirmDialogProps {
   requireSlide?: boolean
   loading?: boolean
   confirmText?: string
+  rejectionReasons?: string[]
   children?: ReactNode
 }
 
@@ -31,6 +32,7 @@ export function ConfirmDialog({
   requireSlide = true,
   loading = false,
   confirmText,
+  rejectionReasons = [],
   children,
 }: ConfirmDialogProps) {
   const { t } = useTranslation()
@@ -182,14 +184,48 @@ export function ConfirmDialog({
               ))}
             </ul>
             {!allowBlockedOverride ? (
-              <p className="text-fg-muted mt-1 italic">
-                {t('commands.dialog.blockedHint')}
-              </p>
+              <>
+                <p className="text-fg-muted mt-1 italic">
+                  {t('commands.dialog.blockedHint')}
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    data-testid="open-dev-settings-button"
+                    onClick={() => {
+                      onClose()
+                      window.dispatchEvent(new CustomEvent('navigate-tab', { detail: 'settings' }))
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-surface border border-border text-xs font-semibold text-fg hover:bg-surface-2 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <span>Geliştirici ayarlarını aç</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </>
             ) : (
               <p className="text-danger font-semibold mt-1">
                 {t('commands.dialog.overrideActive')}
               </p>
             )}
+          </div>
+        )}
+
+        {/* Vehicle Rejection Reasons (Pre-Arm) */}
+        {rejectionReasons.length > 0 && (
+          <div
+            data-testid="arm-rejection-reasons"
+            className="p-3 rounded-lg bg-danger/10 border border-danger/30 space-y-1.5 text-xs"
+          >
+            <div className="font-bold text-danger flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Araç reddetti (Pre-arm kontrolleri):</span>
+            </div>
+            <ul className="list-disc list-inside text-danger space-y-0.5">
+              {rejectionReasons.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
           </div>
         )}
 

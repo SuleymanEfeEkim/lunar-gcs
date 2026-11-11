@@ -36,6 +36,8 @@ pub enum MissionError {
     AlreadyInProgress(MissionType),
     #[error("Geçersiz görev öğesi: {0}")]
     InvalidItem(String),
+    #[error("Görev doğrulama hatası: {0}")]
+    Validation(String),
     #[error("Link hatası: {0}")]
     Link(#[from] LinkError),
 }
@@ -107,6 +109,7 @@ pub struct MissionClient {
     current_seq: watch::Receiver<Option<u16>>,
     reached_seq: watch::Receiver<Option<u16>>,
     progress: watch::Receiver<Option<MissionProgress>>,
+    max_distance_m: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl MissionClient {
@@ -121,7 +124,118 @@ impl MissionClient {
             current_seq,
             reached_seq,
             progress,
+            max_distance_m: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(
+                2000.0_f64.to_bits(),
+            )),
         }
+    }
+
+    /// Configurable maximum distance in meters for waypoint validation (default: 2000 m).
+    pub fn max_distance_m(&self) -> f64 {
+        f64::from_bits(
+            self.max_distance_m
+                .load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
+    pub fn set_max_distance_m(&self, dist: f64) {
+        self.max_distance_m
+            .store(dist.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn validate_upload(
+        &self,
+        mission_type: MissionType,
+        items: &[MissionItem],
+        home: Option<(f64, f64, f32)>,
+        confirm_far: bool,
+    ) -> Result<(), MissionError> {
+        match mission_type {
+            MissionType::Mission => {
+                if items.is_empty() {
+                    return Err(MissionError::Validation(
+                        "Görev boş, en az bir nokta ekleyin.".to_string(),
+                    ));
+                }
+                // Altitude limits stay UI warnings (frames differ); the core only hard-blocks
+                // far legs and fences that exclude home.
+                let max_dist = self.max_distance_m();
+                let ref_point = home.map(|(lat, lon, _)| (lat, lon)).or_else(|| {
+                    items
+                        .iter()
+                        .find(|it| it.seq == 0 && (it.x != 0 || it.y != 0))
+                        .map(|it| (it.lat(), it.lon()))
+                });
+
+                if let Some((r_lat, r_lon)) = ref_point {
+                    for item in items {
+                        if item.has_location() {
+                            let dist = crate::mission::geo::haversine_distance(
+                                r_lat,
+                                r_lon,
+                                item.lat(),
+                                item.lon(),
+                            );
+                            if dist > max_dist && !confirm_far {
+                                return Err(MissionError::Validation(format!(
+                                    "Nokta #{} kalkış noktasından ({:.0} m) izin verilen azami mesafeden ({:.0} m) daha uzak.",
+                                    item.seq, dist, max_dist
+                                )));
+                            }
+                        }
+                    }
+                }
+            }
+            MissionType::Fence => {
+                if let Some((h_lat, h_lon, _)) = home {
+                    let mut has_inclusion = false;
+                    let mut inside_any = false;
+                    let mut current_poly = Vec::new();
+                    let mut current_poly_count = 0;
+
+                    for item in items {
+                        if item.command == crate::mission::MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION {
+                            has_inclusion = true;
+                            let radius = item.param1 as f64;
+                            if crate::mission::geo::circle_contains(
+                                (item.lat(), item.lon()),
+                                radius,
+                                (h_lat, h_lon),
+                            ) {
+                                inside_any = true;
+                            }
+                        } else if item.command
+                            == crate::mission::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION
+                        {
+                            has_inclusion = true;
+                            if current_poly_count == 0 {
+                                current_poly_count = item.param1.round() as usize;
+                            }
+                            current_poly.push((item.lat(), item.lon()));
+                            if current_poly.len() == current_poly_count {
+                                if crate::mission::geo::polygon_contains(
+                                    &current_poly,
+                                    (h_lat, h_lon),
+                                ) {
+                                    inside_any = true;
+                                }
+                                current_poly.clear();
+                                current_poly_count = 0;
+                            }
+                        }
+                    }
+
+                    if has_inclusion && !inside_any {
+                        return Err(MissionError::Validation(
+                            "Geofence güvenli alanı kalkış noktasını (Home) kapsamıyor."
+                                .to_string(),
+                        ));
+                    }
+                }
+            }
+            MissionType::Rally => {}
+        }
+        Ok(())
     }
 
     /// Upload a mission, fence, or rally list to the vehicle.
@@ -130,7 +244,10 @@ impl MissionClient {
         mission_type: MissionType,
         items: Vec<MissionItem>,
         home: Option<(f64, f64, f32)>,
+        confirm_far: bool,
     ) -> Result<(), MissionError> {
+        self.validate_upload(mission_type, &items, home, confirm_far)?;
+
         let (reply_tx, reply_rx) = oneshot::channel();
         self.task_tx
             .send(MissionTaskMsg::Upload {
@@ -788,5 +905,84 @@ impl MissionEngine {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_upload_far_item_refused_without_confirm() {
+        let (task_tx, mut task_rx) = mpsc::channel(1);
+        let (_cur_tx, cur_rx) = watch::channel(None);
+        let (_reach_tx, reach_rx) = watch::channel(None);
+        let (_prog_tx, prog_rx) = watch::channel(None);
+        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+
+        let items = vec![
+            MissionItem::takeoff(1, 41.0, 29.0, 10.0),
+            MissionItem::waypoint(2, 42.0, 29.0, 20.0), // ~111 km away
+        ];
+        let home = Some((41.0, 29.0, 0.0));
+
+        let res = client
+            .upload(MissionType::Mission, items, home, false)
+            .await;
+        assert!(matches!(res, Err(MissionError::Validation(_))));
+        assert!(task_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn test_upload_far_item_accepted_with_confirm() {
+        let (task_tx, mut task_rx) = mpsc::channel(1);
+        let (_cur_tx, cur_rx) = watch::channel(None);
+        let (_reach_tx, reach_rx) = watch::channel(None);
+        let (_prog_tx, prog_rx) = watch::channel(None);
+        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+
+        let items = vec![
+            MissionItem::takeoff(1, 41.0, 29.0, 10.0),
+            MissionItem::waypoint(2, 42.0, 29.0, 20.0),
+        ];
+        let home = Some((41.0, 29.0, 0.0));
+
+        tokio::spawn(async move {
+            if let Some(MissionTaskMsg::Upload { reply, .. }) = task_rx.recv().await {
+                let _ = reply.send(Ok(()));
+            }
+        });
+
+        let res = client.upload(MissionType::Mission, items, home, true).await;
+        assert!(res.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_upload_fence_excluding_home_blocked() {
+        let (task_tx, _task_rx) = mpsc::channel(1);
+        let (_cur_tx, cur_rx) = watch::channel(None);
+        let (_reach_tx, reach_rx) = watch::channel(None);
+        let (_prog_tx, prog_rx) = watch::channel(None);
+        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+
+        let items = vec![MissionItem {
+            seq: 0,
+            frame: crate::mission::FRAME_GLOBAL,
+            command: crate::mission::MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION,
+            current: 0,
+            autocontinue: 1,
+            param1: 100.0,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            x: (42.0 * 1e7) as i32,
+            y: (29.0 * 1e7) as i32,
+            z: 0.0,
+            mission_type: MissionType::Fence as u8,
+        }];
+        let home = Some((41.0, 29.0, 0.0));
+
+        let res = client.upload(MissionType::Fence, items, home, true).await;
+        assert!(matches!(res, Err(MissionError::Validation(_))));
     }
 }

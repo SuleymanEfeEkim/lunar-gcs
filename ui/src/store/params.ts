@@ -16,6 +16,7 @@ import {
   type UiError,
   type UiParam,
 } from '@/lib/params'
+import type { UiEvent } from '@/lib/telemetry'
 
 export type ParamFilter = 'all' | 'changed' | 'standard' | 'advanced' | 'protected'
 
@@ -69,6 +70,7 @@ export interface ParamsState {
   importFile: (fileContent: string) => Promise<void>
   compareCache: () => Promise<void>
   onExternalChange: (name: string, newVal: number) => void
+  handleParamEvent: (e: UiEvent) => void
   reset: () => void
 }
 
@@ -310,6 +312,50 @@ export const useParamsStore = create<ParamsState>((set, get) => ({
       [name]: Date.now(),
     }
     set({ params, externalChanges })
+  },
+
+  handleParamEvent: (e: UiEvent) => {
+    switch (e.type) {
+      case 'paramProgress':
+        set({
+          isPulling: true,
+          pullStatus: { status: 'pulling', received: e.received, total: e.total },
+        })
+        break
+      case 'paramPullComplete':
+        set({
+          isPulling: false,
+          pullStatus: { status: 'complete', total: e.total },
+        })
+        void get().refresh()
+        break
+      case 'paramPullIncomplete':
+        set({
+          isPulling: false,
+          pullStatus: {
+            status: 'incomplete',
+            received: get().params.length,
+            total: get().params.length + e.missing.length,
+            missing: e.missing,
+          },
+        })
+        void get().refresh()
+        break
+      case 'paramChanged': {
+        const { name, new: newVal, source } = e
+        const params = get().params.map((p) =>
+          p.name === name ? { ...p, value: newVal, rawF32: newVal } : p,
+        )
+        const externalChanges =
+          source === 'external'
+            ? { ...get().externalChanges, [name]: Date.now() }
+            : get().externalChanges
+        set({ params, externalChanges })
+        break
+      }
+      case 'externalParamChange':
+        break
+    }
   },
 
   reset: () => {

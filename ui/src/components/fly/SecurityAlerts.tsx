@@ -223,9 +223,16 @@ export function SecurityAlerts({ hideTitle, framed }: SecurityAlertsProps = {}) 
                 className={`border-l-4 ${style.border} ${style.bg} p-2.5 rounded-r flex flex-col gap-1 text-xs`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`font-semibold ${style.text}`}>{title}</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className={`font-semibold ${style.text} truncate`}>{title}</span>
+                    {alert.repeatCount && alert.repeatCount > 1 ? (
+                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-surface-2 text-fg border border-border shrink-0">
+                        ×{alert.repeatCount}
+                      </span>
+                    ) : null}
+                  </div>
                   <span className="font-mono text-[11px] text-fg-muted shrink-0">
-                    {formatTime(alert.at)}
+                    {alert.repeatCount && alert.repeatCount > 1 ? `son: ${formatTime(alert.at)}` : formatTime(alert.at)}
                   </span>
                 </div>
                 <p className="text-[11px] text-fg-muted leading-tight">{hint}</p>

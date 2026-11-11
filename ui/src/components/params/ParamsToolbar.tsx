@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import {
   Check,
@@ -244,93 +245,103 @@ export function ParamsToolbar() {
           )}
         </div>
 
-        {/* Filter chips */}
-        <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t('params.filters.label')}>
-          {filterChips.map((chip) => {
-            const isSelected = activeFilter === chip.id
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setActiveFilter(chip.id)}
-                role="radio"
-                aria-checked={isSelected}
-                className={cn(
-                  'px-3 py-1.5 rounded-full text-xs font-medium min-h-[36px] cursor-pointer transition-colors flex items-center gap-1.5 border',
-                  isSelected
-                    ? 'bg-primary text-primary-fg border-primary'
-                    : 'bg-card text-fg-muted hover:text-fg border-border hover:bg-muted/50',
-                )}
-              >
-                <span>{chip.label}</span>
-                {chip.count !== undefined && (
-                  <span
-                    className={cn(
-                      'px-1.5 py-0.2 rounded-full text-[10px] font-mono',
-                      isSelected ? 'bg-black/20 text-white' : 'bg-muted text-fg',
-                    )}
-                  >
-                    {chip.count}
-                  </span>
-                )}
-              </button>
-            )
-          })}
+        {/* Filter chips and count */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-testid="params-count-label"
+            className="text-xs font-mono text-fg-muted font-medium shrink-0 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-border"
+          >
+            {params.length} parametre{dirtyCount > 0 ? `, ${dirtyCount} değişti` : ''}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t('params.filters.label')}>
+            {filterChips.map((chip) => {
+              const isSelected = activeFilter === chip.id
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setActiveFilter(chip.id)}
+                  role="radio"
+                  aria-checked={isSelected}
+                  className={cn(
+                    'px-3 py-1.5 rounded-full text-xs font-medium min-h-[36px] cursor-pointer transition-colors flex items-center gap-1.5 border',
+                    isSelected
+                      ? 'bg-primary text-primary-fg border-primary'
+                      : 'bg-card text-fg-muted hover:text-fg border-border hover:bg-muted/50',
+                  )}
+                >
+                  <span>{chip.label}</span>
+                  {chip.count !== undefined && (
+                    <span
+                      className={cn(
+                        'px-1.5 py-0.2 rounded-full text-[10px] font-mono',
+                        isSelected ? 'bg-black/20 text-white' : 'bg-muted text-fg',
+                      )}
+                    >
+                      {chip.count}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
         </div>
       </div>
 
       {/* Protected confirmation modal */}
-      {confirmCriticalModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-critical-title"
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs"
-        >
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 text-fg">
-            <div className="flex items-center gap-3 text-red-600 dark:text-red-400">
-              <Lock className="w-6 h-6 flex-shrink-0" />
-              <h2 id="confirm-critical-title" className="text-lg font-bold">
-                {t('params.dialog.criticalTitle')}
-              </h2>
+      {confirmCriticalModalOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-critical-title"
+            className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 pointer-events-auto"
+          >
+            <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 text-fg">
+              <div className="flex items-center gap-3 text-red-600 dark:text-red-400">
+                <Lock className="w-6 h-6 flex-shrink-0" />
+                <h2 id="confirm-critical-title" className="text-lg font-bold">
+                  {t('params.dialog.criticalTitle')}
+                </h2>
+              </div>
+              <p className="text-sm text-fg-muted leading-relaxed">
+                {t('params.dialog.criticalMessage')}
+              </p>
+              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-xs text-red-800 dark:text-red-200">
+                {t('params.dialog.criticalWarning')}
+              </div>
+              <label className="flex items-start gap-3 cursor-pointer pt-2">
+                <input
+                  type="checkbox"
+                  checked={criticalConfirmed}
+                  onChange={(e) => setCriticalConfirmed(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded text-red-600 focus:ring-red-500"
+                />
+                <span className="text-sm font-medium">
+                  {t('params.dialog.criticalCheckbox')}
+                </span>
+              </label>
+              <div className="flex justify-end gap-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setConfirmCriticalModalOpen(false)}
+                  className="px-4 py-2 border border-border rounded-lg text-sm font-medium min-h-[44px] hover:bg-muted/50 cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmCriticalWrite}
+                  disabled={!criticalConfirmed}
+                  className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-bold min-h-[44px] hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {t('params.dialog.confirmAndWrite')}
+                </button>
+              </div>
             </div>
-            <p className="text-sm text-fg-muted leading-relaxed">
-              {t('params.dialog.criticalMessage')}
-            </p>
-            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-xs text-red-800 dark:text-red-200">
-              {t('params.dialog.criticalWarning')}
-            </div>
-            <label className="flex items-start gap-3 cursor-pointer pt-2">
-              <input
-                type="checkbox"
-                checked={criticalConfirmed}
-                onChange={(e) => setCriticalConfirmed(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded text-red-600 focus:ring-red-500"
-              />
-              <span className="text-sm font-medium">
-                {t('params.dialog.criticalCheckbox')}
-              </span>
-            </label>
-            <div className="flex justify-end gap-3 pt-3">
-              <button
-                type="button"
-                onClick={() => setConfirmCriticalModalOpen(false)}
-                className="px-4 py-2 border border-border rounded-lg text-sm font-medium min-h-[44px] hover:bg-muted/50 cursor-pointer"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmCriticalWrite}
-                disabled={!criticalConfirmed}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-bold min-h-[44px] hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {t('params.dialog.confirmAndWrite')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

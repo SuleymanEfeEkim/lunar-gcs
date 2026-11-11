@@ -51,7 +51,7 @@ pub fn metadata(name: &str) -> Option<&'static ParamMetadata> {
             .and_then(|xml| parse_pdef_xml(xml).ok())
             .unwrap_or_default()
     });
-    cache.get(name)
+    cache.get(&name.to_ascii_uppercase())
 }
 
 /// Parse parameter definitions from an XML string (apm.pdef.xml format).
@@ -86,7 +86,7 @@ pub fn parse_pdef_xml(xml: &str) -> Result<HashMap<String, ParamMetadata>, Metad
                                 } else {
                                     val
                                 };
-                                meta.name = clean_name;
+                                meta.name = clean_name.to_ascii_uppercase();
                             }
                             "humanName" => {
                                 meta.human_name = Some(val);
@@ -142,7 +142,7 @@ pub fn parse_pdef_xml(xml: &str) -> Result<HashMap<String, ParamMetadata>, Metad
                                 } else {
                                     val
                                 };
-                                meta.name = clean_name;
+                                meta.name = clean_name.to_ascii_uppercase();
                             }
                             "humanName" => {
                                 meta.human_name = Some(val);
@@ -281,5 +281,13 @@ mod tests {
     #[test]
     fn test_empty_xml_fails() {
         assert!(parse_pdef_xml("   ").is_err());
+    }
+
+    #[test]
+    fn test_embedded_xml_parses() {
+        let xml = embedded_pdef_xml().expect("embedded XML should exist");
+        let map = parse_pdef_xml(xml).expect("embedded XML should parse successfully");
+        assert!(map.len() > 500, "expected >500 params, got {}", map.len());
+        assert!(map.contains_key("FS_THR_ENABLE"));
     }
 }

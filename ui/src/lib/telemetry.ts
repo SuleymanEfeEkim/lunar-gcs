@@ -95,6 +95,18 @@ export type UiEvent =
     }
   | ({ type: 'security' } & SecurityEventData)
   | { type: 'statusText'; severity: number; text: string }
+  | { type: 'paramProgress'; received: number; total: number }
+  | { type: 'paramPullComplete'; total: number }
+  | { type: 'paramPullIncomplete'; missing: number[] }
+  | {
+      type: 'paramChanged'
+      name: string
+      old: number | null
+      new: number
+      source: 'ours' | 'external'
+      isProtected: boolean
+    }
+  | { type: 'externalParamChange'; name: string; isProtected: boolean }
   | {
       type: 'missionProgress'
       missionType: number

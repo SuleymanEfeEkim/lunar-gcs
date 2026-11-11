@@ -55,6 +55,7 @@ export function ActionBar() {
   const [takeoffAlt, setTakeoffAlt] = useState(10)
   const [startMissionDialogOpen, setStartMissionDialogOpen] = useState(false)
   const [blockers, setBlockers] = useState<string[]>([])
+  const [armRejectionReasons, setArmRejectionReasons] = useState<string[]>([])
   const [isCompact, setIsCompact] = useState(false)
 
   useEffect(() => {
@@ -91,6 +92,7 @@ export function ActionBar() {
   }
 
   const handleOpenArm = async () => {
+    setArmRejectionReasons([])
     try {
       const b = await getArmBlockers()
       setBlockers(b)
@@ -126,8 +128,27 @@ export function ActionBar() {
   }
 
   const handleConfirmArm = async () => {
-    setArmDialogOpen(false)
-    await executeCommand('arm', () => cmdArm(false))
+    setActiveCommand('arm')
+    try {
+      await cmdArm(false)
+      setArmRejectionReasons([])
+      setArmDialogOpen(false)
+      showToast('success', t('commands.toast.accepted'))
+    } catch (err) {
+      const msg = isUiError(err) ? err.messageTr : String(err)
+      showToast('error', msg || t('commands.toast.rejected'))
+      if (isUiError(err)) {
+        const reasonsPart = err.messageTr.startsWith('Araç reddetti: ')
+          ? err.messageTr.replace('Araç reddetti: ', '').split(', ')
+          : [err.messageTr]
+        setArmRejectionReasons(reasonsPart)
+        setArmDialogOpen(true)
+      } else {
+        setArmDialogOpen(false)
+      }
+    } finally {
+      setActiveCommand(null)
+    }
   }
 
   const handleConfirmDisarm = async () => {
@@ -378,6 +399,7 @@ export function ActionBar() {
         allowBlockedOverride={allowBlockedArm}
         requireSlide={true}
         loading={activeCommand === 'arm'}
+        rejectionReasons={armRejectionReasons}
       />
 
       {/* Confirm Dialog: Disarm In-Flight */}

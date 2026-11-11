@@ -577,20 +577,35 @@ async fn execute_mission_command(
 
             println!("[mission] uploading {} mission items...", m_items.len());
             missions
-                .upload(lunar_core::mission::MissionType::Mission, m_items, home)
+                .upload(
+                    lunar_core::mission::MissionType::Mission,
+                    m_items,
+                    home,
+                    false,
+                )
                 .await?;
 
             if !f_items.is_empty() {
                 println!("[mission] uploading {} fence items...", f_items.len());
                 missions
-                    .upload(lunar_core::mission::MissionType::Fence, f_items, None)
+                    .upload(
+                        lunar_core::mission::MissionType::Fence,
+                        f_items,
+                        None,
+                        false,
+                    )
                     .await?;
             }
 
             if !r_items.is_empty() {
                 println!("[mission] uploading {} rally items...", r_items.len());
                 missions
-                    .upload(lunar_core::mission::MissionType::Rally, r_items, None)
+                    .upload(
+                        lunar_core::mission::MissionType::Rally,
+                        r_items,
+                        None,
+                        false,
+                    )
                     .await?;
             }
 

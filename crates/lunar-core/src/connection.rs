@@ -32,6 +32,8 @@ pub struct ConnectionOptions {
     pub monitor: crate::security::MonitorConfig,
     /// Allow arming even if security arm-gate blockers exist (dev/SITL override). Default false.
     pub allow_blocked_arm: bool,
+    /// Start a full parameter pull once when a vehicle connects. Default false (the GCS bridge turns it on).
+    pub auto_param_pull: bool,
 }
 
 impl Default for ConnectionOptions {
@@ -44,6 +46,7 @@ impl Default for ConnectionOptions {
             stream_max_retries: 3,
             monitor: crate::security::MonitorConfig::default(),
             allow_blocked_arm: false,
+            auto_param_pull: false,
         }
     }
 }
@@ -513,6 +516,12 @@ async fn run(
                         if options.request_streams {
                             request_streams(&sender, &v.identity).await;
                             v.streams_requested_at = Some(now);
+                        }
+                        if options.auto_param_pull
+                            && let Err(e) =
+                                param_engine.start_pull(v.identity.clone(), &sender).await
+                        {
+                            tracing::warn!(error = %e, "automatic parameter pull failed to start");
                         }
                     }
 
@@ -1010,6 +1019,7 @@ mod tests {
             stream_max_retries: 0,
             monitor: crate::security::MonitorConfig::default(),
             allow_blocked_arm: false,
+            auto_param_pull: false,
         }
     }
 
@@ -1566,7 +1576,10 @@ mod tests {
                 Duration::from_secs(5),
             )
             .await;
-        assert!(read_msg.is_some(), "expected PARAM_REQUEST_READ for index 1");
+        assert!(
+            read_msg.is_some(),
+            "expected PARAM_REQUEST_READ for index 1"
+        );
 
         // Supply missing param
         vehicle
@@ -1951,6 +1964,7 @@ mod tests {
                     crate::mission::MissionType::Mission,
                     items,
                     Some((41.0, 29.0, 50.0)),
+                    true,
                 )
                 .await
         });
@@ -2052,6 +2066,7 @@ mod tests {
                     crate::mission::MissionType::Mission,
                     items,
                     Some((41.0, 29.0, 50.0)),
+                    true,
                 )
                 .await
         });
@@ -2135,6 +2150,7 @@ mod tests {
                     crate::mission::MissionType::Mission,
                     items,
                     Some((41.0, 29.0, 50.0)),
+                    true,
                 )
                 .await
         });

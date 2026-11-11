@@ -4,12 +4,14 @@ import {
   AlertTriangle,
   Battery,
   Compass,
+  Loader2,
   MoreHorizontal,
   Satellite,
   Shield,
   Wifi,
 } from 'lucide-react'
 import { useConnection } from '@/store/connection'
+import { useParamsStore } from '@/store/params'
 import { getGpsFixShort } from '@/components/fly/format'
 import { cn } from '@/lib/utils'
 import type { TabId } from './TabNav'
@@ -25,6 +27,8 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
   const telemetry = useConnection((s) => s.telemetry)
   const stats = useConnection((s) => s.stats)
   const alertCount = useConnection((s) => s.alerts.length)
+  const isPulling = useParamsStore((s) => s.isPulling)
+  const pullStatus = useParamsStore((s) => s.pullStatus)
 
   const [windowWidth, setWindowWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -254,7 +258,27 @@ export function TopBar({ activeTab }: TopBarProps = {}) {
             </div>
           )}
 
-          {/* 7. Warnings (count always visible; label hidden when < 1280 px) */}
+          {/* 7. Parameter Pull Progress Pill */}
+          {(isPulling || pullStatus.status === 'pulling') && (
+            <div
+              data-testid="topbar-param-progress"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-info/15 text-info text-xs font-mono font-medium border border-info/30 shrink-0"
+              title="Parametreler indiriliyor"
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>
+                {pullStatus.status === 'pulling' && pullStatus.total > 0
+                  ? `Parametreler ${pullStatus.received}/${pullStatus.total} (${Math.round(
+                      (pullStatus.received / pullStatus.total) * 100,
+                    )}%)`
+                  : pullStatus.status === 'pulling' && pullStatus.received > 0
+                    ? `Parametreler ${pullStatus.received}`
+                    : 'Parametreler indiriliyor…'}
+              </span>
+            </div>
+          )}
+
+          {/* 8. Warnings (count always visible; label hidden when < 1280 px) */}
           <div
             className="flex items-center gap-1.5 shrink-0"
             title={t('topbar.warnings')}

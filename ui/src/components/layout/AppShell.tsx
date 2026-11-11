@@ -1,5 +1,5 @@
 import { ErrorBoundary } from './ErrorBoundary'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { TopBar } from './TopBar'
 import { TabNav, type TabId } from './TabNav'
 import { FlyPage } from '@/pages/FlyPage'
@@ -13,6 +13,17 @@ import { cn } from '@/lib/utils'
 
 export function AppShell() {
   const [activeTab, setActiveTab] = useState<TabId>('fly')
+
+  useEffect(() => {
+    const handleNavigate = (e: Event) => {
+      const custom = e as CustomEvent<TabId>
+      if (custom.detail) {
+        setActiveTab(custom.detail)
+      }
+    }
+    window.addEventListener('navigate-tab', handleNavigate)
+    return () => window.removeEventListener('navigate-tab', handleNavigate)
+  }, [])
 
   const renderPage = (tab: TabId) => {
     switch (tab) {

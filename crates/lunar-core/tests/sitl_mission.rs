@@ -64,7 +64,7 @@ async fn sitl_mission_upload_download_clear_and_flight() {
         MissionItem::waypoint(4, h_lat, h_lon + 0.000_45, 10.0),
     ];
     missions
-        .upload(MissionType::Mission, items.clone(), Some(home))
+        .upload(MissionType::Mission, items.clone(), Some(home), false)
         .await
         .expect("mission upload failed");
 
@@ -133,7 +133,7 @@ async fn sitl_mission_upload_download_clear_and_flight() {
         },
     ];
     missions
-        .upload(MissionType::Fence, fence_items.clone(), None)
+        .upload(MissionType::Fence, fence_items.clone(), None, false)
         .await
         .expect("fence upload failed");
 
@@ -155,7 +155,7 @@ async fn sitl_mission_upload_download_clear_and_flight() {
         mission_type: MissionType::Rally as u8,
     }];
     missions
-        .upload(MissionType::Rally, rally_items.clone(), None)
+        .upload(MissionType::Rally, rally_items.clone(), None, false)
         .await
         .expect("rally upload failed");
 
@@ -197,7 +197,7 @@ async fn sitl_mission_upload_download_clear_and_flight() {
 
     // Re-upload the 4-waypoint mission for optional flight test
     missions
-        .upload(MissionType::Mission, items, Some(home))
+        .upload(MissionType::Mission, items, Some(home), false)
         .await
         .expect("mission re-upload failed");
 

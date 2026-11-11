@@ -21,6 +21,10 @@ crates/lunar-core/src/link/mod.rs
 crates/lunar-core/src/link/stats.rs
 crates/lunar-core/src/link/transport.rs
 crates/lunar-core/src/link/usb_ids.rs
+crates/lunar-core/src/mission/geo.rs
+crates/lunar-core/src/mission/mod.rs
+crates/lunar-core/src/mission/plan_file.rs
+crates/lunar-core/src/mission/protocol.rs
 crates/lunar-core/src/params/alias.rs
 crates/lunar-core/src/params/file.rs
 crates/lunar-core/src/params/metadata.rs
@@ -32,6 +36,7 @@ crates/lunar-core/src/security/mod.rs
 crates/lunar-core/src/security/monitor.rs
 crates/lunar-core/src/vehicle.rs
 crates/lunar-core/tests/sitl_commands.rs
+crates/lunar-core/tests/sitl_mission.rs
 crates/lunar-core/tests/sitl_params.rs
 crates/lunar-core/tests/sitl_signing.rs
 crates/lunar-plugin-host/Cargo.toml
@@ -65,6 +70,10 @@ docs/tasks/011-responsive-layout.md
 docs/tasks/011-review-notes.md
 docs/tasks/011-review.md
 docs/tasks/012-topbar-controls.md
+docs/tasks/013-fixes-params-polish.md
+docs/tasks/014-setup-calibration.md
+docs/tasks/015-settings-analyze-plugins.md
+docs/tasks/016-camera-widget.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 package-lock.json
@@ -130,6 +139,9 @@ ui/src/components/params/ParamsToolbar.tsx
 ui/src/components/params/index.ts
 ui/src/components/pfd/Pfd.tsx
 ui/src/components/pfd/pfd.test.tsx
+ui/src/components/plan/PlanLeftPanel.tsx
+ui/src/components/plan/PlanMap.tsx
+ui/src/components/plan/PlanToolbar.tsx
 ui/src/components/widgets/ValueTile.test.tsx
 ui/src/components/widgets/ValueTile.tsx
 ui/src/components/widgets/WidgetCatalog.tsx
@@ -143,6 +155,7 @@ ui/src/i18n/locales/en.json
 ui/src/i18n/locales/tr.json
 ui/src/index.css
 ui/src/lib/commands.ts
+ui/src/lib/mission.ts
 ui/src/lib/params.ts
 ui/src/lib/tauri.ts
 ui/src/lib/telemetry.ts
@@ -160,8 +173,10 @@ ui/src/pages/SetupPage.tsx
 ui/src/store/connection.ts
 ui/src/store/layout.test.ts
 ui/src/store/layout.ts
+ui/src/store/mission.ts
 ui/src/store/params.ts
 ui/src/store/track.ts
+ui/src/test/mission.test.ts
 ui/src/test/setup.ts
 ui/tsconfig.app.json
 ui/tsconfig.json
