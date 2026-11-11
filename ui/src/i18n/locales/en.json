@@ -487,6 +487,10 @@
       "camera": {
         "name": "Camera View",
         "desc": "UAV live video feed (RTSP, UDP RTP H.264, or HTTP MJPEG)."
+      },
+      "pfd": {
+        "name": "Primary Flight Display (PFD)",
+        "desc": "Flight display with artificial horizon, altitude and speed tapes."
       }
     },
     "fields": {
@@ -524,6 +528,12 @@
     "land": {
       "btn": "Land"
     },
+    "pause": {
+      "btn": "Pause",
+      "title": "Pause Vehicle (BRAKE)",
+      "consequence": "Vehicle will stop in place and maintain its position (BRAKE mode)."
+    },
+    "disarmedReason": "Vehicle is not armed",
     "goto": {
       "title": "Go Here",
       "consequence": "Vehicle will navigate to target: Lat {{lat}}, Lon {{lon}}, Alt {{alt}} m",
@@ -556,6 +566,14 @@
       "startVehicle": "Start onboard mission",
       "consequenceWithCount": "The mission on the vehicle ({{count}} points) will be started. The vehicle will follow the route autonomously."
     }
+  },
+  "instrument": {
+    "altRel": "Relative altitude",
+    "groundspeed": "Ground speed",
+    "homeDist": "Home distance",
+    "flightTime": "Flight time",
+    "climb": "Climb",
+    "mode": "Mode"
   },
   "params": {
     "subtitle": "View, edit, and verify ArduPilot vehicle parameters.",

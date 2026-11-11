@@ -9,6 +9,7 @@ export type WidgetType =
   | 'statusText'
   | 'connection'
   | 'camera'
+  | 'pfd'
 
 export type { ValueTileField } from './fields'
 export { VALUE_TILE_FIELDS } from './fields'
@@ -106,5 +107,15 @@ export const WIDGET_CATALOG: Record<WidgetType, WidgetCatalogItem> = {
     minWidth: 240,
     minHeight: 135,
     multiple: true,
+  },
+  pfd: {
+    type: 'pfd',
+    nameKey: 'widgets.catalog.pfd.name',
+    descKey: 'widgets.catalog.pfd.desc',
+    defaultWidth: 360,
+    defaultHeight: 260,
+    minWidth: 280,
+    minHeight: 180,
+    multiple: false,
   },
 }

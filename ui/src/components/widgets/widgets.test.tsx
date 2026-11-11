@@ -24,13 +24,13 @@ describe('Widget system', () => {
     useLayout.getState().setEditing(false)
   })
 
-  it('default layout renders telemetry + security + link + statusText titles', () => {
+  it('default layout has no widgets', () => {
     render(<WidgetLayer />)
 
-    expect(screen.getByText(tr.telemetry.title)).toBeInTheDocument()
-    expect(screen.getByText(tr.security.title)).toBeInTheDocument()
-    expect(screen.getByText(tr.link.title)).toBeInTheDocument()
-    expect(screen.getByText(tr.statustext.title)).toBeInTheDocument()
+    expect(screen.queryByText(tr.telemetry.title)).toBeNull()
+    expect(screen.queryByText(tr.security.title)).toBeNull()
+    expect(screen.queryByText(tr.link.title)).toBeNull()
+    expect(screen.queryByText(tr.statustext.title)).toBeNull()
 
     // No value tiles in default layout
     expect(screen.queryByLabelText('Değer Kutucuğu Alanı')).toBeNull()
@@ -55,6 +55,7 @@ describe('Widget system', () => {
   })
 
   it('removing a widget hides it', () => {
+    useLayout.getState().addWidget('security')
     useLayout.getState().setEditing(true)
     render(<WidgetLayer />)
 
@@ -62,12 +63,11 @@ describe('Widget system', () => {
     expect(catalog).toBeInTheDocument()
 
     const removeButtons = screen.getAllByRole('button', { name: tr.widgets.remove })
-    const initialCount = removeButtons.length
-    expect(initialCount).toBe(4) // telemetry-1, sec-1, link-1, status-1
+    expect(removeButtons).toHaveLength(1)
     fireEvent.click(removeButtons[0])
 
-    const updatedRemoveButtons = screen.getAllByRole('button', { name: tr.widgets.remove })
-    expect(updatedRemoveButtons).toHaveLength(initialCount - 1)
+    const updatedRemoveButtons = screen.queryAllByRole('button', { name: tr.widgets.remove })
+    expect(updatedRemoveButtons).toHaveLength(0)
   })
 
   it('a valueTile shows "—" for null and "42.3" for altRelM 42.3', () => {

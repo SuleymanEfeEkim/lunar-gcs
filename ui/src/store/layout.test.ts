@@ -181,132 +181,18 @@ describe('computeDefaultLayout Pure Function (Responsive Layout)', () => {
   ]
 
   for (const size of testSizes) {
-    it(`returns non-overlapping rects fully inside the layer and outside reserved zones for ${size.width}x${size.height}`, () => {
+    it(`returns empty array for default layout for ${size.width}x${size.height}`, () => {
       const widgets = computeDefaultLayout(size)
-      expect(widgets.length).toBeGreaterThan(0)
-
-      const rects = widgets.map((w) => ({
-        id: w.id,
-        ...fromAnchored(w, size),
-      }))
-
-      // 1. Fully inside layer bounds
-      for (const r of rects) {
-        expect(r.x).toBeGreaterThanOrEqual(0)
-        expect(r.y).toBeGreaterThanOrEqual(0)
-        expect(r.x + r.w).toBeLessThanOrEqual(size.width)
-        expect(r.y + r.h).toBeLessThanOrEqual(size.height)
-      }
-
-      // 2. Non-overlapping widgets
-      for (let i = 0; i < rects.length; i++) {
-        for (let j = i + 1; j < rects.length; j++) {
-          const a = rects[i]
-          const b = rects[j]
-          const hOverlap = a.x < b.x + b.w && a.x + a.w > b.x
-          const vOverlap = a.y < b.y + b.h && a.y + a.h > b.y
-          const overlaps = hOverlap && vOverlap
-          expect(overlaps, `Widgets ${a.id} and ${b.id} overlap at ${size.width}x${size.height}`).toBe(false)
-        }
-      }
-
-      // 3. Outside reserved zones
-      const pfdRight = 280
-      const pfdTop = size.height - 200
-      for (const r of rects) {
-        const inPfdX = r.x < pfdRight
-        const inPfdY = r.y + r.h > pfdTop
-        expect(inPfdX && inPfdY, `Widget ${r.id} overlaps PFD`).toBe(false)
-      }
+      expect(widgets).toEqual([])
     })
   }
-
-  it('omits statusText when remaining height does not fit it at 1024x560 and keeps it in 1920x1000', () => {
-    const layoutSmall = computeDefaultLayout({ width: 1024, height: 560 })
-    expect(layoutSmall.some((w) => w.type === 'statusText')).toBe(false)
-
-    const layoutLarge = computeDefaultLayout({ width: 1920, height: 1000 })
-    expect(layoutLarge.some((w) => w.type === 'statusText')).toBe(true)
-  })
 })
 
-describe('Default Layout Verification (1280x800 backward compatibility)', () => {
+describe('Default Layout Verification (Empty in modern QGC)', () => {
   const defaultWidgets = createDefaultLayout({ width: 1280, height: 800 })
-  const layer1280: LayerSize = { width: 1280, height: 800 }
 
-  it('has all widgets anchored right/top', () => {
-    for (const w of defaultWidgets) {
-      expect(w.anchorX).toBe('right')
-      expect(w.anchorY).toBe('top')
-    }
-  })
-
-  it('does not overlap the map controls zone (top-left 76x300) and hugs the right edge at 1280x800', () => {
-    const rightmost = Math.max(...defaultWidgets.map((w) => { const p = fromAnchored(w, layer1280); return p.x + p.w }))
-    expect(1280 - rightmost).toBe(16)
-    // Map controls moved top-left so the widget column can sit flush right.
-    for (const w of defaultWidgets) {
-      const pos = fromAnchored(w, layer1280)
-      const inHorizZone = pos.x < 76
-      const inVertZone = pos.y < 300
-      const overlapsMapControls = inHorizZone && inVertZone
-      expect(overlapsMapControls).toBe(false)
-    }
-  })
-
-  it('does not overlap the PFD zone (bottom-left 360x260) at 1280x800', () => {
-    const pfdRight = 360
-    const pfdTop = 800 - 260 // 540
-
-    for (const w of defaultWidgets) {
-      const pos = fromAnchored(w, layer1280)
-      const inHorizZone = pos.x < pfdRight
-      const inVertZone = pos.y + pos.h > pfdTop
-      const overlapsPfd = inHorizZone && inVertZone
-      expect(overlapsPfd).toBe(false)
-    }
-  })
-
-  it('has no overlapping widgets in the default layout at 1280x800', () => {
-    const rendered = defaultWidgets.map((w) => ({
-      id: w.id,
-      ...fromAnchored(w, layer1280),
-    }))
-
-    for (let i = 0; i < rendered.length; i++) {
-      for (let j = i + 1; j < rendered.length; j++) {
-        const a = rendered[i]
-        const b = rendered[j]
-        const hOverlap = a.x < b.x + b.w && a.x + a.w > b.x
-        const vOverlap = a.y < b.y + b.h && a.y + a.h > b.y
-        const overlaps = hOverlap && vOverlap
-        expect(overlaps, `Widgets ${a.id} and ${b.id} overlap`).toBe(false)
-      }
-    }
-  })
-
-  it('arranges telemetry, security, link and status cards in a single column with 12 px vertical gaps', () => {
-    const telem = defaultWidgets.find((w) => w.id === 'telemetry-1')!
-    const sec = defaultWidgets.find((w) => w.id === 'sec-1')!
-    const link = defaultWidgets.find((w) => w.id === 'link-1')!
-    const status = defaultWidgets.find((w) => w.id === 'status-1')!
-
-    expect(telem).toBeDefined()
-    expect(sec).toBeDefined()
-    expect(link).toBeDefined()
-    expect(status).toBeDefined()
-
-    // No value tiles in default layout
-    expect(defaultWidgets.some((w) => w.type === 'valueTile')).toBe(false)
-
-    // Gap between telemetry and security in Y:
-    expect(sec.offsetY - (telem.offsetY + telem.h)).toBe(12)
-
-    // Gap between security and link in Y:
-    expect(link.offsetY - (sec.offsetY + sec.h)).toBe(12)
-
-    // Gap between link and status in Y:
-    expect(status.offsetY - (link.offsetY + link.h)).toBe(12)
+  it('has no widgets in the default layout', () => {
+    expect(defaultWidgets.length).toBe(0)
   })
 })
 
@@ -319,9 +205,7 @@ describe('Layout Store & Migration', () => {
     const store = createLayoutStore()
     const active = store.getState().activeProfile
     const widgets = store.getState().profiles[active]
-    expect(widgets.length).toBe(4)
-    expect(widgets.some((w) => w.type === 'valueTile')).toBe(false)
-    expect(widgets[0].anchorX).toBe('right')
+    expect(widgets.length).toBe(0)
   })
 
   it('migrates v1 layouts with absolute x/y to anchored v2 and bumps storage key', () => {
@@ -363,17 +247,17 @@ describe('Layout Store & Migration', () => {
 
     const store = createLayoutStore()
     const widgets = store.getState().profiles.default
-    expect(widgets.length).toBe(4)
-    expect(widgets[0].id).toBe('telemetry-1')
+    expect(widgets.length).toBe(0)
   })
 
   it('supports fitToScreen action to reflow existing widgets into right column', () => {
     const store = createLayoutStore()
+    store.getState().addWidget('telemetry')
     store.getState().fitToScreen({ width: 1024, height: 560 })
     const active = store.getState().activeProfile
     const reflowed = store.getState().profiles[active]
 
-    expect(reflowed.length).toBe(4)
+    expect(reflowed.length).toBe(1)
     // Check they are inside 1024x560
     for (const w of reflowed) {
       const rect = fromAnchored(w, { width: 1024, height: 560 })

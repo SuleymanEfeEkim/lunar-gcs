@@ -79,9 +79,9 @@ export interface LayoutState {
   clampWidgets: (containerWidth: number, containerHeight: number) => void
 }
 
-export const STORAGE_KEY = 'lunaruav.layout.v6'
-// Layouts saved by v1/v2 were made before the responsive rules and can overlap: start fresh.
-export const OLD_STORAGE_KEY = 'lunaruav.layout.v1-disabled'
+export const STORAGE_KEY = 'lunaruav.layout.v7'
+// Layouts saved by earlier versions are reset to empty default layout.
+export const OLD_STORAGE_KEY = 'lunaruav.layout.v6'
 
 function isRect(obj: unknown): obj is Rect {
   return (
@@ -106,24 +106,18 @@ export function normalizeReserved(reserved?: ReservedZones): Rect[] {
 
 export function getDefaultReservedZones(layerSize: LayerSize): Rect[] {
   const { width, height } = layerSize
-  const pfdHeight = height < 680 ? 64 : Math.round(Math.min(240, Math.max(150, height * 0.26)))
-  const pfdWidth = height < 680 ? 280 : Math.round(pfdHeight * (16 / 11))
-  const colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
-  const maxAbRight = Math.max(pfdWidth + 120, width - colW - 192)
-  const abWidth = Math.min(420, Math.max(220, maxAbRight - pfdWidth - 24))
-  const abX = Math.round((pfdWidth + 12 + maxAbRight - abWidth) / 2)
 
   return [
-    // 1. PFD (bottom-left)
-    { x: 0, y: Math.max(0, height - pfdHeight - 16), w: pfdWidth + 16, h: pfdHeight + 16 },
-    // 2. Map controls (top-left, vertical) — the widget column owns the right edge
-    { x: 0, y: 0, w: 76, h: 300 },
-    // 3. Action bar (bottom-center between PFD and right column)
+    // 1. Fly tools vertical strip (top-left)
+    { x: 0, y: 0, w: 80, h: 480 },
+    // 2. Map controls (top-right)
+    { x: Math.max(0, width - 80), y: 0, w: 80, h: 180 },
+    // 3. Instrument panel (bottom-right)
     {
-      x: abX,
-      y: Math.max(0, height - 68),
-      w: abWidth,
-      h: 68,
+      x: Math.max(0, width - 460),
+      y: Math.max(0, height - 280),
+      w: 460,
+      h: 280,
     },
   ]
 }
@@ -253,125 +247,14 @@ export function snapOutOfReservedZones(
 }
 
 /**
- * Pure function: computes the responsive default layout for a given layer size and reserved zones.
- * - right column width = clamp(280px, 26vw, 380px)
- * - 2x2 value tiles at top
- * - remaining height split proportionally between security / link / statusText (min 140px each;
- *   if it does not fit, statusText is omitted).
+ * Pure function: computes the default layout (empty in rev 2 / QGC layout).
+ * All widgets are available in the catalog (pencil › add).
  */
 export function computeDefaultLayout(
-  layerSize: LayerSize,
-  reserved?: ReservedZones,
+  _layerSize?: LayerSize,
+  _reserved?: ReservedZones,
 ): WidgetInstance[] {
-  const { width, height } = layerSize
-  const gap = 12
-
-  const reservedList =
-    reserved !== undefined ? normalizeReserved(reserved) : getDefaultReservedZones(layerSize)
-
-  // Right column width
-  const colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
-
-  // Find right limit avoiding bottom-right map controls in X
-  const rightReserved = reservedList.filter(
-    (r) => r.y + r.h > height * 0.4 && r.x > width * 0.5,
-  )
-  const minRightX = rightReserved.length > 0 ? Math.min(...rightReserved.map((r) => r.x)) : width
-
-  const offsetX = rightReserved.length > 0 ? Math.max(16, width - minRightX) : 16
-
-  // Column horizontal bounds
-  let colX = width - offsetX - colW
-  if (colX < 0) {
-    colX = Math.max(0, width - colW - 16)
-  }
-
-  // Top offset
-  const topReserved = reservedList.filter((r) => r.y < 100 && r.x + r.w > colX)
-  const topOffset =
-    topReserved.length > 0
-      ? Math.max(12, Math.max(...topReserved.map((r) => r.y + r.h)) + gap)
-      : 12
-
-  let maxBottomY = height - gap
-
-  // Check any reserved zone intersecting the column horizontally
-  for (const r of reservedList) {
-    if (r.x > width * 0.4 && colX < r.x + r.w && colX + colW > r.x && r.y > topOffset) {
-      maxBottomY = Math.min(maxBottomY, r.y - gap)
-    }
-  }
-
-  const availableHeight = Math.max(0, maxBottomY - topOffset)
-
-  interface CardSpec {
-    id: string
-    type: WidgetType
-    baseH: number
-    minH: number
-  }
-
-  const candidateCards: CardSpec[] = [
-    { id: 'telemetry-1', type: 'telemetryList', baseH: 330, minH: 200 },
-    { id: 'sec-1', type: 'security', baseH: 160, minH: 130 },
-    { id: 'link-1', type: 'link', baseH: 180, minH: 140 },
-    { id: 'status-1', type: 'statusText', baseH: 120, minH: 100 },
-  ]
-
-  // Decide how many cards fit: statusText omitted at 1024x560 (avail ~536 < 586 required)
-  let activeCards: CardSpec[] = []
-  if (availableHeight >= 150 + 130 + 140 + 130 + 3 * gap) {
-    activeCards = candidateCards
-  } else if (availableHeight >= 150 + 130 + 140 + 2 * gap) {
-    activeCards = candidateCards.slice(0, 3)
-  } else if (availableHeight >= 150 + 130 + gap) {
-    activeCards = candidateCards.slice(0, 2)
-  } else if (availableHeight >= 150) {
-    activeCards = candidateCards.slice(0, 1)
-  }
-
-  const cards: WidgetInstance[] = []
-  if (activeCards.length > 0) {
-    const totalGaps = (activeCards.length - 1) * gap
-    const totalMin = activeCards.reduce((acc, c) => acc + c.minH, 0)
-    const netHeight = Math.max(totalMin, availableHeight - totalGaps)
-    const extraH = Math.max(0, netHeight - totalMin)
-    const totalBase = activeCards.reduce((acc, c) => acc + c.baseH, 0)
-
-    let curY = topOffset
-    let usedExtra = 0
-    for (let i = 0; i < activeCards.length; i++) {
-      const isLast = i === activeCards.length - 1
-      const c = activeCards[i]
-      let addH: number
-      if (isLast) {
-        addH = extraH - usedExtra
-      } else {
-        addH = Math.floor(extraH * (c.baseH / totalBase))
-        usedExtra += addH
-      }
-      const h = c.minH + addH
-
-      cards.push({
-        id: c.id,
-        type: c.type,
-        anchorX: 'right',
-        anchorY: 'top',
-        offsetX,
-        offsetY: curY,
-        w: colW,
-        h,
-        x: colX,
-        y: curY,
-        width: colW,
-        height: h,
-      })
-
-      curY += h + gap
-    }
-  }
-
-  return cards
+  return []
 }
 
 /**

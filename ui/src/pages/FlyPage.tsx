@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { useConnection } from '@/store/connection'
 import { FlyMap } from '@/components/map/FlyMap'
-import { Pfd } from '@/components/pfd/Pfd'
 import { CriticalAlertStrip } from '@/components/fly/CriticalAlertStrip'
 import { WidgetLayer } from '@/components/widgets/WidgetLayer'
-import { ActionBar } from '@/components/fly/ActionBar'
+import { FlyTools } from '@/components/fly/FlyTools'
+import { InstrumentPanel } from '@/components/fly/InstrumentPanel'
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary'
 import { cn } from '@/lib/utils'
 
@@ -37,22 +37,18 @@ export function FlyPage() {
         </div>
       )}
 
-      {/* Bottom row: PFD (left) + action bar centred in the space left of the widget column.
-          One flex row so the bar can never slide under the PFD or the column, whatever the
-          PFD (compact/full) width or window size. Right inset = widget column width (same
-          formula as store/layout.ts) + gaps. */}
-      <div
-        className="absolute bottom-5 left-5 z-40 flex items-end gap-3 pointer-events-none"
-        style={{ right: 'calc(clamp(280px, 26vw, 380px) + 28px)' }}
-      >
-        <div className="shrink-0 pointer-events-auto">
-          <ErrorBoundary name="PFD"><Pfd /></ErrorBoundary>
-        </div>
-        <div className="flex-1 min-w-0 flex justify-center">
-          <div className="max-w-full overflow-x-auto pointer-events-auto">
-            <ErrorBoundary name="Eylem çubuğu"><ActionBar /></ErrorBoundary>
-          </div>
-        </div>
+      {/* Left vertical action strip ("fly tools", modern QGC layout) */}
+      <div className="absolute top-3 left-3 z-30 pointer-events-auto">
+        <ErrorBoundary name="Uçuş araçları">
+          <FlyTools />
+        </ErrorBoundary>
+      </div>
+
+      {/* Bottom-right Instrument panel (single block, modern QGC layout) */}
+      <div className="absolute bottom-3 right-3 z-30 pointer-events-auto">
+        <ErrorBoundary name="Gösterge paneli">
+          <InstrumentPanel />
+        </ErrorBoundary>
       </div>
 
       {/* Free-floating Widget Layer */}

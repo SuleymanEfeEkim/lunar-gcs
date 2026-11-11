@@ -470,11 +470,13 @@ fn get_calibrations(
 
 fn map_link_error(err: &lunar_core::link::LinkError) -> UiError {
     match err {
-        lunar_core::link::LinkError::Io(e) if e.kind() == std::io::ErrorKind::AddrInUse => UiError::new(
-            "portBusy",
-            "Bu port başka bir program tarafından kullanılıyor (Mission Planner veya başka bir GCS açık olabilir). Farklı bir port seçin.",
-            e.to_string(),
-        ),
+        lunar_core::link::LinkError::Io(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            UiError::new(
+                "portBusy",
+                "Bu port başka bir program tarafından kullanılıyor (Mission Planner veya başka bir GCS açık olabilir). Farklı bir port seçin.",
+                e.to_string(),
+            )
+        }
         lunar_core::link::LinkError::Io(e) => {
             UiError::new("linkIo", "Giriş/çıkış (I/O) bağlantı hatası", e.to_string())
         }

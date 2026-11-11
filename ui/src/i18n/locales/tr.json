@@ -488,6 +488,10 @@
       "camera": {
         "name": "Kamera Görüntüsü",
         "desc": "UAV kamera görüntüsü (RTSP, UDP RTP H.264 veya HTTP MJPEG)."
+      },
+      "pfd": {
+        "name": "Birincil Uçuş Göstergesi (PFD)",
+        "desc": "Yapay ufuk, irtifa ve hız şeritleri ile uçuş göstergesi."
       }
     },
     "fields": {
@@ -525,6 +529,12 @@
     "land": {
       "btn": "İniş"
     },
+    "pause": {
+      "btn": "Duraklat",
+      "title": "Aracı Duraklat (BRAKE)",
+      "consequence": "Araç olduğu yerde duracak ve pozisyonunu koruyacak (BRAKE modu)."
+    },
+    "disarmedReason": "Araç arm değil",
     "goto": {
       "title": "Buraya Git",
       "consequence": "Araç belirlenen konuma gidecek: Enlem {{lat}}, Boylam {{lon}}, İrtifa {{alt}} m",
@@ -557,6 +567,14 @@
       "startVehicle": "Araçtakini başlat",
       "consequenceWithCount": "Araçtaki {{count}} noktadan oluşan görev başlatılacak. Araç otonom olarak rotayı takip edecek."
     }
+  },
+  "instrument": {
+    "altRel": "Bağıl irtifa",
+    "groundspeed": "Yer hızı",
+    "homeDist": "Home mesafesi",
+    "flightTime": "Uçuş süresi",
+    "climb": "Tırmanma",
+    "mode": "Mod"
   },
   "params": {
     "subtitle": "ArduPilot araç parametrelerini görüntüle, değiştir ve doğrula.",

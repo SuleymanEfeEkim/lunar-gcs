@@ -774,10 +774,10 @@ export function FlyMap() {
         )}
       </div>
 
-      {/* Floating Map Controls: 32px buttons in one compact vertical group (DESIGN.md §8) */}
+      {/* Floating Map Controls: 32px buttons in one compact vertical group (top-right corner) */}
       <div
         aria-label="Harita kontrolleri"
-        className="absolute top-3 left-3 z-30 flex flex-col bg-surface border border-border rounded-ctl shadow-float p-0.5 gap-0.5 pointer-events-auto select-none"
+        className="absolute top-3 right-3 z-30 flex flex-col bg-surface border border-border rounded-ctl shadow-float p-0.5 gap-0.5 pointer-events-auto select-none"
       >
         {/* Zoom In */}
         <button

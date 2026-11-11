@@ -17,6 +17,7 @@ import { SecurityAlerts } from '@/components/fly/SecurityAlerts'
 import { StatusTextLog } from '@/components/fly/StatusTextLog'
 import { ConnectionCard } from '@/components/fly/ConnectionCard'
 import { CameraWidget } from './CameraWidget'
+import { Pfd } from '@/components/pfd/Pfd'
 import { useConnection } from '@/store/connection'
 import { cn } from '@/lib/utils'
 
@@ -191,6 +192,7 @@ export function WidgetLayer() {
               {widget.type === 'camera' && (
                 <CameraWidget widget={widget} isEditing={isEditing} />
               )}
+              {widget.type === 'pfd' && <Pfd />}
             </WidgetFrame>
           </Rnd>
         )
