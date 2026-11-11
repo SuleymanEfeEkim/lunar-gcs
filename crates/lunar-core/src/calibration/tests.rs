@@ -4,16 +4,14 @@ use std::time::Duration;
 use tokio::net::UdpSocket;
 
 use mavlink::dialects::ardupilotmega::{
-    COMMAND_ACK_DATA, COMMAND_LONG_DATA, HEARTBEAT_DATA, MAG_CAL_PROGRESS_DATA, MAG_CAL_REPORT_DATA,
-    MagCalStatus, MavAutopilot, MavCmd, MavModeFlag, MavResult, MavSensorOrientation, MavState, MavType,
-    RC_CHANNELS_DATA,
+    COMMAND_ACK_DATA, COMMAND_LONG_DATA, HEARTBEAT_DATA, MAG_CAL_PROGRESS_DATA,
+    MAG_CAL_REPORT_DATA, MagCalStatus, MavAutopilot, MavCmd, MavModeFlag, MavResult,
+    MavSensorOrientation, MavState, MavType, RC_CHANNELS_DATA,
 };
 
-use crate::calibration::{
-    CalibrationEvent, ACCEL_POS_LEVEL, ACCEL_POS_SUCCESS,
-};
+use crate::calibration::{ACCEL_POS_LEVEL, ACCEL_POS_SUCCESS, CalibrationEvent};
 use crate::connection::{Connection, ConnectionEvent, ConnectionOptions};
-use crate::link::{decode_datagram, encode_v2, Link, MavHeader, MavMessage};
+use crate::link::{Link, MavHeader, MavMessage, decode_datagram, encode_v2};
 
 fn fast_options(allow_blocked_arm: bool) -> ConnectionOptions {
     ConnectionOptions {
@@ -166,7 +164,10 @@ async fn test_accel_position_handshake() {
     }
 
     // 3. User responds with "Hazır" -> sends position 1
-    calib.send_accel_pos(1).await.expect("send_accel_pos failed");
+    calib
+        .send_accel_pos(1)
+        .await
+        .expect("send_accel_pos failed");
 
     // 4. Vehicle receives COMMAND_LONG with MAV_CMD_ACCELCAL_VEHICLE_POS param1 = 1.0
     let cmd = vehicle

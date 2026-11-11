@@ -501,7 +501,8 @@ impl CommandClient {
         .await
     }
 
-    /// Motor test (MAV_CMD_DO_MOTOR_TEST).
+    /// Motor test (MAV_CMD_DO_MOTOR_TEST). Throttle is capped at [MOTOR_TEST_MAX_THROTTLE_PCT]
+    /// and duration at [MOTOR_TEST_MAX_DURATION_S] in the core, whatever the UI sends.
     ///
     /// Refused immediately if vehicle is armed.
     /// param1 = motor index (1-based), param2 = 0 (percent), param3 = throttle %, param4 = seconds.
@@ -524,14 +525,15 @@ impl CommandClient {
                 "motor index must be >= 1".to_string(),
             ));
         }
-        if !throttle_pct.is_finite() || throttle_pct < 0.0 || throttle_pct > 100.0 {
+        if !throttle_pct.is_finite() || !(0.0..=MOTOR_TEST_MAX_THROTTLE_PCT).contains(&throttle_pct)
+        {
             return Err(CommandError::InvalidInput(format!(
-                "throttle percentage must be between 0 and 100, got {throttle_pct}"
+                "throttle percentage must be between 0 and {MOTOR_TEST_MAX_THROTTLE_PCT}, got {throttle_pct}"
             )));
         }
-        if !duration_s.is_finite() || duration_s <= 0.0 || duration_s > 10.0 {
+        if !duration_s.is_finite() || duration_s <= 0.0 || duration_s > MOTOR_TEST_MAX_DURATION_S {
             return Err(CommandError::InvalidInput(format!(
-                "duration must be between 0 and 10 seconds, got {duration_s}"
+                "duration must be between 0 and {MOTOR_TEST_MAX_DURATION_S} seconds, got {duration_s}"
             )));
         }
         self.command_long(
@@ -550,6 +552,11 @@ impl CommandClient {
         .await
     }
 }
+
+/// Hard core limit for motor test throttle (percent). Props may be on: keep it low.
+pub const MOTOR_TEST_MAX_THROTTLE_PCT: f32 = 20.0;
+/// Hard core limit for one motor test run (seconds).
+pub const MOTOR_TEST_MAX_DURATION_S: f32 = 5.0;
 
 #[cfg(test)]
 mod tests {

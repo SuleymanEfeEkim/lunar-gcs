@@ -97,7 +97,11 @@ async fn sitl_flight_mode_params_roundtrip() {
     params.pull_all().await.expect("pull_all failed");
 
     // Read FLTMODE1
-    let original = params.get("FLTMODE1").await.expect("FLTMODE1 missing").value;
+    let original = params
+        .get("FLTMODE1")
+        .await
+        .expect("FLTMODE1 missing")
+        .value;
     let test_val = if original == 0.0 { 2.0 } else { 0.0 };
 
     println!("[SITL] writing FLTMODE1 = {test_val}...");
@@ -106,7 +110,11 @@ async fn sitl_flight_mode_params_roundtrip() {
         .await
         .expect("param set FLTMODE1 failed");
 
-    let updated = params.get("FLTMODE1").await.expect("FLTMODE1 read failed").value;
+    let updated = params
+        .get("FLTMODE1")
+        .await
+        .expect("FLTMODE1 read failed")
+        .value;
     assert_eq!(updated, test_val);
 
     // Restore

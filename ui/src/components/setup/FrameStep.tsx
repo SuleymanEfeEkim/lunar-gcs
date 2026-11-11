@@ -14,21 +14,19 @@ export function FrameStep() {
   const frameClassParam = params.find((p) => p.name === 'FRAME_CLASS')
   const frameTypeParam = params.find((p) => p.name === 'FRAME_TYPE')
 
-  const [frameClass, setFrameClass] = useState<number>(1)
-  const [frameType, setFrameType] = useState<number>(1)
+  const [frameClass, setFrameClass] = useState<number>(() =>
+    frameClassParam?.value != null ? Math.round(frameClassParam.value) : 1,
+  )
+  const [frameType, setFrameType] = useState<number>(() =>
+    frameTypeParam?.value != null ? Math.round(frameTypeParam.value) : 1,
+  )
   const [saveSuccess, setSaveSuccess] = useState(false)
 
   useEffect(() => {
-    if (frameClassParam?.value != null) {
-      setFrameClass(Math.round(frameClassParam.value))
-    }
-    if (frameTypeParam?.value != null) {
-      setFrameType(Math.round(frameTypeParam.value))
-    }
     if (frameClassParam?.value != null && frameTypeParam?.value != null) {
       markStepCompleted('frame', true)
     }
-  }, [frameClassParam, frameTypeParam, markStepCompleted])
+  }, [frameClassParam?.value, frameTypeParam?.value, markStepCompleted])
 
   const handleSave = async () => {
     setSaveSuccess(false)

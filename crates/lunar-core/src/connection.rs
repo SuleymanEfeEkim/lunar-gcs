@@ -659,19 +659,23 @@ async fn run(
                     _ => {}
                 }
 
-                if let MavMessage::COMMAND_LONG(cl) = &frame.message
-                    && cl.command == MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS
-                {
-                    calib_engine.on_accelcal_pos_from_vehicle(cl);
-                }
-                if let MavMessage::MAG_CAL_PROGRESS(p) = &frame.message {
-                    calib_engine.on_mag_cal_progress(p);
-                }
-                if let MavMessage::MAG_CAL_REPORT(r) = &frame.message {
-                    calib_engine.on_mag_cal_report(r);
-                }
-                if let MavMessage::RC_CHANNELS(rc) = &frame.message {
-                    calib_engine.on_rc_channels(rc);
+                // Calibration traffic is only trusted from our own vehicle (autopilot component).
+                let from_our_vehicle = vehicle.as_ref().is_some_and(|v| {
+                    u32::from(v.identity.system_id) == frame.header.system_id
+                        && frame.header.component_id == 1
+                });
+                if from_our_vehicle {
+                    match &frame.message {
+                        MavMessage::COMMAND_LONG(cl)
+                            if cl.command == MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS =>
+                        {
+                            calib_engine.on_accelcal_pos_from_vehicle(cl);
+                        }
+                        MavMessage::MAG_CAL_PROGRESS(p) => calib_engine.on_mag_cal_progress(p),
+                        MavMessage::MAG_CAL_REPORT(r) => calib_engine.on_mag_cal_report(r),
+                        MavMessage::RC_CHANNELS(rc) => calib_engine.on_rc_channels(rc),
+                        _ => {}
+                    }
                 }
 
                 for sec_ev in monitor.on_frame(&frame, now) {

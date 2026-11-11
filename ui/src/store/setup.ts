@@ -307,7 +307,7 @@ export const useSetupStore = create<SetupState>((set, get) => ({
     })
     try {
       await calibStart('compass')
-    } catch (e) {
+    } catch {
       set({ compassStatus: 'failed' })
     }
   },
@@ -320,7 +320,7 @@ export const useSetupStore = create<SetupState>((set, get) => ({
         compassRebootRequired: true,
         completedSteps: { ...get().completedSteps, compass: true },
       })
-    } catch (e) {
+    } catch {
       set({ compassStatus: 'failed' })
     }
   },
@@ -329,7 +329,7 @@ export const useSetupStore = create<SetupState>((set, get) => ({
     try {
       await calibCancelCompass()
       set({ compassStatus: 'idle' })
-    } catch (e) {
+    } catch {
       // ignore
     }
   },

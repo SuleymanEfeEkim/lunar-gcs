@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, CheckCircle2, ChevronRight, Loader2, XCircle } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ChevronRight, XCircle } from 'lucide-react'
 import { useSetupStore } from '@/store/setup'
 import { cn } from '@/lib/utils'
 
