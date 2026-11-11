@@ -273,6 +273,20 @@ GCS <── kontrol kanalı (TCP 5800, JSON-RPC) ──> Lunar Agent
 - Birimler ayarlardan: m / ft, m/s / km/h.
 - Tüm metinler `tr` ve `en` dil dosyalarında (i18n baştan kurulur, sonradan eklemek zordur).
 - Kurulum (Setup) sayfaları sihirbaz düzeninde: solda adım listesi (tamamlananlar yeşil tik), sağda içerik, altta İleri/Geri.
+### 6.1 Durum eşikleri (uygulama: `ui/src/lib/thresholds.ts`, ayrıntı: `docs/design/DESIGN.md` §5)
+
+| Değer | Dikkat (amber) | Kritik (kırmızı) |
+|---|---|---|
+| Batarya gerilimi | ≤ `BATT_LOW_VOLT` | ≤ `BATT_CRT_VOLT` |
+| Batarya kalan (yedek, her zaman) | ≤ %30 | ≤ %15 |
+| Batarya mAh (`BATT_CAPACITY` × %) | ≤ `BATT_LOW_MAH` | ≤ `BATT_CRT_MAH` |
+| Link kaybı (5 s) | %5–20 veya 1,5 s veri yok | > %20 veya araç kayıp |
+| GPS | < 8 uydu veya HDOP > 1,4 | 3D fix yok veya HDOP > 2,0 |
+| EKF (EKF_STATUS_REPORT en kötü varyans) | ≥ 0,5 | ≥ 0,8 veya gerekli bayrak eksik |
+
+- 3 s'den eski telemetri "veri yok" (gri) gösterilir; son değer asla yeşil kalmaz.
+- Kritik: üst barda kırmızı dolgu + öne taşınır + güvenlik uyarısı + sesli uyarı (10 s'de bir) ve konuşma. Dikkat: amber + tek bip.
+- İmzasız bağlantı hiçbir zaman yeşil "Bağlı" gösterilmez ("Bağlı · korumasız", amber).
 
 ---
 
