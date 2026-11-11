@@ -47,7 +47,11 @@ crates/lunar-core/tests/sitl_mission.rs
 crates/lunar-core/tests/sitl_params.rs
 crates/lunar-core/tests/sitl_signing.rs
 crates/lunar-plugin-host/Cargo.toml
+crates/lunar-plugin-host/src/host.rs
 crates/lunar-plugin-host/src/lib.rs
+crates/lunar-plugin-host/src/manifest.rs
+crates/lunar-plugin-host/src/resolver.rs
+crates/lunar-plugin-host/src/state.rs
 crates/lunar-plugin-sdk/Cargo.toml
 crates/lunar-plugin-sdk/src/lib.rs
 crates/lunar-sim/Cargo.toml
@@ -86,6 +90,8 @@ docs/tasks/016-camera-widget.md
 docs/tasks/README.md
 package.json
 package-lock.json
+plugins/ornek-a/plugin.toml
+plugins/ornek-b/plugin.toml
 src-tauri/build.rs
 src-tauri/capabilities/default.json
 src-tauri/Cargo.toml
@@ -173,10 +179,12 @@ ui/src/i18n/index.ts
 ui/src/i18n/locales/en.json
 ui/src/i18n/locales/tr.json
 ui/src/index.css
+ui/src/lib/analyze.ts
 ui/src/lib/calibration.ts
 ui/src/lib/commands.ts
 ui/src/lib/mission.ts
 ui/src/lib/params.ts
+ui/src/lib/plugins.ts
 ui/src/lib/tauri.ts
 ui/src/lib/telemetry.ts
 ui/src/lib/theme.ts
@@ -196,6 +204,7 @@ ui/src/store/layout.test.ts
 ui/src/store/layout.ts
 ui/src/store/mission.ts
 ui/src/store/params.ts
+ui/src/store/settings.ts
 ui/src/store/setup.ts
 ui/src/store/track.ts
 ui/src/test/mission.test.ts
