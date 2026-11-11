@@ -35,22 +35,21 @@
   --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 
-  /* Type scale (size / line-height) */
-  --text-label: 11px;
-  --text-label--line-height: 14px;
+  /* Type scale (size / line-height) — DESIGN.md §3 rev 2: readability first, min 12px */
+  --text-label: 12px;
+  --text-label--line-height: 16px;
   --text-meta: 12px;
   --text-meta--line-height: 16px;
-  --text-body: 13px;
-  --text-body--line-height: 18px;
-  --text-control: 13px;
-  --text-control--line-height: 16px;
-  --text-value: 15px;
-  --text-value--line-height: 20px;
-  --text-title: 17px;
-  --text-title--line-height: 22px;
-  --text-instrument: 20px;
-  --text-instrument--line-height: 24px;
-
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-control: 14px;
+  --text-control--line-height: 18px;
+  --text-value: 18px;
+  --text-value--line-height: 24px;
+  --text-title: 18px;
+  --text-title--line-height: 24px;
+  --text-instrument: 28px;
+  --text-instrument--line-height: 32px;
   /* One radius strategy: controls/panels 4px, badges 2px */
   --radius-ctl: 4px;
   --radius-badge: 2px;
@@ -81,13 +80,11 @@
   --color-map-halo: #0e1114;
 }
 
-/* Small uppercase section label — the only place uppercase + tracking is allowed. */
+/* Section / value label (rev 2: normal case, no tracking — uppercase labels read as 'AI-made'). */
 @utility label-caps {
   font-size: var(--text-label);
   line-height: var(--text-label--line-height);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 
 /* Critical-state pulse (feedback only, 1 Hz); disabled for reduced motion. */

@@ -5,12 +5,12 @@ export type Theme = 'light' | 'dark'
 
 const STORAGE_KEY = 'lunaruav.theme'
 
-/** Saved theme, or light (SPEC 6: light is the default for sunlight readability). */
+/** Saved theme, or dark (user decision 11 Nov 2026: QGC-like dark default; light in Settings). */
 export function loadTheme(): Theme {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light'
+    return localStorage.getItem(STORAGE_KEY) === 'light' ? 'light' : 'dark'
   } catch {
-    return 'light'
+    return 'dark'
   }
 }
 

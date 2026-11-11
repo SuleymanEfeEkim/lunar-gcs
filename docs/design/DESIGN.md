@@ -1,7 +1,8 @@
 # LunarUAV GCS — Tasarım sistemi
 
-> **Karakter:** Sakin, hassas, güneş altında okunabilen bir uçuş aleti; süs yok, her piksel bir bilgi taşıyor.
-> Referans: glass cockpit (PFD/ND), profesyonel yer istasyonları. SaaS panelleri, dashboard şablonları referans **değil**.
+> **Karakter:** QGroundControl'ün modern hâli — harita her şeyin merkezi, değerler büyük ve bir bakışta okunur, kontroller az ve yerinde; süs yok.
+> Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kart yığınları referans **değil**.
+> Revizyon 2 (11 Kasım 2026, kullanıcı geri bildirimi): ilk sürüm küçük gri etiketler, monospace log ve panel yığınıyla "AI yapımı" ve okunaksız bulundu.
 
 Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileşen kurallarını kullanır. agy görev dosyaları bu belgeye ve `.claude/skills/human-made-design` kurallarına atıf yapar.
 
@@ -9,7 +10,7 @@ Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileş
 
 ## 1. Temalar
 
-- **Varsayılan: açık (light), yüksek kontrast** (SPEC §6 — dışarıda güneş altında okunabilirlik). Koyu tema Ayarlar › Genel'den seçilir; seçim saklanır. "Sisteme uy" seçeneği yok (sahada tutarlılık).
+- **Varsayılan: koyu (QGC gibi)** — kullanıcı kararı. Açık tema Ayarlar › Genel'den seçilir (güneş altında). Seçim saklanır.
 - İki tema aynı token adlarını kullanır; bileşenlerde sabit renk (`#…`, `bg-black/60` vb.) yasak.
 
 ## 2. Renk rolleri
@@ -37,22 +38,20 @@ Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli ikon yok.
 
 ## 3. Yazı
 
-- **Tek aile: Inter** (değişken, OFL-1.1, uygulamaya gömülü — `@fontsource-variable/inter`; internet gerekmez).
-- Sayılar her yerde `font-variant-numeric: tabular-nums` + sabit genişlik (değer değişince kayma yok). Ayrı monospace yok; yalnız ham MAVLink/JSON görünümünde sistem monospace.
-- Ölçek (px / satır yüksekliği / ağırlık):
+- **Tek aile: Inter** (gömülü). Monospace **hiçbir yerde** yok (log, mesaj, değer dahil) — sayılar `tabular-nums` ile hizalanır. Ham MAVLink/JSON görünümü tek istisna.
+- Okunabilirlik önce gelir: en küçük metin 12 px; uçuşta okunan değerler en az 18 px.
 
 | Ad | Boyut | Kullanım |
 |---|---|---|
-| `label` | 11 / 14 / 600, BÜYÜK HARF, +0.06em | Yalnız küçük bölüm etiketleri (ör. "BATARYA") |
-| `meta` | 12 / 16 / 400 | Birim, açıklama, zaman damgası |
-| `body` | 13 / 18 / 400 | Genel metin, tablo |
-| `control` | 13 / 16 / 500 | Buton, giriş |
-| `value` | 15 / 20 / 600 tnum | Telemetri satırı değeri |
-| `title` | 17 / 22 / 600 | Sayfa başlığı |
-| `instrument` | 20 / 24 / 600 tnum | PFD kutuları (hız, irtifa, yön) |
+| `meta` | 12 / 16 | Birim, zaman damgası, ikincil açıklama |
+| `body` | 14 / 20 | Genel metin, mesaj listesi, tablo |
+| `control` | 14 / 18 / 500 | Buton, giriş |
+| `label` | 12 / 16 / 500 | Değer etiketi (normal yazım, büyük harf değil) |
+| `value` | 18 / 24 / 600 tnum | Liste/araç çubuğu değeri |
+| `title` | 18 / 24 / 600 | Sayfa başlığı |
+| `instrument` | 28 / 32 / 600 tnum | Gösterge panelindeki ana değerler (irtifa, hız, mesafe) |
 
-- Büyük harf + harf aralığı başka hiçbir yerde yok (butonlar, başlıklar normal yazım).
-
+- Büyük harf: yalnızca uçuş modu adı (ArduPilot adı) ve gösterge birimleri; etiketlerde yok.
 ## 4. Boşluk, köşe, derinlik
 
 - **Boşluk adımları:** 4 · 8 · 12 · 16 · 24 · 32 px. Grup içi 4–8, gruplar arası 16–24.
@@ -98,29 +97,35 @@ Eşikler araç parametrelerinden okunur; parametre yoksa (0 = kapalı) yedek de�
 - **Olay günlüğü** (ayrı, nötr renk): kullanıcının kendi komutları ve sonuçları (mod değişimi, arm, kalkış), STATUSTEXT bilgi mesajları, görev ilerlemesi.
 - "GCS isteği ile mod değişti" bir güvenlik uyarısı **değildir** → olay günlüğü.
 
-## 8. Bileşen kuralları
+## 8. Uçuş ekranı (QGC yerleşimi) ve bileşenler
 
-**Üst bar (her ekranda, 44 px):** `[Bağlantı rozeti] [Mod] [Arm durumu] [Batarya] [GPS] [EKF] [Link] [Uyarı sayısı]` — her öğe `label` + `value`; durum rengi yalnız eşik aşınca. Sağda bağlantı çubuğu. Kritik öğe sol tarafa, rozetin hemen yanına taşınır.
+```
+┌ Durum çubuğu (48 px): [≡ menü] [bağlantı rozeti] [✈ mod ▾] [⏻ arm] [🔋 %·V] [GPS sat·fix] [EKF] [📶 link] … [🔔 mesajlar N] [bağlantı] ┐
+│ ┌──┐                                                                                                     │
+│ │⏻ │ Arm / Disarm                                                                                        │
+│ │⬆ │ Kalkış            TAM EKRAN HARİTA (rota, araç, home, görev)                                         │
+│ │⬇ │ İniş                                                                                                │
+│ │⌂ │ RTL                                                              ┌──────────────────────────────┐  │
+│ │▶ │ Görev                                                            │ yapay ufuk │ pusula (yön)    │  │
+│ │⏸ │ Duraklat (BRAKE)                                                 │ İrtifa 30.2 m   Hız 5.1 m/s  │  │
+│ └──┘                                                                  │ Mesafe 120 m    Uçuş 04:12   │  │
+│                                                                       └──────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-**Telemetri satırı:** `etiket (meta, muted) … değer (value, tnum) birim (meta, muted)`; sol kenarda 3 px durum çubuğu yalnız amber/kırmızıda. Satır 28 px, ayraç 1 px.
+**Durum çubuğu:** her öğe ikon + değer (etiket yazısı yok, ikon ve tooltip yeterli); eşik aşılınca renk + kritikte kırmızı dolgu. Her öğe tıklanınca ayrıntı açılır (batarya: V, A, %, eşikler; GPS: fix, uydu, HDOP; link: paket, kayıp, kB/s, imza). **Mesajlar (🔔):** güvenlik uyarıları + araç mesajları + olay günlüğü tek açılır listede, normal yazı tipiyle, seviye renk şeridiyle; yeni kritik mesaj ayrıca ekranın üstünde şerit olarak görünür. Ekranda kalıcı log paneli yok.
 
-**Butonlar (4 tür):**
-- *Birincil:* `info` dolgu, beyaz metin — ekranda bir tane (ör. "Bağlan", "Yükle").
-- *İkincil:* `surface` + `border`, `fg` metin — çoğu eylem.
-- *Riskli:* ikincil görünüm + `warn`/`danger` ikon; tıklayınca onay diyaloğu. Dolgu kırmızı yalnız diyalog içindeki son onay.
-- *Sessiz (ghost):* kenarlıksız, `fg-muted` — "Bağlantıyı kes", "Temizle" gibi; onay ister.
-- Devre dışı buton her zaman `title`/tooltip ile nedenini söyler ("Önce bağlanın", "Araç arm değil").
+**Eylem şeridi (sol, dikey):** QGC "fly tools" gibi; 56 px kare butonlar, ikon + kısa etiket. Bağlam yoksa devre dışı ve neden tooltip'te. Arm, Kalkış, Görev başlat, Duraklat, RTL, İniş → onay (kritiklerde kaydırarak).
 
-**Kaydırarak onay:** Arm, motor testi, firmware yaz, kalibrasyon kaydet, görev başlat. 44 px yükseklik, tutamaç sona varınca tetikler; klavye: odak + Enter 1.5 s basılı tutma. Arm butonu araç çubuğunda en göze çarpan öğe değildir (ikincil görünüm).
+**Gösterge paneli (sağ alt, tek parça):** yapay ufuk + pusula/yön göstergesi yan yana, altında 2×2 büyük değer (`instrument` boyutu): Bağıl irtifa, yer hızı, home mesafesi, uçuş süresi; tırmanma hızı küçük. Veri yoksa "—".
 
-**Durum rozeti:** 2 px köşe, `label` boyutu, zemin `*-bg`, metin rolün rengi.
+**Widget'lar:** isteğe bağlı (kalem › ekle): kamera, telemetri listesi, link ayrıntısı, değer kutuları. Varsayılan düzende yok.
 
-**PFD:** yapay ufuk + hız/irtifa şeritleri (çakışmayan sabit aralıklı ölçek, yalnız tam sayılar, okuma kutusu şeridin önünde), üstte okunur yön şeridi (10° çentik, 30°'de rakam, N/E/S/W). 1280 px'te en az 360×260; oran korunur.
+**Butonlar (4 tür):** primary (tek ana eylem), secondary, risky (onaylı), ghost. Devre dışı buton nedenini söyler.
 
-**Harita:** rota 3 px `info` + 2 px `map-halo` kontur; bacak ortasında yön oku; waypoint "3 · 30 m" etiketi; aktif waypoint dolu `info` + halka; araç ikonu 36 px, beyaz gövde + koyu kontur + yön çizgisi; ölçek çubuğu ve kontroller 32 px, sade.
+**Kaydırarak onay:** Arm, motor testi, firmware, kalibrasyon kaydet, görev başlat (sürükle veya odaklıyken Enter 1,5 sn).
 
-**Boş durumlar:** her panel için tek satırlık gerçek açıklama ("Araç mesajı yok", "Görev araçta yok — Plan'dan yükleyin"). Boş panel yerleşimi kaplamaz.
-
+**Harita:** rota 3 px `info` + kontur, bacaklarda yön oku, waypoint "N · ALT m", aktif waypoint vurgulu, araç ikonu belirgin, kontroller küçük.
 ## 9. Ekran durumları (hepsi tasarlanır)
 
 Bağlı değil · bağlanıyor · araç bekleniyor · bağlı/imzasız · bağlantı koptu · veri yok (eski veri) · parametreler yükleniyor · görev yok · görev araçtakinden farklı · kritik batarya.

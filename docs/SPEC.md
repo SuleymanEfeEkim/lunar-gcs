@@ -265,7 +265,7 @@ GCS <── kontrol kanalı (TCP 5800, JSON-RPC) ──> Lunar Agent
 
 ## 6. Arayüz tasarım kuralları
 
-- **Varsayılan açık (light) tema, yüksek kontrast** — dışarıda güneş altında okunabilirlik için gerçekten daha iyi. Koyu tema seçenek olarak.
+- **Varsayılan koyu tema (QGC gibi), açık tema Ayarlar'dan** — kullanıcı kararı 11 Kasım 2026 (önceki karar açık temaydı). Uçuş ekranı QGC yerleşiminde: tam ekran harita, solda eylem şeridi, sağ altta gösterge paneli, üstte ikonlu durum çubuğu (bkz. docs/design/DESIGN.md).
 - Renk anlamları sabit: yeşil = iyi/hazır, sarı = dikkat, kırmızı = tehlike/bağlantı yok, mavi = bilgi/seçili. Başka hiçbir şey için kırmızı kullanma.
 - Üst çubuk her ekranda sabit: bağlantı durumu, mod, arm durumu, batarya, GPS, link kalitesi, aktif uyarı sayısı.
 - Kritik eylemler (Arm, Motor testi, Firmware yaz, Kalibrasyon kaydet): onay diyaloğu, "kaydırarak onayla" (dokunmatikte yanlışlıkla basmayı önler).
