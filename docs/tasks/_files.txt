@@ -97,6 +97,14 @@ docs/design/before/1920-disconnected-fly.png
 docs/design/DESIGN.md
 docs/design/fly-mockup.html
 docs/design/fly-screen.md
+docs/design/wip/dark-1280-connected-fly.png
+docs/design/wip/dark-1280-disconnected-fly.png
+docs/design/wip/light-1280-connected-fly.png
+docs/design/wip/light-1280-disconnected-fly.png
+docs/design/wip/light-1440-connected-fly.png
+docs/design/wip/light-1440-disconnected-fly.png
+docs/design/wip/light-1920-connected-fly.png
+docs/design/wip/light-1920-disconnected-fly.png
 docs/ROADMAP.md
 docs/SECURITY.md
 docs/SITL.md
@@ -130,6 +138,7 @@ docs/tasks/017-connection-bar.md
 docs/tasks/018-firmware-upload.md
 docs/tasks/019-mission-truth.md
 docs/tasks/020-fly-screen-redesign.md
+docs/tasks/021-other-screens-redesign.md
 docs/tasks/README.md
 package.json
 package-lock.json
