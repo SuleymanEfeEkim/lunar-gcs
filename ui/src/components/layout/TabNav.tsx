@@ -119,7 +119,7 @@ export function TabNav({ activeTab, onSelectTab }: TabNavProps) {
               <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
               {!hideLabels && (
                 <span className="truncate max-w-full mt-1 text-[10px] leading-tight tracking-tight">
-                  {t(`tabs.${tab.id}`)}
+                  {tab.id === 'params' ? t('tabs.paramsShort', 'Param.') : t(`tabs.${tab.id}`)}
                 </span>
               )}
             </button>

@@ -24,34 +24,34 @@ describe('Widget system', () => {
     useLayout.getState().setEditing(false)
   })
 
-  it('default layout renders 4 value tiles + security + link + statusText titles', () => {
+  it('default layout renders telemetry + security + link + statusText titles', () => {
     render(<WidgetLayer />)
 
-    expect(screen.getByText(tr.widgets.fields.altRelM)).toBeInTheDocument()
-    expect(screen.getByText(tr.widgets.fields.groundspeedMs)).toBeInTheDocument()
-    expect(screen.getByText(tr.widgets.fields.satellites)).toBeInTheDocument()
-    expect(screen.getByText(tr.widgets.fields.batteryRemainingPct)).toBeInTheDocument()
-
+    expect(screen.getByText(tr.telemetry.title)).toBeInTheDocument()
     expect(screen.getByText(tr.security.title)).toBeInTheDocument()
     expect(screen.getByText(tr.link.title)).toBeInTheDocument()
     expect(screen.getByText(tr.statustext.title)).toBeInTheDocument()
+
+    // No value tiles in default layout
+    expect(screen.queryByLabelText('Değer Kutucuğu Alanı')).toBeNull()
   })
 
-  it('edit mode shows the catalog and adding a valueTile increases tile count', () => {
+  it('edit mode shows the catalog and adding a valueTile works', () => {
     useLayout.getState().setEditing(true)
     render(<WidgetLayer />)
 
     const catalog = screen.getByRole('dialog', { name: tr.widgets.catalog.title })
     expect(catalog).toBeInTheDocument()
 
-    const initialTiles = screen.getAllByLabelText('Değer Kutucuğu Alanı')
-    expect(initialTiles).toHaveLength(4)
+    expect(screen.queryAllByLabelText('Değer Kutucuğu Alanı')).toHaveLength(0)
 
-    const addButtons = screen.getAllByRole('button', { name: tr.widgets.catalog.add })
-    fireEvent.click(addButtons[0])
+    const valueTileTitle = screen.getByText(tr.widgets.catalog.valueTile.name)
+    const card = valueTileTitle.closest('div')!
+    const addBtn = card.parentElement!.querySelector('button')!
+    fireEvent.click(addBtn)
 
     const updatedTiles = screen.getAllByLabelText('Değer Kutucuğu Alanı')
-    expect(updatedTiles).toHaveLength(5)
+    expect(updatedTiles).toHaveLength(1)
   })
 
   it('removing a widget hides it', () => {
@@ -61,15 +61,13 @@ describe('Widget system', () => {
     const catalog = screen.getByRole('dialog', { name: tr.widgets.catalog.title })
     expect(catalog).toBeInTheDocument()
 
-    const initialTiles = screen.getAllByLabelText('Değer Kutucuğu Alanı')
-    expect(initialTiles).toHaveLength(4)
-
     const removeButtons = screen.getAllByRole('button', { name: tr.widgets.remove })
-    expect(removeButtons.length).toBeGreaterThan(0)
+    const initialCount = removeButtons.length
+    expect(initialCount).toBe(4) // telemetry-1, sec-1, link-1, status-1
     fireEvent.click(removeButtons[0])
 
-    const updatedTiles = screen.getAllByLabelText('Değer Kutucuğu Alanı')
-    expect(updatedTiles).toHaveLength(3)
+    const updatedRemoveButtons = screen.getAllByRole('button', { name: tr.widgets.remove })
+    expect(updatedRemoveButtons).toHaveLength(initialCount - 1)
   })
 
   it('a valueTile shows "—" for null and "42.3" for altRelM 42.3', () => {

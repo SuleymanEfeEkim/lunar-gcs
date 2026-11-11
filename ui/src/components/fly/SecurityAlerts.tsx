@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { type AlertSeverity, type SecurityAlertEntry, useConnection } from '@/store/connection'
+import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { formatTime } from './format'
 
@@ -11,24 +12,24 @@ export interface SecurityAlertsProps {
 
 const severityStyles: Record<AlertSeverity, { border: string; bg: string; text: string }> = {
   danger: {
-    border: 'border-l-danger',
-    bg: 'bg-danger-bg/30',
-    text: 'text-danger',
+    border: 'border-l-[3px] border-l-danger',
+    bg: 'bg-danger-bg/20',
+    text: 'text-danger font-semibold',
   },
   warn: {
-    border: 'border-l-warn',
-    bg: 'bg-warn-bg/30',
-    text: 'text-warn',
+    border: 'border-l-[3px] border-l-warn',
+    bg: 'bg-warn-bg/20',
+    text: 'text-warn font-semibold',
   },
   info: {
-    border: 'border-l-info',
-    bg: 'bg-info-bg/30',
-    text: 'text-info',
+    border: 'border-l-[3px] border-l-info',
+    bg: 'bg-info-bg/20',
+    text: 'text-info font-semibold',
   },
   ok: {
-    border: 'border-l-ok',
-    bg: 'bg-ok-bg/30',
-    text: 'text-ok',
+    border: 'border-l-[3px] border-l-ok',
+    bg: 'bg-ok-bg/20',
+    text: 'text-ok font-semibold',
   },
 }
 
@@ -172,7 +173,7 @@ function renderAlertContent(
       return {
         severity: 'danger' as AlertSeverity,
         title: alert.text ?? alert.kind,
-        hint: t(`security.health.${alert.kind}`),
+        hint: t(`security.health.${alert.kind}`, { defaultValue: alert.text ?? '' }),
         meta: null,
       }
   }
@@ -188,66 +189,66 @@ export function SecurityAlerts({ hideTitle, framed }: SecurityAlertsProps = {}) 
       className={cn(
         'flex flex-col text-fg h-full w-full',
         framed
-          ? 'p-2.5 bg-transparent overflow-hidden'
-          : 'bg-surface border border-border rounded-lg p-5 gap-3 shadow-xs overflow-auto',
+          ? 'p-0 bg-transparent overflow-hidden'
+          : 'bg-surface border border-border rounded-ctl p-2 gap-2 shadow-float overflow-auto',
       )}
     >
       {!framed && (
-        <div className="flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-2 py-1 border-b border-border shrink-0">
           <div className="flex items-center gap-2">
             {!hideTitle && (
-              <h2 className="text-base font-semibold tracking-tight text-fg">{t('security.title')}</h2>
+              <h2 className="text-label label-caps font-semibold text-fg-muted">{t('security.title')}</h2>
             )}
-            <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
+            <span className="text-meta tabular-nums px-1.5 py-0.5 rounded-badge bg-surface-2 text-fg-muted font-medium">
               {alerts.length}
             </span>
           </div>
-          <button
-            type="button"
+          <Button
+            kind="ghost"
             onClick={clearAlerts}
             disabled={alerts.length === 0}
-            className="min-h-touch px-3 py-1.5 rounded text-xs font-medium bg-surface-2 hover:bg-border text-fg border border-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-info"
+            disabledReason="Temizlenecek uyarı yok"
+            className="h-7 min-h-[28px] px-2 text-meta"
           >
             {t('security.clear')}
-          </button>
+          </Button>
         </div>
       )}
 
       {alerts.length === 0 ? (
-        <div
-          className={cn(
-            'text-center text-xs text-fg-muted bg-surface-2/20 rounded border border-dashed border-border/60',
-            framed ? 'flex-1 flex items-center justify-center p-4' : 'py-6',
-          )}
-        >
-          {t('security.empty')}
+        <div className="p-3 text-meta text-fg-muted select-none">
+          {t('security.empty', 'Uyarı yok')}
         </div>
       ) : (
-        <div className={cn('overflow-y-auto flex flex-col gap-2 pr-1', framed ? 'flex-1 min-h-0' : 'max-h-64')}>
+        <div className={cn('overflow-y-auto flex flex-col gap-1.5 p-2', framed ? 'flex-1 min-h-0' : 'max-h-64')}>
           {alerts.map((alert) => {
             const { severity, title, hint, meta } = renderAlertContent(alert, t)
             const style = severityStyles[severity]
             return (
               <div
                 key={alert.id}
-                className={`border-l-4 ${style.border} ${style.bg} p-2.5 rounded-r flex flex-col gap-1 text-xs`}
+                className={cn(
+                  style.border,
+                  style.bg,
+                  'p-2 rounded-ctl flex flex-col gap-0.5 text-meta',
+                )}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={`font-semibold ${style.text} truncate`}>{title}</span>
+                    <span className={cn(style.text, 'truncate')}>{title}</span>
                     {alert.repeatCount && alert.repeatCount > 1 ? (
-                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-surface-2 text-fg border border-border shrink-0">
+                      <span className="tabular-nums text-[10px] font-bold px-1 rounded-badge bg-surface-2 text-fg border border-border shrink-0">
                         ×{alert.repeatCount}
                       </span>
                     ) : null}
                   </div>
-                  <span className="font-mono text-[11px] text-fg-muted shrink-0">
+                  <span className="tabular-nums text-[11px] text-fg-muted shrink-0">
                     {alert.repeatCount && alert.repeatCount > 1 ? `son: ${formatTime(alert.at)}` : formatTime(alert.at)}
                   </span>
                 </div>
-                <p className="text-[11px] text-fg-muted leading-tight">{hint}</p>
+                {hint && <p className="text-fg-muted text-[11px] leading-tight">{hint}</p>}
                 {meta && (
-                  <div className="font-mono text-[10px] text-fg-muted mt-0.5">{meta}</div>
+                  <div className="text-[10px] text-fg-muted font-mono mt-0.5">{meta}</div>
                 )}
               </div>
             )

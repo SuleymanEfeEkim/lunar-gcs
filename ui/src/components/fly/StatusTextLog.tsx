@@ -12,22 +12,32 @@ export function StatusTextLog({ hideTitle, framed }: StatusTextLogProps = {}) {
   const { t } = useTranslation()
   const statusTexts = useConnection((s) => s.statusTexts)
 
-  const getSeverityBadge = (severity: number) => {
+  const getEntryBadge = (severity: number, source?: 'vehicle' | 'gcs') => {
+    if (source === 'gcs') {
+      return (
+        <span
+          data-testid="gcs-tag"
+          className="px-1.5 py-0.5 rounded-badge text-[10px] font-semibold bg-info-bg text-info shrink-0 select-none"
+        >
+          GCS
+        </span>
+      )
+    }
+
     let color = 'bg-surface-2 text-fg-muted'
     if (severity <= 3) {
-      color = 'bg-danger-bg text-danger font-bold'
+      color = 'bg-danger-bg text-danger font-semibold'
     } else if (severity === 4) {
       color = 'bg-warn-bg text-warn font-semibold'
-    } else if (severity <= 6) {
-      color = 'bg-info-bg text-info font-semibold'
     }
+
     const safeKey = String(Math.min(7, Math.max(0, severity)))
     const label = t(`statustext.severity.${safeKey}`)
 
     return (
       <span
         className={cn(
-          'px-1.5 py-0.5 rounded text-[10px] uppercase font-mono tracking-wide shrink-0',
+          'px-1.5 py-0.5 rounded-badge text-[10px] tabular-nums shrink-0 select-none',
           color,
         )}
       >
@@ -41,46 +51,41 @@ export function StatusTextLog({ hideTitle, framed }: StatusTextLogProps = {}) {
       className={cn(
         'flex flex-col text-fg h-full w-full',
         framed
-          ? 'p-2.5 bg-transparent overflow-hidden'
-          : 'bg-surface border border-border rounded-lg p-5 gap-3 shadow-xs overflow-auto',
+          ? 'p-0 bg-transparent overflow-hidden'
+          : 'bg-surface border border-border rounded-ctl p-2 gap-2 shadow-float overflow-auto',
       )}
     >
       {!framed && (
-        <div className="flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-border shrink-0">
           {!hideTitle && (
-            <h2 className="text-base font-semibold tracking-tight text-fg">{t('statustext.title')}</h2>
+            <h2 className="text-label label-caps font-semibold text-fg-muted">{t('statustext.title', 'Olay günlüğü')}</h2>
           )}
-          <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-2 text-fg-muted font-medium">
+          <span className="text-meta tabular-nums px-1.5 py-0.5 rounded-badge bg-surface-2 text-fg-muted font-medium">
             {statusTexts.length}
           </span>
         </div>
       )}
 
       {statusTexts.length === 0 ? (
-        <div
-          className={cn(
-            'text-center text-xs text-fg-muted bg-surface-2/20 rounded border border-dashed border-border/60',
-            framed ? 'flex-1 flex items-center justify-center p-4' : 'py-6',
-          )}
-        >
-          {t('statustext.empty')}
+        <div className="p-3 text-meta text-fg-muted select-none">
+          {t('statustext.empty', 'Olay yok')}
         </div>
       ) : (
         <div
           className={cn(
-            'overflow-y-auto flex flex-col gap-1 pr-1 font-mono text-xs',
+            'overflow-y-auto flex flex-col font-mono text-meta',
             framed ? 'flex-1 min-h-0' : 'max-h-64',
           )}
         >
           {statusTexts.map((item) => (
             <div
               key={item.id}
-              className="flex items-start gap-2 p-1.5 rounded hover:bg-surface-2/60 transition-colors"
+              className="flex items-start gap-2 py-1 px-2 border-b border-border/40 last:border-b-0 hover:bg-surface-2/40 transition-colors"
             >
-              <span className="text-fg-muted text-[11px] shrink-0 pt-0.5">
+              <span className="text-fg-muted text-[11px] tabular-nums shrink-0 pt-0.5">
                 {formatTime(item.at)}
               </span>
-              {getSeverityBadge(item.severity)}
+              {getEntryBadge(item.severity, item.source)}
               <span className="text-fg break-all leading-snug">{item.text}</span>
             </div>
           ))}

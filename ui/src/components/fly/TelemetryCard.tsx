@@ -1,19 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { useConnection } from '@/store/connection'
-import { useSettingsStore } from '@/store/settings'
-import {
-  formatAltitude,
-  formatClimb,
-  formatCoordinate,
-  formatCurrent,
-  formatDegrees,
-  formatHdop,
-  formatHeading,
-  formatPercent,
-  formatSpeed,
-  formatVoltage,
-  getGpsFixColor,
-} from './format'
+import { useTrack } from '@/store/track'
+import { useVehicleHealth } from '@/hooks/useVehicleHealth'
+import { TelemetryRow } from '@/components/ui/TelemetryRow'
 import { cn } from '@/lib/utils'
 
 export interface TelemetryCardProps {
@@ -24,223 +13,145 @@ export interface TelemetryCardProps {
 export function TelemetryCard({ hideTitle, framed }: TelemetryCardProps = {}) {
   const { t } = useTranslation()
   const telemetry = useConnection((s) => s.telemetry)
-  const altUnit = useSettingsStore((s) => s.altUnit)
-  const speedUnit = useSettingsStore((s) => s.speedUnit)
+  const home = useTrack((s) => s.home)
+  const health = useVehicleHealth()
 
   const mode =
     telemetry?.modeName ?? (telemetry?.customMode != null ? String(telemetry.customMode) : null)
   const armed = telemetry?.armed ?? null
-  const gpsFix = telemetry?.gpsFix ?? null
-  const gpsColor = getGpsFixColor(gpsFix)
 
-  const renderValue = (val: string | null | undefined) => {
-    if (val == null || val === '—') {
-      return (
-        <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
-          —
-        </span>
-      )
-    }
-    return (
-      <span className="font-mono tabular-nums text-fg font-semibold truncate block" title={val}>
-        {val}
-      </span>
-    )
+  let homeDistStr: string | null = null
+  if (
+    telemetry?.lat != null &&
+    telemetry?.lon != null &&
+    home?.lat != null &&
+    home?.lon != null
+  ) {
+    const dLat = ((home.lat - telemetry.lat) * Math.PI) / 180
+    const dLon = ((home.lon - telemetry.lon) * Math.PI) / 180
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((telemetry.lat * Math.PI) / 180) *
+        Math.cos((home.lat * Math.PI) / 180) *
+        Math.sin(dLon / 2) ** 2
+    const d = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    homeDistStr = `${Math.round(d)}`
   }
+
+  const gpsFix = telemetry?.gpsFix ?? null
+  const gpsSummary =
+    gpsFix != null
+      ? telemetry?.satellites != null
+        ? `${gpsFix} · ${telemetry.satellites} uydu`
+        : gpsFix
+      : null
+
+  const climbStr =
+    telemetry?.climbMs != null
+      ? telemetry.climbMs > 0
+        ? `+${telemetry.climbMs.toFixed(1)}`
+        : telemetry.climbMs.toFixed(1)
+      : null
 
   return (
     <div
       className={cn(
-        '@container w-full h-full flex flex-col gap-3 text-fg overflow-auto',
-        framed ? 'p-2.5 bg-transparent' : 'bg-surface border border-border rounded-lg p-3 sm:p-4 shadow-xs',
+        'w-full h-full flex flex-col text-fg overflow-y-auto',
+        framed
+          ? 'bg-transparent p-0'
+          : 'bg-surface border border-border rounded-ctl shadow-float p-2',
       )}
     >
       {!framed && !hideTitle && (
-        <h2 className="text-base font-semibold tracking-tight text-fg shrink-0">
-          {t('telemetry.title')}
-        </h2>
+        <div className="px-3 py-1.5 border-b border-border text-label label-caps text-fg-muted font-semibold shrink-0">
+          {t('telemetry.title', 'Telemetri')}
+        </div>
       )}
 
-      <div className="grid grid-cols-2 @[280px]:grid-cols-3 @[420px]:grid-cols-4 gap-2">
-        {/* Mode */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.mode')}
-          </span>
-          <div className="mt-1 min-w-0">
-            {mode != null ? (
-              <span className="font-mono text-xs font-semibold text-fg truncate block" title={mode}>
-                {mode}
-              </span>
-            ) : (
-              <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
-                —
-              </span>
-            )}
-          </div>
-        </div>
+      <div className="flex flex-col flex-1 divide-y divide-border">
+        {/* Mod & Arm */}
+        <TelemetryRow
+          label={t('telemetry.mode', 'Uçuş modu')}
+          value={mode}
+          data-testid="tel-row-mode"
+        />
+        <TelemetryRow
+          label={t('telemetry.armed', 'Arm durumu')}
+          value={armed === true ? 'ARMED' : armed === false ? 'DISARMED' : null}
+          level={armed === true ? 'warn' : 'ok'}
+          data-testid="tel-row-armed"
+        />
 
-        {/* Armed */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.armed')}
-          </span>
-          <div className="mt-1 min-w-0">
-            {armed === true ? (
-              <span className="font-mono text-xs font-bold text-danger bg-danger-bg px-1.5 py-0.5 rounded truncate inline-block">
-                ARMED
-              </span>
-            ) : armed === false ? (
-              <span className="font-mono text-xs font-semibold text-ok bg-ok-bg px-1.5 py-0.5 rounded truncate inline-block">
-                DISARMED
-              </span>
-            ) : (
-              <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
-                —
-              </span>
-            )}
-          </div>
-        </div>
+        {/* Batarya (V, A, %) */}
+        <TelemetryRow
+          label={t('telemetry.batteryVoltage', 'Batarya gerilimi')}
+          value={telemetry?.batteryVoltageV != null ? telemetry.batteryVoltageV.toFixed(1) : null}
+          unit="V"
+          level={health.battery}
+          data-testid="tel-row-bat-volt"
+        />
+        <TelemetryRow
+          label={t('telemetry.batteryCurrent', 'Batarya akımı')}
+          value={telemetry?.batteryCurrentA != null ? telemetry.batteryCurrentA.toFixed(1) : null}
+          unit="A"
+          level="ok"
+          data-testid="tel-row-bat-curr"
+        />
+        <TelemetryRow
+          label={t('telemetry.batteryRemaining', 'Batarya kalan')}
+          value={
+            telemetry?.batteryRemainingPct != null
+              ? Math.round(telemetry.batteryRemainingPct)
+              : null
+          }
+          unit="%"
+          level={health.battery}
+          data-testid="tel-row-bat-pct"
+        />
 
-        {/* Roll */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.roll')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatDegrees(telemetry?.rollDeg, 1))}</div>
-        </div>
+        {/* GPS (fix · uydu, HDOP) */}
+        <TelemetryRow
+          label={t('telemetry.gpsFix', 'GPS durumu')}
+          value={gpsSummary}
+          level={health.gps}
+          data-testid="tel-row-gps-summary"
+        />
+        <TelemetryRow
+          label={t('telemetry.satellites', 'Uydu sayısı')}
+          value={telemetry?.satellites != null ? telemetry.satellites : null}
+          level={health.gps}
+          data-testid="tel-row-satellites"
+        />
+        <TelemetryRow
+          label={t('telemetry.hdop', 'HDOP')}
+          value={telemetry?.hdop != null ? telemetry.hdop.toFixed(2) : null}
+          level={health.gps}
+          data-testid="tel-row-hdop"
+        />
 
-        {/* Pitch */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.pitch')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatDegrees(telemetry?.pitchDeg, 1))}</div>
-        </div>
+        {/* EKF */}
+        <TelemetryRow
+          label={t('telemetry.ekfVariance', 'EKF varyansı')}
+          value={telemetry?.ekfVarianceMax != null ? telemetry.ekfVarianceMax.toFixed(2) : null}
+          level={health.ekf}
+          data-testid="tel-row-ekf"
+        />
 
-        {/* Yaw */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.yaw')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatDegrees(telemetry?.yawDeg, 1))}</div>
-        </div>
+        {/* Home mesafesi */}
+        <TelemetryRow
+          label={t('telemetry.homeDistance', 'Home mesafesi')}
+          value={homeDistStr}
+          unit="m"
+          data-testid="tel-row-home-dist"
+        />
 
-        {/* Altitude Rel */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.altitudeRel')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatAltitude(telemetry?.altRelM, altUnit))}</div>
-        </div>
-
-        {/* Heading */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.heading')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatHeading(telemetry?.headingDeg))}</div>
-        </div>
-
-        {/* Ground Speed */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.groundspeed')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatSpeed(telemetry?.groundspeedMs, speedUnit))}</div>
-        </div>
-
-        {/* Climb */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.climb')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatClimb(telemetry?.climbMs, speedUnit))}</div>
-        </div>
-
-        {/* Latitude */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.lat')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatCoordinate(telemetry?.lat))}</div>
-        </div>
-
-        {/* Longitude */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.lon')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatCoordinate(telemetry?.lon))}</div>
-        </div>
-
-        {/* GPS Fix */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.gpsFix')}
-          </span>
-          <div className="mt-1 min-w-0">
-            {gpsFix ? (
-              <span className={cn('font-mono text-xs font-semibold truncate block', gpsColor)} title={gpsFix}>
-                {gpsFix}
-              </span>
-            ) : (
-              <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
-                —
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Satellites */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.satellites')}
-          </span>
-          <div className="mt-1 min-w-0">
-            {telemetry?.satellites != null ? (
-              <span className="font-mono text-xs font-semibold tabular-nums text-fg truncate block">
-                {telemetry.satellites}
-              </span>
-            ) : (
-              <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
-                —
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* HDOP */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.hdop')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatHdop(telemetry?.hdop))}</div>
-        </div>
-
-        {/* Battery Voltage */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.batteryVoltage')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatVoltage(telemetry?.batteryVoltageV))}</div>
-        </div>
-
-        {/* Battery Current */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.batteryCurrent')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatCurrent(telemetry?.batteryCurrentA))}</div>
-        </div>
-
-        {/* Battery Remaining */}
-        <div className="p-2 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between min-w-0 overflow-hidden">
-          <span className="text-[10px] text-fg-muted font-medium truncate">
-            {t('telemetry.batteryRemaining')}
-          </span>
-          <div className="mt-1 min-w-0">{renderValue(formatPercent(telemetry?.batteryRemainingPct, 0))}</div>
-        </div>
+        {/* Tırmanma */}
+        <TelemetryRow
+          label={t('telemetry.climb', 'Tırmanma')}
+          value={climbStr}
+          unit="m/s"
+          data-testid="tel-row-climb"
+        />
       </div>
     </div>
   )

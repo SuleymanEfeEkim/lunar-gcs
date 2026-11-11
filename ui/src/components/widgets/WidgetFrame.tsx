@@ -31,6 +31,7 @@ export function WidgetFrame({
         return t(`widgets.fields.${field}`)
       }
       case 'telemetry':
+      case 'telemetryList':
         return t('telemetry.title')
       case 'link':
         return t('link.title')
@@ -50,8 +51,8 @@ export function WidgetFrame({
   return (
     <div
       className={cn(
-        'h-full w-full flex flex-col bg-surface/90 backdrop-blur rounded-[10px] shadow overflow-hidden relative transition-all',
-        isEditing ? 'border-2 border-dashed border-info' : 'border border-border/70',
+        'h-full w-full flex flex-col bg-surface rounded-ctl shadow-float overflow-hidden relative transition-all',
+        isEditing ? 'border-2 border-dashed border-info' : 'border border-border',
       )}
     >
       {/* Title Bar / Drag Handle */}

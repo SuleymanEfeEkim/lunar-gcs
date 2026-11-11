@@ -5,6 +5,8 @@ import tr from '@/i18n/locales/tr.json'
 import { useConnection } from '@/store/connection'
 import { ConnectionCard } from './ConnectionCard'
 import { TelemetryCard } from './TelemetryCard'
+import { LinkCard } from './LinkCard'
+import { StatusTextLog } from './StatusTextLog'
 import { SecurityAlerts } from './SecurityAlerts'
 import { CriticalAlertStrip } from './CriticalAlertStrip'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -266,5 +268,49 @@ describe('Fly demo panels', () => {
     const btn = screen.getByTestId('open-dev-settings-button')
     fireEvent.click(btn)
     expect(navigated).toBe(true)
+  })
+
+  it('LinkCard: renders real packet numbers and no latency row', () => {
+    useConnection.setState({
+      status: 'connected',
+      stats: {
+        rxPackets: 1250,
+        txPackets: 340,
+        lostPackets: 5,
+        lossPercent: 0.4,
+        rxBytesPerSec: 1024,
+        rejectedUnsigned: 2,
+        rejectedBadSignature: 1,
+        rejectedMavlink1: 0,
+      },
+    })
+
+    render(<LinkCard />)
+
+    expect(screen.getByText('1250')).toBeInTheDocument()
+    expect(screen.getByText('5')).toBeInTheDocument()
+    expect(screen.getByText('0.4')).toBeInTheDocument()
+    expect(screen.getByText('1.0')).toBeInTheDocument()
+    expect(screen.getByText('2 / 1 / 0')).toBeInTheDocument()
+    // No latency label anywhere
+    expect(screen.queryByText(/Gecikme|Latency/i)).not.toBeInTheDocument()
+  })
+
+  it('StatusTextLog: renders GCS badge for source gcs', () => {
+    useConnection.setState({
+      statusTexts: [
+        {
+          id: 1,
+          at: Date.now(),
+          severity: 6,
+          text: 'Arm isteği gönderildi',
+          source: 'gcs',
+        },
+      ],
+    })
+
+    render(<StatusTextLog />)
+    expect(screen.getByText('GCS')).toBeInTheDocument()
+    expect(screen.getByText('Arm isteği gönderildi')).toBeInTheDocument()
   })
 })

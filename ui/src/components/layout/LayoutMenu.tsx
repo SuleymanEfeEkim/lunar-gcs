@@ -107,7 +107,7 @@ export function LayoutMenu() {
         aria-expanded={popoverOpen}
         title={t('topbar.editLayout')}
         className={cn(
-          'w-11 h-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-info',
+          'w-11 h-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-ctl transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-info',
           isEditing
             ? 'text-info bg-info/10 border border-info hover:bg-info/20'
             : 'text-fg-muted hover:text-fg hover:bg-surface-2 border border-transparent',
@@ -132,7 +132,7 @@ export function LayoutMenu() {
               maxWidth: 'min(320px, calc(100vw - 16px))',
               zIndex: 50,
             }}
-            className="bg-surface border border-border rounded-lg shadow-xl p-3 flex flex-col gap-3 text-xs select-none text-fg"
+            className="bg-surface border border-border rounded-ctl shadow-float p-3 flex flex-col gap-3 text-xs select-none text-fg"
           >
             {/* Profiles Radio List */}
             <div className="flex flex-col gap-1.5">

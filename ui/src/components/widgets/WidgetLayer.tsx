@@ -181,7 +181,9 @@ export function WidgetLayer() {
                   onFieldChange={(f) => updateWidgetField(widget.id, f)}
                 />
               )}
-              {widget.type === 'telemetry' && <TelemetryCard framed hideTitle />}
+              {(widget.type === 'telemetry' || widget.type === 'telemetryList') && (
+                <TelemetryCard framed hideTitle />
+              )}
               {widget.type === 'link' && <LinkCard framed hideTitle />}
               {widget.type === 'security' && <SecurityAlerts framed hideTitle />}
               {widget.type === 'statusText' && <StatusTextLog framed hideTitle />}

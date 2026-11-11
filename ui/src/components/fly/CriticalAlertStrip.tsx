@@ -102,7 +102,11 @@ export function CriticalAlertStrip() {
         case 'radioInterference':
           return t('security.events.radioInterference.title')
         default:
-          return t(`security.events.${newestDangerAlert.kind}.title`, { defaultValue: 'Uyarı' })
+          // Health alerts carry their own Turkish text (e.g. 'Batarya kritik').
+          return (
+            newestDangerAlert.text ??
+            t(`security.events.${newestDangerAlert.kind}.title`, { defaultValue: 'Uyarı' })
+          )
       }
     }
 
@@ -126,7 +130,7 @@ export function CriticalAlertStrip() {
       <div
         role="alert"
         aria-live="assertive"
-        className="fixed top-12 left-1/2 z-50 flex items-center gap-3 bg-[var(--color-danger-strong)] text-white px-4 py-2 rounded-b-lg shadow-xl font-semibold text-xs max-w-[90vw] pointer-events-auto"
+        className="fixed top-[52px] left-1/2 z-50 flex items-center gap-3 bg-danger-solid text-white px-3.5 py-1.5 rounded-ctl shadow-float font-semibold text-control max-w-[90vw] pointer-events-auto"
         style={{
           transform: 'translateX(-50%)',
           animation: 'criticalSlideIn 150ms ease-out forwards',
@@ -138,7 +142,7 @@ export function CriticalAlertStrip() {
           type="button"
           onClick={handleDismiss}
           aria-label={t('alerts.dismiss')}
-          className="flex items-center justify-center w-8 h-8 -mr-1 rounded hover:bg-white/20 active:bg-white/30 text-white transition-colors cursor-pointer min-h-touch min-w-[44px]"
+          className="flex items-center justify-center w-8 h-8 -mr-1 rounded-ctl hover:bg-white/20 active:bg-white/30 text-white transition-colors cursor-pointer min-h-touch min-w-[44px]"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>

@@ -22,7 +22,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
     <div
       className={cn(
         'flex flex-col gap-4 text-fg h-full w-full overflow-auto',
-        framed ? 'p-3 bg-transparent' : 'bg-surface border border-border rounded-lg p-5 shadow-xs',
+        framed ? 'p-3 bg-transparent' : 'bg-surface border border-border rounded-ctl p-4 shadow-float',
       )}
     >
       <div className="flex items-center justify-between gap-4 shrink-0">
@@ -32,7 +32,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
         <div className="flex items-center gap-2">
           <span className="text-xs text-fg-muted font-medium">{t('connection.statusLabel')}:</span>
           <span
-            className={cn('px-2.5 py-0.5 rounded text-xs font-semibold select-none', statusInfo.color)}
+            className={cn('px-2.5 py-0.5 rounded-badge text-meta font-semibold select-none', statusInfo.color)}
           >
             ● {statusInfo.text}
           </span>
@@ -40,7 +40,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
       </div>
 
       {isConnected && vehicle && (
-        <div className="text-xs text-fg-muted font-mono bg-surface-2/60 px-3 py-1.5 rounded border border-border/50">
+        <div className="text-meta text-fg-muted font-mono bg-surface-2 px-3 py-1.5 rounded-ctl border border-border">
           {t('connection.vehicle', {
             systemId: vehicle.systemId,
             vehicleType: vehicle.vehicleType,
@@ -52,7 +52,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
       {error && (
         <div
           role="alert"
-          className="bg-danger-bg border border-danger/40 text-danger rounded-md p-3 text-xs flex flex-col gap-1"
+          className="bg-danger-bg border border-danger/40 text-danger rounded-ctl p-3 text-meta flex flex-col gap-1"
         >
           <div className="font-semibold">{error.messageTr}</div>
           {error.detail && (
@@ -61,7 +61,7 @@ export function ConnectionCard({ hideTitle, framed }: ConnectionCardProps = {}) 
         </div>
       )}
 
-      <div className="p-3 bg-surface-2/40 rounded-lg border border-border/50 flex flex-col gap-2">
+      <div className="p-3 bg-surface-2 rounded-ctl border border-border flex flex-col gap-2">
         {/* Inside a card the bar wraps onto several lines instead of overflowing sideways. */}
         <ConnectionBar className="flex-wrap shrink w-full min-w-0" />
       </div>

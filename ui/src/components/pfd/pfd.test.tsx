@@ -72,4 +72,12 @@ describe('PFD (Primary Flight Display)', () => {
     fireEvent.click(collapseBtn)
     expect(screen.getByTestId('pfd-expand-button')).toBeInTheDocument()
   })
+
+  it('renders heading tape with current heading readout', () => {
+    render(<Pfd headingDeg={120} />)
+
+    const tape = screen.getByTestId('pfd-heading-tape')
+    expect(tape).toBeInTheDocument()
+    expect(screen.getByText('120°')).toBeInTheDocument()
+  })
 })

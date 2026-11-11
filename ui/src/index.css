@@ -25,6 +25,8 @@
   --color-info: #0055c0;
   --color-info-bg: #e1ebfa;
   --color-map-halo: #ffffff;
+  /* Dimming layer behind modal dialogs */
+  --color-scrim: rgb(10 13 16 / 0.55);
 
   /* Legacy aliases kept during the redesign; do not use in new code. */
   --color-warning: var(--color-warn);

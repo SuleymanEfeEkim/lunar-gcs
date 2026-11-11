@@ -261,10 +261,10 @@ export function ActionBar() {
               role="status"
               data-testid="action-bar-toast"
               className={cn(
-                'px-4 py-2.5 rounded-xl shadow-2xl border flex items-center gap-2.5 text-sm font-semibold pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2 select-none',
+                'px-4 py-2 rounded-ctl shadow-float border flex items-center gap-2.5 text-control font-semibold pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2 select-none',
                 toast.type === 'success'
-                  ? 'bg-ok border-ok text-white shadow-ok/20'
-                  : 'bg-danger border-danger text-white shadow-danger/20',
+                  ? 'bg-ok border-ok text-white'
+                  : 'bg-danger border-danger text-white',
               )}
             >
               {toast.type === 'success' ? (
@@ -292,7 +292,7 @@ export function ActionBar() {
       <div
         data-testid="action-bar"
         aria-label={t('commands.barLabel')}
-        className="flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-2xl bg-surface/90 dark:bg-surface/95 backdrop-blur-md border border-border shadow-2xl pointer-events-auto select-none"
+        className="flex items-center gap-1.5 sm:gap-2 p-1.5 rounded-ctl bg-surface border border-border shadow-float pointer-events-auto select-none"
       >
         {/* Arm / Disarm (DESIGN.md §8): risky kind — secondary look, never the loudest button.
             Both open a confirmation; arm needs slide-to-confirm with the propeller warning. */}
@@ -349,7 +349,7 @@ export function ActionBar() {
             onChange={handleModeChange}
             aria-label={t('telemetry.mode')}
             className={cn(
-              'min-h-touch h-11 px-3 pr-7 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:border-info disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer appearance-none outline-none focus-visible:ring-2 focus-visible:ring-info',
+              'min-h-touch h-11 px-3 pr-7 rounded-ctl font-medium text-xs bg-surface border border-border text-fg hover:border-info disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer appearance-none outline-none focus-visible:ring-2 focus-visible:ring-info',
               isCompact ? 'w-[92px] max-w-[92px] px-2 pr-6 text-[11px]' : 'px-3.5 pr-8',
             )}
           >
@@ -365,94 +365,96 @@ export function ActionBar() {
         </div>
 
         {/* Takeoff Button */}
-        <button
-          type="button"
+        <Button
+          kind="secondary"
           data-testid="cmd-takeoff-button"
           disabled={!isConnected || isBusy}
-          title={disabledTooltip ?? (isCompact ? t('commands.takeoff.btn') : undefined)}
+          disabledReason={disabledTooltip ?? (isBusy ? 'Komut gönderiliyor' : undefined)}
+          title={isCompact ? t('commands.takeoff.btn') : undefined}
           aria-label={t('commands.takeoff.btn')}
+          iconOnly={isCompact}
           onClick={handleOpenTakeoff}
-          className={cn(
-            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
-            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[90px] px-3.5',
-          )}
+          icon={
+            activeCommand === 'takeoff' ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <PlaneTakeoff className="w-4 h-4 text-info" aria-hidden="true" />
+            )
+          }
         >
-          {activeCommand === 'takeoff' ? (
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <PlaneTakeoff className="w-4 h-4 text-info" aria-hidden="true" />
-          )}
-          {!isCompact && <span>{t('commands.takeoff.btn')}</span>}
-        </button>
+          {t('commands.takeoff.btn')}
+        </Button>
 
         {/* Land Button */}
-        <button
-          type="button"
+        <Button
+          kind="secondary"
           data-testid="cmd-land-button"
           disabled={!isConnected || isBusy}
-          title={disabledTooltip ?? (isCompact ? t('commands.land.btn') : undefined)}
+          disabledReason={disabledTooltip ?? (isBusy ? 'Komut gönderiliyor' : undefined)}
+          title={isCompact ? t('commands.land.btn') : undefined}
           aria-label={t('commands.land.btn')}
+          iconOnly={isCompact}
           onClick={() => void executeCommand('land', cmdLand)}
-          className={cn(
-            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-warning hover:border-warning/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
-            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[80px] px-3.5',
-          )}
+          icon={
+            activeCommand === 'land' ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <PlaneLanding className="w-4 h-4 text-warn" aria-hidden="true" />
+            )
+          }
         >
-          {activeCommand === 'land' ? (
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <PlaneLanding className="w-4 h-4 text-warning" aria-hidden="true" />
-          )}
-          {!isCompact && <span>{t('commands.land.btn')}</span>}
-        </button>
+          {t('commands.land.btn')}
+        </Button>
 
         {/* RTL Button */}
-        <button
-          type="button"
+        <Button
+          kind="secondary"
           data-testid="cmd-rtl-button"
           disabled={!isConnected || isBusy}
-          title={disabledTooltip ?? (isCompact ? 'RTL' : undefined)}
+          disabledReason={disabledTooltip ?? (isBusy ? 'Komut gönderiliyor' : undefined)}
+          title={isCompact ? 'RTL' : undefined}
           aria-label="RTL"
+          iconOnly={isCompact}
           onClick={() => void executeCommand('rtl', cmdRtl)}
-          className={cn(
-            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-info hover:border-info/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
-            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[80px] px-3.5',
-          )}
+          icon={
+            activeCommand === 'rtl' ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Home className="w-4 h-4 text-info" aria-hidden="true" />
+            )
+          }
         >
-          {activeCommand === 'rtl' ? (
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Home className="w-4 h-4 text-info" aria-hidden="true" />
-          )}
-          {!isCompact && <span>RTL</span>}
-        </button>
+          RTL
+        </Button>
 
         {/* Start Mission Button */}
-        <button
-          type="button"
+        <Button
+          kind="secondary"
           data-testid="cmd-start-mission-button"
           disabled={!isConnected || !armed || isBusy || isCheckingMission}
-          title={
+          disabledReason={
             !isConnected
               ? t('topbar.notConnected')
               : !armed
-                ? 'Aracı önce Arm edin'
-                : (isCompact ? t('commands.startMission.btn') : undefined)
+                ? 'Araç arm değil'
+                : isBusy
+                  ? 'Komut gönderiliyor'
+                  : undefined
           }
+          title={isCompact ? t('commands.startMission.btn') : undefined}
           aria-label={t('commands.startMission.btn')}
+          iconOnly={isCompact}
           onClick={() => void handleStartMissionClick()}
-          className={cn(
-            'min-h-touch py-2.5 rounded-xl font-semibold text-xs bg-surface-2 border border-border text-fg hover:bg-surface-3 hover:text-ok hover:border-ok/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0',
-            isCompact ? 'w-11 min-w-11 max-w-11 px-0 justify-center' : 'min-w-[90px] px-3.5',
-          )}
+          icon={
+            activeCommand === 'startMission' || isCheckingMission ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Play className="w-4 h-4 text-ok" aria-hidden="true" />
+            )
+          }
         >
-          {activeCommand === 'startMission' || isCheckingMission ? (
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Play className="w-4 h-4 text-ok" aria-hidden="true" />
-          )}
-          {!isCompact && <span>{t('commands.startMission.btn')}</span>}
-        </button>
+          {t('commands.startMission.btn')}
+        </Button>
       </div>
 
       {/* Confirm Dialog: Arm */}
@@ -503,7 +505,7 @@ export function ActionBar() {
               max={120}
               value={takeoffAlt}
               onChange={(e) => setTakeoffAlt(Number(e.target.value))}
-              className="min-h-touch w-28 px-3 py-2 rounded-lg bg-surface-2 border border-border text-sm font-bold text-fg outline-none focus:border-info"
+              className="min-h-touch w-28 px-3 py-2 rounded-ctl bg-surface-2 border border-border text-sm font-bold text-fg outline-none focus:border-info"
             />
             <span className="text-sm font-semibold text-fg-muted">{t('commands.takeoff.meterRange')}</span>
           </div>
@@ -528,77 +530,77 @@ export function ActionBar() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="mission-diff-title"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 pointer-events-auto select-none"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim pointer-events-auto select-none"
           >
-            <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-warning/40 rounded-xl shadow-2xl p-5 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-warn rounded-ctl shadow-float p-4 space-y-4 animate-in fade-in duration-150">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5 text-warning">
-                  <AlertTriangle className="w-6 h-6 shrink-0" aria-hidden="true" />
-                  <h2 id="mission-diff-title" className="text-lg font-bold text-fg">
+                <div className="flex items-center gap-2 text-warn">
+                  <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  <h2 id="mission-diff-title" className="text-title font-semibold text-fg">
                     Araçtaki görev farklı
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={handleCancelDiff}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-ctl flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
                   aria-label={t('common.close')}
                 >
-                  <X className="w-5 h-5" aria-hidden="true" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="space-y-2 text-sm text-fg">
+              <div className="space-y-2 text-body text-fg">
                 <p>
                   Araçtaki görev ile plan sayfasındaki taslağınız birbirinden farklı:
                 </p>
-                <div className="p-3 rounded-lg bg-surface-2 border border-border space-y-1.5 font-mono text-xs">
+                <div className="p-3 rounded-ctl bg-surface-2 border border-border space-y-1.5 font-mono text-meta">
                   <div className="flex justify-between">
                     <span className="text-fg-muted">Araçta:</span>
                     <span className="font-bold text-fg">{vehicleMissionCount} nokta</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-fg-muted">Taslakta:</span>
-                    <span className="font-bold text-warning">{draftMissionCount} nokta</span>
+                    <span className="font-bold text-warn">{draftMissionCount} nokta</span>
                   </div>
                 </div>
-                <p className="text-xs text-fg-muted">
+                <p className="text-meta text-fg-muted">
                   Hangi görevi başlatmak istersiniz?
                 </p>
               </div>
 
-              <div className="flex flex-col gap-2 pt-2">
+              <div className="flex flex-col gap-2 pt-1">
                 {/* 1. Taslağı yükle ve başlat */}
-                <button
-                  type="button"
+                <Button
+                  kind="primary"
                   data-testid="start-mission-upload-and-start"
                   onClick={() => void handleUploadAndStart()}
-                  className="min-h-touch w-full px-4 py-2.5 rounded-xl bg-ok text-white font-bold text-sm hover:bg-ok/90 transition-colors shadow-md cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full font-bold"
+                  icon={<Play className="w-4 h-4 fill-white" aria-hidden="true" />}
                 >
-                  <Play className="w-4 h-4 fill-white" aria-hidden="true" />
-                  <span>Taslağı yükle ve başlat</span>
-                </button>
+                  Taslağı yükle ve başlat
+                </Button>
 
                 {/* 2. Araçtakini başlat */}
-                <button
-                  type="button"
+                <Button
+                  kind="secondary"
                   data-testid="start-mission-start-vehicle"
                   onClick={() => void handleStartVehicleOnly()}
-                  className="min-h-touch w-full px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-fg font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full font-bold"
+                  icon={<Play className="w-4 h-4 text-info" aria-hidden="true" />}
                 >
-                  <Play className="w-4 h-4 text-info" aria-hidden="true" />
-                  <span>Araçtakini başlat</span>
-                </button>
+                  Araçtakini başlat
+                </Button>
 
                 {/* 3. İptal */}
-                <button
-                  type="button"
+                <Button
+                  kind="ghost"
                   data-testid="start-mission-cancel"
                   onClick={handleCancelDiff}
-                  className="min-h-touch w-full px-4 py-2 rounded-xl bg-transparent hover:bg-surface-2 text-fg-muted hover:text-fg font-semibold text-sm transition-colors cursor-pointer"
+                  className="w-full"
                 >
-                  <span>İptal</span>
-                </button>
+                  İptal
+                </Button>
               </div>
             </div>
           </div>,

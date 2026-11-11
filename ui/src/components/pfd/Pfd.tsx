@@ -14,6 +14,7 @@ export interface PfdProps {
 }
 
 const PITCH_PIXELS_PER_DEGREE = 4
+const HEADING_PIXELS_PER_DEGREE = 2.4
 
 export function Pfd(props: PfdProps) {
   const telemetry = useConnection((s) => s.telemetry)
@@ -53,7 +54,7 @@ export function Pfd(props: PfdProps) {
       : '—'
 
   // Horizon translation & pitch calculations
-  const horizonCenterY = 110 + (pitchDeg ?? 0) * PITCH_PIXELS_PER_DEGREE
+  const horizonCenterY = 131 + (pitchDeg ?? 0) * PITCH_PIXELS_PER_DEGREE
 
   // Pitch ladder ticks every 5° from -25° to +25°
   const pitchLadderAngles = [-25, -20, -15, -10, -5, 5, 10, 15, 20, 25]
@@ -62,21 +63,21 @@ export function Pfd(props: PfdProps) {
     return (
       <div
         aria-label="Birincil Uçuş Göstergesi (PFD)"
-        className="rounded-lg border border-[#1e2633] shadow-2xl bg-[#0c1015] p-2.5 text-white font-mono select-none shrink-0 flex flex-col gap-1.5 text-xs min-w-[280px]"
+        className="rounded-ctl border border-border shadow-float bg-surface p-2 text-fg font-mono select-none shrink-0 flex flex-col gap-1.5 text-xs min-w-[280px]"
       >
         {/* Row 1: Heading, Attitude, Expand button */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-[#ffbe2e]">HDG</span>
-            <span className="font-bold text-white text-xs">{formattedHeading}</span>
+            <span className="text-[10px] font-bold text-warn">HDG</span>
+            <span className="font-bold text-fg text-xs">{formattedHeading}</span>
           </div>
           <div className="flex items-center gap-2">
             {hasAttitudeData ? (
-              <span className="text-[#8899aa] text-[11px] font-semibold">
+              <span className="text-fg-muted text-[11px] font-semibold">
                 P: {pitchDeg! >= 0 ? '+' : ''}{pitchDeg!.toFixed(1)}° R: {rollDeg! >= 0 ? '+' : ''}{rollDeg!.toFixed(1)}°
               </span>
             ) : (
-              <span className="text-white font-bold bg-[#2b313a] px-1.5 py-0.5 rounded text-[10px]">
+              <span className="text-fg-muted font-bold bg-surface-2 px-1.5 py-0.5 rounded-badge text-[10px]">
                 VERİ YOK
               </span>
             )}
@@ -87,23 +88,23 @@ export function Pfd(props: PfdProps) {
             onClick={() => setExpanded(true)}
             title="PFD'yi genişlet"
             aria-label="PFD'yi genişlet"
-            className="p-1 rounded hover:bg-white/10 text-[#ffbe2e] cursor-pointer ml-auto"
+            className="p-1 rounded-ctl hover:bg-surface-2 text-fg-muted hover:text-fg cursor-pointer ml-auto"
           >
             <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Row 2: Speed, Altitude, Arm & Mode */}
-        <div className="flex items-center justify-between gap-3 text-[11px] pt-0.5 border-t border-white/10">
+        <div className="flex items-center justify-between gap-3 text-[11px] pt-0.5 border-t border-border">
           <div className="flex items-center gap-1.5">
-            <span className="text-[#8899aa] text-[10px]">SPD</span>
-            <span className="font-bold text-white">
+            <span className="text-fg-muted text-[10px]">SPD</span>
+            <span className="font-bold text-fg">
               {groundspeedMs != null ? groundspeedMs.toFixed(1) : '—'}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[#8899aa] text-[10px]">ALT</span>
-            <span className="font-bold text-[#5ad17f]">
+            <span className="text-fg-muted text-[10px]">ALT</span>
+            <span className="font-bold text-ok">
               {altRelM != null ? altRelM.toFixed(1) : '—'}
             </span>
           </div>
@@ -111,15 +112,15 @@ export function Pfd(props: PfdProps) {
             <span
               className={
                 armed === true
-                  ? 'text-[#ff7a7a] font-bold'
+                  ? 'text-danger font-bold'
                   : armed === false
-                    ? 'text-[#5ad17f] font-bold'
-                    : 'text-[#8899aa]'
+                    ? 'text-ok font-bold'
+                    : 'text-fg-muted'
               }
             >
               {`ARM: ${armed === true ? 'ARMED' : armed === false ? 'DISARMED' : '—'}`}
             </span>
-            <span className="text-[#ffbe2e] font-bold">
+            <span className="text-warn font-bold">
               {`MODE: ${modeName ?? '—'}`}
             </span>
           </div>
@@ -128,13 +129,66 @@ export function Pfd(props: PfdProps) {
     )
   }
 
+  // Heading tape tick generation
+  const hdgValue = headingDeg != null ? (((headingDeg % 360) + 360) % 360) : 0
+  const headingTicks: { deg: number; relDeg: number; x: number; isMajor: boolean; label: string | null }[] = []
+  for (let a = Math.floor(hdgValue - 50); a <= Math.ceil(hdgValue + 50); a++) {
+    if (a % 10 === 0) {
+      const norm = ((a % 360) + 360) % 360
+      const rel = ((norm - hdgValue + 540) % 360) - 180
+      const x = 180 + rel * HEADING_PIXELS_PER_DEGREE
+      if (x >= 56 && x <= 304) {
+        const isMajor = norm % 30 === 0
+        let label: string | null = null
+        if (isMajor) {
+          if (norm === 0) label = 'N'
+          else if (norm === 90) label = 'E'
+          else if (norm === 180) label = 'S'
+          else if (norm === 270) label = 'W'
+          else label = norm < 100 ? `0${norm}` : String(norm)
+        }
+        headingTicks.push({ deg: norm, relDeg: rel, x, isMajor, label })
+      }
+    }
+  }
+
+  // Speed tape ticks (step 1 m/s minor, step 5 m/s major with label)
+  const spdValue = groundspeedMs ?? 0
+  const speedTicks: { val: number; y: number; isMajor: boolean }[] = []
+  if (groundspeedMs != null) {
+    const minSpd = Math.max(0, Math.floor(spdValue - 10))
+    const maxSpd = Math.ceil(spdValue + 10)
+    for (let v = minSpd; v <= maxSpd; v++) {
+      const y = 131 - (v - spdValue) * 10
+      if (y >= 48 && y <= 226) {
+        speedTicks.push({ val: v, y, isMajor: v % 5 === 0 })
+      }
+    }
+  }
+
+  // Altitude tape ticks (step 5 m minor, step 10 m major with label)
+  const altValue = altRelM ?? 0
+  const altTicks: { val: number; y: number; isMajor: boolean }[] = []
+  if (altRelM != null) {
+    const minAlt = Math.floor((altValue - 25) / 5) * 5
+    const maxAlt = Math.ceil((altValue + 25) / 5) * 5
+    for (let v = minAlt; v <= maxAlt; v += 5) {
+      const y = 131 - (v - altValue) * 4
+      if (y >= 48 && y <= 226) {
+        altTicks.push({ val: v, y, isMajor: v % 10 === 0 })
+      }
+    }
+  }
+
   return (
     <div
       aria-label="Birincil Uçuş Göstergesi (PFD)"
-      className="relative rounded-lg overflow-hidden border border-[#1e2633] shadow-2xl bg-[#0c1015] select-none shrink-0"
+      className="relative rounded-ctl overflow-hidden border border-border shadow-float select-none shrink-0"
       style={{
-        height: 'clamp(150px, 26vh, 240px)',
-        aspectRatio: '16 / 11',
+        height: 'clamp(180px, 28vh, 260px)',
+        minWidth: 280,
+        aspectRatio: '360 / 260',
+        backgroundColor: '#101418',
       }}
     >
       {windowHeight < 680 && (
@@ -144,71 +198,55 @@ export function Pfd(props: PfdProps) {
           onClick={() => setExpanded(false)}
           title="PFD'yi daralt"
           aria-label="PFD'yi daralt"
-          className="absolute top-1 right-1 z-20 p-1 rounded bg-[#0c1015]/80 hover:bg-white/20 text-[#ffbe2e] cursor-pointer"
+          className="absolute top-1 right-1 z-20 p-1 rounded-ctl bg-surface/80 hover:bg-surface text-fg-muted hover:text-fg cursor-pointer"
         >
           <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
+
       <svg
-        viewBox="0 0 320 220"
+        viewBox="0 0 360 260"
         className="w-full h-full block font-mono"
-        style={{ backgroundColor: '#0c1015' }}
+        style={{ backgroundColor: '#101418' }}
       >
         <defs>
-          {/* Clip path for the central attitude / horizon area */}
+          {/* Clip path for central attitude area (x: 56 to 304, y: 30 to 232) */}
           <clipPath id="pfd-attitude-clip">
-            <rect x="52" y="24" width="216" height="172" />
+            <rect x="56" y="30" width="248" height="202" />
+          </clipPath>
+
+          {/* Clip path for top heading tape */}
+          <clipPath id="pfd-heading-clip">
+            <rect x="56" y="0" width="248" height="30" />
+          </clipPath>
+
+          {/* Clip path for speed tape */}
+          <clipPath id="pfd-speed-clip">
+            <rect x="0" y="48" width="56" height="184" />
+          </clipPath>
+
+          {/* Clip path for altitude tape */}
+          <clipPath id="pfd-alt-clip">
+            <rect x="304" y="48" width="56" height="184" />
           </clipPath>
         </defs>
 
         {/* ====================================================================
-            1. Top Heading Band (y: 0 to 24)
-            ==================================================================== */}
-        <g>
-          <rect x="0" y="0" width="320" height="24" fill="#06090d" />
-          <line x1="0" y1="24" x2="320" y2="24" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-          <text x="12" y="16" fill="#ffbe2e" fontSize="9" fontWeight="700">
-            MAG HDG
-          </text>
-          {/* Boxed heading value in center */}
-          <rect
-            x="136"
-            y="3"
-            width="48"
-            height="18"
-            rx="3"
-            fill="#0c1015"
-            stroke="#ffbe2e"
-            strokeWidth="1.2"
-          />
-          <text
-            x="160"
-            y="16"
-            fill="#ffffff"
-            fontSize="11"
-            fontWeight="700"
-            textAnchor="middle"
-          >
-            {formattedHeading}
-          </text>
-        </g>
-
-        {/* ====================================================================
-            2. Central Attitude Indicator Area (x: 52 to 268, y: 24 to 196)
+            1. Central Attitude Area (x: 56 to 304, y: 30 to 232)
             ==================================================================== */}
         {hasAttitudeData ? (
           <g clipPath="url(#pfd-attitude-clip)">
-            {/* Horizon rotated by rollDeg around (160, 110) */}
-            <g transform={`rotate(${-rollDeg!}, 160, 110)`}>
-              {/* Sky */}
-              <rect x="-100" y={horizonCenterY - 450} width="520" height="450" fill="#1b4975" />
-              {/* Ground */}
-              <rect x="-100" y={horizonCenterY} width="520" height="450" fill="#4a3421" />
+            {/* Horizon rotated around center (180, 131) */}
+            <g transform={`rotate(${-rollDeg!}, 180, 131)`}>
+              {/* Sky (muted slate-blue) */}
+              <rect x="-120" y={horizonCenterY - 450} width="600" height="450" fill="#1e3851" />
+              {/* Ground (muted slate-brown) */}
+              <rect x="-120" y={horizonCenterY} width="600" height="450" fill="#382f27" />
               {/* Horizon Line */}
               <line
-                x1="-100"
+                x1="-120"
                 y1={horizonCenterY}
-                x2="420"
+                x2="480"
                 y2={horizonCenterY}
                 stroke="#ffffff"
                 strokeWidth="2"
@@ -224,9 +262,9 @@ export function Pfd(props: PfdProps) {
                   <g key={angle} opacity="0.95">
                     {/* Left tick */}
                     <line
-                      x1={isMajor ? 130 : 138}
+                      x1={isMajor ? 148 : 156}
                       y1={pitchY}
-                      x2="152"
+                      x2="172"
                       y2={pitchY}
                       stroke="#ffffff"
                       strokeWidth={isMajor ? 1.8 : 1.2}
@@ -234,9 +272,9 @@ export function Pfd(props: PfdProps) {
                     />
                     {isMajor && (
                       <line
-                        x1="130"
+                        x1="148"
                         y1={pitchY}
-                        x2="130"
+                        x2="148"
                         y2={isPositive ? pitchY + 4 : pitchY - 4}
                         stroke="#ffffff"
                         strokeWidth="1.8"
@@ -245,9 +283,9 @@ export function Pfd(props: PfdProps) {
 
                     {/* Right tick */}
                     <line
-                      x1="168"
+                      x1="188"
                       y1={pitchY}
-                      x2={isMajor ? 190 : 182}
+                      x2={isMajor ? 212 : 204}
                       y2={pitchY}
                       stroke="#ffffff"
                       strokeWidth={isMajor ? 1.8 : 1.2}
@@ -255,20 +293,20 @@ export function Pfd(props: PfdProps) {
                     />
                     {isMajor && (
                       <line
-                        x1="190"
+                        x1="212"
                         y1={pitchY}
-                        x2="190"
+                        x2="212"
                         y2={isPositive ? pitchY + 4 : pitchY - 4}
                         stroke="#ffffff"
                         strokeWidth="1.8"
                       />
                     )}
 
-                    {/* Degree text for major 10° intervals */}
+                    {/* Degree numbers for 10° intervals */}
                     {isMajor && (
                       <>
                         <text
-                          x="126"
+                          x="144"
                           y={pitchY + 3}
                           fill="#ffffff"
                           fontSize="8"
@@ -278,7 +316,7 @@ export function Pfd(props: PfdProps) {
                           {Math.abs(angle)}
                         </text>
                         <text
-                          x="194"
+                          x="216"
                           y={pitchY + 3}
                           fill="#ffffff"
                           fontSize="8"
@@ -295,15 +333,13 @@ export function Pfd(props: PfdProps) {
             </g>
 
             {/* Roll Scale Arc & Pointer */}
-            <g transform="translate(160, 30)">
-              {/* Arc */}
+            <g transform="translate(180, 44)">
               <path
                 d="M -50,18 A 60,60 0 0,1 50,18"
                 fill="none"
                 stroke="rgba(255,255,255,0.6)"
                 strokeWidth="1.2"
               />
-              {/* Ticks at 0, 10, 20, 30, 45, 60 */}
               <line x1="0" y1="-2" x2="0" y2="4" stroke="#ffffff" strokeWidth="2" />
               <line x1="-18" y1="2" x2="-16" y2="7" stroke="#ffffff" strokeWidth="1.2" />
               <line x1="18" y1="2" x2="16" y2="7" stroke="#ffffff" strokeWidth="1.2" />
@@ -312,61 +348,28 @@ export function Pfd(props: PfdProps) {
               <line x1="-48" y1="18" x2="-43" y2="21" stroke="#ffffff" strokeWidth="1.5" />
               <line x1="48" y1="18" x2="43" y2="21" stroke="#ffffff" strokeWidth="1.5" />
 
-              {/* Roll pointer rotated by rollDeg */}
+              {/* Roll pointer */}
               <g transform={`rotate(${-rollDeg!}, 0, 32)`}>
-                <polygon points="0,5 -4,11 4,11" fill="#ffbe2e" />
+                <polygon points="0,5 -4,11 4,11" fill="#4fa3ff" />
               </g>
             </g>
 
-            {/* Fixed Aircraft Reference Symbol (Gull-wing reticle) at center (160, 110) */}
-            <g transform="translate(160, 110)">
-              <rect
-                x="-42"
-                y="-2"
-                width="26"
-                height="4"
-                fill="#ffbe2e"
-                stroke="#000000"
-                strokeWidth="0.8"
-              />
-              <rect
-                x="-18"
-                y="0"
-                width="4"
-                height="8"
-                fill="#ffbe2e"
-                stroke="#000000"
-                strokeWidth="0.8"
-              />
-              <rect
-                x="16"
-                y="-2"
-                width="26"
-                height="4"
-                fill="#ffbe2e"
-                stroke="#000000"
-                strokeWidth="0.8"
-              />
-              <rect
-                x="14"
-                y="0"
-                width="4"
-                height="8"
-                fill="#ffbe2e"
-                stroke="#000000"
-                strokeWidth="0.8"
-              />
-              <circle cx="0" cy="0" r="3" fill="#ffbe2e" stroke="#000000" strokeWidth="0.8" />
+            {/* Fixed Aircraft Reticle Symbol at center (180, 131) */}
+            <g transform="translate(180, 131)">
+              <rect x="-42" y="-2" width="26" height="4" fill="#ffffff" stroke="#000000" strokeWidth="0.8" />
+              <rect x="-18" y="0" width="4" height="8" fill="#ffffff" stroke="#000000" strokeWidth="0.8" />
+              <rect x="16" y="-2" width="26" height="4" fill="#ffffff" stroke="#000000" strokeWidth="0.8" />
+              <rect x="14" y="0" width="4" height="8" fill="#ffffff" stroke="#000000" strokeWidth="0.8" />
+              <circle cx="0" cy="0" r="3" fill="#ffffff" stroke="#000000" strokeWidth="0.8" />
             </g>
           </g>
         ) : (
-          /* Neutral grey background and "VERİ YOK" when roll or pitch is null */
           <g>
-            <rect x="52" y="24" width="216" height="172" fill="#2b313a" />
+            <rect x="56" y="30" width="248" height="202" fill="#1b2026" />
             <text
-              x="160"
-              y="115"
-              fill="#ffffff"
+              x="180"
+              y="136"
+              fill="#98a2ad"
               fontSize="14"
               fontWeight="700"
               textAnchor="middle"
@@ -378,56 +381,122 @@ export function Pfd(props: PfdProps) {
         )}
 
         {/* ====================================================================
-            3. Left Speed Tape (x: 0 to 52, y: 24 to 196)
+            2. Top Heading Tape (y: 0 to 30)
+            ==================================================================== */}
+        <g data-testid="pfd-heading-tape">
+          <rect x="0" y="0" width="360" height="30" fill="#0d1115" />
+          <line x1="0" y1="30" x2="360" y2="30" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+          <text x="12" y="19" fill="#98a2ad" fontSize="9" fontWeight="700">
+            HDG
+          </text>
+
+          {/* Moving Heading Ticks */}
+          <g clipPath="url(#pfd-heading-clip)">
+            {headingTicks.map((t) => (
+              <g key={t.deg}>
+                <line
+                  x1={t.x}
+                  y1={t.isMajor ? 18 : 23}
+                  x2={t.x}
+                  y2={30}
+                  stroke={t.isMajor ? '#ffffff' : 'rgba(255,255,255,0.45)'}
+                  strokeWidth={t.isMajor ? 1.5 : 1}
+                />
+                {t.label && (
+                  <text
+                    x={t.x}
+                    y={14}
+                    fill={t.label === 'N' || t.label === 'E' || t.label === 'S' || t.label === 'W' ? '#4fa3ff' : '#e9edf0'}
+                    fontSize="9"
+                    fontWeight="700"
+                    textAnchor="middle"
+                  >
+                    {t.label}
+                  </text>
+                )}
+              </g>
+            ))}
+          </g>
+
+          {/* Center Boxed Heading Readout (masks ticks beneath it) */}
+          <g transform="translate(180, 0)">
+            <rect
+              x="-26"
+              y="4"
+              width="52"
+              height="22"
+              rx="3"
+              fill="#0d1115"
+              stroke="#4fa3ff"
+              strokeWidth="1.5"
+            />
+            <polygon points="-4,26 4,26 0,29" fill="#4fa3ff" />
+            <text
+              x="0"
+              y="19"
+              fill="#ffffff"
+              fontSize="11"
+              fontWeight="700"
+              textAnchor="middle"
+            >
+              {formattedHeading}
+            </text>
+          </g>
+        </g>
+
+        {/* ====================================================================
+            3. Left Speed Tape (x: 0 to 56, y: 30 to 232)
             ==================================================================== */}
         <g>
           <rect
             x="0"
-            y="24"
-            width="52"
-            height="172"
-            fill="rgba(8, 12, 18, 0.78)"
+            y="30"
+            width="56"
+            height="202"
+            fill="rgba(10, 14, 20, 0.88)"
             stroke="rgba(255,255,255,0.12)"
             strokeWidth="1"
           />
-          <text x="26" y="36" fill="#8899aa" fontSize="8" fontWeight="700" textAnchor="middle">
+          <text x="28" y="44" fill="#98a2ad" fontSize="8" fontWeight="700" textAnchor="middle">
             SPD m/s
           </text>
 
-          {/* Speed graduations if known */}
-          {groundspeedMs != null && (
-            <g opacity="0.6">
-              {[-6, -4, -2, 2, 4, 6].map((offset) => {
-                const val = Math.max(0, Math.round(groundspeedMs + offset))
-                const y = 110 - offset * 6
-                if (y < 42 || y > 185) return null
-                return (
-                  <g key={offset}>
-                    <line x1="44" y1={y} x2="52" y2={y} stroke="#ffffff" strokeWidth="1" />
-                    <text x="40" y={y + 3} fill="#ffffff" fontSize="8" textAnchor="end">
-                      {val}
-                    </text>
-                  </g>
-                )
-              })}
-            </g>
-          )}
+          {/* Graduations with fixed spacing */}
+          <g clipPath="url(#pfd-speed-clip)">
+            {speedTicks.map((t) => (
+              <g key={t.val}>
+                <line
+                  x1={t.isMajor ? 46 : 50}
+                  y1={t.y}
+                  x2="56"
+                  y2={t.y}
+                  stroke={t.isMajor ? '#ffffff' : 'rgba(255,255,255,0.45)'}
+                  strokeWidth={t.isMajor ? 1.5 : 1}
+                />
+                {t.isMajor && (
+                  <text x="42" y={t.y + 3} fill="#ffffff" fontSize="8" fontWeight="600" textAnchor="end">
+                    {t.val}
+                  </text>
+                )}
+              </g>
+            ))}
+          </g>
 
-          {/* Center Speed Readout Box */}
-          <g transform="translate(0, 110)">
-            <polygon points="46,0 52,-5 52,5" fill="#0c1015" stroke="#ffbe2e" strokeWidth="1.5" />
+          {/* Center Speed Readout Box (drawn above tape, solid fill masks ticks under it) */}
+          <g transform="translate(0, 131)">
+            <polygon points="49,0 56,-6 56,6" fill="#0d1115" stroke="#4fa3ff" strokeWidth="1.5" />
             <rect
               x="2"
-              y="-11"
-              width="46"
-              height="22"
+              y="-12"
+              width="48"
+              height="24"
               rx="3"
-              fill="#0c1015"
-              stroke="#ffbe2e"
+              fill="#0d1115"
+              stroke="#4fa3ff"
               strokeWidth="1.5"
             />
             <text
-              x="25"
+              x="26"
               y="4"
               fill="#ffffff"
               fontSize="11"
@@ -440,56 +509,58 @@ export function Pfd(props: PfdProps) {
         </g>
 
         {/* ====================================================================
-            4. Right Altitude Tape (x: 268 to 320, y: 24 to 196)
+            4. Right Altitude Tape (x: 304 to 360, y: 30 to 232)
             ==================================================================== */}
         <g>
           <rect
-            x="268"
-            y="24"
-            width="52"
-            height="172"
-            fill="rgba(8, 12, 18, 0.78)"
+            x="304"
+            y="30"
+            width="56"
+            height="202"
+            fill="rgba(10, 14, 20, 0.88)"
             stroke="rgba(255,255,255,0.12)"
             strokeWidth="1"
           />
-          <text x="294" y="36" fill="#8899aa" fontSize="8" fontWeight="700" textAnchor="middle">
+          <text x="332" y="44" fill="#98a2ad" fontSize="8" fontWeight="700" textAnchor="middle">
             ALT m
           </text>
 
-          {/* Altitude graduations if known */}
-          {altRelM != null && (
-            <g opacity="0.6">
-              {[-15, -10, -5, 5, 10, 15].map((offset) => {
-                const val = Math.round(altRelM + offset)
-                const y = 110 - offset * 4
-                if (y < 42 || y > 185) return null
-                return (
-                  <g key={offset}>
-                    <line x1="268" y1={y} x2="276" y2={y} stroke="#ffffff" strokeWidth="1" />
-                    <text x="280" y={y + 3} fill="#ffffff" fontSize="8" textAnchor="start">
-                      {val}
-                    </text>
-                  </g>
-                )
-              })}
-            </g>
-          )}
+          {/* Graduations with fixed spacing */}
+          <g clipPath="url(#pfd-alt-clip)">
+            {altTicks.map((t) => (
+              <g key={t.val}>
+                <line
+                  x1="304"
+                  y1={t.y}
+                  x2={t.isMajor ? 314 : 310}
+                  y2={t.y}
+                  stroke={t.isMajor ? '#ffffff' : 'rgba(255,255,255,0.45)'}
+                  strokeWidth={t.isMajor ? 1.5 : 1}
+                />
+                {t.isMajor && (
+                  <text x="318" y={t.y + 3} fill="#ffffff" fontSize="8" fontWeight="600" textAnchor="start">
+                    {t.val}
+                  </text>
+                )}
+              </g>
+            ))}
+          </g>
 
-          {/* Center Altitude Readout Box */}
-          <g transform="translate(268, 110)">
-            <polygon points="6,0 0,-5 0,5" fill="#0c1015" stroke="#5ad17f" strokeWidth="1.5" />
+          {/* Center Altitude Readout Box (drawn above tape, solid fill masks ticks under it) */}
+          <g transform="translate(304, 131)">
+            <polygon points="7,0 0,-6 0,6" fill="#0d1115" stroke="#3dcb6c" strokeWidth="1.5" />
             <rect
-              x="4"
-              y="-11"
-              width="46"
-              height="22"
+              x="6"
+              y="-12"
+              width="48"
+              height="24"
               rx="3"
-              fill="#0c1015"
-              stroke="#5ad17f"
+              fill="#0d1115"
+              stroke="#3dcb6c"
               strokeWidth="1.5"
             />
             <text
-              x="27"
+              x="30"
               y="4"
               fill="#ffffff"
               fontSize="11"
@@ -500,12 +571,12 @@ export function Pfd(props: PfdProps) {
             </text>
           </g>
 
-          {/* Small climb indicator near bottom of alt tape */}
+          {/* Climb rate readout near bottom of alt tape */}
           {climbMs != null && (
             <text
-              x="294"
-              y="186"
-              fill={climbMs >= 0 ? '#5ad17f' : '#ff7a7a'}
+              x="332"
+              y="222"
+              fill={climbMs >= 0 ? '#3dcb6c' : '#ff5a5f'}
               fontSize="8"
               fontWeight="700"
               textAnchor="middle"
@@ -516,32 +587,32 @@ export function Pfd(props: PfdProps) {
         </g>
 
         {/* ====================================================================
-            5. Footer Row (y: 196 to 220)
+            5. Footer Status Bar (y: 232 to 260)
             ==================================================================== */}
         <g>
-          <rect x="0" y="196" width="320" height="24" fill="#080c10" />
-          <line x1="0" y1="196" x2="320" y2="196" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+          <rect x="0" y="232" width="360" height="28" fill="#0a0d10" />
+          <line x1="0" y1="232" x2="360" y2="232" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
 
           {/* ARM State */}
           <text
-            x="10"
-            y="212"
-            fill={armed === true ? '#ff7a7a' : armed === false ? '#5ad17f' : '#8899aa'}
+            x="12"
+            y="250"
+            fill={armed === true ? '#ff5a5f' : armed === false ? '#3dcb6c' : '#98a2ad'}
             fontSize="9"
             fontWeight="700"
           >
             {`ARM: ${armed === true ? 'ARMED' : armed === false ? 'DISARMED' : '—'}`}
           </text>
 
-          {/* Pitch & Roll readout if available */}
+          {/* Pitch & Roll readout */}
           {hasAttitudeData && (
-            <text x="160" y="212" fill="#8899aa" fontSize="9" fontWeight="600" textAnchor="middle">
+            <text x="180" y="250" fill="#98a2ad" fontSize="9" fontWeight="600" textAnchor="middle">
               {`P: ${pitchDeg! >= 0 ? '+' : ''}${pitchDeg!.toFixed(1)}°  R: ${rollDeg! >= 0 ? '+' : ''}${rollDeg!.toFixed(1)}°`}
             </text>
           )}
 
           {/* Flight Mode */}
-          <text x="310" y="212" fill="#ffbe2e" fontSize="9" fontWeight="700" textAnchor="end">
+          <text x="348" y="250" fill="#f2b33d" fontSize="9" fontWeight="700" textAnchor="end">
             {`MODE: ${modeName ?? '—'}`}
           </text>
         </g>

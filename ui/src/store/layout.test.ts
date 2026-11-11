@@ -285,22 +285,22 @@ describe('Default Layout Verification (1280x800 backward compatibility)', () => 
     }
   })
 
-  it('arranges 2x2 value tiles with 12 px gaps and cards below with 12 px gaps', () => {
-    const alt = defaultWidgets.find((w) => w.id === 'val-alt')!
-    const spd = defaultWidgets.find((w) => w.id === 'val-spd')!
-    const sat = defaultWidgets.find((w) => w.id === 'val-sat')!
+  it('arranges telemetry, security, link and status cards in a single column with 12 px vertical gaps', () => {
+    const telem = defaultWidgets.find((w) => w.id === 'telemetry-1')!
     const sec = defaultWidgets.find((w) => w.id === 'sec-1')!
     const link = defaultWidgets.find((w) => w.id === 'link-1')!
     const status = defaultWidgets.find((w) => w.id === 'status-1')!
 
-    // Gap between alt and spd in X: alt is to the left of spd
-    expect(alt.offsetX - (spd.offsetX + spd.w)).toBe(12)
+    expect(telem).toBeDefined()
+    expect(sec).toBeDefined()
+    expect(link).toBeDefined()
+    expect(status).toBeDefined()
 
-    // Gap between row 1 and row 2 in Y:
-    expect(sat.offsetY - (alt.offsetY + alt.h)).toBe(12)
+    // No value tiles in default layout
+    expect(defaultWidgets.some((w) => w.type === 'valueTile')).toBe(false)
 
-    // Gap between row 2 and security in Y:
-    expect(sec.offsetY - (sat.offsetY + sat.h)).toBe(12)
+    // Gap between telemetry and security in Y:
+    expect(sec.offsetY - (telem.offsetY + telem.h)).toBe(12)
 
     // Gap between security and link in Y:
     expect(link.offsetY - (sec.offsetY + sec.h)).toBe(12)
@@ -319,7 +319,8 @@ describe('Layout Store & Migration', () => {
     const store = createLayoutStore()
     const active = store.getState().activeProfile
     const widgets = store.getState().profiles[active]
-    expect(widgets.length).toBe(7)
+    expect(widgets.length).toBe(4)
+    expect(widgets.some((w) => w.type === 'valueTile')).toBe(false)
     expect(widgets[0].anchorX).toBe('right')
   })
 
@@ -362,8 +363,8 @@ describe('Layout Store & Migration', () => {
 
     const store = createLayoutStore()
     const widgets = store.getState().profiles.default
-    expect(widgets.length).toBe(7)
-    expect(widgets[0].id).toBe('val-alt')
+    expect(widgets.length).toBe(4)
+    expect(widgets[0].id).toBe('telemetry-1')
   })
 
   it('supports fitToScreen action to reflow existing widgets into right column', () => {
@@ -372,7 +373,7 @@ describe('Layout Store & Migration', () => {
     const active = store.getState().activeProfile
     const reflowed = store.getState().profiles[active]
 
-    expect(reflowed.length).toBe(7)
+    expect(reflowed.length).toBe(4)
     // Check they are inside 1024x560
     for (const w of reflowed) {
       const rect = fromAnchored(w, { width: 1024, height: 560 })

@@ -34,12 +34,22 @@ function isValidCoordinate(lat: number | null | undefined, lon: number | null | 
   return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
 }
 
+function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const phi1 = (lat1 * Math.PI) / 180
+  const phi2 = (lat2 * Math.PI) / 180
+  const deltaLambda = ((lon2 - lon1) * Math.PI) / 180
+  const y = Math.sin(deltaLambda) * Math.cos(phi2)
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(deltaLambda)
+  const theta = Math.atan2(y, x)
+  return ((theta * 180) / Math.PI + 360) % 360
+}
+
 function createTargetMarkerElement(alt: number): HTMLElement {
   const el = document.createElement('div')
   el.className = 'relative flex flex-col items-center pointer-events-none select-none'
   el.innerHTML = `
-    <div style="width: 28px; height: 28px;" class="rounded-full border-2 border-info bg-info/25 flex items-center justify-center shadow-lg animate-pulse">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0b57d0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <div style="width: 24px; height: 24px;" class="rounded-full border-2 border-info bg-info/20 flex items-center justify-center shadow-float">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0055c0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"/>
         <line x1="22" y1="12" x2="18" y2="12"/>
         <line x1="6" y1="12" x2="2" y2="12"/>
@@ -47,7 +57,7 @@ function createTargetMarkerElement(alt: number): HTMLElement {
         <line x1="12" y1="22" x2="12" y2="18"/>
       </svg>
     </div>
-    <div class="mt-1 px-1.5 py-0.5 rounded bg-info text-white text-[10px] font-bold shadow-md">
+    <div class="mt-0.5 px-1.5 py-0.2 rounded-badge bg-info text-white text-[10px] font-bold shadow-float">
       ${alt}m
     </div>
   `
@@ -62,11 +72,12 @@ export function FlyMap() {
   const homeMarkerRef = useRef<Marker | null>(null)
   const targetMarkerRef = useRef<Marker | null>(null)
   const missionMarkersRef = useRef<Marker[]>([])
+  const legMarkersRef = useRef<Marker[]>([])
   const hasFlownToVehicleRef = useRef(false)
   const activeTargetRef = useRef<{ lat: number; lon: number } | null>(null)
 
   const [activeLayer, setActiveLayer] = useState<MapLayerType>('satellite')
-  const [userLocked, setUserLocked] = useState(true) // follow the vehicle by default (QGC-like); manual pan turns it off
+  const [userLocked, setUserLocked] = useState(true)
 
   const [gotoMenu, setGotoMenu] = useState<{
     x: number
@@ -105,7 +116,7 @@ export function FlyMap() {
     setPrevIsIdle(isIdle)
     if (isIdle) {
       if (!userLocked) {
-        setUserLocked(true) // next connection starts following again
+        setUserLocked(true)
       }
       if (gotoMenu !== null) {
         setGotoMenu(null)
@@ -173,7 +184,7 @@ export function FlyMap() {
       maxTileCacheSize: 512,
       fadeDuration: 100,
       refreshExpiredTiles: false,
-      attributionControl: { compact: true },
+      attributionControl: false, // Replaced with always-visible text line (DESIGN.md §8)
     })
 
     map.scrollZoom.disable()
@@ -183,7 +194,7 @@ export function FlyMap() {
     mapRef.current = map
 
     // Scale control metric
-    const scale = new ScaleControl({ unit: 'metric', maxWidth: 100 })
+    const scale = new ScaleControl({ unit: 'metric', maxWidth: 90 })
     map.addControl(scale, 'bottom-left')
 
     // Dragging turns off vehicle lock
@@ -198,7 +209,6 @@ export function FlyMap() {
 
     // Guided "go here" contextmenu handler
     map.on('contextmenu', (e) => {
-      // Always open: when not in GUIDED the menu explains what is needed instead of doing nothing.
       if (statusRef.current === 'connected') {
         e.preventDefault()
         const defaultAlt = Math.max(
@@ -215,7 +225,7 @@ export function FlyMap() {
       }
     })
 
-    // Warn once on tile error, keep showing parent tiles
+    // Warn once on tile error
     let tileWarned = false
     map.on('error', (e) => {
       const isTileErr =
@@ -287,9 +297,9 @@ export function FlyMap() {
             'line-cap': 'round',
           },
           paint: {
-            'line-color': '#0b57d0',
-            'line-width': 3,
-            'line-opacity': 0.85,
+            'line-color': '#0055c0',
+            'line-width': 2.5,
+            'line-opacity': 0.75,
           },
         })
       }
@@ -307,6 +317,23 @@ export function FlyMap() {
           },
         })
 
+        // Wider map-halo casing layer under the route line (DESIGN.md §8)
+        map.addLayer({
+          id: 'fly-mission-route-casing',
+          type: 'line',
+          source: 'fly-mission-route-source',
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round',
+          },
+          paint: {
+            'line-color': '#ffffff',
+            'line-width': 7,
+            'line-opacity': 0.9,
+          },
+        })
+
+        // Route line: 3px info over casing layer
         map.addLayer({
           id: 'fly-mission-route-layer',
           type: 'line',
@@ -316,10 +343,9 @@ export function FlyMap() {
             'line-cap': 'round',
           },
           paint: {
-            'line-color': '#0b57d0',
-            'line-width': 2.5,
-            'line-opacity': 0.6,
-            'line-dasharray': [2, 2],
+            'line-color': '#0055c0',
+            'line-width': 3,
+            'line-opacity': 1,
           },
         })
       }
@@ -330,8 +356,8 @@ export function FlyMap() {
       container.removeEventListener('keydown', handleKeyDown)
       missionMarkersRef.current.forEach((m) => m.remove())
       missionMarkersRef.current = []
-      // Markers belong to this map instance: drop them so the next map (page revisit, React
-      // StrictMode re-mount) creates fresh ones instead of moving markers of a removed map.
+      legMarkersRef.current.forEach((m) => m.remove())
+      legMarkersRef.current = []
       vehicleMarkerRef.current?.remove()
       vehicleMarkerRef.current = null
       homeMarkerRef.current?.remove()
@@ -349,8 +375,6 @@ export function FlyMap() {
     const map = mapRef.current
     if (!map) return
 
-    // No isStyleLoaded() guard: it stays false while tiles are still loading, which made the
-    // Uydu/Sokak toggle silently do nothing. Layers exist as soon as the style is parsed.
     const apply = (): boolean => {
       if (!map.getLayer(SATELLITE_LAYER_ID) || !map.getLayer(STREET_LAYER_ID)) return false
       map.setLayoutProperty(
@@ -428,8 +452,6 @@ export function FlyMap() {
 
     if (!hasFlownToVehicleRef.current) {
       hasFlownToVehicleRef.current = true
-      // jumpTo, not flyTo: an animated flyTo issued before the style finished loading (or while
-      // the window is in the background) was silently dropped, leaving the vehicle off-screen.
       const target = { center: [lon!, lat!] as [number, number], zoom: VEHICLE_ZOOM }
       map.jumpTo(target)
     } else if (lockedToVehicle) {
@@ -491,6 +513,8 @@ export function FlyMap() {
 
     missionMarkersRef.current.forEach((m) => m.remove())
     missionMarkersRef.current = []
+    legMarkersRef.current.forEach((m) => m.remove())
+    legMarkersRef.current = []
 
     const source = map.getSource('fly-mission-route-source') as GeoJSONSource | undefined
 
@@ -524,15 +548,49 @@ export function FlyMap() {
       })
     }
 
+    // Direction arrow chevrons at leg midpoints (DESIGN.md §8)
+    if (validWaypoints.length >= 2) {
+      for (let i = 0; i < validWaypoints.length - 1; i++) {
+        const wp1 = validWaypoints[i]
+        const wp2 = validWaypoints[i + 1]
+        const lat1 = wp1.x / 1e7
+        const lon1 = wp1.y / 1e7
+        const lat2 = wp2.x / 1e7
+        const lon2 = wp2.y / 1e7
+        const midLat = (lat1 + lat2) / 2
+        const midLon = (lon1 + lon2) / 2
+        const bearing = calculateBearing(lat1, lon1, lat2, lon2)
+
+        const arrowEl = document.createElement('div')
+        arrowEl.className = 'pointer-events-none select-none'
+        arrowEl.style.width = '16px'
+        arrowEl.style.height = '16px'
+        arrowEl.style.display = 'flex'
+        arrowEl.style.alignItems = 'center'
+        arrowEl.style.justifyContent = 'center'
+        arrowEl.style.transform = `rotate(${bearing}deg)`
+        arrowEl.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" style="filter: drop-shadow(0 1px 2px rgba(0,0,0,0.5));">
+            <path d="M3 10 L7 4 L11 10" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 10 L7 4 L11 10" stroke="#0055c0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        `
+        const arrowMarker = new Marker({ element: arrowEl }).setLngLat([midLon, midLat]).addTo(map)
+        legMarkersRef.current.push(arrowMarker)
+      }
+    }
+
+    // Waypoint markers with label "N · ALT m" (DESIGN.md §8)
     validWaypoints.forEach((wp) => {
       const isCurrent = wp.seq === currentSeq
+      const altM = Math.round(wp.z)
       const el = document.createElement('div')
       el.setAttribute('data-testid', `fly-mission-marker-${wp.seq}`)
       el.setAttribute('data-mission-marker', 'true')
       el.className = isCurrent
-        ? 'w-7 h-7 rounded-full bg-warning border-2 border-white shadow-lg flex items-center justify-center text-xs font-black text-black ring-4 ring-warning/50 animate-pulse pointer-events-none select-none'
-        : 'w-6 h-6 rounded-full bg-info/60 border border-white/80 shadow flex items-center justify-center text-[11px] font-bold text-white opacity-80 pointer-events-none select-none'
-      el.textContent = String(wp.seq)
+        ? 'px-2 py-0.5 rounded-ctl bg-info text-white text-meta font-bold shadow-float ring-2 ring-info/50 border border-white whitespace-nowrap pointer-events-none select-none flex items-center justify-center'
+        : 'px-2 py-0.5 rounded-ctl bg-surface text-fg text-meta font-semibold shadow-float border border-info whitespace-nowrap pointer-events-none select-none flex items-center justify-center'
+      el.textContent = `${wp.seq} · ${altM}m`
 
       const marker = new Marker({ element: el })
         .setLngLat([wp.y / 1e7, wp.x / 1e7])
@@ -611,33 +669,23 @@ export function FlyMap() {
         )}
       </div>
 
-      {/* Adjust MapLibre Scale Control position above PFD and Attribution above map controls */}
+      {/* MapLibre Scale Control position above PFD (DESIGN.md §8) */}
       <style>{`
         .maplibregl-ctrl-bottom-left {
-          bottom: calc(clamp(150px, 26vh, 240px) + 28px) !important;
+          bottom: calc(clamp(180px, 28vh, 260px) + 24px) !important;
           left: 20px !important;
           margin: 0 !important;
         }
-        .maplibregl-ctrl-bottom-right {
-          bottom: 8px !important;
-          /* left of the right-hand widget column (same width formula as store/layout.ts) */
-          right: calc(clamp(280px, 26vw, 380px) + 28px) !important;
-          margin: 0 !important;
-        }
         .maplibregl-ctrl-scale {
-          background-color: rgba(255, 255, 255, 0.85) !important;
-          border: 1px solid #c9ced6 !important;
-          font-family: var(--font-mono, monospace) !important;
+          background-color: var(--color-surface, #FFFFFF) !important;
+          border: 1px solid var(--color-border, #BCC3CA) !important;
+          font-family: var(--font-sans, Inter, sans-serif) !important;
           font-size: 10px !important;
-          font-weight: 600 !important;
-          color: #0b0f14 !important;
-          padding: 2px 6px !important;
+          font-weight: 500 !important;
+          color: var(--color-fg-muted, #4A5461) !important;
+          padding: 1px 4px !important;
           border-radius: 4px !important;
-        }
-        [data-theme='dark'] .maplibregl-ctrl-scale {
-          background-color: rgba(33, 36, 40, 0.85) !important;
-          border: 1px solid #2b2e33 !important;
-          color: #eceef1 !important;
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25) !important;
         }
       `}</style>
 
@@ -646,10 +694,10 @@ export function FlyMap() {
         <div
           data-testid="goto-context-menu"
           style={{ left: Math.min(window.innerWidth - 200, gotoMenu.x), top: gotoMenu.y }}
-          className="absolute z-40 p-1.5 rounded-xl bg-surface border border-border shadow-2xl animate-in fade-in duration-100"
+          className="absolute z-40 p-1 rounded-ctl bg-surface border border-border shadow-float animate-in fade-in duration-100"
         >
           {!isGuided && (
-            <div className="px-3 py-1.5 text-[11px] text-warn max-w-[220px]">
+            <div className="px-3 py-1.5 text-meta text-warn max-w-[220px]">
               {t('commands.goto.needGuided', 'Buraya git için araç GUIDED modunda ve havada olmalı (Kalkış: GUIDED → Arm → Kalkış).')}
             </div>
           )}
@@ -657,7 +705,7 @@ export function FlyMap() {
             type="button"
             disabled={!isGuided}
             onClick={handleOpenGotoDialog}
-            className="min-h-touch px-3 py-2 text-xs font-bold text-fg hover:text-info hover:bg-surface-2 rounded-lg flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="min-h-touch px-3 py-1.5 text-control font-medium text-fg hover:text-info hover:bg-surface-2 rounded-ctl flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Navigation className="w-4 h-4 text-info" aria-hidden="true" />
             <span>{t('commands.goto.menu', { alt: gotoMenu.alt })}</span>
@@ -679,7 +727,7 @@ export function FlyMap() {
         requireSlide={true}
       >
         <div className="space-y-2 pt-1">
-          <label htmlFor="goto-alt-input" className="text-xs font-semibold text-fg">
+          <label htmlFor="goto-alt-input" className="text-meta font-semibold text-fg">
             {t('commands.goto.altLabel')}
           </label>
           <div className="flex items-center gap-3">
@@ -690,9 +738,9 @@ export function FlyMap() {
               max={120}
               value={gotoAlt}
               onChange={(e) => setGotoAlt(Number(e.target.value))}
-              className="min-h-touch w-28 px-3 py-2 rounded-lg bg-surface-2 border border-border text-sm font-bold text-fg outline-none focus:border-info"
+              className="min-h-touch w-28 px-3 py-2 rounded-ctl bg-surface-2 border border-border text-body font-bold text-fg outline-none focus:border-info"
             />
-            <span className="text-sm font-semibold text-fg-muted">{t('commands.goto.meter')}</span>
+            <span className="text-meta text-fg-muted">{t('commands.goto.meter')}</span>
           </div>
         </div>
       </ConfirmDialog>
@@ -700,14 +748,14 @@ export function FlyMap() {
       {/* Top Floating Chips (Mission Truth & Draft status) */}
       <div
         data-testid="fly-map-mission-chips"
-        className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col sm:flex-row items-center gap-2 pointer-events-auto select-none"
+        className="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex flex-col sm:flex-row items-center gap-2 pointer-events-auto select-none"
       >
         {onVehicle === null && (
           <div
             data-testid="chip-vehicle-mission-unknown"
-            className="px-3 py-1 rounded-full bg-surface/95 border border-border shadow-md text-fg-muted text-xs font-semibold flex items-center gap-1.5"
+            className="px-2.5 py-1 rounded-badge bg-surface border border-border shadow-float text-fg-muted text-meta font-medium flex items-center gap-1.5"
           >
-            <span className="w-2 h-2 rounded-full bg-fg-muted/60" aria-hidden="true" />
+            <span className="w-1.5 h-1.5 rounded-full bg-fg-muted/60" aria-hidden="true" />
             <span>{t('fly.map.vehicleMissionUnknown', 'Araçtaki görev bilinmiyor')}</span>
           </div>
         )}
@@ -717,19 +765,19 @@ export function FlyMap() {
             type="button"
             data-testid="chip-draft-not-uploaded"
             onClick={() => window.dispatchEvent(new CustomEvent('navigate-tab', { detail: 'plan' }))}
-            className="min-h-touch px-3.5 py-1.5 rounded-full bg-warning border border-warning/60 shadow-md text-black hover:bg-warning/90 transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            className="min-h-touch px-3 py-1 rounded-badge bg-warn text-white shadow-float text-meta font-semibold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
             aria-label={t('fly.map.draftNotUploaded', 'Plan taslağı araca yüklenmedi')}
           >
-            <span className="w-2 h-2 rounded-full bg-black/80" aria-hidden="true" />
+            <span className="w-1.5 h-1.5 rounded-full bg-white" aria-hidden="true" />
             <span>{t('fly.map.draftNotUploaded', 'Plan taslağı araca yüklenmedi')}</span>
           </button>
         )}
       </div>
 
-      {/* Floating Map Controls (Bottom-Right) */}
+      {/* Floating Map Controls: 32px buttons in one compact vertical group (DESIGN.md §8) */}
       <div
         aria-label="Harita kontrolleri"
-        className="absolute top-3 left-3 z-30 flex flex-col gap-2 pointer-events-auto"
+        className="absolute top-3 left-3 z-30 flex flex-col bg-surface border border-border rounded-ctl shadow-float p-0.5 gap-0.5 pointer-events-auto select-none"
       >
         {/* Zoom In */}
         <button
@@ -737,9 +785,9 @@ export function FlyMap() {
           onClick={handleZoomIn}
           title={t('map.zoomIn')}
           aria-label={t('map.zoomIn')}
-          className="w-11 h-11 min-h-touch min-w-[44px] rounded-lg bg-surface/90 backdrop-blur-md border border-border shadow-md flex items-center justify-center text-fg hover:bg-surface-2 hover:text-info transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info"
+          className="w-8 h-8 flex items-center justify-center rounded-ctl text-fg hover:bg-surface-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info"
         >
-          <Plus className="w-5 h-5" aria-hidden="true" />
+          <Plus className="w-4 h-4" aria-hidden="true" />
         </button>
 
         {/* Zoom Out */}
@@ -748,9 +796,9 @@ export function FlyMap() {
           onClick={handleZoomOut}
           title={t('map.zoomOut')}
           aria-label={t('map.zoomOut')}
-          className="w-11 h-11 min-h-touch min-w-[44px] rounded-lg bg-surface/90 backdrop-blur-md border border-border shadow-md flex items-center justify-center text-fg hover:bg-surface-2 hover:text-info transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info"
+          className="w-8 h-8 flex items-center justify-center rounded-ctl text-fg hover:bg-surface-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info"
         >
-          <Minus className="w-5 h-5" aria-hidden="true" />
+          <Minus className="w-4 h-4" aria-hidden="true" />
         </button>
 
         {/* Araca Kilitle (Lock to vehicle) */}
@@ -761,50 +809,30 @@ export function FlyMap() {
           aria-label={t('map.lockVehicle')}
           aria-pressed={lockedToVehicle}
           className={cn(
-            'w-11 h-11 min-h-touch min-w-[44px] rounded-lg border shadow-md flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info',
+            'w-8 h-8 flex items-center justify-center rounded-ctl transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info',
             lockedToVehicle
-              ? 'bg-info text-white border-info shadow-info/20'
-              : 'bg-surface/90 backdrop-blur-md border-border text-fg hover:bg-surface-2 hover:text-info',
+              ? 'bg-info text-white'
+              : 'text-fg hover:bg-surface-2',
           )}
         >
-          <Crosshair className="w-5 h-5" aria-hidden="true" />
+          <Crosshair className="w-4 h-4" aria-hidden="true" />
         </button>
 
-        {/* Layer Switcher Pill */}
-        <div
-          role="radiogroup"
-          aria-label="Harita Katmanı"
-          className="flex items-center p-1 rounded-lg bg-surface/90 backdrop-blur-md border border-border shadow-md gap-1"
+        {/* Layer Switcher Button */}
+        <button
+          type="button"
+          onClick={() => setActiveLayer(activeLayer === 'satellite' ? 'street' : 'satellite')}
+          title={activeLayer === 'satellite' ? t('map.layers.street', 'Sokak haritası') : t('map.layers.satellite', 'Uydu haritası')}
+          aria-label={activeLayer === 'satellite' ? t('map.layers.street') : t('map.layers.satellite')}
+          className="w-8 h-8 flex items-center justify-center rounded-ctl text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info text-[10px] font-bold"
         >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={activeLayer === 'satellite'}
-            onClick={() => setActiveLayer('satellite')}
-            className={cn(
-              'h-9 px-3 rounded-md text-xs font-semibold min-h-touch flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info',
-              activeLayer === 'satellite'
-                ? 'bg-info text-white'
-                : 'text-fg-muted hover:text-fg hover:bg-surface-2',
-            )}
-          >
-            {t('map.layers.satellite')}
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={activeLayer === 'street'}
-            onClick={() => setActiveLayer('street')}
-            className={cn(
-              'h-9 px-3 rounded-md text-xs font-semibold min-h-touch flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-info',
-              activeLayer === 'street'
-                ? 'bg-info text-white'
-                : 'text-fg-muted hover:text-fg hover:bg-surface-2',
-            )}
-          >
-            {t('map.layers.street')}
-          </button>
-        </div>
+          <span>{activeLayer === 'satellite' ? 'SAT' : 'MAP'}</span>
+        </button>
+      </div>
+
+      {/* Always-visible plain attribution text line (required by Esri / OSM terms) */}
+      <div className="absolute bottom-1 right-2 z-10 text-[10px] text-fg-muted select-none pointer-events-none whitespace-nowrap">
+        {activeLayer === 'satellite' ? 'Esri, Maxar, Earthstar Geographics' : '© OpenStreetMap contributors'}
       </div>
     </div>
   )

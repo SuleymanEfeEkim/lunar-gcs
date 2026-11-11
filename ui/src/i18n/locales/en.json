@@ -16,6 +16,7 @@
     "plan": "Plan",
     "setup": "Setup",
     "params": "Parameters",
+    "paramsShort": "Param.",
     "analyze": "Analyze",
     "plugins": "Plugins",
     "settings": "Settings",
@@ -308,7 +309,8 @@
       "connected": "Connected",
       "lost": "Connection lost"
     },
-    "vehicle": "sysid {{systemId}} · {{vehicleType}} · {{autopilot}}"
+    "vehicle": "sysid {{systemId}} · {{vehicleType}} · {{autopilot}}",
+    "waitingVehicle": "Waiting for vehicle…"
   },
   "link": {
     "title": "Link & Signing",
@@ -331,7 +333,9 @@
       "lost": "Lost packets",
       "loss": "Packet loss",
       "rate": "Data rate",
-      "rejected": "Rejected packets"
+      "rejected": "Rejected packets",
+      "rejectedDetailed": "Rejected (unsigned/bad sig/v1)",
+      "rejectedHint": "Unsigned / Bad signature / MAVLink1"
     }
   },
   "telemetry": {
@@ -352,7 +356,9 @@
     "hdop": "HDOP",
     "batteryVoltage": "Battery voltage",
     "batteryCurrent": "Battery current",
-    "batteryRemaining": "Battery remaining"
+    "batteryRemaining": "Battery remaining",
+    "homeDistance": "Home distance",
+    "ekfVariance": "EKF variance"
   },
   "security": {
     "title": "Security alerts",
@@ -404,8 +410,8 @@
     }
   },
   "statustext": {
-    "title": "Vehicle messages",
-    "empty": "No vehicle messages",
+    "title": "Event log",
+    "empty": "No events",
     "severity": {
       "0": "EMERGENCY",
       "1": "ALERT",
@@ -457,6 +463,10 @@
       "telemetry": {
         "name": "Telemetry Grid",
         "desc": "Detailed telemetry grid with all vehicle flight parameters."
+      },
+      "telemetryList": {
+        "name": "Telemetry",
+        "desc": "Compact telemetry values list."
       },
       "link": {
         "name": "Link & Signing",

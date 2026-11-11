@@ -19,7 +19,7 @@ export function WidgetCatalog({ onClose }: WidgetCatalogProps) {
     <aside
       role="dialog"
       aria-label={t('widgets.catalog.title')}
-      className="absolute top-0 right-0 bottom-0 w-80 bg-surface/95 backdrop-blur-md border-l border-border shadow-2xl z-50 flex flex-col pointer-events-auto"
+      className="absolute top-0 right-0 bottom-0 w-80 bg-surface border-l border-border shadow-float z-50 flex flex-col pointer-events-auto"
     >
       <div className="flex items-center justify-between p-4 border-b border-border">
         <h2 className="text-sm font-bold uppercase tracking-wider text-fg">
@@ -41,7 +41,7 @@ export function WidgetCatalog({ onClose }: WidgetCatalogProps) {
           return (
             <div
               key={item.type}
-              className="p-3 bg-surface border border-border rounded-lg flex flex-col gap-2 shadow-xs"
+              className="p-3 bg-surface border border-border rounded-ctl flex flex-col gap-2 shadow-xs"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-fg">

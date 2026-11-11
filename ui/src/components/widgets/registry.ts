@@ -3,6 +3,7 @@ import type { ValueTileField } from './fields'
 export type WidgetType =
   | 'valueTile'
   | 'telemetry'
+  | 'telemetryList'
   | 'link'
   | 'security'
   | 'statusText'
@@ -44,6 +45,16 @@ export const WIDGET_CATALOG: Record<WidgetType, WidgetCatalogItem> = {
     defaultHeight: 340,
     minWidth: 280,
     minHeight: 200,
+    multiple: false,
+  },
+  telemetryList: {
+    type: 'telemetryList',
+    nameKey: 'widgets.catalog.telemetryList.name',
+    descKey: 'widgets.catalog.telemetryList.desc',
+    defaultWidth: 320,
+    defaultHeight: 240,
+    minWidth: 260,
+    minHeight: 160,
     multiple: false,
   },
   link: {

@@ -16,6 +16,7 @@
     "plan": "Plan",
     "setup": "Kurulum",
     "params": "Parametreler",
+    "paramsShort": "Param.",
     "analyze": "Analiz",
     "plugins": "Eklentiler",
     "settings": "Ayarlar",
@@ -279,6 +280,7 @@
     "udpSend": "UDP (gönder)",
     "tcp": "TCP",
     "savedProfiles": "Kayıtlı profiller",
+    "waitingVehicle": "Araç bekleniyor…",
     "waitingForVehicle": "Araç bekleniyor…",
     "waitingWithSeconds": "Araç bekleniyor… ({{seconds}} sn)",
     "noVehicleFound": "Araç bulunamadı",
@@ -308,7 +310,8 @@
       "connected": "Bağlı",
       "lost": "Bağlantı koptu"
     },
-    "vehicle": "sysid {{systemId}} · {{vehicleType}} · {{autopilot}}"
+    "vehicle": "sysid {{systemId}} · {{vehicleType}} · {{autopilot}}",
+    "waitingVehicle": "Araç bekleniyor…"
   },
   "link": {
     "title": "Link & İmzalama",
@@ -331,7 +334,9 @@
       "lost": "Kayıp paket",
       "loss": "Paket kaybı",
       "rate": "Veri hızı",
-      "rejected": "Reddedilen paket"
+      "rejected": "Reddedilen paket",
+      "rejectedDetailed": "Reddedilen (imzasız/hatalı/v1)",
+      "rejectedHint": "İmzasız / Hatalı imza / MAVLink1"
     }
   },
   "telemetry": {
@@ -352,7 +357,9 @@
     "hdop": "HDOP",
     "batteryVoltage": "Batarya gerilimi",
     "batteryCurrent": "Batarya akımı",
-    "batteryRemaining": "Kalan batarya"
+    "batteryRemaining": "Kalan batarya",
+    "homeDistance": "Home mesafesi",
+    "ekfVariance": "EKF varyansı"
   },
   "security": {
     "title": "Güvenlik uyarıları",
@@ -404,8 +411,8 @@
     }
   },
   "statustext": {
-    "title": "Araç mesajları",
-    "empty": "Araç mesajı yok",
+    "title": "Olay günlüğü",
+    "empty": "Olay yok",
     "severity": {
       "0": "EMERGENCY",
       "1": "ALERT",
@@ -457,6 +464,10 @@
       "telemetry": {
         "name": "Telemetri Izgarası",
         "desc": "Tüm uçuş verilerini içeren detaylı telemetri tablosu."
+      },
+      "telemetryList": {
+        "name": "Telemetri",
+        "desc": "Kompakt telemetri değerleri listesi."
       },
       "link": {
         "name": "Link & İmza",

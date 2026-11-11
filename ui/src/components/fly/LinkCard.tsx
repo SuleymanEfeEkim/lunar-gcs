@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useConnection } from '@/store/connection'
-import { formatPercent, formatRateKb } from './format'
+import { useVehicleHealth } from '@/hooks/useVehicleHealth'
+import { TelemetryRow } from '@/components/ui/TelemetryRow'
 import { cn } from '@/lib/utils'
 
 export interface LinkCardProps {
@@ -10,167 +11,97 @@ export interface LinkCardProps {
 
 export function LinkCard({ hideTitle, framed }: LinkCardProps = {}) {
   const { t } = useTranslation()
+  const stats = useConnection((s) => s.stats)
   const signing = useConnection((s) => s.signing)
   const keyFingerprint = useConnection((s) => s.keyFingerprint)
-  const heartbeatSignature = useConnection((s) => s.telemetry?.heartbeatSignature ?? null)
-  const stats = useConnection((s) => s.stats)
+  const health = useVehicleHealth()
 
-  const renderHeartbeatSig = () => {
-    switch (heartbeatSignature) {
-      case 'verified':
-        return (
-          <span className="px-2 py-0.5 rounded text-xs font-semibold bg-ok-bg text-ok">
-            {t('link.signature.verified')}
-          </span>
-        )
-      case 'unverified':
-        return (
-          <span className="px-2 py-0.5 rounded text-xs font-semibold bg-warn-bg text-warn">
-            {t('link.signature.unverified')}
-          </span>
-        )
-      case 'none':
-        return (
-          <span className="px-2 py-0.5 rounded text-xs font-semibold bg-surface-2 text-fg-muted">
-            {t('link.signature.none')}
-          </span>
-        )
-      default:
-        return (
-          <span className="font-mono text-fg-muted" aria-label={t('common.noData')}>
-            —
-          </span>
-        )
-    }
-  }
-
-  const rejectedTotal = stats
+  const rejectedCount = stats
     ? stats.rejectedUnsigned + stats.rejectedBadSignature + stats.rejectedMavlink1
     : null
+
+  const rejectedBreakdown = stats
+    ? `${stats.rejectedUnsigned} / ${stats.rejectedBadSignature} / ${stats.rejectedMavlink1}`
+    : null
+
+  const rejectedLevel = rejectedCount != null && rejectedCount > 0 ? 'warn' : 'ok'
 
   return (
     <div
       className={cn(
-        'flex flex-col gap-4 text-fg h-full w-full overflow-auto',
-        framed ? 'p-3 bg-transparent' : 'bg-surface border border-border rounded-lg p-5 shadow-xs',
+        'w-full h-full flex flex-col text-fg overflow-y-auto',
+        framed
+          ? 'bg-transparent p-0'
+          : 'bg-surface border border-border rounded-ctl shadow-float p-2',
       )}
     >
       {!framed && !hideTitle && (
-        <h2 className="text-base font-semibold tracking-tight text-fg shrink-0">{t('link.title')}</h2>
+        <div className="px-3 py-1.5 border-b border-border text-label label-caps text-fg-muted font-semibold shrink-0">
+          {t('link.title', 'Link')}
+        </div>
       )}
 
-      <div className="flex flex-col gap-2 p-3 bg-surface-2/40 rounded border border-border/50">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-fg-muted font-medium">{t('link.signing.title')}</span>
+      <div className="flex flex-col flex-1 divide-y divide-border">
+        {/* Signing State */}
+        <div className="relative flex items-center justify-between gap-3 h-7 pl-3 pr-2">
+          <span className="text-meta text-fg-muted">
+            {t('link.signing.title', 'İmzalama durumu')}
+          </span>
           {signing ? (
-            <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-ok-bg text-ok">
-              {t('link.signing.signed', { fingerprint: keyFingerprint ?? '' })}
+            <span
+              className="inline-flex items-center gap-1.5 px-1.5 h-5 rounded-badge font-semibold text-meta whitespace-nowrap bg-ok-bg text-ok"
+              data-testid="link-signing-badge"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
+              {t('link.signing.signed', { fingerprint: keyFingerprint ? keyFingerprint.slice(0, 8) : '—' })}
             </span>
           ) : (
-            <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-warn-bg text-warn">
-              {t('link.signing.unsigned')}
+            <span
+              className="inline-flex items-center gap-1.5 px-1.5 h-5 rounded-badge font-semibold text-meta whitespace-nowrap bg-warn-bg text-warn"
+              data-testid="link-signing-badge"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
+              {t('link.signing.unsigned', 'İmzasız bağlantı')}
             </span>
           )}
         </div>
-        {!signing && (
-          <p className="text-xs text-fg-muted leading-tight">{t('link.signing.unsignedHint')}</p>
-        )}
-      </div>
 
-      <div className="flex items-center justify-between p-3 bg-surface-2/40 rounded border border-border/50">
-        <span className="text-xs text-fg-muted font-medium">{t('link.signature.title')}</span>
-        <div>{renderHeartbeatSig()}</div>
-      </div>
+        {/* Stats */}
+        <TelemetryRow
+          label={t('link.stats.received', 'Alınan paket')}
+          value={stats?.rxPackets != null ? stats.rxPackets : null}
+          data-testid="link-rx-packets"
+        />
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
-          {t('link.stats.title')}
-        </h3>
+        <TelemetryRow
+          label={t('link.stats.lost', 'Kayıp paket')}
+          value={stats?.lostPackets != null ? stats.lostPackets : null}
+          level="ok" /* cumulative counter: colour comes from the loss % row */
+          data-testid="link-lost-packets"
+        />
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-            <span className="text-[11px] text-fg-muted font-medium">{t('link.stats.received')}</span>
-            <span className="text-sm font-mono font-semibold tabular-nums text-fg mt-1">
-              {stats ? (
-                stats.rxPackets
-              ) : (
-                <span className="text-fg-muted font-normal" aria-label={t('common.noData')}>
-                  —
-                </span>
-              )}
-            </span>
-          </div>
+        <TelemetryRow
+          label={t('link.stats.loss', 'Kayıp %')}
+          value={stats?.lossPercent != null ? stats.lossPercent.toFixed(1) : null}
+          unit="%"
+          level={health.link}
+          data-testid="link-loss-percent"
+        />
 
-          <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-            <span className="text-[11px] text-fg-muted font-medium">{t('link.stats.sent')}</span>
-            <span className="text-sm font-mono font-semibold tabular-nums text-fg mt-1">
-              {stats ? (
-                stats.txPackets
-              ) : (
-                <span className="text-fg-muted font-normal" aria-label={t('common.noData')}>
-                  —
-                </span>
-              )}
-            </span>
-          </div>
+        <TelemetryRow
+          label={t('link.stats.rate', 'Gelen kB/s')}
+          value={stats?.rxBytesPerSec != null ? (stats.rxBytesPerSec / 1024).toFixed(1) : null}
+          unit="kB/s"
+          data-testid="link-rate"
+        />
 
-          <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-            <span className="text-[11px] text-fg-muted font-medium">{t('link.stats.lost')}</span>
-            <span className="text-sm font-mono font-semibold tabular-nums text-fg mt-1">
-              {stats ? (
-                stats.lostPackets
-              ) : (
-                <span className="text-fg-muted font-normal" aria-label={t('common.noData')}>
-                  —
-                </span>
-              )}
-            </span>
-          </div>
-
-          <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-            <span className="text-[11px] text-fg-muted font-medium">{t('link.stats.loss')}</span>
-            <span className="text-sm font-mono font-semibold tabular-nums text-fg mt-1">
-              {stats ? (
-                formatPercent(stats.lossPercent, 1)
-              ) : (
-                <span className="text-fg-muted font-normal" aria-label={t('common.noData')}>
-                  —
-                </span>
-              )}
-            </span>
-          </div>
-
-          <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-            <span className="text-[11px] text-fg-muted font-medium">{t('link.stats.rate')}</span>
-            <span className="text-sm font-mono font-semibold tabular-nums text-fg mt-1">
-              {stats ? (
-                formatRateKb(stats.rxBytesPerSec)
-              ) : (
-                <span className="text-fg-muted font-normal" aria-label={t('common.noData')}>
-                  —
-                </span>
-              )}
-            </span>
-          </div>
-
-          <div className="p-2.5 bg-surface-2/40 rounded border border-border/50 flex flex-col justify-between">
-            <span className="text-[11px] text-fg-muted font-medium">{t('link.stats.rejected')}</span>
-            <span
-              className={cn(
-                'text-sm font-mono font-semibold tabular-nums mt-1',
-                rejectedTotal !== null && rejectedTotal > 0 ? 'text-danger font-bold' : 'text-fg',
-              )}
-            >
-              {rejectedTotal !== null ? (
-                rejectedTotal
-              ) : (
-                <span className="text-fg-muted font-normal" aria-label={t('common.noData')}>
-                  —
-                </span>
-              )}
-            </span>
-          </div>
-        </div>
+        <TelemetryRow
+          label={t('link.stats.rejectedDetailed', 'Reddedilen (imzasız/hatalı/v1)')}
+          value={rejectedBreakdown}
+          hint={t('link.stats.rejectedHint', 'İmzasız / Hatalı imza / MAVLink1')}
+          level={rejectedLevel}
+          data-testid="link-rejected"
+        />
       </div>
     </div>
   )

@@ -79,7 +79,7 @@ export interface LayoutState {
   clampWidgets: (containerWidth: number, containerHeight: number) => void
 }
 
-export const STORAGE_KEY = 'lunaruav.layout.v4'
+export const STORAGE_KEY = 'lunaruav.layout.v6'
 // Layouts saved by v1/v2 were made before the responsive rules and can overlap: start fresh.
 export const OLD_STORAGE_KEY = 'lunaruav.layout.v1-disabled'
 
@@ -270,9 +270,7 @@ export function computeDefaultLayout(
     reserved !== undefined ? normalizeReserved(reserved) : getDefaultReservedZones(layerSize)
 
   // Right column width
-  let colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
-  const tileW = Math.floor((colW - gap) / 2)
-  colW = tileW * 2 + gap
+  const colW = Math.round(Math.min(380, Math.max(280, width * 0.26)))
 
   // Find right limit avoiding bottom-right map controls in X
   const rightReserved = reservedList.filter(
@@ -295,122 +293,52 @@ export function computeDefaultLayout(
       ? Math.max(12, Math.max(...topReserved.map((r) => r.y + r.h)) + gap)
       : 12
 
-  // 2x2 Value tiles
-  const tileH = height < 600 ? 76 : 88
-
-  const tiles: WidgetInstance[] = [
-    {
-      id: 'val-alt',
-      type: 'valueTile',
-      field: 'altRelM',
-      config: { field: 'altRelM' },
-      anchorX: 'right',
-      anchorY: 'top',
-      offsetX: offsetX + tileW + gap,
-      offsetY: topOffset,
-      w: tileW,
-      h: tileH,
-      x: colX,
-      y: topOffset,
-      width: tileW,
-      height: tileH,
-    },
-    {
-      id: 'val-spd',
-      type: 'valueTile',
-      field: 'groundspeedMs',
-      config: { field: 'groundspeedMs' },
-      anchorX: 'right',
-      anchorY: 'top',
-      offsetX: offsetX,
-      offsetY: topOffset,
-      w: tileW,
-      h: tileH,
-      x: colX + tileW + gap,
-      y: topOffset,
-      width: tileW,
-      height: tileH,
-    },
-    {
-      id: 'val-sat',
-      type: 'valueTile',
-      field: 'satellites',
-      config: { field: 'satellites' },
-      anchorX: 'right',
-      anchorY: 'top',
-      offsetX: offsetX + tileW + gap,
-      offsetY: topOffset + tileH + gap,
-      w: tileW,
-      h: tileH,
-      x: colX,
-      y: topOffset + tileH + gap,
-      width: tileW,
-      height: tileH,
-    },
-    {
-      id: 'val-bat',
-      type: 'valueTile',
-      field: 'batteryRemainingPct',
-      config: { field: 'batteryRemainingPct' },
-      anchorX: 'right',
-      anchorY: 'top',
-      offsetX: offsetX,
-      offsetY: topOffset + tileH + gap,
-      w: tileW,
-      h: tileH,
-      x: colX + tileW + gap,
-      y: topOffset + tileH + gap,
-      width: tileW,
-      height: tileH,
-    },
-  ]
-
-  const tilesBottomY = topOffset + tileH * 2 + gap
   let maxBottomY = height - gap
 
-  // Check any reserved zone below the tiles intersecting the column horizontally
+  // Check any reserved zone intersecting the column horizontally
   for (const r of reservedList) {
-    if (r.x > width * 0.4 && colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
+    if (r.x > width * 0.4 && colX < r.x + r.w && colX + colW > r.x && r.y > topOffset) {
       maxBottomY = Math.min(maxBottomY, r.y - gap)
     }
   }
 
-  const availableHeight = Math.max(0, maxBottomY - tilesBottomY - gap)
+  const availableHeight = Math.max(0, maxBottomY - topOffset)
 
   interface CardSpec {
     id: string
     type: WidgetType
     baseH: number
+    minH: number
   }
 
   const candidateCards: CardSpec[] = [
-    { id: 'sec-1', type: 'security', baseH: 164 },
-    { id: 'link-1', type: 'link', baseH: 200 },
-    { id: 'status-1', type: 'statusText', baseH: 144 },
+    { id: 'telemetry-1', type: 'telemetryList', baseH: 330, minH: 200 },
+    { id: 'sec-1', type: 'security', baseH: 160, minH: 130 },
+    { id: 'link-1', type: 'link', baseH: 180, minH: 140 },
+    { id: 'status-1', type: 'statusText', baseH: 120, minH: 100 },
   ]
 
-  // Decide how many cards fit (min 140 px each)
+  // Decide how many cards fit: statusText omitted at 1024x560 (avail ~536 < 586 required)
   let activeCards: CardSpec[] = []
-  if (availableHeight >= 3 * 140 + 2 * gap) {
-    // All 3 fit
+  if (availableHeight >= 150 + 130 + 140 + 130 + 3 * gap) {
     activeCards = candidateCards
-  } else if (availableHeight >= 2 * 140 + gap) {
-    // statusText is omitted
+  } else if (availableHeight >= 150 + 130 + 140 + 2 * gap) {
+    activeCards = candidateCards.slice(0, 3)
+  } else if (availableHeight >= 150 + 130 + gap) {
     activeCards = candidateCards.slice(0, 2)
-  } else if (availableHeight >= 140) {
-    // only security fits
+  } else if (availableHeight >= 150) {
     activeCards = candidateCards.slice(0, 1)
   }
 
   const cards: WidgetInstance[] = []
   if (activeCards.length > 0) {
     const totalGaps = (activeCards.length - 1) * gap
-    const totalMin = activeCards.length * 140
+    const totalMin = activeCards.reduce((acc, c) => acc + c.minH, 0)
     const netHeight = Math.max(totalMin, availableHeight - totalGaps)
     const extraH = Math.max(0, netHeight - totalMin)
     const totalBase = activeCards.reduce((acc, c) => acc + c.baseH, 0)
 
-    let curY = tilesBottomY + gap
+    let curY = topOffset
     let usedExtra = 0
     for (let i = 0; i < activeCards.length; i++) {
       const isLast = i === activeCards.length - 1
@@ -422,7 +350,7 @@ export function computeDefaultLayout(
         addH = Math.floor(extraH * (c.baseH / totalBase))
         usedExtra += addH
       }
-      const h = 140 + addH
+      const h = c.minH + addH
 
       cards.push({
         id: c.id,
@@ -443,9 +371,7 @@ export function computeDefaultLayout(
     }
   }
 
-  const allWidgets = [...tiles, ...cards]
-
-  return allWidgets
+  return cards
 }
 
 /**
@@ -503,15 +429,15 @@ export function reflowWidgetsToScreen(
   })
 
   const numTileRows = Math.ceil(tiles.length / 2)
-  const tilesBottomY = topOffset + numTileRows * (tileH + gap)
+  const tilesBottomY = tiles.length > 0 ? topOffset + numTileRows * (tileH + gap) : topOffset - gap
   let maxBottomY = height - gap
   for (const r of reservedList) {
-    if (r.x > width * 0.4 && colX < r.x + r.w && colX + colW > r.x && r.y > tilesBottomY) {
+    if (r.x > width * 0.4 && colX < r.x + r.w && colX + colW > r.x && r.y > (tiles.length > 0 ? tilesBottomY : topOffset)) {
       maxBottomY = Math.min(maxBottomY, r.y - gap)
     }
   }
 
-  const availableHeight = Math.max(0, maxBottomY - tilesBottomY - gap)
+  const availableHeight = Math.max(0, maxBottomY - (tiles.length > 0 ? tilesBottomY + gap : topOffset))
   const updatedCards: WidgetInstance[] = []
 
   if (cards.length > 0) {
