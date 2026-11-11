@@ -17,6 +17,19 @@ window.addEventListener('contextmenu', (e) => {
   if (!editable) e.preventDefault()
 })
 
+// A reload drops the live link state mid-flight (and Tauri callbacks), so the installed app
+// ignores F5 / Ctrl+R / Ctrl+Shift+R. Dev builds keep them for development.
+if (import.meta.env.PROD) {
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const key = e.key.toLowerCase()
+      if (key === 'f5' || ((e.ctrlKey || e.metaKey) && key === 'r')) e.preventDefault()
+    },
+    { capture: true },
+  )
+}
+
 const root = document.getElementById('root')
 if (!root) throw new Error('#root element missing')
 
