@@ -17,6 +17,12 @@ fn link() -> String {
     std::env::var("LUNAR_SITL_LINK").unwrap_or_else(|_| "udp:0.0.0.0:14550".into())
 }
 
+/// Keep reading connection events in the background: the connection loop applies
+/// back-pressure when nobody drains its event channel.
+fn spawn_drain(mut conn: Connection) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move { while conn.next_event().await.is_some() {} })
+}
+
 async fn open_sitl() -> (Connection, VehicleIdentity) {
     let mut conn = Connection::open_with(
         link().parse().unwrap(),
@@ -45,6 +51,7 @@ async fn open_sitl() -> (Connection, VehicleIdentity) {
 async fn sitl_level_calibration_ack() {
     let (conn, _v) = open_sitl().await;
     let calib = conn.calibrations();
+    let _drain = spawn_drain(conn);
 
     println!("[SITL] triggering level calibration...");
     calib
@@ -60,6 +67,7 @@ async fn sitl_compass_cal_start_and_cancel() {
     let (conn, _v) = open_sitl().await;
     let calib = conn.calibrations();
     let mut events = calib.subscribe();
+    let _drain = spawn_drain(conn);
 
     println!("[SITL] starting compass calibration...");
     calib
@@ -92,6 +100,7 @@ async fn sitl_compass_cal_start_and_cancel() {
 async fn sitl_flight_mode_params_roundtrip() {
     let (conn, _v) = open_sitl().await;
     let params = conn.params();
+    let _drain = spawn_drain(conn);
 
     println!("[SITL] pulling parameters...");
     params.pull_all().await.expect("pull_all failed");
@@ -131,6 +140,7 @@ async fn sitl_motor_test_refused_when_armed() {
     let (conn, _v) = open_sitl().await;
     let commands = conn.commands();
     let calib = conn.calibrations();
+    let _drain = spawn_drain(conn);
 
     // Guided + arm
     commands.set_mode(4).await.expect("set_mode GUIDED failed");

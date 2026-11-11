@@ -479,5 +479,243 @@
       "downloadOk": "Mission downloaded from vehicle successfully.",
       "clearOk": "Vehicle missions cleared successfully."
     }
+  },
+  "setup": {
+    "page": {
+      "title": "Vehicle Setup Wizard",
+      "subtitle": "Complete setup steps sequentially to prepare your vehicle for flight."
+    },
+    "nav": {
+      "title": "Setup Steps",
+      "subtitle": "ArduPilot initial setup",
+      "ariaLabel": "Setup steps",
+      "selectStep": "Select Setup Step",
+      "completed": "Completed",
+      "prevBtn": "Back",
+      "nextBtn": "Next",
+      "stepIndicator": "Step {{current}} of {{total}}"
+    },
+    "hardwarePending": "Hardware pending",
+    "steps": {
+      "frame": {
+        "title": "Frame Type",
+        "desc": "Airframe class and motor layout geometry selection."
+      },
+      "accel": {
+        "title": "Accelerometer",
+        "desc": "6-orientation 3D accelerometer sensor calibration."
+      },
+      "level": {
+        "title": "Horizon & Sensors",
+        "desc": "Artificial horizon, gyro and barometer calibration."
+      },
+      "compass": {
+        "title": "Compass (Magnetometer)",
+        "desc": "Onboard and external compass sensor calibration."
+      },
+      "rc": {
+        "title": "Radio Control (RC)",
+        "desc": "RC channels, endpoints, trim and reversing configuration."
+      },
+      "flightModes": {
+        "title": "Flight Modes",
+        "desc": "Mode switch channel and 6 flight mode slot assignments."
+      },
+      "battery": {
+        "title": "Power & Battery",
+        "desc": "Battery monitor, capacity and voltage/current multipliers."
+      },
+      "failsafe": {
+        "title": "Failsafe (Emergency)",
+        "desc": "Signal loss, battery depletion and geofence safety actions."
+      },
+      "motorTest": {
+        "title": "Motor Test",
+        "desc": "Test motor rotation direction and sequence without props."
+      },
+      "esc": {
+        "title": "ESC Calibration",
+        "desc": "Electronic Speed Controller throttle range calibration."
+      }
+    },
+    "frame": {
+      "classLabel": "Airframe Class (FRAME_CLASS)",
+      "classHint": "Number of motors and primary airframe architecture",
+      "typeLabel": "Frame Type (FRAME_TYPE)",
+      "typeHint": "Motor layout relative to body axis",
+      "typeX": "Standard X",
+      "typePlus": "Plus (+)",
+      "typeV": "V-Type",
+      "typeH": "H-Type",
+      "diagramTitle": "{{type}} Motor Order & Rotation Directions",
+      "motorDirectionNote": "Blue motors rotate Clockwise (CW ↻), Red motors rotate Counter-Clockwise (CCW ↺). The arrow points forward.",
+      "saveBtn": "Save Frame Configuration",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "savedMessage": "Frame parameters saved to vehicle successfully."
+    },
+    "accel": {
+      "startBtn": "Start Calibration",
+      "readyBtn": "Position Ready",
+      "successTitle": "Accelerometer Calibration Complete",
+      "successDesc": "All 6 orientations saved successfully.",
+      "failedTitle": "Calibration Failed",
+      "failedDesc": "Calibration could not be completed or was cancelled.",
+      "placeVehicleAtPos": "Place Vehicle in Position {{pos}}",
+      "waitingVehicle": "Waiting for vehicle position request…",
+      "readyToStart": "Ready to begin accelerometer calibration",
+      "holdingPrompt": "Hold vehicle steady in the requested position and click 'Position Ready'.",
+      "startHint": "Click 'Start Calibration' to begin the sequence.",
+      "pos1Title": "1. Level (Flat)",
+      "pos1Desc": "Place vehicle on a flat level surface normally.",
+      "pos2Title": "2. Left Side",
+      "pos2Desc": "Hold vehicle vertical on its left side (90°).",
+      "pos3Title": "3. Right Side",
+      "pos3Desc": "Hold vehicle vertical on its right side (90°).",
+      "pos4Title": "4. Nose Down",
+      "pos4Desc": "Point vehicle nose vertically straight down (90°).",
+      "pos5Title": "5. Nose Up",
+      "pos5Desc": "Point vehicle nose vertically straight up (90°).",
+      "pos6Title": "6. Back (Inverted)",
+      "pos6Desc": "Place vehicle upside-down on its back."
+    },
+    "level": {
+      "levelTitle": "Artificial Horizon (Level) Calibration",
+      "levelInstructions": "Place vehicle on a completely flat, level surface. Do not move or bump the vehicle during calibration.",
+      "levelSuccess": "Level calibration completed successfully.",
+      "levelFailed": "Level calibration failed.",
+      "calibrating": "Calibrating…",
+      "calibrateLevelBtn": "Calibrate Level",
+      "gyroTitle": "Gyroscope Calibration",
+      "gyroDesc": "Calibrates angular rate sensor zero-bias. Vehicle must stay still.",
+      "gyroSuccess": "Gyro calibration completed.",
+      "gyroFailed": "Gyro calibration failed.",
+      "calibrateGyroBtn": "Calibrate Gyro",
+      "baroTitle": "Barometer Calibration",
+      "baroDesc": "Zeros the barometric altitude sensor.",
+      "baroSuccess": "Barometer zeroed successfully.",
+      "baroFailed": "Barometer calibration failed.",
+      "calibrateBaroBtn": "Zero Barometer"
+    },
+    "compass": {
+      "instructionsTitle": "Compass Calibration Instructions",
+      "instructions": "Rotate vehicle smoothly along all axes (roll, pitch, yaw) 360 degrees until progress bars reach 100%.",
+      "startBtn": "Start Compass Calibration",
+      "acceptBtn": "Accept & Save Results",
+      "cancelBtn": "Cancel",
+      "progressTitle": "Compass Calibration Progress",
+      "compassLabel": "Compass {{id}}",
+      "statusWaiting": "Waiting to start…",
+      "statusRunning": "Collecting samples…",
+      "statusSuccess": "Sample collection complete",
+      "fitness": "Fitness: {{value}}",
+      "successTitle": "Compass Calibration Complete",
+      "successDesc": "Magnetic offsets calculated successfully.",
+      "rebootNote": "A flight controller reboot is required for compass changes to take effect.",
+      "failedTitle": "Compass Calibration Failed",
+      "failedDesc": "Calibration failed due to insufficient motion or magnetic interference.",
+      "sitlNote": "Compass calibration in SITL simulation is simulated in software."
+    },
+    "rc": {
+      "calTitle": "Radio Stick Calibration",
+      "calDesc": "Click start, move all transmitter sticks and switches to their extreme limits, then centre sticks and click Save Trim.",
+      "startCalBtn": "Start Calibration",
+      "saveTrimBtn": "Save Center Trim",
+      "stopCalBtn": "Finish Calibration",
+      "channelsTitle": "Live RC Channels (PWM)",
+      "mappingTitle": "Channel Mapping (RCMAP)",
+      "roll": "Roll",
+      "pitch": "Pitch",
+      "throttle": "Throttle",
+      "yaw": "Yaw",
+      "channelOption": "Channel {{num}}",
+      "reverseTitle": "Channel Reverse",
+      "channel": "Channel {{num}}",
+      "normal": "Normal",
+      "reversed": "Reversed",
+      "saveParamsBtn": "Save RC Configuration",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "noSignal": "No RC signal or vehicle not connected",
+      "min": "Min",
+      "max": "Max",
+      "trim": "Trim"
+    },
+    "flightModes": {
+      "channelLabel": "Flight Mode Switch Channel (FLTMODE_CH)",
+      "activeSlot": "ACTIVE MODE",
+      "currentPwm": "Current PWM: {{pwm}} µs",
+      "slot": "Mode {{num}}",
+      "pwmRange": "{{min}} – {{max}} µs",
+      "saveBtn": "Save Flight Modes",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "savedMessage": "Flight modes saved to vehicle successfully."
+    },
+    "battery": {
+      "monitorLabel": "Battery Monitor (BATT_MONITOR)",
+      "capacityLabel": "Battery Capacity (BATT_CAPACITY, mAh)",
+      "voltMultLabel": "Voltage Multiplier (BATT_VOLT_MULT)",
+      "ampPerVoltLabel": "Amps Per Volt (BATT_AMP_PERVLT)",
+      "liveReadings": "Live Telemetry Readings",
+      "measuredVoltage": "Measured Voltage: {{v}} V",
+      "measuredCurrent": "Measured Current: {{a}} A",
+      "remaining": "Remaining: {{pct}}%",
+      "calibHelperTitle": "Voltage Calibration Calculator",
+      "actualVoltInput": "Multimeter Measured Voltage (V)",
+      "calcBtn": "Calculate Multiplier",
+      "saveBtn": "Save Battery Parameters",
+      "saving": "Saving…",
+      "saved": "Saved"
+    },
+    "failsafe": {
+      "throttleTitle": "Radio Loss Failsafe (Throttle)",
+      "throttleEnable": "RC Failsafe Action (FS_THR_ENABLE)",
+      "throttleValue": "Trigger PWM Threshold (FS_THR_VALUE)",
+      "gcsTitle": "GCS Telemetry Loss Failsafe",
+      "gcsEnable": "GCS Failsafe Action (FS_GCS_ENABLE)",
+      "batteryTitle": "Battery Failsafe",
+      "lowAction": "Low Battery Action (BATT_FS_LOW_ACT)",
+      "lowVolt": "Low Battery Voltage (BATT_LOW_VOLT)",
+      "crtAction": "Critical Battery Action (BATT_FS_CRT_ACT)",
+      "crtVolt": "Critical Battery Voltage (BATT_CRT_VOLT)",
+      "fenceTitle": "Geofence Boundary Security",
+      "fenceEnable": "Enable Geofence (FENCE_ENABLE)",
+      "fenceAction": "Breach Action (FENCE_ACTION)",
+      "fenceAltMax": "Maximum Altitude Limit (FENCE_ALT_MAX)",
+      "issuesTitle": "Detected Failsafe Issues",
+      "noIssues": "All critical failsafe parameters are safely configured.",
+      "saveBtn": "Save Failsafe Parameters",
+      "saving": "Saving…",
+      "saved": "Saved"
+    },
+    "motorTest": {
+      "warningPropellers": "WARNING: REMOVE ALL PROPELLERS! Motors will spin directly during test. To prevent physical injury, verify all propellers are detached.",
+      "armedRefusal": "Vehicle is ARMED! For safety reasons, motor testing is only permitted when vehicle is DISARMED.",
+      "motorLabel": "Motor to Test",
+      "motorAll": "All Motors In Sequence",
+      "motorSingle": "Motor {{num}}",
+      "throttleLabel": "Throttle Percentage (%)",
+      "throttleMaxNotice": "Capped at 20% max for safety.",
+      "durationLabel": "Duration (Seconds)",
+      "durationMaxNotice": "Capped at 5 seconds max.",
+      "testBtn": "Run Motor Test",
+      "running": "Motor Test Running…",
+      "confirmTitle": "Motor Test Safety Confirmation",
+      "confirmConsequence": "Motor {{motor}} will spin at {{throttle}}% throttle for {{duration}} seconds. Confirm that propellers have been removed."
+    },
+    "esc": {
+      "dangerWarning": "DANGER: ESC calibration sends maximum and minimum throttle signals to motors. NEVER perform with propellers mounted!",
+      "hardwarePending": "Hardware pending: Physical ESCs are required for ESC calibration; SITL simulation does not support physical ESC calibration.",
+      "step1": "1. Remove all propellers completely from motors.",
+      "step2": "2. Connect USB or telemetry link between computer and vehicle.",
+      "step3": "3. Click button below to enable calibration mode (ESC_CALIBRATION=3).",
+      "step4": "4. Disconnect and reconnect vehicle battery. Listen for ESC startup beeps.",
+      "step5": "5. After confirmation tones, power cycle the battery to return to normal operation.",
+      "startBtn": "Start ESC Calibration",
+      "confirmTitle": "ESC Calibration Confirmation",
+      "confirmConsequence": "Vehicle will be set to ESC_CALIBRATION=3 mode. Motors will receive throttle signals on next boot. Verify propellers are detached.",
+      "readyNotice": "ESC calibration parameter written successfully. Disconnect and reconnect battery to execute."
+    }
   }
 }

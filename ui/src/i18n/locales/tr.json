@@ -479,5 +479,243 @@
       "downloadOk": "Görev araçtan başarıyla indirildi.",
       "clearOk": "Araçtaki görevler başarıyla temizlendi."
     }
+  },
+  "setup": {
+    "page": {
+      "title": "Araç Kurulum Sihirbazı",
+      "subtitle": "Aracınızı uçuşa hazırlamak için adımları sırayla tamamlayın."
+    },
+    "nav": {
+      "title": "Kurulum Adımları",
+      "subtitle": "ArduPilot ilk yapılandırma",
+      "ariaLabel": "Kurulum adımları",
+      "selectStep": "Kurulum Adımı Seçin",
+      "completed": "Tamamlandı",
+      "prevBtn": "Geri",
+      "nextBtn": "İleri",
+      "stepIndicator": "Adım {{current}} / {{total}}"
+    },
+    "hardwarePending": "Donanım bekliyor",
+    "steps": {
+      "frame": {
+        "title": "Çerçeve Tipi",
+        "desc": "Gövde sınıfı ve motor yerleşim geometrisi seçimi."
+      },
+      "accel": {
+        "title": "İvmeölçer",
+        "desc": "6 yönlü 3D ivmeölçer sensör kalibrasyonu."
+      },
+      "level": {
+        "title": "Yatay Düzlem & Sensörler",
+        "desc": "Ufuk düzlemi, cayro ve barometre kalibrasyonu."
+      },
+      "compass": {
+        "title": "Pusula (Manyetometre)",
+        "desc": "Dahili ve harici pusula sensörlerinin kalibrasyonu."
+      },
+      "rc": {
+        "title": "Radyo Kumanda (RC)",
+        "desc": "Kumanda kanalları, uç noktalar, trim ve yön ayarları."
+      },
+      "flightModes": {
+        "title": "Uçuş Modları",
+        "desc": "Mod anahtar kanalı ve 6 uçuş modu yuvası."
+      },
+      "battery": {
+        "title": "Güç & Batarya",
+        "desc": "Batarya monitörü, kapasite ve voltaj/akım kalibrasyonu."
+      },
+      "failsafe": {
+        "title": "Failsafe (Acil Durum)",
+        "desc": "Sinyal kaybı, batarya ve geofence acil durum eylemleri."
+      },
+      "motorTest": {
+        "title": "Motor Testi",
+        "desc": "Motor dönüş yönü ve sırasının pervanesiz testi."
+      },
+      "esc": {
+        "title": "ESC Kalibrasyonu",
+        "desc": "Elektronik Hız Kontrolcülerinin gaz aralığı kalibrasyonu."
+      }
+    },
+    "frame": {
+      "classLabel": "Gövde Sınıfı (FRAME_CLASS)",
+      "classHint": "Araçtaki motor sayısı ve temel mimari",
+      "typeLabel": "Yerleşim Tipi (FRAME_TYPE)",
+      "typeHint": "Motorların gövde eksenine göre yerleşimi",
+      "typeX": "Standart X",
+      "typePlus": "Artı (+)",
+      "typeV": "V-Tipi",
+      "typeH": "H-Tipi",
+      "diagramTitle": "{{type}} Motor Sıralaması ve Dönüş Yönleri",
+      "motorDirectionNote": "Mavi motorlar Saat Yönünde (CW ↻), Kırmızı motorlar Saat Yönü Tersine (CCW ↺) döner. Ok yönü aracın burnunu gösterir.",
+      "saveBtn": "Çerçeve Ayarlarını Kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "Kaydedildi",
+      "savedMessage": "Çerçeve parametreleri araca başarıyla yazıldı."
+    },
+    "accel": {
+      "startBtn": "Kalibrasyonu Başlat",
+      "readyBtn": "Pozisyon Hazır",
+      "successTitle": "İvmeölçer Kalibrasyonu Tamamlandı",
+      "successDesc": "Tüm pozisyonlar başarıyla kaydedildi.",
+      "failedTitle": "Kalibrasyon Başarısız",
+      "failedDesc": "Kalibrasyon tamamlanamadı veya iptal edildi.",
+      "placeVehicleAtPos": "Aracı Pozisyon {{pos}} Konumuna Getirin",
+      "waitingVehicle": "Araçtan pozisyon komutu bekleniyor…",
+      "readyToStart": "İvmeölçer kalibrasyonuna başlamaya hazır",
+      "holdingPrompt": "Aracı gösterilen pozisyonda sabit tutun ve 'Pozisyon Hazır' butonuna tıklayın.",
+      "startHint": "İşleme başlamak için 'Kalibrasyonu Başlat' butonuna basın.",
+      "pos1Title": "1. Düz (Yatay)",
+      "pos1Desc": "Aracı düz bir masaya veya zemine normal şekilde yerleştirin.",
+      "pos2Title": "2. Sol Yan",
+      "pos2Desc": "Aracı sol tarafı zemine gelecek şekilde 90° dik tutun.",
+      "pos3Title": "3. Sağ Yan",
+      "pos3Desc": "Aracı sağ tarafı zemine gelecek şekilde 90° dik tutun.",
+      "pos4Title": "4. Burun Aşağı",
+      "pos4Desc": "Aracın burnunu yere doğru 90° dik çevirin.",
+      "pos5Title": "5. Burun Yukarı",
+      "pos5Desc": "Aracın burnunu gökyüzüne doğru 90° dik çevirin.",
+      "pos6Title": "6. Sırtüstü (Ters)",
+      "pos6Desc": "Aracı ters çevirerek sırtüstü yerleştirin."
+    },
+    "level": {
+      "levelTitle": "Ufuk Düzlemi (Level) Kalibrasyonu",
+      "levelInstructions": "Aracı tamamen düz ve yatay bir zemine yerleştirin. Kalibrasyon boyunca aracı kesinlikle hareket ettirmeyin.",
+      "levelSuccess": "Level kalibrasyonu başarıyla tamamlandı.",
+      "levelFailed": "Level kalibrasyonu başarısız oldu.",
+      "calibrating": "Kalibre ediliyor…",
+      "calibrateLevelBtn": "Level Kalibre Et",
+      "gyroTitle": "Cayro (Gyro) Kalibrasyonu",
+      "gyroDesc": "Açısal hız sensörlerinin sıfır noktasını ayarlar. Araç hareketsiz olmalıdır.",
+      "gyroSuccess": "Cayro kalibrasyonu başarılı.",
+      "gyroFailed": "Cayro kalibrasyonu başarısız.",
+      "calibrateGyroBtn": "Cayro Kalibre Et",
+      "baroTitle": "Barometre Kalibrasyonu",
+      "baroDesc": "Barometrik irtifa sensörünü sıfırlar.",
+      "baroSuccess": "Barometre kalibrasyonu başarılı.",
+      "baroFailed": "Barometre kalibrasyonu başarısız.",
+      "calibrateBaroBtn": "Barometre Sıfırla"
+    },
+    "compass": {
+      "instructionsTitle": "Pusula Kalibrasyon Talimatı",
+      "instructions": "Aracı tüm eksenlerde (roll, pitch, yaw) 360 derece döndürün. İlerleme çubukları %100 olana kadar döndürmeye devam edin.",
+      "startBtn": "Pusula Kalibrasyonunu Başlat",
+      "acceptBtn": "Sonuçları Onayla ve Kaydet",
+      "cancelBtn": "İptal Et",
+      "progressTitle": "Pusula İlerleme Durumu",
+      "compassLabel": "Pusula {{id}}",
+      "statusWaiting": "Başlaması bekleniyor…",
+      "statusRunning": "Veri toplanıyor…",
+      "statusSuccess": "Veri toplama tamamlandı",
+      "fitness": "Uygunluk (Fitness): {{value}}",
+      "successTitle": "Pusula Kalibrasyonu Başarılı",
+      "successDesc": "Manyetik ofsetler başarıyla hesaplandı.",
+      "rebootNote": "Yeni pusula parametrelerinin geçerli olması için otopilotun yeniden başlatılması gerekir.",
+      "failedTitle": "Pusula Kalibrasyonu Başarısız",
+      "failedDesc": "Yetersiz hareket veya manyetik parazit nedeniyle kalibrasyon başarısız oldu.",
+      "sitlNote": "SITL simülasyon ortamında pusula kalibrasyonu yazılımsal olarak simüle edilir."
+    },
+    "rc": {
+      "calTitle": "Kumanda Çubuk Kalibrasyonu",
+      "calDesc": "Kalibrasyonu başlatın, kumandanın tüm çubuklarını ve anahtarlarını en uç noktalara kadar hareket ettirin. Çubukları ortaya alıp Trim Kaydet butonuna basın.",
+      "startCalBtn": "Kalibrasyonu Başlat",
+      "saveTrimBtn": "Merkez Trim Kaydet",
+      "stopCalBtn": "Kalibrasyonu Bitir",
+      "channelsTitle": "Canlı Kumanda Kanalları (PWM)",
+      "mappingTitle": "Kanal Eşlemeleri (RCMAP)",
+      "roll": "Roll (Yatış)",
+      "pitch": "Pitch (Yunuslama)",
+      "throttle": "Throttle (Gaz)",
+      "yaw": "Yaw (Dönüş)",
+      "channelOption": "Kanal {{num}}",
+      "reverseTitle": "Ters Yön (Reverse)",
+      "channel": "Kanal {{num}}",
+      "normal": "Normal",
+      "reversed": "Ters (Rev)",
+      "saveParamsBtn": "Kumanda Ayarlarını Kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "Kaydedildi",
+      "noSignal": "Kumanda sinyali yok veya araç bağlı değil",
+      "min": "Min",
+      "max": "Max",
+      "trim": "Trim"
+    },
+    "flightModes": {
+      "channelLabel": "Mod Anahtarı Kanalı (FLTMODE_CH)",
+      "activeSlot": "AKTİF MOD",
+      "currentPwm": "Geçerli PWM: {{pwm}} µs",
+      "slot": "Mod {{num}}",
+      "pwmRange": "{{min}} – {{max}} µs",
+      "saveBtn": "Uçuş Modlarını Kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "Kaydedildi",
+      "savedMessage": "Uçuş modları araca başarıyla kaydedildi."
+    },
+    "battery": {
+      "monitorLabel": "Batarya Monitörü (BATT_MONITOR)",
+      "capacityLabel": "Batarya Kapasitesi (BATT_CAPACITY, mAh)",
+      "voltMultLabel": "Gerilim Çarpanı (BATT_VOLT_MULT)",
+      "ampPerVoltLabel": "Amper Başına Volt (BATT_AMP_PERVLT)",
+      "liveReadings": "Canlı Telemetri Ölçümleri",
+      "measuredVoltage": "Ölçülen Gerilim: {{v}} V",
+      "measuredCurrent": "Ölçülen Akım: {{a}} A",
+      "remaining": "Kalan Enerji: %{{pct}}",
+      "calibHelperTitle": "Gerilim Kalibrasyon Yardımcısı",
+      "actualVoltInput": "Multimetre ile Ölçülen Gerçek Gerilim (V)",
+      "calcBtn": "Yeni Çarpanı Hesapla",
+      "saveBtn": "Batarya Parametrelerini Kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "Kaydedildi"
+    },
+    "failsafe": {
+      "throttleTitle": "Radyo Sinyal Kaybı Failsafe (RC Loss)",
+      "throttleEnable": "RC Failsafe Eylemi (FS_THR_ENABLE)",
+      "throttleValue": "Tetiklenme PWM Değeri (FS_THR_VALUE)",
+      "gcsTitle": "GCS Telemetri Kaybı Failsafe",
+      "gcsEnable": "GCS Failsafe Eylemi (FS_GCS_ENABLE)",
+      "batteryTitle": "Batarya Failsafe",
+      "lowAction": "Düşük Batarya Eylemi (BATT_FS_LOW_ACT)",
+      "lowVolt": "Düşük Batarya Voltajı (BATT_LOW_VOLT)",
+      "crtAction": "Kritik Batarya Eylemi (BATT_FS_CRT_ACT)",
+      "crtVolt": "Kritik Batarya Voltajı (BATT_CRT_VOLT)",
+      "fenceTitle": "Geofence Sınır Güvenliği",
+      "fenceEnable": "Geofence Etkinleştir (FENCE_ENABLE)",
+      "fenceAction": "Sınır İhlal Eylemi (FENCE_ACTION)",
+      "fenceAltMax": "Maksimum İrtifa Sınırı (FENCE_ALT_MAX)",
+      "issuesTitle": "Tespit Edilen Failsafe Riskleri",
+      "noIssues": "Tüm kritik failsafe parametreleri güvenli.",
+      "saveBtn": "Failsafe Ayarlarını Kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "Kaydedildi"
+    },
+    "motorTest": {
+      "warningPropellers": "DİKKAT: PERVANELERİ MUTLAKA ÇIKARIN! Test sırasında motorlar doğrudan dönecektir. Fiziksel yaralanmaları önlemek için pervanelerin söküldüğünden emin olun.",
+      "armedRefusal": "Araç ARM durumunda! Güvenlik nedeniyle motor testi yalnızca araç DİSARM durumundayken çalıştırılabilir.",
+      "motorLabel": "Test Edilecek Motor",
+      "motorAll": "Tüm Motorlar Sırayla",
+      "motorSingle": "Motor {{num}}",
+      "throttleLabel": "Gaz Yüzdesi (Throttle %)",
+      "throttleMaxNotice": "Güvenlik gereği en fazla %20 ile sınırlandırılmıştır.",
+      "durationLabel": "Süre (Saniye)",
+      "durationMaxNotice": "En fazla 5 saniye ile sınırlandırılmıştır.",
+      "testBtn": "Motor Testini Başlat",
+      "running": "Motor Testi Çalışıyor…",
+      "confirmTitle": "Motor Testi Güvenlik Onayı",
+      "confirmConsequence": "Motor {{motor}}, %{{throttle}} gaz ile {{duration}} saniye boyunca çalıştırılacak. Pervanelerin söküldüğünü onaylayın."
+    },
+    "esc": {
+      "dangerWarning": "UYARI: ESC kalibrasyonu sırasında motorlara maksimum ve minimum gaz sinyalleri gönderilir. PERVANELER SÖKÜLMEDEN KESİNLİKLE YAPILMAMALIDIR!",
+      "hardwarePending": "Donanım bekliyor: SITL simülasyon ortamında fiziksel ESC bulunmadığından kalibrasyon yalnızca gerçek donanımda uygulanabilir.",
+      "step1": "1. Pervaneleri motorlardan tamamen sökün.",
+      "step2": "2. Bilgisayar ile araç arasındaki veri bağlantısını kurun.",
+      "step3": "3. Aşağıdaki butona basarak kalibrasyon modunu (ESC_CALIBRATION=3) etkinleştirin.",
+      "step4": "4. Araç bataryasını çıkarın ve tekrar takın. Otopilot başladığında bip seslerini dinleyin.",
+      "step5": "5. Onay sesinden sonra bataryayı yeniden söküp takarak normal uçuş moduna dönün.",
+      "startBtn": "ESC Kalibrasyonunu Başlat",
+      "confirmTitle": "ESC Kalibrasyon Onayı",
+      "confirmConsequence": "Araç ESC_CALIBRATION=3 moduna geçirilecek. Sonraki açılışta motorlar gaz sinyali alacak. Pervaneleri söktüğünüzden emin olun.",
+      "readyNotice": "ESC kalibrasyon parametresi başarıyla yazıldı. Bataryayı söküp takarak süreci tamamlayın."
+    }
   }
 }

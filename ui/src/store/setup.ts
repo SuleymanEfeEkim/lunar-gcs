@@ -388,7 +388,7 @@ export const useSetupStore = create<SetupState>((set, get) => ({
   setMotorTestParams: (motor, throttlePct, durationS) => {
     set({
       motorTestMotor: motor,
-      motorTestThrottlePct: Math.min(30, Math.max(1, throttlePct)),
+      motorTestThrottlePct: Math.min(20, Math.max(1, throttlePct)),
       motorTestDurationS: Math.min(5, Math.max(1, durationS)),
     })
   },
