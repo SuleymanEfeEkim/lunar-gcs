@@ -369,7 +369,9 @@ export function PlanToolbar() {
                   <span className="text-fg-muted">Taslak:</span>
                   <span className="font-semibold tabular-nums text-fg">{draftCount} nokta</span>
                   <span className="text-fg-muted">—</span>
-                  {onVehicle !== null && isSameAsVehicle ? (
+                  {draftCount === 0 ? (
+                    <StatusBadge tone="neutral">{t('plan.status.emptyDraft', 'taslak boş')}</StatusBadge>
+                  ) : onVehicle !== null && isSameAsVehicle ? (
                     <StatusBadge tone="ok" dot>
                       {t('plan.status.sameAsVehicle', 'araçtakiyle aynı')}
                     </StatusBadge>

@@ -535,7 +535,7 @@
     "dialog": {
       "blockersTitle": "Arm Engelleri:",
       "blockedHint": "Güvenlik engelleri nedeniyle işlem engellendi (Geliştirici ayarlarından geçersiz kılınabilir).",
-      "overrideActive": "⚠️ Geliştirici geçersiz kılma aktif: Güvenlik engellerine rağmen işleme izin veriliyor.",
+      "overrideActive": "Geliştirici geçersiz kılma aktif: Güvenlik engellerine rağmen işleme izin veriliyor.",
       "sending": "Gönderiliyor…",
       "blocked": "Engellendi",
       "confirmed": "Onaylandı",
@@ -782,7 +782,7 @@
     "firmware": {
       "title": "Firmware Yükleme",
       "desc": "Otopilot kartına en güncel ArduPilot sürümünü veya yerel .apj dosyasını yükleyin.",
-      "propellerWarning": "⚠️ Pervaneleri çıkarın ve bataryayı ayırın! Firmware yükleme sırasında kart yeniden başlatılacaktır.",
+      "propellerWarning": "Pervaneleri çıkarın ve bataryayı ayırın! Firmware yükleme sırasında kart yeniden başlatılacaktır.",
       "usbRequired": "Firmware yüklemek için kartı USB kablo ile bağlayın",
       "detectedBoard": "Algılanan Kart",
       "statusBootloader": "Bootloader Modunda",

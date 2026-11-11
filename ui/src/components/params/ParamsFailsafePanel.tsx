@@ -18,11 +18,30 @@ export function ParamsFailsafePanel() {
   const issues = useParamsStore((s) => s.failsafeIssues)
   const selectParam = useParamsStore((s) => s.selectParam)
   const setSearchQuery = useParamsStore((s) => s.setSearchQuery)
+  const paramCount = useParamsStore((s) => s.params.length)
+  const pullStatus = useParamsStore((s) => s.pullStatus)
   const [collapsed, setCollapsed] = useState(false)
 
   const dangerCount = issues.filter((i) => i.severity === 'danger').length
   const warnCount = issues.filter((i) => i.severity === 'warn').length
   const infoCount = issues.filter((i) => i.severity === 'info').length
+
+  // "All good" is a confirmation: only show it when the full parameter set was really read
+  // from the vehicle. With no parameters there is nothing to judge (no fake confirmation).
+  if (paramCount === 0 || pullStatus.status === 'pulling' || pullStatus.status === 'incomplete') {
+    return (
+      <div
+        className="flex items-center gap-2.5 px-3.5 py-2.5 bg-surface-2 border border-border rounded-ctl text-fg-muted"
+        role="status"
+        data-testid="failsafe-unknown"
+      >
+        <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span className="text-meta">
+          Failsafe durumu bilinmiyor — parametreler araçtan tam indirilince kontrol edilir.
+        </span>
+      </div>
+    )
+  }
 
   if (issues.length === 0) {
     return (

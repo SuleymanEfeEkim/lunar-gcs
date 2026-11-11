@@ -534,7 +534,7 @@
     "dialog": {
       "blockersTitle": "Arm Blockers:",
       "blockedHint": "Operation blocked due to security gates (can be overridden in Developer settings).",
-      "overrideActive": "⚠️ Developer override active: proceeding despite security blockers.",
+      "overrideActive": "Developer override active: proceeding despite security blockers.",
       "sending": "Sending…",
       "blocked": "Blocked",
       "confirmed": "Confirmed",
@@ -781,7 +781,7 @@
     "firmware": {
       "title": "Firmware Upload",
       "desc": "Flash the latest ArduPilot release or a local .apj file to the autopilot board.",
-      "propellerWarning": "⚠️ Remove all propellers and disconnect the battery! The board will reboot during firmware upload.",
+      "propellerWarning": "Remove all propellers and disconnect the battery! The board will reboot during firmware upload.",
       "usbRequired": "Connect the board via USB cable to upload firmware",
       "detectedBoard": "Detected Board",
       "statusBootloader": "In Bootloader Mode",

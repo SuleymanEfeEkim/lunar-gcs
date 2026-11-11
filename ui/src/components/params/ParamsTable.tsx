@@ -99,10 +99,15 @@ export function ParamsTable() {
   const visibleParams = filteredParams.slice(startIndex, endIndex)
   const offsetY = startIndex * ROW_HEIGHT
 
+  const allParamsCount = params.length
   if (totalCount === 0) {
     return (
       <div className="flex flex-col items-center justify-center p-12 border border-border rounded-ctl bg-surface text-center">
-        <p className="text-fg-muted text-sm">{t('params.table.empty')}</p>
+        <p className="text-fg-muted text-sm">
+          {allParamsCount === 0
+            ? 'Parametreler henüz araçtan indirilmedi. Bağlanınca otomatik indirilir; "Parametreleri İndir" ile de başlatabilirsiniz.'
+            : t('params.table.empty')}
+        </p>
       </div>
     )
   }
