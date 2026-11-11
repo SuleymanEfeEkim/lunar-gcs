@@ -136,6 +136,9 @@ ui/src/App.tsx
 ui/src/components/analyze/LivePlot.tsx
 ui/src/components/analyze/LogDownload.tsx
 ui/src/components/analyze/MavlinkInspector.tsx
+ui/src/components/connection/ConnectionBar.test.tsx
+ui/src/components/connection/ConnectionBar.tsx
+ui/src/components/connection/Toast.tsx
 ui/src/components/fly/ActionBar.test.tsx
 ui/src/components/fly/ActionBar.tsx
 ui/src/components/fly/ConfirmDialog.test.tsx
@@ -213,6 +216,7 @@ ui/src/lib/plugins.ts
 ui/src/lib/tauri.ts
 ui/src/lib/telemetry.ts
 ui/src/lib/theme.ts
+ui/src/lib/toast.ts
 ui/src/lib/utils.ts
 ui/src/lib/video.test.ts
 ui/src/lib/video.ts
