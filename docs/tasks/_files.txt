@@ -14,10 +14,13 @@ crates/lunar-app/src/alerts.rs
 crates/lunar-app/src/commands.rs
 crates/lunar-app/src/conn_state.rs
 crates/lunar-app/src/health.rs
+crates/lunar-app/src/keys.rs
 crates/lunar-app/src/lib.rs
 crates/lunar-app/src/mission.rs
 crates/lunar-app/src/params.rs
+crates/lunar-app/src/plugins.rs
 crates/lunar-app/src/session.rs
+crates/lunar-app/src/settings.rs
 crates/lunar-app/src/setup.rs
 crates/lunar-app/src/sound.rs
 crates/lunar-app/src/telemetry.rs
@@ -85,6 +88,7 @@ crates/lunar-gcs/src/pages/settings.rs
 crates/lunar-gcs/src/pages/setup.rs
 crates/lunar-gcs/src/theme.rs
 crates/lunar-gcs/src/widgets/confirm_dialog.rs
+crates/lunar-gcs/src/widgets/connection_bar.rs
 crates/lunar-gcs/src/widgets/fly_tools.rs
 crates/lunar-gcs/src/widgets/instrument_panel.rs
 crates/lunar-gcs/src/widgets/map_view.rs
