@@ -14,6 +14,7 @@ crates/lunar-app/src/commands.rs
 crates/lunar-app/src/conn_state.rs
 crates/lunar-app/src/health.rs
 crates/lunar-app/src/lib.rs
+crates/lunar-app/src/mission.rs
 crates/lunar-app/src/params.rs
 crates/lunar-app/src/session.rs
 crates/lunar-app/src/sound.rs

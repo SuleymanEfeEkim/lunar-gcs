@@ -4,7 +4,7 @@ FIRST RULE: do NOT run any terminal command until you have finished editing file
 
 SECOND RULE: never read, open or list any file outside this repository (for example the cargo registry under the user profile, system folders, or dependency sources) — that also ends your session. For library APIs (egui, eframe, walkers) copy the patterns already used in crates/lunar-gcs and correct mistakes from the compiler errors of the allowed cargo commands.
 
-Your task file: **docs/tasks/026-native-plan.md**. Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
+Your task file: **docs/tasks/026-native-plan.md**. A previous run already wrote crates/lunar-app/src/mission.rs but stopped: its tests do not compile (they use the private type lunar_core::mission::protocol::MissionTaskMsg — rewrite those tests with a fake vehicle over UDP like the tests in crates/lunar-app/src/commands.rs, using only public lunar-core API). Keep that file, fix it, then do everything else in the task (the Plan page in crates/lunar-gcs/src/pages/plan.rs, Fly page integration). Implement every section. IMPORTANT: compiling can take several minutes — run each command in the foreground and wait for it to finish; never start background tasks and never end your turn while a command is running. Never run a command that is not in the list below.
 
 Rules:
 - Read AGENTS.md, docs/NATIVE-UI.md, docs/design/DESIGN.md and .agents/skills/human-made-design/SKILL.md first.
