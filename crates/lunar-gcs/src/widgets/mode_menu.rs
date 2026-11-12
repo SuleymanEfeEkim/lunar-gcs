@@ -193,7 +193,7 @@ fn render_mode_item(
         .inner_margin(Margin::symmetric(8, 6));
 
     let response = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
+        ui.set_width(ui.available_width().max(0.0));
         ui.horizontal(|ui| {
             let check_icon = if is_active { icons::CHECK } else { " " };
             ui.label(

@@ -10,6 +10,24 @@
 use crate::theme::{self, ThemeColors};
 use egui::{Color32, CornerRadius, FontId, Pos2, Response, RichText, Sense, Stroke, Ui, vec2};
 
+/// Clamps a scalar dimension to be non-negative (>= 0.0). Returns 0.0 for negative numbers or non-finite floats.
+#[inline]
+pub fn non_neg(v: f32) -> f32 {
+    if v.is_finite() && v > 0.0 { v } else { 0.0 }
+}
+
+/// Clamps both components of a 2D size vector to be non-negative.
+#[inline]
+pub fn non_neg_vec2(v: egui::Vec2) -> egui::Vec2 {
+    vec2(non_neg(v.x), non_neg(v.y))
+}
+
+/// Clamps a size vector to have a minimum component size (each >= min).
+#[inline]
+pub fn safe_size(size: egui::Vec2, min: f32) -> egui::Vec2 {
+    vec2(size.x.max(min), size.y.max(min))
+}
+
 /// Badge tone variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeTone {
@@ -175,8 +193,8 @@ pub fn section_card<R>(
             if let Some(t) = title {
                 ui.label(RichText::new(t).color(colors.fg).font(theme::font_value()));
                 ui.add_space(8.0);
-                let (sep_rect, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                let (sep_rect, _) = ui
+                    .allocate_exact_size(vec2(non_neg(ui.available_width()), 1.0), Sense::hover());
                 ui.painter().line_segment(
                     [sep_rect.left_top(), sep_rect.right_top()],
                     Stroke::new(1.0_f32, colors.border),
@@ -293,4 +311,28 @@ pub fn toast_banner(
             });
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_non_neg() {
+        assert_eq!(non_neg(-18.0), 0.0);
+        assert_eq!(non_neg(0.0), 0.0);
+        assert_eq!(non_neg(100.0), 100.0);
+        assert_eq!(non_neg(f32::NAN), 0.0);
+        assert_eq!(non_neg(f32::NEG_INFINITY), 0.0);
+    }
+
+    #[test]
+    fn test_non_neg_vec2() {
+        assert_eq!(non_neg_vec2(vec2(-10.0, 50.0)), vec2(0.0, 50.0));
+    }
+
+    #[test]
+    fn test_safe_size() {
+        assert_eq!(safe_size(vec2(-5.0, 10.0), 0.0), vec2(0.0, 10.0));
+    }
 }

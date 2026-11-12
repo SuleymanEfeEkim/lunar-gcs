@@ -16,6 +16,7 @@ use lunar_app::settings::{
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::shared::non_neg;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsTab {
@@ -116,7 +117,7 @@ pub fn render_settings_page(
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
                 ui.set_width(190.0);
-                ui.set_height(ui.available_height() - 8.0);
+                ui.set_height(non_neg(ui.available_height() - 8.0));
 
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
@@ -157,7 +158,7 @@ pub fn render_settings_page(
                                 .color(fg),
                         )
                         .fill(bg)
-                        .min_size(vec2(ui.available_width(), 36.0));
+                        .min_size(vec2(non_neg(ui.available_width()), 36.0));
 
                         if ui.add(btn).clicked() {
                             state.active_tab = tab;
@@ -173,8 +174,8 @@ pub fn render_settings_page(
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width() - 8.0);
-                ui.set_height(ui.available_height() - 8.0);
+                ui.set_width(non_neg(ui.available_width() - 8.0));
+                ui.set_height(non_neg(ui.available_height() - 8.0));
 
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.vertical(|ui| {

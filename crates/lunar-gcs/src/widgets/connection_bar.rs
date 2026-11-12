@@ -300,8 +300,8 @@ pub fn render_connection_bar(
             }
 
             // Signing key toggle (visible only when signing keys exist)
-            if !state.keys.is_empty() {
-                let key_name = &state.keys[0].name;
+            if let Some(first_key) = state.keys.first() {
+                let key_name = &first_key.name;
                 let (btn_icon, tooltip, btn_color) = if state.signing_enabled {
                     (
                         icons::SHIELD_CHECK,
@@ -345,8 +345,8 @@ pub fn render_connection_bar(
                 let target_link = resolve_target_link(state, settings);
                 match target_link {
                     Ok(link) => {
-                        let signing_key_name = if state.signing_enabled && !state.keys.is_empty() {
-                            Some(state.keys[0].name.clone())
+                        let signing_key_name = if state.signing_enabled {
+                            state.keys.first().map(|k| k.name.clone())
                         } else {
                             None
                         };

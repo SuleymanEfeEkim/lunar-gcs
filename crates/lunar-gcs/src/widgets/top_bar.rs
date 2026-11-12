@@ -390,7 +390,7 @@ fn render_indicator_item(
         .inner_margin(Margin::symmetric(6, 4));
 
     let response = frame.show(ui, |ui| {
-        ui.set_min_width(min_width);
+        ui.set_min_width(min_width.max(0.0));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
             ui.label(RichText::new(icon).size(14.0).color(icon_color));

@@ -7,6 +7,7 @@ use lunar_app::plugins::{PluginDetail, PluginManager};
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::shared::non_neg;
 
 pub struct PluginsPageState {
     pub manager: PluginManager,
@@ -39,8 +40,8 @@ impl Default for PluginsPageState {
 impl PluginsPageState {
     pub fn reload(&mut self) {
         self.plugins = self.manager.list();
-        if self.selected_plugin_id.is_none() && !self.plugins.is_empty() {
-            self.selected_plugin_id = Some(self.plugins[0].id.clone());
+        if self.selected_plugin_id.is_none() {
+            self.selected_plugin_id = self.plugins.first().map(|p| p.id.clone());
         }
     }
 }
@@ -107,8 +108,8 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
-                    ui.set_width(list_width);
-                    ui.set_height(ui.available_height() - 8.0);
+                    ui.set_width(non_neg(list_width));
+                    ui.set_height(non_neg(ui.available_height() - 8.0));
 
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
@@ -278,8 +279,8 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 8.0);
-                    ui.set_height(ui.available_height() - 8.0);
+                    ui.set_width(non_neg(ui.available_width() - 8.0));
+                    ui.set_height(non_neg(ui.available_height() - 8.0));
 
                     if let Some(sel_id) = &state.selected_plugin_id {
                         if let Some(plugin) = state.plugins.iter().find(|p| &p.id == sel_id) {

@@ -37,7 +37,7 @@ pub fn connection_state(
                 ConnectionState {
                     tone: Tone::Warn,
                     text: "Bağlı · korumasız".to_string(),
-                    hint: "İmzasız bağlantı: başka bir GCS araca komut gönderebilir. Ayarlar › İmza anahtarları.".to_string(),
+                    hint: "İmzasız bağlantı: başka bir GCS araca komut gönderebilir. Ayarlar sayfası, İmza anahtarları bölümü.".to_string(),
                 }
             }
         }
@@ -83,6 +83,11 @@ mod tests {
         let cs = connection_state(SessionStatus::Connected, false, None);
         assert_eq!(cs.tone, Tone::Warn);
         assert_eq!(cs.text, "Bağlı · korumasız");
+        assert_eq!(
+            cs.hint,
+            "İmzasız bağlantı: başka bir GCS araca komut gönderebilir. Ayarlar sayfası, İmza anahtarları bölümü."
+        );
+        assert!(!cs.hint.contains('›'));
     }
 
     #[test]

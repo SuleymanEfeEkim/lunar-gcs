@@ -18,6 +18,7 @@ use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::map_view::MapState;
+use crate::widgets::shared::{non_neg, non_neg_vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PlanTab {
@@ -806,8 +807,8 @@ pub fn render_plan_page(
             .stroke(Stroke::new(1.0_f32, colors.border))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
-                ui.set_width(panel_width);
-                ui.set_height(ui.available_height());
+                ui.set_width(non_neg(panel_width));
+                ui.set_height(non_neg(ui.available_height()));
 
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -1480,22 +1481,26 @@ pub fn render_plan_page(
                 PlanTab::Fence => {
                     if state.fence_draw_mode == FenceDrawMode::Polygon {
                         if state.in_progress_poly.len() >= 3 {
-                            let first = state.in_progress_poly[0];
-                            let dist = haversine(first.0, first.1, lat, lon);
-                            if dist < 30.0 {
-                                // Close polygon
-                                let pts = std::mem::take(&mut state.in_progress_poly);
-                                let id = format!("poly_{}", snapshot.mission_draft.fence_polygons.len());
-                                let inc = state.fence_inclusion;
-                                session.update_draft(|d| {
-                                    d.fence_polygons.push(FencePolygon {
-                                        id,
-                                        inclusion: inc,
-                                        points: pts,
+                            if let Some(&first) = state.in_progress_poly.first() {
+                                let dist = haversine(first.0, first.1, lat, lon);
+                                if dist < 30.0 {
+                                    // Close polygon
+                                    let pts = std::mem::take(&mut state.in_progress_poly);
+                                    let id = format!(
+                                        "poly_{}",
+                                        snapshot.mission_draft.fence_polygons.len()
+                                    );
+                                    let inc = state.fence_inclusion;
+                                    session.update_draft(|d| {
+                                        d.fence_polygons.push(FencePolygon {
+                                            id,
+                                            inclusion: inc,
+                                            points: pts,
+                                        });
                                     });
-                                });
-                            } else {
-                                state.in_progress_poly.push((lat, lon));
+                                } else {
+                                    state.in_progress_poly.push((lat, lon));
+                                }
                             }
                         } else {
                             state.in_progress_poly.push((lat, lon));
@@ -1601,7 +1606,8 @@ pub fn render_plan_page(
             .order(Order::Middle)
             .fixed_pos(screen_rect.min)
             .show(ui.ctx(), |ui| {
-                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                let (rect, _) =
+                    ui.allocate_exact_size(non_neg_vec2(screen_rect.size()), egui::Sense::click());
                 ui.painter()
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });
@@ -1682,7 +1688,8 @@ pub fn render_plan_page(
             .order(Order::Middle)
             .fixed_pos(screen_rect.min)
             .show(ui.ctx(), |ui| {
-                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                let (rect, _) =
+                    ui.allocate_exact_size(non_neg_vec2(screen_rect.size()), egui::Sense::click());
                 ui.painter()
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });
@@ -1778,7 +1785,8 @@ pub fn render_plan_page(
             .order(Order::Middle)
             .fixed_pos(screen_rect.min)
             .show(ui.ctx(), |ui| {
-                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                let (rect, _) =
+                    ui.allocate_exact_size(non_neg_vec2(screen_rect.size()), egui::Sense::click());
                 ui.painter()
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });

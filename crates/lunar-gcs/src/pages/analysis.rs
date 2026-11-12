@@ -13,6 +13,7 @@ use lunar_core::logs::LogEntry;
 
 use crate::icons;
 use crate::theme::ThemeColors;
+use crate::widgets::shared::non_neg;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AnalysisTab {
@@ -370,8 +371,8 @@ fn render_inspector_tab(
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
-                ui.set_width(table_width);
-                ui.set_height(ui.available_height() - 8.0);
+                ui.set_width(non_neg(table_width));
+                ui.set_height(non_neg(ui.available_height() - 8.0));
 
                 let q = state.inspector_filter.trim().to_lowercase();
                 let filtered_stats: Vec<_> = stats
@@ -454,7 +455,9 @@ fn render_inspector_tab(
                     })
                     .body(|body| {
                         body.rows(32.0, filtered_stats.len(), |mut row| {
-                            let s = filtered_stats[row.index()];
+                            let Some(&s) = filtered_stats.get(row.index()) else {
+                                return;
+                            };
                             let is_selected = state.selected_msg_id == Some(s.message_id);
                             row.set_selected(is_selected);
 
@@ -534,8 +537,8 @@ fn render_inspector_tab(
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 8.0);
-                    ui.set_height(ui.available_height() - 8.0);
+                    ui.set_width(non_neg(ui.available_width() - 8.0));
+                    ui.set_height(non_neg(ui.available_height() - 8.0));
 
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
@@ -598,7 +601,7 @@ fn render_inspector_tab(
                                 .corner_radius(CornerRadius::same(4))
                                 .inner_margin(Margin::same(8))
                                 .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
+                                    ui.set_width(non_neg(ui.available_width()));
                                     if msg.last_json.is_empty() {
                                         ui.label(
                                             RichText::new("Henüz veri kaydedilmedi")
@@ -732,8 +735,8 @@ fn render_plot_tab(
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_height(ui.available_height() - 8.0);
+            ui.set_width(non_neg(ui.available_width()));
+            ui.set_height(non_neg(ui.available_height() - 8.0));
 
             let now = Instant::now();
             let plot = Plot::new("analysis_live_plot")
@@ -937,8 +940,8 @@ fn render_logs_tab(
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_height(ui.available_height() - 8.0);
+            ui.set_width(non_neg(ui.available_width()));
+            ui.set_height(non_neg(ui.available_height() - 8.0));
 
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.horizontal(|ui| {

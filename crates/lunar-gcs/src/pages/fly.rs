@@ -16,6 +16,7 @@ use crate::widgets::fly_tools::{FlyToolAction, render_fly_tools_strip};
 use crate::widgets::instrument_panel::render_instrument_panel;
 use crate::widgets::map_view::{MapState, render_map};
 use crate::widgets::mode_menu::render_mode_menu_popup;
+use crate::widgets::shared::{non_neg, non_neg_vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EventLogFilter {
@@ -365,7 +366,7 @@ pub fn render_fly_page(
                                 .strong()
                                 .color(if is_guided { colors.info } else { colors.fg_muted }),
                         )
-                        .min_size(vec2(ui.available_width(), 36.0));
+                        .min_size(vec2(non_neg(ui.available_width()), 36.0));
 
                         if ui.add_enabled(is_guided, btn).clicked() {
                             state.goto_menu = None;
@@ -436,7 +437,8 @@ pub fn render_fly_page(
             .order(Order::Middle)
             .fixed_pos(screen_rect.min)
             .show(ui.ctx(), |ui| {
-                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                let (rect, _) =
+                    ui.allocate_exact_size(non_neg_vec2(screen_rect.size()), egui::Sense::click());
                 ui.painter()
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });
@@ -536,7 +538,7 @@ pub fn render_fly_page(
                             .color(colors.fg_on_solid),
                     )
                     .fill(colors.info)
-                    .min_size(vec2(ui.available_width(), 38.0));
+                    .min_size(vec2(non_neg(ui.available_width()), 38.0));
 
                     if ui.add(btn_upload_start).clicked() {
                         state.diff_dialog_open = false;
@@ -553,7 +555,7 @@ pub fn render_fly_page(
                     )
                     .fill(colors.surface2)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .min_size(vec2(ui.available_width(), 38.0));
+                    .min_size(vec2(non_neg(ui.available_width()), 38.0));
 
                     if ui.add(btn_start_vehicle).clicked() {
                         state.diff_dialog_open = false;
@@ -565,7 +567,7 @@ pub fn render_fly_page(
                     let btn_cancel =
                         egui::Button::new(RichText::new("İptal").size(13.0).color(colors.fg_muted))
                             .fill(Color32::TRANSPARENT)
-                            .min_size(vec2(ui.available_width(), 32.0));
+                            .min_size(vec2(non_neg(ui.available_width()), 32.0));
 
                     if ui.add(btn_cancel).clicked() {
                         state.diff_dialog_open = false;
@@ -1060,7 +1062,7 @@ fn render_test_flight_blocks(
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::same(10))
                 .show(ui, |ui| {
-                    ui.set_width(log_width);
+                    ui.set_width(non_neg(log_width));
                     ui.set_height(140.0);
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {

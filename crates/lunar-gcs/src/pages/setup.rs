@@ -27,6 +27,7 @@ use lunar_app::{
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::shared::non_neg;
 
 const COPTER_MODES: &[(i32, &str)] = &[
     (0, "Stabilize"),
@@ -295,7 +296,7 @@ fn render_wizard_sidebar(
     colors: &ThemeColors,
 ) {
     ui.allocate_ui_with_layout(
-        vec2(220.0, ui.available_height() - 50.0),
+        vec2(220.0, non_neg(ui.available_height() - 50.0)),
         Layout::top_down(Align::Min),
         |ui| {
             ui.add_space(8.0);
@@ -329,7 +330,7 @@ fn render_wizard_sidebar(
                     .corner_radius(CornerRadius::same(4))
                     .inner_margin(Margin::symmetric(8, 6))
                     .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
+                        ui.set_width(non_neg(ui.available_width()));
                         let resp = ui.horizontal(|ui| {
                             // Step number badge
                             let badge_bg = if is_active {
@@ -492,8 +493,10 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
 
         if ui.add_enabled(!is_first, back_btn).clicked() {
             let idx = state.active_step.index();
-            if idx > 1 {
-                state.active_step = SetupStep::ALL[idx - 2];
+            if idx > 1
+                && let Some(&prev) = SetupStep::ALL.get(idx - 2)
+            {
+                state.active_step = prev;
             }
         }
 
@@ -522,8 +525,8 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
 
         if ui.add_enabled(!is_last, next_btn).clicked() {
             let idx = state.active_step.index();
-            if idx < 11 {
-                state.active_step = SetupStep::ALL[idx];
+            if let Some(&next) = SetupStep::ALL.get(idx) {
+                state.active_step = next;
             }
         }
     });
@@ -820,7 +823,7 @@ fn draw_frame_diagram(
     colors: &ThemeColors,
 ) {
     let center = rect.center();
-    let radius = rect.width().min(rect.height()) * 0.42;
+    let radius = (rect.width().min(rect.height()) * 0.42).max(0.0);
 
     // Background circle
     painter.circle_stroke(center, radius, Stroke::new(1.0_f32, colors.border));
@@ -1069,8 +1072,8 @@ fn render_accel_position_card(
 
                 ui.add_space(4.0);
                 // Position drawing
-                let (rect, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+                let (rect, _) = ui
+                    .allocate_exact_size(vec2(non_neg(ui.available_width()), 44.0), Sense::hover());
                 draw_accel_card_diagram(ui.painter(), rect, pos, is_active, colors);
 
                 ui.add_space(4.0);
@@ -1340,7 +1343,7 @@ fn render_level_step(
 
 fn draw_artificial_horizon(painter: &egui::Painter, rect: Rect, colors: &ThemeColors) {
     let center = rect.center();
-    let r = rect.width().min(rect.height()) * 0.45;
+    let r = (rect.width().min(rect.height()) * 0.45).max(0.0);
 
     painter.circle_stroke(center, r, Stroke::new(1.5_f32, colors.border));
     painter.line_segment(

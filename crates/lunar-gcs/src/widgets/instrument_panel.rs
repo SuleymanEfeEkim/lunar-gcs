@@ -185,7 +185,7 @@ fn metric(
     unit: &str,
     colors: &ThemeColors,
 ) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 52.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width.max(0.0), 52.0), egui::Sense::hover());
     let painter = ui.painter();
     painter.text(
         rect.left_top(),
@@ -348,7 +348,7 @@ fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &The
     }
 
     // Roll scale (fixed) and pointer (moves with roll).
-    let arc_r = rect.height() * 0.44;
+    let arc_r = (rect.height() * 0.44).max(0.0);
     for mark in [-45.0_f32, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 45.0] {
         let a = mark.to_radians();
         let dir = vec2(a.sin(), -a.cos());
@@ -413,7 +413,9 @@ fn draw_compass(
     );
 
     let center = rect.center() + vec2(0.0, 10.0);
-    let radius = (rect.height() * 0.5 - 22.0).min(rect.width() * 0.5 - 12.0);
+    let radius = (rect.height() * 0.5 - 22.0)
+        .min(rect.width() * 0.5 - 12.0)
+        .max(0.0);
     let dir_of = |bearing: f32| -> Vec2 {
         let a = (bearing - hdg).to_radians();
         vec2(a.sin(), -a.cos())

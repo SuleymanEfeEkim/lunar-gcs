@@ -141,7 +141,7 @@ pub fn render_slide_to_confirm(
         SlideTone::Danger => colors.danger_solid,
     };
 
-    let filled_width = HANDLE_SIZE + state.progress * (rect.width() - HANDLE_SIZE);
+    let filled_width = (HANDLE_SIZE + state.progress * (rect.width() - HANDLE_SIZE)).max(0.0);
     let fill_rect = Rect::from_min_size(rect.min, vec2(filled_width, HANDLE_SIZE));
     painter.rect_filled(fill_rect, CornerRadius::same(4), fill_color);
 

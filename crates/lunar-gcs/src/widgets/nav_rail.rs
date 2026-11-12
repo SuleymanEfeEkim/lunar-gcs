@@ -58,7 +58,7 @@ fn render_rail_button(
     is_selected: bool,
     colors: &ThemeColors,
 ) -> bool {
-    let size = vec2(ui.available_width(), 56.0);
+    let size = vec2(ui.available_width().max(0.0), 56.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -68,7 +68,7 @@ fn render_rail_button(
     // Selected: tinted background + 3 px accent bar on the left edge (no outline box).
     if is_selected {
         painter.rect_filled(rect, CornerRadius::ZERO, colors.info_bg);
-        let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
+        let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height().max(0.0)));
         painter.rect_filled(bar, CornerRadius::ZERO, colors.info);
     } else if response.hovered() {
         painter.rect_filled(rect, CornerRadius::ZERO, colors.surface2);

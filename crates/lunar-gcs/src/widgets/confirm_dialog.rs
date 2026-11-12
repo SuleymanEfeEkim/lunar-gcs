@@ -4,6 +4,7 @@ use egui::{Area, Color32, CornerRadius, Frame, Id, Key, Margin, Order, RichText,
 
 use crate::icons;
 use crate::theme::ThemeColors;
+use crate::widgets::shared::{non_neg, non_neg_vec2};
 use crate::widgets::slide_to_confirm::{SlideState, SlideTone, render_slide_to_confirm};
 
 #[derive(Debug, Clone)]
@@ -98,7 +99,8 @@ pub fn render_confirm_dialog(
         .order(Order::Middle)
         .fixed_pos(screen_rect.min)
         .show(ctx, |ui| {
-            let (rect, response) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+            let (rect, response) =
+                ui.allocate_exact_size(non_neg_vec2(screen_rect.size()), egui::Sense::click());
             ui.painter()
                 .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             if response.clicked() {
@@ -107,7 +109,7 @@ pub fn render_confirm_dialog(
         });
 
     // 2. Centered Modal Dialog Window
-    let dialog_width = 440.0;
+    let dialog_width = non_neg(440.0_f32.min(screen_rect.width() - 32.0));
     egui::Window::new(&state.title)
         .id(Id::new("confirm_dialog_window"))
         .order(Order::Foreground)

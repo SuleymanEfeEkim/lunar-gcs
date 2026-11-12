@@ -648,7 +648,9 @@ fn render_table_area(
         .body(|body| {
             body.rows(32.0, total_rows, |mut row| {
                 let row_idx = row.index();
-                let param = filtered_params[row_idx];
+                let Some(&param) = filtered_params.get(row_idx) else {
+                    return;
+                };
                 let param_name = param.name.clone();
                 let is_dirty = state.draft_values.contains_key(&param_name);
                 let current_draft = state.draft_values.get(&param_name).copied();
