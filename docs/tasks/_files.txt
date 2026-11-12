@@ -96,6 +96,7 @@ crates/lunar-gcs/src/widgets/messages_window.rs
 crates/lunar-gcs/src/widgets/mod.rs
 crates/lunar-gcs/src/widgets/mode_menu.rs
 crates/lunar-gcs/src/widgets/nav_rail.rs
+crates/lunar-gcs/src/widgets/shared.rs
 crates/lunar-gcs/src/widgets/slide_to_confirm.rs
 crates/lunar-gcs/src/widgets/tools_strip.rs
 crates/lunar-gcs/src/widgets/top_bar.rs
@@ -387,3 +388,4 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
+docs/tasks/030-native-crash-fixes.md
