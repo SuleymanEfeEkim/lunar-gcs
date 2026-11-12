@@ -5,9 +5,12 @@ pub mod alerts;
 pub mod commands;
 pub mod conn_state;
 pub mod health;
+pub mod keys;
 pub mod mission;
 pub mod params;
+pub mod plugins;
 pub mod session;
+pub mod settings;
 pub mod setup;
 pub mod sound;
 pub mod telemetry;
@@ -19,6 +22,7 @@ pub use health::{
     BatteryParams, HealthAudioAction, HealthLevel, HealthMonitorState, battery_level, ekf_level,
     fresh, gps_level, link_level, worst,
 };
+pub use keys::{KeyInfo, create_signing_key, delete_signing_key, list_signing_keys};
 pub use mission::{
     FenceCircle, FencePolygon, MissionDraft, RallyPoint, StartMissionGuard, UploadError,
     build_plan_json, clear_vehicle_mission, download_vehicle_mission, map_mission_error,
@@ -29,9 +33,14 @@ pub use params::{
     ParamValue, ParamWriteStatus, UiParam, diff_params, failsafe_issues, format_param_file,
     map_param_error, parse_param_file,
 };
+pub use plugins::PluginManager;
 pub use session::{
     EventItem, EventSeverity, EventSource, LinkStatsSnapshot, Session, SessionSnapshot,
     SessionStatus,
+};
+pub use settings::{
+    AltUnit, AppSettings, ConnectionProfile, FlyLayoutProfile, LastConnectionSetting,
+    MapLayerSetting, SpeedUnit, ThemeSetting,
 };
 pub use setup::{
     CalibStatus, CompassCalUiStatus, CompassProgressUi, CompassReportUi, DetectedBoardInfo,

@@ -7,6 +7,7 @@ use egui::{
     Ui, vec2,
 };
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
+use lunar_app::settings::{AppSettings, FlyLayoutProfile};
 
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
@@ -14,6 +15,15 @@ use crate::widgets::fly_tools::{FlyToolAction, render_fly_tools_strip};
 use crate::widgets::instrument_panel::render_instrument_panel;
 use crate::widgets::map_view::{MapState, render_map};
 use crate::widgets::mode_menu::render_mode_menu_popup;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EventLogFilter {
+    #[default]
+    All,
+    Critical,
+    Warning,
+    Info,
+}
 
 #[derive(Debug, Clone)]
 pub struct ToastItem {
@@ -51,6 +61,7 @@ pub struct FlyPageState {
     pub guard_rx: Option<tokio::sync::mpsc::UnboundedReceiver<MissionGuardOutcome>>,
     pub diff_dialog_open: bool,
     pub diff_dialog_counts: (usize, usize),
+    pub event_log_filter: EventLogFilter,
 }
 
 impl Default for FlyPageState {
@@ -68,6 +79,7 @@ impl Default for FlyPageState {
             guard_rx: None,
             diff_dialog_open: false,
             diff_dialog_counts: (0, 0),
+            event_log_filter: EventLogFilter::All,
         }
     }
 }
@@ -105,6 +117,7 @@ pub fn render_fly_page(
     snapshot: &SessionSnapshot,
     map_state: &mut MapState,
     armed_since: Option<Instant>,
+    settings: &AppSettings,
     current_page: &mut crate::pages::Page,
     colors: &ThemeColors,
 ) {
@@ -616,8 +629,19 @@ pub fn render_fly_page(
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -16.0))
         .show(ui.ctx(), |ui| {
-            render_instrument_panel(ui, snapshot, armed_since, colors);
+            render_instrument_panel(ui, snapshot, armed_since, settings, colors);
         });
+
+    // 8.5. Profile-specific overlays (never overlapping instrument panel or fly tools)
+    match settings.fly_layout {
+        FlyLayoutProfile::Default => {}
+        FlyLayoutProfile::Teknofest => {
+            render_teknofest_block(ui.ctx(), snapshot, settings, colors);
+        }
+        FlyLayoutProfile::TestFlight => {
+            render_test_flight_blocks(ui.ctx(), state, snapshot, colors);
+        }
+    }
 
     // 9. Critical Alert Strip (top center, anchored at CENTER_TOP, vec2(0.0, 68.0))
     let mut show_alert_strip = false;
@@ -737,4 +761,372 @@ pub fn render_fly_page(
                 });
             });
     }
+}
+
+fn render_teknofest_block(
+    ctx: &egui::Context,
+    snapshot: &SessionSnapshot,
+    settings: &AppSettings,
+    colors: &ThemeColors,
+) {
+    Area::new(Id::new("teknofest_mission_block"))
+        .order(Order::Foreground)
+        .anchor(Align2::RIGHT_TOP, vec2(-16.0, 68.0))
+        .show(ctx, |ui| {
+            Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(260.0);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("TEKNOFEST GÖREVİ")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(colors.info),
+                            );
+                        });
+                        ui.add_space(4.0);
+
+                        let total_wp = snapshot
+                            .mission_on_vehicle
+                            .as_ref()
+                            .map(|m| m.len())
+                            .unwrap_or(0);
+                        let current_wp = snapshot.mission_current_seq.unwrap_or(0);
+                        let dist_m: Option<f32> = match (
+                            snapshot.telemetry.lat,
+                            snapshot.telemetry.lon,
+                            snapshot.mission_on_vehicle.as_ref(),
+                            snapshot.mission_current_seq,
+                        ) {
+                            (Some(v_lat), Some(v_lon), Some(items), Some(seq)) => {
+                                items.get(seq as usize).and_then(|item| {
+                                    let i_lat = item.lat();
+                                    let i_lon = item.lon();
+                                    if i_lat != 0.0 || i_lon != 0.0 {
+                                        let dlat = (i_lat - v_lat).to_radians();
+                                        let dlon = (i_lon - v_lon).to_radians();
+                                        let lat1 = v_lat.to_radians();
+                                        let lat2 = i_lat.to_radians();
+                                        let a = (dlat / 2.0).sin().powi(2)
+                                            + lat1.cos() * lat2.cos() * (dlon / 2.0).sin().powi(2);
+                                        let c = 2.0_f64 * a.sqrt().atan2((1.0_f64 - a).sqrt());
+                                        Some((6_371_000.0_f64 * c) as f32)
+                                    } else {
+                                        None
+                                    }
+                                })
+                            }
+                            _ => None,
+                        };
+
+                        if total_wp > 0 {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new("Hedef Nokta:")
+                                        .size(12.0)
+                                        .color(colors.fg_muted),
+                                );
+                                ui.label(
+                                    RichText::new(format!("WP {current_wp} / {total_wp}"))
+                                        .size(13.0)
+                                        .strong()
+                                        .color(colors.info),
+                                );
+                            });
+
+                            let dist_str = dist_m
+                                .map(|d| {
+                                    let (val, unit) = settings.alt_unit.format(d);
+                                    format!("{val} {unit}")
+                                })
+                                .unwrap_or_else(|| "—".to_string());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new("Kalan Mesafe:")
+                                        .size(12.0)
+                                        .color(colors.fg_muted),
+                                );
+                                ui.label(
+                                    RichText::new(dist_str).size(13.0).strong().color(colors.fg),
+                                );
+                            });
+
+                            let pct = (current_wp as f32 / total_wp as f32).clamp(0.0, 1.0);
+                            ui.add(egui::ProgressBar::new(pct).show_percentage());
+                        } else {
+                            ui.label(
+                                RichText::new("Araçta yüklü görev bulunmuyor")
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            );
+                        }
+                    });
+                });
+        });
+}
+
+fn render_test_flight_blocks(
+    ctx: &egui::Context,
+    state: &mut FlyPageState,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    // 1. Right column detailed telemetry & link stats (anchored RIGHT_TOP, vec2(-16.0, 68.0))
+    Area::new(Id::new("test_flight_telemetry_column"))
+        .order(Order::Foreground)
+        .anchor(Align2::RIGHT_TOP, vec2(-16.0, 68.0))
+        .show(ctx, |ui| {
+            Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(280.0);
+                    ui.set_max_height(220.0);
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new("TEST UÇUŞU TELEMETRİSİ")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(colors.info),
+                            );
+                            ui.separator();
+
+                            // EKF
+                            ui.label(
+                                RichText::new("EKF & Titreşim")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(colors.fg_muted),
+                            );
+                            let ekf_flags = snapshot.telemetry.ekf_flags.unwrap_or(0);
+                            let ekf_ok = (ekf_flags & 0x01) != 0;
+                            let ekf_color = if ekf_ok { colors.ok } else { colors.warn };
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(if ekf_ok {
+                                        "● EKF Normal"
+                                    } else {
+                                        "● EKF Uyarısı"
+                                    })
+                                    .size(11.0)
+                                    .color(ekf_color),
+                                );
+                                if let Some(var) = snapshot.telemetry.ekf_variance_max {
+                                    ui.label(
+                                        RichText::new(format!("Varyans: {var:.2}"))
+                                            .size(11.0)
+                                            .color(colors.fg_muted),
+                                    );
+                                }
+                            });
+
+                            ui.separator();
+                            // GPS
+                            ui.label(
+                                RichText::new("GPS Durumu")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(colors.fg_muted),
+                            );
+                            let fix = snapshot.telemetry.gps_fix.as_deref().unwrap_or("—");
+                            let sats = snapshot
+                                .telemetry
+                                .satellites
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| "—".to_string());
+                            let hdop_str = snapshot
+                                .telemetry
+                                .hdop
+                                .map(|h| format!(" · HDOP: {h:.2}"))
+                                .unwrap_or_default();
+                            ui.label(
+                                RichText::new(format!("Fix: {fix} · Uydu: {sats}{hdop_str}"))
+                                    .size(11.0)
+                                    .color(colors.fg),
+                            );
+
+                            ui.separator();
+                            // Link
+                            ui.label(
+                                RichText::new("Bağlantı İstatistikleri")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(colors.fg_muted),
+                            );
+                            if let Some(stats) = &snapshot.link_stats {
+                                let loss_pct = stats.loss_percent;
+                                let loss_color = if loss_pct > 10.0 {
+                                    colors.danger
+                                } else if loss_pct > 2.0 {
+                                    colors.warn
+                                } else {
+                                    colors.ok
+                                };
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("Kayıp: {loss_pct:.1}%"))
+                                            .size(11.0)
+                                            .color(loss_color),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "TX: {} · RX: {}",
+                                            stats.tx_packets, stats.rx_packets
+                                        ))
+                                        .size(11.0)
+                                        .color(colors.fg_muted),
+                                    );
+                                });
+                            } else {
+                                ui.label(
+                                    RichText::new("Veri yok").size(11.0).color(colors.fg_muted),
+                                );
+                            }
+
+                            ui.separator();
+                            // Batarya
+                            ui.label(
+                                RichText::new("Güç")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(colors.fg_muted),
+                            );
+                            let volt = snapshot
+                                .telemetry
+                                .battery_voltage_v
+                                .map(|v| format!("{v:.2} V"))
+                                .unwrap_or_else(|| "—".to_string());
+                            let curr = snapshot
+                                .telemetry
+                                .battery_current_a
+                                .map(|a| format!("{a:.1} A"))
+                                .unwrap_or_else(|| "—".to_string());
+                            let rem = snapshot
+                                .telemetry
+                                .battery_remaining_pct
+                                .map(|r| format!("{r}%"))
+                                .unwrap_or_else(|| "—".to_string());
+                            ui.label(
+                                RichText::new(format!("{volt} · {curr} · {rem}"))
+                                    .size(11.0)
+                                    .color(colors.fg),
+                            );
+                        });
+                    });
+                });
+        });
+
+    // 2. Bottom event log panel (anchored LEFT_BOTTOM, vec2(96.0, -16.0))
+    // Between fly tools (left 84 px) and instrument panel (right 440 px)
+    let screen_width = ctx.content_rect().width();
+    let log_width = (screen_width - 84.0 - 460.0).clamp(240.0, 680.0);
+
+    Area::new(Id::new("test_flight_event_log_panel"))
+        .order(Order::Foreground)
+        .anchor(Align2::LEFT_BOTTOM, vec2(96.0, -16.0))
+        .show(ctx, |ui| {
+            Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(log_width);
+                    ui.set_height(140.0);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Olay Kaydı")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(colors.fg),
+                            );
+                            ui.add_space(8.0);
+
+                            // Filter chips
+                            let chips = [
+                                (EventLogFilter::All, "Hepsi"),
+                                (EventLogFilter::Critical, "Kritik"),
+                                (EventLogFilter::Warning, "Uyarı"),
+                                (EventLogFilter::Info, "Bilgi"),
+                            ];
+                            for (flt, label) in chips {
+                                let is_active = state.event_log_filter == flt;
+                                if ui.selectable_label(is_active, label).clicked() {
+                                    state.event_log_filter = flt;
+                                }
+                            }
+                        });
+                        ui.separator();
+
+                        egui::ScrollArea::vertical()
+                            .stick_to_bottom(true)
+                            .show(ui, |ui| {
+                                let filtered_events =
+                                    snapshot.events.iter().filter(|e| {
+                                        match state.event_log_filter {
+                                            EventLogFilter::All => true,
+                                            EventLogFilter::Critical => matches!(
+                                                e.severity,
+                                                lunar_app::session::EventSeverity::Emergency
+                                                    | lunar_app::session::EventSeverity::Alert
+                                                    | lunar_app::session::EventSeverity::Critical
+                                            ),
+                                            EventLogFilter::Warning => matches!(
+                                                e.severity,
+                                                lunar_app::session::EventSeverity::Error
+                                                    | lunar_app::session::EventSeverity::Warning
+                                            ),
+                                            EventLogFilter::Info => matches!(
+                                                e.severity,
+                                                lunar_app::session::EventSeverity::Notice
+                                                    | lunar_app::session::EventSeverity::Info
+                                                    | lunar_app::session::EventSeverity::Debug
+                                            ),
+                                        }
+                                    });
+
+                                let mut count = 0;
+                                for ev in filtered_events {
+                                    count += 1;
+                                    let col = match ev.severity {
+                                        lunar_app::session::EventSeverity::Emergency
+                                        | lunar_app::session::EventSeverity::Alert
+                                        | lunar_app::session::EventSeverity::Critical => {
+                                            colors.danger
+                                        }
+                                        lunar_app::session::EventSeverity::Error
+                                        | lunar_app::session::EventSeverity::Warning => colors.warn,
+                                        _ => colors.fg,
+                                    };
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(format!("{:?}", ev.severity))
+                                                .size(10.0)
+                                                .color(col),
+                                        );
+                                        ui.label(
+                                            RichText::new(&ev.text).size(11.0).color(colors.fg),
+                                        );
+                                    });
+                                }
+                                if count == 0 {
+                                    ui.label(
+                                        RichText::new("Kayıt yok")
+                                            .size(11.0)
+                                            .color(colors.fg_muted),
+                                    );
+                                }
+                            });
+                    });
+                });
+        });
 }

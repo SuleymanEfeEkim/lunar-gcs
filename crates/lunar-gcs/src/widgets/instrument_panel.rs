@@ -28,6 +28,7 @@ pub fn render_instrument_panel(
     ui: &mut Ui,
     snapshot: &SessionSnapshot,
     armed_since: Option<Instant>,
+    settings: &lunar_app::settings::AppSettings,
     colors: &ThemeColors,
 ) {
     let age_ms = snapshot
@@ -79,8 +80,28 @@ pub fn render_instrument_panel(
 
             // 2. Large values, 2×2
             let col_w = (INNER_WIDTH - gap) / 2.0;
-            let alt = fresh_value(is_fresh, t.alt_rel_m.map(|a| format!("{a:.1}")));
-            let speed = fresh_value(is_fresh, t.groundspeed_ms.map(|s| format!("{s:.1}")));
+            let (alt_str, alt_unit) = if is_fresh {
+                settings.alt_unit.format_opt(t.alt_rel_m)
+            } else {
+                (
+                    "—".to_string(),
+                    match settings.alt_unit {
+                        lunar_app::settings::AltUnit::Meters => "m",
+                        lunar_app::settings::AltUnit::Feet => "ft",
+                    },
+                )
+            };
+            let (speed_str, speed_unit) = if is_fresh {
+                settings.speed_unit.format_opt(t.groundspeed_ms)
+            } else {
+                (
+                    "—".to_string(),
+                    match settings.speed_unit {
+                        lunar_app::settings::SpeedUnit::MetersPerSecond => "m/s",
+                        lunar_app::settings::SpeedUnit::KilometersPerHour => "km/h",
+                    },
+                )
+            };
             let (dist, dist_unit) = match home {
                 Some((d, _)) if d >= 1000.0 => (Some(format!("{:.2}", d / 1000.0)), "km"),
                 Some((d, _)) => (Some(format!("{d:.0}")), "m"),
@@ -96,8 +117,22 @@ pub fn render_instrument_panel(
 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(gap, 0.0);
-                metric(ui, col_w, "Bağıl irtifa", alt.as_deref(), "m", colors);
-                metric(ui, col_w, "Yer hızı", speed.as_deref(), "m/s", colors);
+                metric(
+                    ui,
+                    col_w,
+                    "Bağıl irtifa",
+                    Some(alt_str.as_str()),
+                    alt_unit,
+                    colors,
+                );
+                metric(
+                    ui,
+                    col_w,
+                    "Yer hızı",
+                    Some(speed_str.as_str()),
+                    speed_unit,
+                    colors,
+                );
             });
             ui.add_space(10.0);
             ui.horizontal(|ui| {

@@ -199,6 +199,7 @@ enum SessionCmd {
     Connect {
         link: String,
         options: Option<ConnectionOptions>,
+        key_name: Option<String>,
     },
     Disconnect,
     Shutdown,
@@ -214,6 +215,8 @@ pub struct Session {
     params: Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
     calibrations: Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
+    logs: Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
+    inspector: Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
     sound: crate::sound::SoundManager,
     outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
@@ -244,6 +247,10 @@ impl Session {
         let missions_clone = Arc::clone(&missions);
         let calibrations = Arc::new(std::sync::RwLock::new(None));
         let calibrations_clone = Arc::clone(&calibrations);
+        let logs = Arc::new(std::sync::RwLock::new(None));
+        let logs_clone = Arc::clone(&logs);
+        let inspector = Arc::new(std::sync::RwLock::new(None));
+        let inspector_clone = Arc::clone(&inspector);
         let sound = crate::sound::SoundManager::new();
         let sound_clone = sound.clone();
         let (outcome_tx, outcome_rx) = tokio::sync::mpsc::unbounded_channel::<CommandOutcome>();
@@ -277,6 +284,8 @@ impl Session {
                         &params_clone,
                         &missions_clone,
                         &calibrations_clone,
+                        &logs_clone,
+                        &inspector_clone,
                         repaint_for_thread,
                         custom_opts,
                         sound_clone,
@@ -295,6 +304,8 @@ impl Session {
             params,
             missions,
             calibrations,
+            logs,
+            inspector,
             sound,
             outcome_tx,
             outcome_rx,
@@ -331,6 +342,22 @@ impl Session {
     /// Returns the currently active `CalibrationClient`, if any.
     pub fn calibration_client(&self) -> Option<lunar_core::calibration::CalibrationClient> {
         self.calibrations
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Returns the currently active `LogClient`, if any.
+    pub fn log_client(&self) -> Option<lunar_core::logs::LogClient> {
+        self.logs
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Returns the currently active `InspectorClient`, if any.
+    pub fn inspector_client(&self) -> Option<lunar_core::connection::InspectorClient> {
+        self.inspector
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
@@ -1104,20 +1131,100 @@ impl Session {
         crate::commands::arm_blockers(client.as_ref())
     }
 
-    /// Asynchronously initiates a connection to the specified link target.
-    pub fn connect(&self, link: &str) {
+    /// Asynchronously initiates a connection to the specified link target with an optional signing key.
+    pub fn connect(&self, link: &str, key_name: Option<&str>) {
         let _ = self.cmd_tx.send(SessionCmd::Connect {
             link: link.to_string(),
             options: None,
+            key_name: key_name.map(str::to_string),
         });
     }
 
-    /// Asynchronously initiates a connection with custom options.
-    pub fn connect_with_options(&self, link: &str, options: ConnectionOptions) {
+    /// Asynchronously initiates a connection with custom options and an optional signing key.
+    pub fn connect_with_options(
+        &self,
+        link: &str,
+        options: ConnectionOptions,
+        key_name: Option<&str>,
+    ) {
         let _ = self.cmd_tx.send(SessionCmd::Connect {
             link: link.to_string(),
             options: Some(options),
+            key_name: key_name.map(str::to_string),
         });
+    }
+
+    /// Returns the latest MAVLink inspector statistics.
+    pub fn inspector_stats(&self) -> Vec<lunar_core::connection::MessageRateStat> {
+        let guard = self
+            .inspector
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(insp) = guard.as_ref() {
+            insp.stats()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Requests the list of DataFlash logs from the connected vehicle.
+    pub async fn logs_list(
+        &self,
+    ) -> Result<Vec<lunar_core::logs::LogEntry>, lunar_core::logs::LogError> {
+        let client = self
+            .logs
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(c) = client else {
+            return Err(lunar_core::logs::LogError::NoVehicle);
+        };
+        c.list_logs().await
+    }
+
+    /// Starts downloading a DataFlash log file.
+    pub async fn logs_start_download(
+        &self,
+        id: u16,
+        size: u32,
+        destination_path: std::path::PathBuf,
+    ) -> Result<(), lunar_core::logs::LogError> {
+        let client = self
+            .logs
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(c) = client else {
+            return Err(lunar_core::logs::LogError::NoVehicle);
+        };
+        c.start_download(id, size, destination_path).await
+    }
+
+    /// Cancels active DataFlash log download if any.
+    pub async fn logs_cancel(&self) {
+        let client = self
+            .logs
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(c) = client {
+            c.cancel_download().await;
+        }
+    }
+
+    /// Returns current DataFlash download progress snapshot.
+    pub fn logs_progress(&self) -> Option<lunar_core::logs::LogDownloadProgress> {
+        let client = self
+            .logs
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        client.and_then(|c| (*c.progress().borrow()).clone())
+    }
+
+    /// Returns a handle to the background Tokio runtime if available.
+    pub fn rt_handle(&self) -> Option<tokio::runtime::Handle> {
+        self.rt_handle.clone()
     }
 
     /// Disconnects from the current vehicle.
@@ -1157,6 +1264,8 @@ async fn run_session_worker(
     params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: &Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
     calibrations: &Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
+    logs: &Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
+    inspector: &Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     default_custom_opts: Option<ConnectionOptions>,
     sound_mgr: crate::sound::SoundManager,
@@ -1176,19 +1285,21 @@ async fn run_session_worker(
                 cmd = cmd_rx.recv() => {
                     let Some(cmd) = cmd else { break };
                     match cmd {
-                        SessionCmd::Connect { link, options } => {
+                        SessionCmd::Connect { link, options, key_name } => {
                             current_conn = None;
                             calib_rx = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             {
                                 let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 lock.setup.reset_transient();
                                 lock.is_usb_link = false;
                             }
-                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, &repaint, &mut current_conn, &mut calib_rx).await;
+                            handle_connect(&link, key_name, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, &repaint, &mut current_conn, &mut calib_rx).await;
                         }
                         SessionCmd::Disconnect => {
                             current_conn = None;
@@ -1197,6 +1308,8 @@ async fn run_session_worker(
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
                             lock.mission_on_vehicle = None;
@@ -1213,6 +1326,8 @@ async fn run_session_worker(
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             break;
                         }
                         SessionCmd::DismissAlert(id) => {
@@ -1418,6 +1533,9 @@ async fn run_session_worker(
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
                             lock.mission_on_vehicle = None;
@@ -1514,15 +1632,22 @@ async fn run_session_worker(
                 break;
             };
             match cmd {
-                SessionCmd::Connect { link, options } => {
+                SessionCmd::Connect {
+                    link,
+                    options,
+                    key_name,
+                } => {
                     handle_connect(
                         &link,
+                        key_name,
                         options.or(default_custom_opts.clone()),
                         shared,
                         commands,
                         params,
                         missions,
                         calibrations,
+                        logs,
+                        inspector,
                         &repaint,
                         &mut current_conn,
                         &mut calib_rx,
@@ -1540,6 +1665,12 @@ async fn run_session_worker(
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     *calibrations
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *logs
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *inspector
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     calib_rx = None;
@@ -1566,6 +1697,12 @@ async fn run_session_worker(
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     *calibrations
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *logs
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *inspector
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     break;
@@ -1600,12 +1737,15 @@ async fn run_session_worker(
 #[allow(clippy::too_many_arguments)]
 async fn handle_connect(
     link_str: &str,
+    key_name: Option<String>,
     options: Option<ConnectionOptions>,
     shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: &Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
     calibrations: &Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
+    logs: &Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
+    inspector: &Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
     repaint: &Arc<dyn Fn() + Send + Sync>,
     conn_out: &mut Option<Connection>,
     calib_rx_out: &mut Option<
@@ -1648,7 +1788,29 @@ async fn handle_connect(
         ..Default::default()
     });
 
-    let link_opts = lunar_core::link::LinkOptions::default();
+    let signer = match key_name.as_deref().filter(|s| !s.is_empty()) {
+        Some(name) => {
+            let store = lunar_core::security::KeyStore::default_location();
+            match store.load(name) {
+                Ok(k) => Some(lunar_core::security::Signer::new(&k, 0)),
+                Err(e) => {
+                    let err_msg = format!("'{name}' imza anahtarı yüklenemedi: {e}");
+                    let mut lock = shared
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    lock.status = SessionStatus::Idle;
+                    lock.last_error = Some(err_msg.clone());
+                    lock.push_event(EventSeverity::Error, err_msg, EventSource::Gcs);
+                    drop(lock);
+                    repaint();
+                    return;
+                }
+            }
+        }
+        None => None,
+    };
+
+    let link_opts = lunar_core::link::LinkOptions { signer };
 
     match Connection::open_with(config.clone(), link_opts, opts).await {
         Ok(c) => {
@@ -1657,6 +1819,8 @@ async fn handle_connect(
             let param_client = c.params();
             let mission_client = c.missions();
             let calib_client = c.calibrations();
+            let log_client = c.logs();
+            let insp_client = c.inspector();
             *calib_rx_out = Some(calib_client.subscribe());
             *conn_out = Some(c);
             *commands
@@ -1671,6 +1835,12 @@ async fn handle_connect(
             *calibrations
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(calib_client);
+            *logs
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(log_client);
+            *inspector
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(insp_client);
 
             let is_usb = match &config {
                 LinkConfig::Serial { port, .. } => {
@@ -1708,6 +1878,12 @@ async fn handle_connect(
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             *calibrations
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *logs
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *inspector
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             *calib_rx_out = None;
@@ -1786,7 +1962,7 @@ mod tests {
         let mut vehicle = FakeVehicle::new(gcs_addr).await;
 
         let session = Session::new(|| ());
-        session.connect(&format!("udp:127.0.0.1:{gcs_port}"));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
 
         // Wait until Waiting or Connecting
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -1835,7 +2011,7 @@ mod tests {
             ..Default::default()
         };
         let session = Session::with_default_options(|| (), Some(fast_opts));
-        session.connect(&format!("udp:127.0.0.1:{gcs_port}"));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
 
         // Wait until connected
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -1864,7 +2040,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_session_invalid_address_error() {
         let session = Session::new(|| ());
-        session.connect("invalid_address_string");
+        session.connect("invalid_address_string", None);
 
         let deadline = Instant::now() + Duration::from_secs(1);
         let mut got_err = false;
@@ -1887,5 +2063,25 @@ mod tests {
         session.disconnect();
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(session.snapshot().status, SessionStatus::Idle);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_session_connect_nonexistent_key_error() {
+        let session = Session::new(|| ());
+        session.connect("udp:127.0.0.1:14550", Some("nonexistent_test_key_xyz"));
+
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut got_err = false;
+        while Instant::now() < deadline {
+            let snap = session.snapshot();
+            if let Some(err) = snap.last_error {
+                assert!(err.contains("imza anahtarı yüklenemedi"));
+                assert_eq!(snap.status, SessionStatus::Idle);
+                got_err = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(got_err, "expected key load error");
     }
 }

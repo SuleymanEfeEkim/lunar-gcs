@@ -383,7 +383,7 @@ mod tests {
         let mut vehicle = FakeVehicle::new(gcs_addr).await;
 
         let session = Session::new(|| ());
-        session.connect(&format!("udp:127.0.0.1:{gcs_port}"));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
 
         // Wait until connected
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -467,7 +467,7 @@ mod tests {
         let mut vehicle = FakeVehicle::new(gcs_addr).await;
 
         let session = Session::new(|| ());
-        session.connect(&format!("udp:127.0.0.1:{gcs_port}"));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
 
         // Wait until connected
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -539,7 +539,7 @@ mod tests {
         let mut vehicle = FakeVehicle::new(gcs_addr).await;
 
         let session = Session::new(|| ());
-        session.connect(&format!("udp:127.0.0.1:{gcs_port}"));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
 
         // Wait until connected
         let deadline = Instant::now() + Duration::from_secs(2);

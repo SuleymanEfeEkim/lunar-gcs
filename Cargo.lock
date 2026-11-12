@@ -1930,6 +1930,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "egui_plot"
+version = "0.34.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67fc9b427a837264e55381a5cade6e28fe83ac5b165a61b9c888548c732a9c95"
+dependencies = [
+ "ahash",
+ "egui",
+ "emath",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3683,8 +3694,10 @@ version = "0.1.0"
 name = "lunar-app"
 version = "0.1.0"
 dependencies = [
+ "directories",
  "lunar-core",
  "lunar-firmware",
+ "lunar-plugin-host",
  "mavlink",
  "rodio",
  "serde",
@@ -3749,6 +3762,7 @@ dependencies = [
  "egui",
  "egui-phosphor",
  "egui_extras",
+ "egui_plot",
  "image",
  "lunar-app",
  "lunar-core",

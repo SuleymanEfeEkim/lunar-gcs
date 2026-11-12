@@ -1,0 +1,313 @@
+//! Application settings and persistence for LunarUAV GCS.
+//!
+//! Stores user preferences in `~/.lunaruav/settings.json`:
+//! theme, measurement units, alert volume, connection profiles,
+//! map layer defaults, and layout profile.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// Theme preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeSetting {
+    #[default]
+    Dark,
+    Light,
+}
+
+/// Measurement unit for altitude values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AltUnit {
+    #[default]
+    Meters,
+    Feet,
+}
+
+impl AltUnit {
+    /// Short unit suffix string.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Meters => "m",
+            Self::Feet => "ft",
+        }
+    }
+
+    /// Formats an altitude given in meters according to the unit preference.
+    pub fn format(&self, alt_m: f32) -> (String, &'static str) {
+        match self {
+            Self::Meters => (format!("{alt_m:.1}"), "m"),
+            Self::Feet => (format!("{:.1}", alt_m * 3.28084), "ft"),
+        }
+    }
+
+    /// Formats an optional altitude given in meters. Missing data produces ("—", unit).
+    pub fn format_opt(&self, alt_m: Option<f32>) -> (String, &'static str) {
+        match alt_m {
+            Some(a) => self.format(a),
+            None => ("—".to_string(), self.as_str()),
+        }
+    }
+}
+
+/// Measurement unit for speed values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeedUnit {
+    #[default]
+    MetersPerSecond,
+    KilometersPerHour,
+}
+
+impl SpeedUnit {
+    /// Short unit suffix string.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::MetersPerSecond => "m/s",
+            Self::KilometersPerHour => "km/h",
+        }
+    }
+
+    /// Formats a speed given in m/s according to the unit preference.
+    pub fn format(&self, speed_ms: f32) -> (String, &'static str) {
+        match self {
+            Self::MetersPerSecond => (format!("{speed_ms:.1}"), "m/s"),
+            Self::KilometersPerHour => (format!("{:.1}", speed_ms * 3.6), "km/h"),
+        }
+    }
+
+    /// Formats an optional speed given in m/s. Missing data produces ("—", unit).
+    pub fn format_opt(&self, speed_ms: Option<f32>) -> (String, &'static str) {
+        match speed_ms {
+            Some(s) => self.format(s),
+            None => ("—".to_string(), self.as_str()),
+        }
+    }
+}
+
+/// Default map layer preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MapLayerSetting {
+    #[default]
+    Satellite,
+    Street,
+    Terrain,
+}
+
+/// Layout profile on the Fly page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FlyLayoutProfile {
+    #[default]
+    Default,
+    Teknofest,
+    #[serde(alias = "test")]
+    TestFlight,
+}
+
+/// Saved connection profile.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ConnectionProfile {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baud: Option<u32>,
+}
+
+/// Last used connection parameters remembered for seamless reconnect.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LastConnectionSetting {
+    pub port_key: String,
+    pub baud: String,
+    pub network_address: String,
+    pub signing_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_key_name: Option<String>,
+}
+
+impl Default for LastConnectionSetting {
+    fn default() -> Self {
+        Self {
+            port_key: "auto".to_string(),
+            baud: "115200".to_string(),
+            network_address: "0.0.0.0:14550".to_string(),
+            signing_enabled: false,
+            signing_key_name: None,
+        }
+    }
+}
+
+/// Complete persisted application settings model.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AppSettings {
+    pub theme: ThemeSetting,
+    pub alt_unit: AltUnit,
+    pub speed_unit: SpeedUnit,
+    pub alert_volume: f32,
+    #[serde(alias = "profiles")]
+    pub connection_profiles: Vec<ConnectionProfile>,
+    pub last_connection: Option<LastConnectionSetting>,
+    #[serde(alias = "default_layer")]
+    pub map_default_layer: MapLayerSetting,
+    #[serde(alias = "follow_vehicle")]
+    pub map_follow_vehicle: bool,
+    #[serde(alias = "layout_profile")]
+    pub fly_layout: FlyLayoutProfile,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeSetting::Dark,
+            alt_unit: AltUnit::Meters,
+            speed_unit: SpeedUnit::MetersPerSecond,
+            alert_volume: 1.0,
+            connection_profiles: vec![
+                ConnectionProfile {
+                    id: "sitl-udp".to_string(),
+                    name: "SITL (UDP)".to_string(),
+                    kind: "udp".to_string(),
+                    address: "0.0.0.0:14550".to_string(),
+                    baud: None,
+                },
+                ConnectionProfile {
+                    id: "sitl-tcp".to_string(),
+                    name: "SITL (TCP)".to_string(),
+                    kind: "tcp".to_string(),
+                    address: "127.0.0.1:5762".to_string(),
+                    baud: None,
+                },
+            ],
+            last_connection: Some(LastConnectionSetting::default()),
+            map_default_layer: MapLayerSetting::Satellite,
+            map_follow_vehicle: true,
+            fly_layout: FlyLayoutProfile::Default,
+        }
+    }
+}
+
+impl AppSettings {
+    /// Canonical path to `~/.lunaruav/settings.json`.
+    pub fn settings_path() -> PathBuf {
+        let home = directories::BaseDirs::new()
+            .map(|b| b.home_dir().to_path_buf())
+            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."));
+        home.join(".lunaruav").join("settings.json")
+    }
+
+    /// Loads settings from disk, returning defaults on any failure.
+    pub fn load() -> Self {
+        let path = Self::settings_path();
+        if let Ok(content) = std::fs::read_to_string(&path)
+            && let Ok(settings) = serde_json::from_str::<AppSettings>(&content)
+        {
+            return settings;
+        }
+        Self::default()
+    }
+
+    /// Persists settings to disk.
+    pub fn save(&self) -> Result<(), std::io::Error> {
+        let path = Self::settings_path();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let content = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        std::fs::write(path, content)
+    }
+
+    /// Adds a new connection profile.
+    pub fn add_connection_profile(&mut self, profile: ConnectionProfile) {
+        self.connection_profiles.push(profile);
+        let _ = self.save();
+    }
+
+    /// Updates an existing profile by ID.
+    pub fn update_connection_profile(&mut self, profile: ConnectionProfile) {
+        if let Some(p) = self
+            .connection_profiles
+            .iter_mut()
+            .find(|p| p.id == profile.id)
+        {
+            *p = profile;
+            let _ = self.save();
+        }
+    }
+
+    /// Deletes a connection profile by ID.
+    pub fn delete_connection_profile(&mut self, id: &str) {
+        self.connection_profiles.retain(|p| p.id != id);
+        let _ = self.save();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_unit_conversions() {
+        let m = AltUnit::Meters;
+        let ft = AltUnit::Feet;
+        assert_eq!(m.format(10.0), ("10.0".to_string(), "m"));
+        assert_eq!(ft.format(10.0), ("32.8".to_string(), "ft"));
+        assert_eq!(m.format_opt(None), ("—".to_string(), "m"));
+        assert_eq!(ft.format_opt(None), ("—".to_string(), "ft"));
+
+        let ms = SpeedUnit::MetersPerSecond;
+        let kmh = SpeedUnit::KilometersPerHour;
+        assert_eq!(ms.format(10.0), ("10.0".to_string(), "m/s"));
+        assert_eq!(kmh.format(10.0), ("36.0".to_string(), "km/h"));
+        assert_eq!(ms.format_opt(None), ("—".to_string(), "m/s"));
+        assert_eq!(kmh.format_opt(None), ("—".to_string(), "km/h"));
+    }
+
+    #[test]
+    fn test_profiles_management() {
+        let mut settings = AppSettings::default();
+        let initial_count = settings.connection_profiles.len();
+        let prof = ConnectionProfile {
+            id: "prof-test".to_string(),
+            name: "Test Profil".to_string(),
+            kind: "udp".to_string(),
+            address: "127.0.0.1:14555".to_string(),
+            baud: None,
+        };
+        settings.add_connection_profile(prof);
+        assert_eq!(settings.connection_profiles.len(), initial_count + 1);
+
+        let updated_prof = ConnectionProfile {
+            id: "prof-test".to_string(),
+            name: "Güncellendi".to_string(),
+            kind: "tcp".to_string(),
+            address: "127.0.0.1:5760".to_string(),
+            baud: None,
+        };
+        settings.update_connection_profile(updated_prof);
+        let updated = settings
+            .connection_profiles
+            .iter()
+            .find(|p| p.id == "prof-test")
+            .unwrap();
+        assert_eq!(updated.name, "Güncellendi");
+        assert_eq!(updated.address, "127.0.0.1:5760");
+
+        settings.delete_connection_profile("prof-test");
+        assert_eq!(settings.connection_profiles.len(), initial_count);
+    }
+
+    #[test]
+    fn test_json_roundtrip() {
+        let original = AppSettings::default();
+        let serialized = serde_json::to_string(&original).unwrap();
+        let deserialized: AppSettings = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(original, deserialized);
+    }
+}

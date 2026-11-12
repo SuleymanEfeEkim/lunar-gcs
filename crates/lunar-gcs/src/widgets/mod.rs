@@ -1,4 +1,5 @@
 pub mod confirm_dialog;
+pub mod connection_bar;
 pub mod fly_tools;
 pub mod instrument_panel;
 pub mod map_view;

@@ -5,10 +5,12 @@ use egui::{
 };
 use lunar_app::health::{self, BatteryParams, HealthLevel};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
+use lunar_app::settings::{AppSettings, FlyLayoutProfile};
 use lunar_app::{Tone, connection_state};
 
 use crate::icons;
 use crate::theme::ThemeColors;
+use crate::widgets::connection_bar::{ConnectionBarState, render_connection_bar};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopBarPopup {
@@ -40,11 +42,13 @@ pub fn format_gps_fix_short(fix: Option<&str>) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_top_bar(
     ui: &mut Ui,
     session: &Session,
     snapshot: &SessionSnapshot,
-    link_input: &mut String,
+    connection_bar_state: &mut ConnectionBarState,
+    settings: &mut AppSettings,
     show_messages: &mut bool,
     active_popup: &mut Option<TopBarPopup>,
     colors: &ThemeColors,
@@ -105,37 +109,70 @@ pub fn render_top_bar(
                 *show_messages = !*show_messages;
             }
 
-            // Connect / Disconnect button
-            let is_active = matches!(
-                snapshot.status,
-                SessionStatus::Connected | SessionStatus::Waiting | SessionStatus::Connecting
-            );
+            // Layout Profile Pencil Menu
+            let current_profile_name = match settings.fly_layout {
+                FlyLayoutProfile::Default => "Varsayılan",
+                FlyLayoutProfile::Teknofest => "TEKNOFEST",
+                FlyLayoutProfile::TestFlight => "Test uçuşu",
+            };
 
-            if is_active {
-                if ui
-                    .button(RichText::new("Bağlantıyı kes").color(colors.danger))
-                    .clicked()
-                {
-                    session.disconnect();
-                }
-            } else if ui
-                .button(RichText::new("Bağlan").strong().color(colors.info))
-                .clicked()
-            {
-                session.connect(link_input.trim());
-            }
+            egui::ComboBox::from_id_salt("top_bar_layout_profile_combo")
+                .selected_text(
+                    RichText::new(format!("{} {}", icons::PENCIL, current_profile_name))
+                        .size(12.0)
+                        .color(colors.fg),
+                )
+                .show_ui(ui, |ui| {
+                    ui.label(
+                        RichText::new("Uçuş Ekranı Düzeni")
+                            .size(10.0)
+                            .color(colors.fg_muted),
+                    );
+                    if ui
+                        .selectable_label(
+                            settings.fly_layout == FlyLayoutProfile::Default,
+                            "Varsayılan",
+                        )
+                        .clicked()
+                    {
+                        settings.fly_layout = FlyLayoutProfile::Default;
+                        let _ = settings.save();
+                    }
+                    if ui
+                        .selectable_label(
+                            settings.fly_layout == FlyLayoutProfile::Teknofest,
+                            "TEKNOFEST",
+                        )
+                        .clicked()
+                    {
+                        settings.fly_layout = FlyLayoutProfile::Teknofest;
+                        let _ = settings.save();
+                    }
+                    if ui
+                        .selectable_label(
+                            settings.fly_layout == FlyLayoutProfile::TestFlight,
+                            "Test uçuşu",
+                        )
+                        .clicked()
+                    {
+                        settings.fly_layout = FlyLayoutProfile::TestFlight;
+                        let _ = settings.save();
+                    }
+                });
 
-            // Link input field
-            ui.add(
-                egui::TextEdit::singleline(link_input)
-                    .desired_width(170.0)
-                    .hint_text("udp:0.0.0.0:14550"),
-            );
-
-            // Last error text if any
-            if let Some(err) = &snapshot.last_error {
-                ui.label(RichText::new(err).size(12.0).color(colors.danger));
-            }
+            // Connection Bar (Left-to-right inside allocated horizontal space)
+            ui.scope(|ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    render_connection_bar(
+                        ui,
+                        connection_bar_state,
+                        session,
+                        snapshot,
+                        settings,
+                        colors,
+                    );
+                });
+            });
         });
     });
 
