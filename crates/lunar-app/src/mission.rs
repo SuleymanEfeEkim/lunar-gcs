@@ -1,0 +1,793 @@
+//! Mission planning domain logic, QGC .plan compatibility, truth comparison,
+//! pre-upload validation, and start mission guards (SPEC 2.7, Task 019/026).
+
+use lunar_core::mission::{
+    MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION, MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION,
+    MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION, MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION,
+    MAV_CMD_NAV_RALLY_POINT, MissionClient, MissionError, MissionItem, MissionType, PlanError,
+    PlanFile, ValidationIssue, ValidationSeverity, estimated_time, route_distance, validate_mission,
+};
+use serde::{Deserialize, Serialize};
+
+/// A geofence polygon (inclusion or exclusion).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FencePolygon {
+    pub id: String,
+    pub inclusion: bool,
+    pub points: Vec<(f64, f64)>, // (lat, lon)
+}
+
+/// A circular geofence boundary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FenceCircle {
+    pub id: String,
+    pub inclusion: bool,
+    pub center: (f64, f64), // (lat, lon)
+    pub radius: f64,        // meters
+}
+
+/// An emergency landing / rally point.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RallyPoint {
+    pub id: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub alt: f32,
+}
+
+/// In-memory mission draft edited on the Plan page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionDraft {
+    pub items: Vec<MissionItem>,
+    pub fence_polygons: Vec<FencePolygon>,
+    pub fence_circles: Vec<FenceCircle>,
+    pub rally_points: Vec<RallyPoint>,
+    pub default_altitude: f32,
+    pub home_position: Option<[f64; 3]>, // [lat, lon, alt]
+}
+
+impl Default for MissionDraft {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            fence_polygons: Vec::new(),
+            fence_circles: Vec::new(),
+            rally_points: Vec::new(),
+            default_altitude: 30.0,
+            home_position: None,
+        }
+    }
+}
+
+impl MissionDraft {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a waypoint or takeoff point at the given coordinate.
+    /// If empty, the first item is TAKEOFF (22); subsequent items are WAYPOINT (16).
+    pub fn add_item(&mut self, lat: f64, lon: f64, alt: Option<f32>) -> u16 {
+        let seq = (self.items.len() + 1) as u16;
+        let command = if self.items.is_empty() { 22 } else { 16 };
+        let altitude = alt.unwrap_or(self.default_altitude);
+
+        let item = MissionItem {
+            seq,
+            frame: 3, // MAV_FRAME_GLOBAL_RELATIVE_ALT
+            command,
+            current: 0,
+            autocontinue: 1,
+            param1: 0.0,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            x: (lat * 1e7).round() as i32,
+            y: (lon * 1e7).round() as i32,
+            z: altitude,
+            mission_type: MissionType::Mission as u8,
+        };
+
+        self.items.push(item);
+        seq
+    }
+
+    /// Update coordinates of an existing item.
+    pub fn update_item_coords(&mut self, seq: u16, lat: f64, lon: f64) {
+        if let Some(item) = self.items.iter_mut().find(|it| it.seq == seq) {
+            item.x = (lat * 1e7).round() as i32;
+            item.y = (lon * 1e7).round() as i32;
+        }
+    }
+
+    /// Update altitude of an existing item.
+    pub fn update_item_altitude(&mut self, seq: u16, alt: f32) {
+        if let Some(item) = self.items.iter_mut().find(|it| it.seq == seq) {
+            item.z = alt;
+        }
+    }
+
+    /// Update command of an existing item.
+    pub fn update_item_command(&mut self, seq: u16, cmd: u16) {
+        if let Some(item) = self.items.iter_mut().find(|it| it.seq == seq) {
+            item.command = cmd;
+        }
+    }
+
+    /// Remove an item and re-index sequence numbers.
+    pub fn remove_item(&mut self, seq: u16) {
+        self.items.retain(|it| it.seq != seq);
+        for (idx, it) in self.items.iter_mut().enumerate() {
+            it.seq = (idx + 1) as u16;
+        }
+    }
+
+    /// Reorder an item from `from_idx` to `to_idx` and re-index sequences.
+    pub fn move_item(&mut self, from_idx: usize, to_idx: usize) {
+        if from_idx < self.items.len() && to_idx < self.items.len() && from_idx != to_idx {
+            let item = self.items.remove(from_idx);
+            self.items.insert(to_idx, item);
+            for (idx, it) in self.items.iter_mut().enumerate() {
+                it.seq = (idx + 1) as u16;
+            }
+        }
+    }
+
+    /// Total route distance in meters.
+    pub fn total_distance(&self) -> f64 {
+        route_distance(&self.items)
+    }
+
+    /// Estimated flight duration in seconds (default cruising speed 5 m/s).
+    pub fn estimated_time(&self, speed_ms: f64) -> f64 {
+        estimated_time(self.total_distance(), speed_ms, &self.items)
+    }
+
+    /// Convert in-memory fences and rally points to MAVLink mission item lists.
+    pub fn to_mission_item_lists(
+        &self,
+    ) -> (Vec<MissionItem>, Vec<MissionItem>, Vec<MissionItem>) {
+        let mut fence_items = Vec::new();
+
+        for poly in &self.fence_polygons {
+            let cmd = if poly.inclusion {
+                MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION
+            } else {
+                MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION
+            };
+            let count = poly.points.len() as f32;
+            for &(lat, lon) in &poly.points {
+                let seq = fence_items.len() as u16;
+                fence_items.push(MissionItem {
+                    seq,
+                    frame: 0, // FRAME_GLOBAL
+                    command: cmd,
+                    current: 0,
+                    autocontinue: 1,
+                    param1: count,
+                    param2: 0.0,
+                    param3: 0.0,
+                    param4: 0.0,
+                    x: (lat * 1e7).round() as i32,
+                    y: (lon * 1e7).round() as i32,
+                    z: 0.0,
+                    mission_type: MissionType::Fence as u8,
+                });
+            }
+        }
+
+        for circle in &self.fence_circles {
+            let cmd = if circle.inclusion {
+                MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION
+            } else {
+                MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION
+            };
+            let seq = fence_items.len() as u16;
+            fence_items.push(MissionItem {
+                seq,
+                frame: 0,
+                command: cmd,
+                current: 0,
+                autocontinue: 1,
+                param1: circle.radius as f32,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                x: (circle.center.0 * 1e7).round() as i32,
+                y: (circle.center.1 * 1e7).round() as i32,
+                z: 0.0,
+                mission_type: MissionType::Fence as u8,
+            });
+        }
+
+        let mut rally_items = Vec::new();
+        for rp in &self.rally_points {
+            let seq = rally_items.len() as u16;
+            rally_items.push(MissionItem {
+                seq,
+                frame: 3, // FRAME_GLOBAL_RELATIVE_ALT
+                command: MAV_CMD_NAV_RALLY_POINT,
+                current: 0,
+                autocontinue: 1,
+                param1: 0.0,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                x: (rp.lat * 1e7).round() as i32,
+                y: (rp.lon * 1e7).round() as i32,
+                z: rp.alt,
+                mission_type: MissionType::Rally as u8,
+            });
+        }
+
+        (self.items.clone(), fence_items, rally_items)
+    }
+
+    /// Construct a `PlanFile` representation for QGC compatibility.
+    pub fn to_plan_file(&self) -> Result<PlanFile, PlanError> {
+        let (m_items, f_items, r_items) = self.to_mission_item_lists();
+        PlanFile::from_mission_items(self.home_position, &m_items, &f_items, &r_items)
+    }
+
+    /// Export as formatted QGC `.plan` JSON string.
+    pub fn export_plan_json(&self) -> Result<String, PlanError> {
+        let plan = self.to_plan_file()?;
+        plan.to_json()
+    }
+
+    /// Populate draft from a QGC `.plan` JSON string.
+    pub fn from_plan_json(json_str: &str) -> Result<Self, PlanError> {
+        let plan = PlanFile::from_json(json_str)?;
+        let (mission_items, _, _) = plan.to_mission_items()?;
+
+        // Filter out seq 0 if it was planned home, and re-index user items 1..=N
+        let user_items: Vec<MissionItem> = mission_items
+            .into_iter()
+            .filter(|it| it.seq != 0)
+            .enumerate()
+            .map(|(idx, mut it)| {
+                it.seq = (idx + 1) as u16;
+                it
+            })
+            .collect();
+
+        let mut fence_polygons = Vec::new();
+        let mut fence_circles = Vec::new();
+        if let Some(fence) = &plan.geo_fence {
+            for (idx, p) in fence.polygons.iter().enumerate() {
+                fence_polygons.push(FencePolygon {
+                    id: format!("poly_{idx}"),
+                    inclusion: p.inclusion,
+                    points: p.polygon.iter().map(|&[lat, lon]| (lat, lon)).collect(),
+                });
+            }
+            for (idx, c) in fence.circles.iter().enumerate() {
+                fence_circles.push(FenceCircle {
+                    id: format!("circle_{idx}"),
+                    inclusion: c.inclusion,
+                    center: (c.circle.center[0], c.circle.center[1]),
+                    radius: c.circle.radius,
+                });
+            }
+        }
+
+        let mut rally_points = Vec::new();
+        if let Some(rally) = &plan.rally_points {
+            for (idx, pt) in rally.points.iter().enumerate() {
+                rally_points.push(RallyPoint {
+                    id: format!("rally_{idx}"),
+                    lat: pt[0],
+                    lon: pt[1],
+                    alt: pt[2] as f32,
+                });
+            }
+        }
+
+        Ok(Self {
+            items: user_items,
+            fence_polygons,
+            fence_circles,
+            rally_points,
+            default_altitude: 30.0,
+            home_position: plan.mission.planned_home_position,
+        })
+    }
+}
+
+/// Helper to serialize draft into JSON string.
+pub fn build_plan_json(draft: &MissionDraft) -> Result<String, PlanError> {
+    draft.export_plan_json()
+}
+
+/// Helper to parse JSON string into `MissionDraft`.
+pub fn parse_plan_json(json_str: &str) -> Result<MissionDraft, PlanError> {
+    MissionDraft::from_plan_json(json_str)
+}
+
+/// Compare two mission item slices for strict truth/equality.
+/// Seq 0 (home item) is excluded from both lists.
+/// Compares command, frame, lat/lon (1e-7 int), alt (±0.1 m), and params 1-4 (±0.001).
+pub fn missions_equal(a: Option<&[MissionItem]>, b: Option<&[MissionItem]>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+        (Some(items_a), Some(items_b)) => {
+            let list_a: Vec<&MissionItem> = items_a.iter().filter(|it| it.seq != 0).collect();
+            let list_b: Vec<&MissionItem> = items_b.iter().filter(|it| it.seq != 0).collect();
+
+            if list_a.len() != list_b.len() {
+                return false;
+            }
+
+            for (item_a, item_b) in list_a.iter().zip(list_b.iter()) {
+                if item_a.command != item_b.command {
+                    return false;
+                }
+                if item_a.frame != item_b.frame {
+                    return false;
+                }
+                if item_a.x != item_b.x || item_a.y != item_b.y {
+                    return false;
+                }
+                if (item_a.z - item_b.z).abs() > 0.1 {
+                    return false;
+                }
+                if (item_a.param1 - item_b.param1).abs() > 0.001
+                    || (item_a.param2 - item_b.param2).abs() > 0.001
+                    || (item_a.param3 - item_b.param3).abs() > 0.001
+                    || (item_a.param4 - item_b.param4).abs() > 0.001
+                {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+}
+
+/// Turkish error mapper for `MissionError`.
+pub fn map_mission_error(err: &MissionError) -> String {
+    match err {
+        MissionError::AckError(reason) => format!("Araç işlemi reddetti: {reason}"),
+        MissionError::Timeout => "Araç yanıt vermedi (zaman aşımı)".to_string(),
+        MissionError::NoVehicle => "Bağlı araç yok".to_string(),
+        MissionError::LinkClosed => "Bağlantı koptu veya kapandı".to_string(),
+        MissionError::AlreadyInProgress(t) => {
+            format!("Görev aktarımı zaten devam ediyor ({t:?})")
+        }
+        MissionError::InvalidItem(msg) => format!("Geçersiz görev öğesi: {msg}"),
+        MissionError::Validation(msg) => msg.clone(),
+        MissionError::Link(e) => crate::session::map_link_error(e),
+    }
+}
+
+/// Validate a `MissionDraft` using core validation rules.
+pub fn validate_draft(draft: &MissionDraft, on_ground: bool) -> Vec<ValidationIssue> {
+    let home = draft.home_position.map(|[lat, lon, _]| (lat, lon));
+    let mut fence_polys: Vec<Vec<(f64, f64)>> = Vec::new();
+    for p in &draft.fence_polygons {
+        if p.inclusion {
+            fence_polys.push(p.points.clone());
+        }
+    }
+    let mut fence_circles: Vec<((f64, f64), f64)> = Vec::new();
+    for c in &draft.fence_circles {
+        if c.inclusion {
+            fence_circles.push((c.center, c.radius));
+        }
+    }
+
+    validate_mission(
+        &draft.items,
+        home,
+        &fence_polys,
+        &fence_circles,
+        on_ground,
+    )
+}
+
+/// Outcome of attempting to upload a mission.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UploadError {
+    Danger(Vec<String>),
+    NeedConfirmation(Vec<String>),
+    Failed(String),
+}
+
+/// Perform full validated upload of mission, fence, and rally items to vehicle.
+pub async fn upload_draft(
+    client: &MissionClient,
+    draft: &MissionDraft,
+    confirm_far: bool,
+    on_ground: bool,
+) -> Result<Vec<MissionItem>, UploadError> {
+    let issues = validate_draft(draft, on_ground);
+    let dangers: Vec<String> = issues
+        .iter()
+        .filter(|i| i.severity == ValidationSeverity::Danger)
+        .map(|i| i.message_tr.clone())
+        .collect();
+    if !dangers.is_empty() {
+        return Err(UploadError::Danger(dangers));
+    }
+
+    let warns: Vec<String> = issues
+        .iter()
+        .filter(|i| i.severity == ValidationSeverity::Warn)
+        .map(|i| i.message_tr.clone())
+        .collect();
+    if !warns.is_empty() && !confirm_far {
+        return Err(UploadError::NeedConfirmation(warns));
+    }
+
+    let (m_items, f_items, r_items) = draft.to_mission_item_lists();
+    let home = draft
+        .home_position
+        .map(|[lat, lon, alt]| (lat, lon, alt as f32));
+
+    client
+        .upload(MissionType::Mission, m_items.clone(), home, confirm_far)
+        .await
+        .map_err(|e| UploadError::Failed(map_mission_error(&e)))?;
+
+    if !f_items.is_empty() {
+        client
+            .upload(MissionType::Fence, f_items, home, confirm_far)
+            .await
+            .map_err(|e| UploadError::Failed(map_mission_error(&e)))?;
+    }
+
+    if !r_items.is_empty() {
+        client
+            .upload(MissionType::Rally, r_items, home, confirm_far)
+            .await
+            .map_err(|e| UploadError::Failed(map_mission_error(&e)))?;
+    }
+
+    Ok(m_items)
+}
+
+/// Decision state when user presses "Görevi başlat".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartMissionGuard {
+    /// Safe to start immediately (draft is empty or matches vehicle mission).
+    Ready { vehicle_count: usize },
+    /// Draft exists and differs from vehicle mission — caller must choose action.
+    Different {
+        draft_count: usize,
+        vehicle_count: usize,
+    },
+}
+
+/// Re-downloads the vehicle mission to obtain fresh ground truth.
+/// Returns decision or an error refusing to start.
+pub async fn start_mission_guard(
+    client: &MissionClient,
+    draft_items: &[MissionItem],
+) -> Result<(StartMissionGuard, Vec<MissionItem>), String> {
+    let downloaded = client
+        .download(MissionType::Mission)
+        .await
+        .map_err(|_| "Araçtaki görev okunamadı, başlatılmadı".to_string())?;
+
+    let valid_vehicle_items: Vec<MissionItem> = downloaded
+        .into_iter()
+        .filter(|it| it.seq != 0)
+        .collect();
+
+    if valid_vehicle_items.is_empty() {
+        return Err("Araçta görev yok. Önce Plan sayfasından yükleyin.".to_string());
+    }
+
+    let valid_draft_count = draft_items.iter().filter(|it| it.seq != 0).count();
+
+    if valid_draft_count > 0 && !missions_equal(Some(draft_items), Some(&valid_vehicle_items)) {
+        Ok((
+            StartMissionGuard::Different {
+                draft_count: valid_draft_count,
+                vehicle_count: valid_vehicle_items.len(),
+            },
+            valid_vehicle_items,
+        ))
+    } else {
+        Ok((
+            StartMissionGuard::Ready {
+                vehicle_count: valid_vehicle_items.len(),
+            },
+            valid_vehicle_items,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_item(seq: u16, command: u16, x: i32, y: i32, z: f32) -> MissionItem {
+        MissionItem {
+            seq,
+            frame: 3,
+            command,
+            current: 0,
+            autocontinue: 1,
+            param1: 0.0,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            x,
+            y,
+            z,
+            mission_type: MissionType::Mission as u8,
+        }
+    }
+
+    #[test]
+    fn test_missions_equal_identical() {
+        let draft = vec![
+            make_item(1, 22, 410_000_000, 290_000_000, 20.0),
+            make_item(2, 16, 410_100_000, 290_100_000, 30.0),
+        ];
+        let vehicle = vec![
+            make_item(1, 22, 410_000_000, 290_000_000, 20.0),
+            make_item(2, 16, 410_100_000, 290_100_000, 30.0),
+        ];
+        assert!(missions_equal(Some(&draft), Some(&vehicle)));
+    }
+
+    #[test]
+    fn test_missions_equal_altitude_tolerance() {
+        let draft = vec![make_item(1, 16, 410_000_000, 290_000_000, 30.0)];
+        let vehicle_close = vec![make_item(1, 16, 410_000_000, 290_000_000, 30.08)];
+        let vehicle_diff = vec![make_item(1, 16, 410_000_000, 290_000_000, 30.2)];
+
+        assert!(missions_equal(Some(&draft), Some(&vehicle_close)));
+        assert!(!missions_equal(Some(&draft), Some(&vehicle_diff)));
+    }
+
+    #[test]
+    fn test_missions_equal_order() {
+        let p1 = make_item(1, 16, 410_000_000, 290_000_000, 30.0);
+        let p2 = make_item(2, 16, 410_500_000, 290_500_000, 40.0);
+
+        let draft = vec![p1.clone(), p2.clone()];
+        let reversed = vec![
+            make_item(1, 16, p2.x, p2.y, p2.z),
+            make_item(2, 16, p1.x, p1.y, p1.z),
+        ];
+
+        assert!(!missions_equal(Some(&draft), Some(&reversed)));
+    }
+
+    #[test]
+    fn test_missions_equal_home_excluded() {
+        let home_item = make_item(0, 16, 409_990_000, 289_990_000, 0.0);
+        let p1 = make_item(1, 16, 410_000_000, 290_000_000, 30.0);
+        let p2 = make_item(2, 16, 410_100_000, 290_100_000, 40.0);
+
+        let draft = vec![p1.clone(), p2.clone()];
+        let on_vehicle = vec![home_item, p1, p2];
+
+        assert!(missions_equal(Some(&draft), Some(&on_vehicle)));
+        assert!(missions_equal(Some(&on_vehicle), Some(&draft)));
+    }
+
+    #[test]
+    fn test_plan_json_roundtrip() {
+        let sample_plan = r#"{
+            "fileType": "Plan",
+            "version": 1,
+            "groundStation": "QGroundControl",
+            "mission": {
+                "cruiseSpeed": 15,
+                "hoverSpeed": 5,
+                "plannedHomePosition": [41.0, 29.0, 100.0],
+                "vehicleType": 2,
+                "version": 2,
+                "items": [
+                    {
+                        "autoContinue": true,
+                        "command": 16,
+                        "frame": 3,
+                        "params": [0, 0, 0, null, 41.001, 29.001, 30.0],
+                        "type": "SimpleItem",
+                        "Altitude": 30.0
+                    }
+                ]
+            },
+            "geoFence": {
+                "circles": [],
+                "polygons": [],
+                "version": 1
+            },
+            "rallyPoints": {
+                "points": [[41.002, 29.002, 100.0]],
+                "version": 1
+            }
+        }"#;
+
+        let draft = parse_plan_json(sample_plan).expect("parse_plan_json failed");
+        assert_eq!(draft.items.len(), 1);
+        assert_eq!(draft.items[0].command, 16);
+        assert_eq!(draft.items[0].z, 30.0);
+        assert_eq!(draft.rally_points.len(), 1);
+        assert_eq!(draft.home_position, Some([41.0, 29.0, 100.0]));
+
+        let exported = build_plan_json(&draft).expect("build_plan_json failed");
+        let reparsed = parse_plan_json(&exported).expect("reparse failed");
+        assert_eq!(reparsed.items.len(), 1);
+        assert_eq!(reparsed.items[0].command, 16);
+        assert_eq!(reparsed.rally_points.len(), 1);
+    }
+
+    #[test]
+    fn test_plan_json_unsupported_complex_item() {
+        let complex_plan = r#"{
+            "fileType": "Plan",
+            "version": 1,
+            "groundStation": "QGroundControl",
+            "mission": {
+                "items": [
+                    {
+                        "type": "ComplexItem",
+                        "complexType": "survey"
+                    }
+                ]
+            }
+        }"#;
+
+        let res = parse_plan_json(complex_plan);
+        assert!(res.is_err());
+        let err_str = res.unwrap_err().to_string();
+        assert!(
+            err_str.contains("desteklenmiyor") || err_str.contains("ComplexItem"),
+            "got {err_str}"
+        );
+    }
+
+    #[test]
+    fn test_validate_draft_danger_and_warn() {
+        let mut draft = MissionDraft::new();
+        // Empty mission -> danger
+        let issues = validate_draft(&draft, false);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].severity, ValidationSeverity::Danger);
+
+        // Add invalid altitude items
+        draft.add_item(41.0, 29.0, Some(0.0)); // altitude 0 -> danger
+        draft.add_item(41.0, 29.0, Some(150.0)); // altitude 150 -> danger
+        let issues = validate_draft(&draft, false);
+        let danger_count = issues
+            .iter()
+            .filter(|i| i.severity == ValidationSeverity::Danger)
+            .count();
+        assert_eq!(danger_count, 2);
+
+        // Far distance warning
+        let mut valid_draft = MissionDraft::new();
+        valid_draft.home_position = Some([41.0, 29.0, 10.0]);
+        valid_draft.add_item(41.05, 29.0, Some(30.0)); // ~5.5 km north -> warn
+        let issues = validate_draft(&valid_draft, false);
+        let warn_issues: Vec<_> = issues
+            .iter()
+            .filter(|i| i.severity == ValidationSeverity::Warn)
+            .collect();
+        assert!(!warn_issues.is_empty());
+        assert!(warn_issues[0].message_tr.contains("2 km'den daha uzak"));
+    }
+
+    #[tokio::test]
+    async fn test_start_mission_guard_refuses_when_empty() {
+        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
+        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
+        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
+        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
+        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+
+        tokio::spawn(async move {
+            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
+                task_rx.recv().await
+            {
+                // Return empty list
+                let _ = reply.send(Ok(Vec::new()));
+            }
+        });
+
+        let res = start_mission_guard(&client, &[]).await;
+        assert!(res.is_err());
+        assert_eq!(
+            res.unwrap_err(),
+            "Araçta görev yok. Önce Plan sayfasından yükleyin."
+        );
+    }
+
+    #[tokio::test]
+    async fn test_start_mission_guard_refuses_on_download_error() {
+        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
+        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
+        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
+        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
+        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+
+        tokio::spawn(async move {
+            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
+                task_rx.recv().await
+            {
+                let _ = reply.send(Err(MissionError::Timeout));
+            }
+        });
+
+        let res = start_mission_guard(&client, &[]).await;
+        assert!(res.is_err());
+        assert_eq!(
+            res.unwrap_err(),
+            "Araçtaki görev okunamadı, başlatılmadı"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_start_mission_guard_detects_difference() {
+        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
+        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
+        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
+        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
+        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+
+        tokio::spawn(async move {
+            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
+                task_rx.recv().await
+            {
+                // Vehicle has 1 waypoint
+                let _ = reply.send(Ok(vec![make_item(
+                    1,
+                    16,
+                    410_000_000,
+                    290_000_000,
+                    20.0,
+                )]));
+            }
+        });
+
+        // Draft has different waypoint
+        let draft = vec![make_item(1, 16, 410_100_000, 290_100_000, 40.0)];
+
+        let res = start_mission_guard(&client, &draft).await;
+        assert!(res.is_ok());
+        let (guard, _items) = res.unwrap();
+        assert_eq!(
+            guard,
+            StartMissionGuard::Different {
+                draft_count: 1,
+                vehicle_count: 1
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn test_start_mission_guard_ready_when_identical() {
+        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
+        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
+        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
+        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
+        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+
+        let item = make_item(1, 16, 410_000_000, 290_000_000, 20.0);
+        let item_clone = item.clone();
+
+        tokio::spawn(async move {
+            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
+                task_rx.recv().await
+            {
+                let _ = reply.send(Ok(vec![item_clone]));
+            }
+        });
+
+        let draft = vec![item];
+        let res = start_mission_guard(&client, &draft).await;
+        assert!(res.is_ok());
+        let (guard, _items) = res.unwrap();
+        assert_eq!(guard, StartMissionGuard::Ready { vehicle_count: 1 });
+    }
+}

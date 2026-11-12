@@ -5,6 +5,7 @@ pub mod alerts;
 pub mod commands;
 pub mod conn_state;
 pub mod health;
+pub mod mission;
 pub mod params;
 pub mod session;
 pub mod sound;
@@ -16,6 +17,11 @@ pub use conn_state::{ConnectionState, Tone, connection_state};
 pub use health::{
     BatteryParams, HealthAudioAction, HealthLevel, HealthMonitorState, battery_level, ekf_level,
     fresh, gps_level, link_level, worst,
+};
+pub use mission::{
+    FenceCircle, FencePolygon, MissionDraft, RallyPoint, StartMissionGuard, UploadError,
+    build_plan_json, map_mission_error, missions_equal, parse_plan_json, start_mission_guard,
+    validate_draft,
 };
 pub use params::{
     FailsafeIssue, FailsafeSeverity, ParamDiff, ParamError, ParamFilter, ParamPullStatus,
