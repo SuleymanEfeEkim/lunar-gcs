@@ -1,16 +1,48 @@
-//! Collapsible messages and event log window.
+//! Collapsible messages and security alerts window with filtering, search, freeze, copy, and save.
+
+use std::collections::VecDeque;
+use std::time::{Instant, SystemTime};
 
 use egui::{
-    Align2, Color32, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, Ui, Window,
+    Align2, Color32, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, Ui, Window, vec2,
 };
-use lunar_app::session::{EventItem, EventSeverity, EventSource, SessionSnapshot};
-use std::time::SystemTime;
+use lunar_app::alerts::{AlertSeverity, SecurityAlertItem};
+use lunar_app::session::{EventItem, EventSeverity, EventSource, Session, SessionSnapshot};
 
 use crate::theme::ThemeColors;
 
+/// Filter for event log categories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EventFilter {
+    #[default]
+    All,
+    Crit,
+    Warn,
+    Info,
+    Gcs,
+}
+
+/// State for the Messages & Alerts window.
+#[derive(Debug, Default)]
+pub struct MessagesWindowState {
+    pub filter: EventFilter,
+    pub search_query: String,
+    pub frozen_events: Option<VecDeque<EventItem>>,
+    pub copied_feedback: Option<Instant>,
+    pub status_message: Option<(String, Instant)>,
+}
+
+impl MessagesWindowState {
+    pub fn is_frozen(&self) -> bool {
+        self.frozen_events.is_some()
+    }
+}
+
 pub fn render_messages_window(
     ctx: &egui::Context,
+    session: &Session,
     snapshot: &SessionSnapshot,
+    state: &mut MessagesWindowState,
     open: &mut bool,
     colors: &ThemeColors,
 ) {
@@ -18,42 +50,373 @@ pub fn render_messages_window(
         return;
     }
 
-    Window::new("Mesajlar")
+    Window::new("Mesajlar ve Güvenlik Uyarıları")
         .open(open)
-        .default_size([480.0, 360.0])
-        .min_width(320.0)
-        .min_height(200.0)
+        .default_size([560.0, 480.0])
+        .min_width(380.0)
+        .min_height(260.0)
         .resizable(true)
         .collapsible(true)
         .anchor(Align2::RIGHT_TOP, [-16.0, 70.0])
         .show(ctx, |ui| {
-            render_messages_content(ui, snapshot, colors);
+            render_messages_content(ui, session, snapshot, state, colors);
         });
 }
 
-fn render_messages_content(ui: &mut Ui, snapshot: &SessionSnapshot, colors: &ThemeColors) {
-    if snapshot.events.is_empty() {
-        ui.vertical_centered(|ui| {
-            ui.add_space(20.0);
+fn render_messages_content(
+    ui: &mut Ui,
+    session: &Session,
+    snapshot: &SessionSnapshot,
+    state: &mut MessagesWindowState,
+    colors: &ThemeColors,
+) {
+    // 1. Security Alerts Section (top)
+    let undismissed_alerts: Vec<&SecurityAlertItem> =
+        snapshot.alerts.iter().filter(|a| !a.dismissed).collect();
+
+    if !undismissed_alerts.is_empty() {
+        ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Henüz olay veya mesaj yok.")
+                RichText::new(format!("Güvenlik Uyarıları ({})", undismissed_alerts.len()))
                     .size(13.0)
-                    .color(colors.fg_muted),
+                    .strong()
+                    .color(colors.danger),
             );
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button(
+                        RichText::new("Tümünü Temizle")
+                            .size(12.0)
+                            .color(colors.fg_muted),
+                    )
+                    .clicked()
+                {
+                    session.clear_alerts();
+                }
+            });
+        });
+
+        ui.add_space(4.0);
+
+        ScrollArea::vertical()
+            .id_salt("security_alerts_scroll")
+            .max_height(140.0)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+                for alert in &undismissed_alerts {
+                    render_alert_row(ui, alert, session, colors);
+                }
+            });
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+    }
+
+    // 2. Events Log Toolbar
+    render_log_toolbar(ui, snapshot, state, colors);
+
+    ui.add_space(6.0);
+
+    // 3. Events List (bottom)
+    let query = state.search_query.trim().to_lowercase();
+    let events_iter = match &state.frozen_events {
+        Some(frozen) => frozen.iter(),
+        None => snapshot.events.iter(),
+    };
+    let has_any_events = match &state.frozen_events {
+        Some(frozen) => !frozen.is_empty(),
+        None => !snapshot.events.is_empty(),
+    };
+
+    let filtered_events: Vec<&EventItem> = events_iter
+        .rev() // Newest first
+        .filter(|e| matches_filter(e, state.filter))
+        .filter(|e| query.is_empty() || e.text.to_lowercase().contains(&query))
+        .collect();
+
+    if filtered_events.is_empty() {
+        ui.vertical_centered(|ui| {
+            ui.add_space(30.0);
+            let msg = if !has_any_events {
+                "Henüz olay veya mesaj yok."
+            } else {
+                "Filtreye uygun mesaj bulunamadı."
+            };
+            ui.label(RichText::new(msg).size(12.5).color(colors.fg_muted));
         });
         return;
     }
 
     ScrollArea::vertical()
+        .id_salt("events_log_scroll")
         .auto_shrink([false, false])
-        .stick_to_bottom(true)
+        .stick_to_bottom(false)
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(0.0, 4.0);
-
-            for event in snapshot.events.iter() {
+            ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+            for event in filtered_events {
                 render_event_row(ui, event, colors);
             }
         });
+}
+
+fn render_alert_row(
+    ui: &mut Ui,
+    alert: &SecurityAlertItem,
+    session: &Session,
+    colors: &ThemeColors,
+) {
+    let (bar_color, title_color) = match alert.severity {
+        AlertSeverity::Danger => (colors.danger_solid, colors.danger),
+        AlertSeverity::Warn => (colors.warn, colors.warn),
+        AlertSeverity::Info => (colors.info, colors.info),
+    };
+
+    let time_str = format_system_time(alert.last_at);
+
+    Frame::NONE
+        .fill(colors.surface2)
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(8, 6))
+        .stroke(Stroke::new(0.5_f32, colors.border))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                // Indicator strip on the left
+                let (rect, _) = ui.allocate_exact_size(vec2(4.0, 22.0), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(2), bar_color);
+
+                // Time
+                ui.label(RichText::new(&time_str).size(12.0).color(colors.fg_muted));
+
+                // Title
+                ui.label(
+                    RichText::new(&alert.title)
+                        .size(12.5)
+                        .strong()
+                        .color(title_color),
+                );
+
+                // Repeat badge
+                if alert.count > 1 {
+                    Frame::NONE
+                        .fill(colors.border)
+                        .corner_radius(CornerRadius::same(3))
+                        .inner_margin(Margin::symmetric(4, 2))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(format!("×{}", alert.count))
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            );
+                        });
+                }
+
+                // Hint if any
+                if !alert.hint.is_empty() {
+                    ui.label(
+                        RichText::new(&alert.hint)
+                            .size(12.0)
+                            .italics()
+                            .color(colors.fg_muted),
+                    );
+                }
+
+                // Dismiss button on right
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(RichText::new("✕").size(12.0).color(colors.fg_muted))
+                        .on_hover_text("Bu uyarıyı kapat")
+                        .clicked()
+                    {
+                        session.dismiss_alert(alert.id);
+                    }
+                });
+            });
+        });
+}
+
+fn render_log_toolbar(
+    ui: &mut Ui,
+    snapshot: &SessionSnapshot,
+    state: &mut MessagesWindowState,
+    colors: &ThemeColors,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+
+        // Filter chips
+        let filters = [
+            (EventFilter::All, "Tümü"),
+            (EventFilter::Crit, "Kritik"),
+            (EventFilter::Warn, "Uyarı"),
+            (EventFilter::Info, "Bilgi"),
+            (EventFilter::Gcs, "GCS"),
+        ];
+
+        for (flt, label) in filters {
+            let active = state.filter == flt;
+            let (bg, text_color) = if active {
+                (colors.info_bg, colors.info)
+            } else {
+                (colors.surface2, colors.fg_muted)
+            };
+
+            let btn = egui::Button::new(RichText::new(label).size(12.0).strong().color(text_color))
+                .fill(bg)
+                .stroke(if active {
+                    Stroke::new(1.0_f32, colors.info)
+                } else {
+                    Stroke::new(0.5_f32, colors.border)
+                });
+
+            if ui.add(btn).clicked() {
+                state.filter = flt;
+            }
+        }
+
+        ui.separator();
+
+        // Search text edit
+        ui.add(
+            egui::TextEdit::singleline(&mut state.search_query)
+                .hint_text("Ara… (ör. PreArm)")
+                .desired_width(120.0),
+        );
+
+        // Freeze / Unfreeze button
+        let is_frozen = state.is_frozen();
+        let freeze_text = if is_frozen { "▶ Devam" } else { "⏸ Dondur" };
+        let freeze_btn =
+            egui::Button::new(RichText::new(freeze_text).size(12.0).color(if is_frozen {
+                colors.warn
+            } else {
+                colors.fg_muted
+            }))
+            .fill(if is_frozen {
+                colors.warn_bg
+            } else {
+                colors.surface2
+            });
+
+        if ui
+            .add(freeze_btn)
+            .on_hover_text(if is_frozen {
+                "Akışı devam ettir"
+            } else {
+                "Listeyi dondur (okurken kaymasın)"
+            })
+            .clicked()
+        {
+            if is_frozen {
+                state.frozen_events = None;
+            } else {
+                state.frozen_events = Some(snapshot.events.clone());
+            }
+        }
+
+        // Copy button
+        let copied_recent = state
+            .copied_feedback
+            .map(|t| t.elapsed().as_millis() < 1500)
+            .unwrap_or(false);
+
+        let copy_label = if copied_recent {
+            "✓ Kopyalandı"
+        } else {
+            "📋 Kopyala"
+        };
+
+        if ui
+            .button(RichText::new(copy_label).size(12.0).color(colors.fg_muted))
+            .on_hover_text("Görünen satırları panoya kopyala")
+            .clicked()
+        {
+            let text = format_current_events(snapshot, state);
+            ui.ctx().copy_text(text);
+            state.copied_feedback = Some(Instant::now());
+        }
+
+        // Save button
+        if ui
+            .button(RichText::new("💾 Kaydet").size(12.0).color(colors.fg_muted))
+            .on_hover_text("Görünen satırları .txt olarak kaydet")
+            .clicked()
+        {
+            let text = format_current_events(snapshot, state);
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Metin", &["txt"])
+                .set_file_name("lunaruav-olaylar.txt")
+                .save_file()
+            {
+                if let Err(e) = std::fs::write(&path, text) {
+                    state.status_message = Some((format!("Kaydedilemedi: {e}"), Instant::now()));
+                } else {
+                    state.status_message =
+                        Some(("Dosya başarıyla kaydedildi".to_string(), Instant::now()));
+                }
+            }
+        }
+    });
+
+    if let Some((msg, time)) = &state.status_message
+        && time.elapsed().as_secs() < 4
+    {
+        ui.label(RichText::new(msg).size(12.0).color(colors.info));
+    }
+}
+
+fn format_current_events(snapshot: &SessionSnapshot, state: &MessagesWindowState) -> String {
+    let query = state.search_query.trim().to_lowercase();
+    let events_iter = match &state.frozen_events {
+        Some(frozen) => frozen.iter(),
+        None => snapshot.events.iter(),
+    };
+    let mut out = String::new();
+
+    for e in events_iter
+        .rev()
+        .filter(|e| matches_filter(e, state.filter))
+        .filter(|e| query.is_empty() || e.text.to_lowercase().contains(&query))
+    {
+        let time = format_system_time(e.time);
+        let src = match e.source {
+            EventSource::Vehicle => "ARAÇ",
+            EventSource::Gcs => "GCS",
+        };
+        let level = match e.severity {
+            EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical => "KRİTİK",
+            EventSeverity::Error | EventSeverity::Warning => "UYARI",
+            EventSeverity::Notice | EventSeverity::Info => "BİLGİ",
+            EventSeverity::Debug => "AYRINTI",
+        };
+        out.push_str(&format!("{time}\t{src}\t{level}\t{}\n", e.text));
+    }
+
+    out
+}
+
+fn matches_filter(event: &EventItem, filter: EventFilter) -> bool {
+    match filter {
+        EventFilter::All => true,
+        EventFilter::Crit => matches!(
+            event.severity,
+            EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical
+        ),
+        EventFilter::Warn => matches!(
+            event.severity,
+            EventSeverity::Error | EventSeverity::Warning
+        ),
+        EventFilter::Info => matches!(
+            event.severity,
+            EventSeverity::Notice | EventSeverity::Info | EventSeverity::Debug
+        ),
+        EventFilter::Gcs => event.source == EventSource::Gcs,
+    }
 }
 
 fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
@@ -80,18 +443,18 @@ fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
         .stroke(Stroke::new(0.5_f32, colors.border))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
+                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
                 // Timestamp
-                ui.label(RichText::new(&time_str).size(11.0).color(colors.fg_muted));
+                ui.label(RichText::new(&time_str).size(12.0).color(colors.fg_muted));
 
                 // Source tag
-                ui.label(RichText::new(source_str).size(11.0).color(colors.fg_muted));
+                ui.label(RichText::new(source_str).size(12.0).color(colors.fg_muted));
 
                 // Level badge
                 ui.label(
                     RichText::new(level_text)
-                        .size(11.0)
+                        .size(12.0)
                         .strong()
                         .color(level_color),
                 );
@@ -99,7 +462,7 @@ fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
                 // Message text
                 ui.label(
                     RichText::new(&event.text)
-                        .size(13.0)
+                        .size(12.5)
                         .color(Color32::from_white_alpha(230)),
                 );
             });

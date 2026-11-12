@@ -75,10 +75,32 @@ pub fn render_top_bar(
 
         // 3. Right side controls
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Message log toggle
-            let unread_count = snapshot.events.len();
-            let msg_text = format!("Mesajlar ({unread_count})");
-            if ui.button(msg_text).clicked() {
+            // Message log toggle with bell icon and count badge
+            let total_count = snapshot.events.len() + snapshot.alerts.len();
+            let has_danger = snapshot.danger_alerts_count > 0;
+            let label_text = if total_count > 0 {
+                format!("🔔 {total_count}")
+            } else {
+                "🔔".to_string()
+            };
+
+            let btn = if has_danger {
+                egui::Button::new(RichText::new(label_text).color(Color32::WHITE).strong())
+                    .fill(colors.danger_solid)
+                    .stroke(Stroke::new(1.0_f32, colors.danger))
+            } else {
+                egui::Button::new(RichText::new(label_text))
+            };
+
+            if ui
+                .add(btn)
+                .on_hover_text(if has_danger {
+                    format!("{} kritik güvenlik uyarısı!", snapshot.danger_alerts_count)
+                } else {
+                    "Mesajlar ve Güvenlik Uyarıları".to_string()
+                })
+                .clicked()
+            {
                 *show_messages = !*show_messages;
             }
 

@@ -227,6 +227,131 @@ pub fn fresh(level: HealthLevel, telemetry_age_ms: Option<u64>) -> HealthLevel {
     }
 }
 
+use crate::alerts::HealthAlertKind;
+use std::time::{Duration, Instant};
+
+/// Action triggered for audio and speech alerts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HealthAudioAction {
+    SpeakAndChime(&'static str),
+    CautionBeep,
+    ChimeRepeat,
+    None,
+}
+
+/// Tracks health level transitions to raise alarms and speech according to DESIGN.md §5.
+#[derive(Debug, Default, Clone)]
+pub struct HealthMonitorState {
+    pub prev_battery: HealthLevel,
+    pub prev_link: HealthLevel,
+    pub prev_gps: HealthLevel,
+    pub prev_ekf: HealthLevel,
+    pub last_critical_chime: Option<Instant>,
+}
+
+impl HealthMonitorState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Evaluates current health levels against previous levels and returns any new health alerts
+    /// to raise along with the corresponding audio action.
+    pub fn update(
+        &mut self,
+        battery: HealthLevel,
+        link: HealthLevel,
+        gps: HealthLevel,
+        ekf: HealthLevel,
+        now: Instant,
+    ) -> (Vec<HealthAlertKind>, HealthAudioAction) {
+        let mut new_criticals = Vec::new();
+        let mut spoken = None;
+        let mut caution = false;
+
+        // Battery
+        if battery == HealthLevel::Crit && self.prev_battery != HealthLevel::Crit {
+            new_criticals.push(HealthAlertKind::BatteryCritical);
+            spoken = Some("Batarya kritik");
+        } else if battery == HealthLevel::Warn
+            && self.prev_battery != HealthLevel::Warn
+            && self.prev_battery != HealthLevel::Crit
+        {
+            caution = true;
+        }
+
+        // Link
+        if link == HealthLevel::Crit && self.prev_link != HealthLevel::Crit {
+            new_criticals.push(HealthAlertKind::LinkCritical);
+            if spoken.is_none() {
+                spoken = Some("Bağlantı kritik");
+            }
+        } else if link == HealthLevel::Warn
+            && self.prev_link != HealthLevel::Warn
+            && self.prev_link != HealthLevel::Crit
+        {
+            caution = true;
+        }
+
+        // GPS
+        if gps == HealthLevel::Crit && self.prev_gps != HealthLevel::Crit {
+            new_criticals.push(HealthAlertKind::GpsCritical);
+            if spoken.is_none() {
+                spoken = Some("GPS güvenilmez");
+            }
+        } else if gps == HealthLevel::Warn
+            && self.prev_gps != HealthLevel::Warn
+            && self.prev_gps != HealthLevel::Crit
+        {
+            caution = true;
+        }
+
+        // EKF
+        if ekf == HealthLevel::Crit && self.prev_ekf != HealthLevel::Crit {
+            new_criticals.push(HealthAlertKind::EkfCritical);
+            if spoken.is_none() {
+                spoken = Some("EKF güvenilmez");
+            }
+        } else if ekf == HealthLevel::Warn
+            && self.prev_ekf != HealthLevel::Warn
+            && self.prev_ekf != HealthLevel::Crit
+        {
+            caution = true;
+        }
+
+        self.prev_battery = battery;
+        self.prev_link = link;
+        self.prev_gps = gps;
+        self.prev_ekf = ekf;
+
+        let any_crit = battery == HealthLevel::Crit
+            || link == HealthLevel::Crit
+            || gps == HealthLevel::Crit
+            || ekf == HealthLevel::Crit;
+
+        let audio_action = if let Some(phrase) = spoken {
+            self.last_critical_chime = Some(now);
+            HealthAudioAction::SpeakAndChime(phrase)
+        } else if any_crit {
+            let repeat = match self.last_critical_chime {
+                Some(t) => now.duration_since(t) >= Duration::from_secs(10),
+                None => true,
+            };
+            if repeat {
+                self.last_critical_chime = Some(now);
+                HealthAudioAction::ChimeRepeat
+            } else {
+                HealthAudioAction::None
+            }
+        } else if caution {
+            HealthAudioAction::CautionBeep
+        } else {
+            HealthAudioAction::None
+        };
+
+        (new_criticals, audio_action)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,5 +519,79 @@ mod tests {
         assert_eq!(fresh(HealthLevel::Ok, Some(500)), HealthLevel::Ok);
         assert_eq!(fresh(HealthLevel::Ok, Some(3500)), HealthLevel::Unknown);
         assert_eq!(fresh(HealthLevel::Crit, None), HealthLevel::Unknown);
+    }
+
+    #[test]
+    fn test_health_monitor_state_transitions() {
+        let mut mon = HealthMonitorState::new();
+        let t0 = Instant::now();
+
+        // 1. Initial Ok levels -> no action
+        let (alerts, act) = mon.update(
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            t0,
+        );
+        assert!(alerts.is_empty());
+        assert_eq!(act, HealthAudioAction::None);
+
+        // 2. Entering Warn -> caution beep
+        let (alerts, act) = mon.update(
+            HealthLevel::Warn,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            t0,
+        );
+        assert!(alerts.is_empty());
+        assert_eq!(act, HealthAudioAction::CautionBeep);
+
+        // 3. Staying Warn -> no repeated action
+        let (alerts, act) = mon.update(
+            HealthLevel::Warn,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            t0,
+        );
+        assert!(alerts.is_empty());
+        assert_eq!(act, HealthAudioAction::None);
+
+        // 4. Entering Crit -> speech once and critical chime
+        let (alerts, act) = mon.update(
+            HealthLevel::Crit,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            t0,
+        );
+        assert_eq!(alerts, vec![HealthAlertKind::BatteryCritical]);
+        assert_eq!(act, HealthAudioAction::SpeakAndChime("Batarya kritik"));
+
+        // 5. 5s later still Crit -> no chime yet (repeats every 10s)
+        let t5 = t0 + Duration::from_secs(5);
+        let (alerts, act) = mon.update(
+            HealthLevel::Crit,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            t5,
+        );
+        assert!(alerts.is_empty());
+        assert_eq!(act, HealthAudioAction::None);
+
+        // 6. 10s later still Crit -> chime repeats!
+        let t10 = t0 + Duration::from_secs(10);
+        let (alerts, act) = mon.update(
+            HealthLevel::Crit,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            HealthLevel::Ok,
+            t10,
+        );
+        assert!(alerts.is_empty());
+        assert_eq!(act, HealthAudioAction::ChimeRepeat);
     }
 }

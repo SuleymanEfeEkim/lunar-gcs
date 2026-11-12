@@ -33,6 +33,7 @@ pub struct FlyPageState {
     pub active_command: Option<String>,
     pub toasts: Vec<ToastItem>,
     pub next_toast_id: u64,
+    pub dismissed_lost: bool,
 }
 
 impl Default for FlyPageState {
@@ -46,6 +47,7 @@ impl Default for FlyPageState {
             active_command: None,
             toasts: Vec::new(),
             next_toast_id: 1,
+            dismissed_lost: false,
         }
     }
 }
@@ -342,11 +344,75 @@ pub fn render_fly_page(
             render_instrument_panel(ui, snapshot, armed_since, colors);
         });
 
-    // 9. Toast Notification Layer (top center under top bar)
-    if !state.toasts.is_empty() {
-        Area::new(Id::new("toast_notification_layer"))
+    // 9. Critical Alert Strip (top center, anchored at CENTER_TOP, vec2(0.0, 68.0))
+    let mut show_alert_strip = false;
+    let mut alert_strip_text = String::new();
+    let mut alert_strip_id = None;
+
+    if snapshot.status == SessionStatus::Lost && !state.dismissed_lost {
+        show_alert_strip = true;
+        let secs = snapshot.lost_silent_for_s.unwrap_or(3.0);
+        alert_strip_text = format!("Bağlantı koptu ({:.0} sn sessiz)", secs);
+    } else if let Some(alert) = &snapshot.newest_danger_alert {
+        show_alert_strip = true;
+        alert_strip_text = if alert.hint.is_empty() {
+            alert.title.clone()
+        } else {
+            format!("{}: {}", alert.title, alert.hint)
+        };
+        alert_strip_id = Some(alert.id);
+    }
+
+    if snapshot.status != SessionStatus::Lost {
+        state.dismissed_lost = false;
+    }
+
+    if show_alert_strip {
+        Area::new(Id::new("critical_alert_strip_area"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, 68.0))
+            .show(ui.ctx(), |ui| {
+                Frame::NONE
+                    .fill(colors.danger_solid)
+                    .corner_radius(CornerRadius::same(6))
+                    .stroke(Stroke::new(1.0_f32, colors.danger))
+                    .inner_margin(Margin::symmetric(16, 10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                            ui.label(RichText::new("⚠").size(16.0).strong().color(Color32::WHITE));
+                            ui.label(
+                                RichText::new(&alert_strip_text)
+                                    .size(13.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            );
+                            if ui
+                                .button(
+                                    RichText::new("✕ Kapat")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(Color32::WHITE),
+                                )
+                                .clicked()
+                            {
+                                if let Some(id) = alert_strip_id {
+                                    session.dismiss_alert(id);
+                                } else {
+                                    state.dismissed_lost = true;
+                                }
+                            }
+                        });
+                    });
+            });
+    }
+
+    // 10. Toast Notification Layer (top center under alert strip or top bar)
+    if !state.toasts.is_empty() {
+        let toast_y = if show_alert_strip { 124.0 } else { 68.0 };
+        Area::new(Id::new("toast_notification_layer"))
+            .order(Order::Foreground)
+            .anchor(Align2::CENTER_TOP, vec2(0.0, toast_y))
             .show(ui.ctx(), |ui| {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 6.0);

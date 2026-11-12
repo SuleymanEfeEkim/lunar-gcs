@@ -89,7 +89,7 @@ impl From<lunar_core::link::LinkStats> for LinkStatsSnapshot {
 }
 
 /// Shared state snapshot readable by the UI thread without blocking.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SessionSnapshot {
     pub status: SessionStatus,
     pub telemetry: Telemetry,
@@ -99,6 +99,33 @@ pub struct SessionSnapshot {
     pub lost_silent_for_s: Option<f32>,
     pub last_error: Option<String>,
     pub events: VecDeque<EventItem>,
+    pub params: Vec<crate::params::UiParam>,
+    pub param_pull_status: lunar_core::params::ParamPullStatus,
+    pub failsafe_issues: Vec<lunar_core::params::FailsafeIssue>,
+    pub alerts: Vec<crate::alerts::SecurityAlertItem>,
+    pub danger_alerts_count: usize,
+    pub newest_danger_alert: Option<crate::alerts::SecurityAlertItem>,
+}
+
+impl Default for SessionSnapshot {
+    fn default() -> Self {
+        Self {
+            status: SessionStatus::Idle,
+            telemetry: Telemetry::default(),
+            telemetry_at: None,
+            link_stats: None,
+            is_signing: false,
+            lost_silent_for_s: None,
+            last_error: None,
+            events: VecDeque::new(),
+            params: Vec::new(),
+            param_pull_status: lunar_core::params::ParamPullStatus::Idle,
+            failsafe_issues: Vec::new(),
+            alerts: Vec::new(),
+            danger_alerts_count: 0,
+            newest_danger_alert: None,
+        }
+    }
 }
 
 impl SessionSnapshot {
@@ -157,6 +184,8 @@ enum SessionCmd {
     },
     Disconnect,
     Shutdown,
+    DismissAlert(u64),
+    ClearAlerts,
 }
 
 /// The main application session. Owns a background worker thread with a tokio runtime.
@@ -164,6 +193,8 @@ pub struct Session {
     cmd_tx: tokio::sync::mpsc::UnboundedSender<SessionCmd>,
     shared: Arc<std::sync::RwLock<SessionSnapshot>>,
     commands: Arc<std::sync::RwLock<Option<CommandClient>>>,
+    params: Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
+    sound: crate::sound::SoundManager,
     outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
     rt_handle: Option<tokio::runtime::Handle>,
@@ -187,6 +218,10 @@ impl Session {
         let shared_clone = Arc::clone(&shared);
         let commands = Arc::new(std::sync::RwLock::new(None));
         let commands_clone = Arc::clone(&commands);
+        let params = Arc::new(std::sync::RwLock::new(None));
+        let params_clone = Arc::clone(&params);
+        let sound = crate::sound::SoundManager::new();
+        let sound_clone = sound.clone();
         let (outcome_tx, outcome_rx) = tokio::sync::mpsc::unbounded_channel::<CommandOutcome>();
         let outcome_rx = Arc::new(std::sync::Mutex::new(outcome_rx));
         let repaint_box: Arc<dyn Fn() + Send + Sync> = Arc::new(repaint);
@@ -215,8 +250,10 @@ impl Session {
                         &mut cmd_rx,
                         &shared_clone,
                         &commands_clone,
+                        &params_clone,
                         repaint_for_thread,
                         custom_opts,
+                        sound_clone,
                     )
                     .await;
                 });
@@ -229,6 +266,8 @@ impl Session {
             cmd_tx,
             shared,
             commands,
+            params,
+            sound,
             outcome_tx,
             outcome_rx,
             rt_handle,
@@ -243,6 +282,43 @@ impl Session {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Returns the currently active `ParamClient`, if any.
+    pub fn param_client(&self) -> Option<lunar_core::params::ParamClient> {
+        self.params
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Triggers pulling all parameters from the vehicle.
+    pub fn pull_params(&self) {
+        let client = self.param_client();
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                if let Some(pc) = client {
+                    let _ = pc.pull_all().await;
+                    repaint();
+                }
+            });
+        }
+    }
+
+    /// Access to the sound manager.
+    pub fn sound(&self) -> &crate::sound::SoundManager {
+        &self.sound
+    }
+
+    /// Dismiss an alert by its ID.
+    pub fn dismiss_alert(&self, id: u64) {
+        let _ = self.cmd_tx.send(SessionCmd::DismissAlert(id));
+    }
+
+    /// Clear all active alerts.
+    pub fn clear_alerts(&self) {
+        let _ = self.cmd_tx.send(SessionCmd::ClearAlerts);
     }
 
     /// Polls a single pending command outcome.
@@ -418,12 +494,16 @@ async fn run_session_worker(
     cmd_rx: &mut tokio::sync::mpsc::UnboundedReceiver<SessionCmd>,
     shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
+    params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     default_custom_opts: Option<ConnectionOptions>,
+    sound_mgr: crate::sound::SoundManager,
 ) {
     let mut current_conn: Option<Connection> = None;
     let mut last_repaint = Instant::now();
     let mut ticker = tokio::time::interval(Duration::from_millis(100));
+    let mut alert_mgr = crate::alerts::AlertManager::new();
+    let mut health_monitor = crate::health::HealthMonitorState::new();
 
     loop {
         if let Some(conn) = current_conn.as_mut() {
@@ -434,11 +514,13 @@ async fn run_session_worker(
                         SessionCmd::Connect { link, options } => {
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, &repaint, &mut current_conn).await;
+                            *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, params, &repaint, &mut current_conn).await;
                         }
                         SessionCmd::Disconnect => {
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
                             lock.push_event(EventSeverity::Info, "Bağlantı kesildi".to_string(), EventSource::Gcs);
@@ -447,7 +529,26 @@ async fn run_session_worker(
                         }
                         SessionCmd::Shutdown => {
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             break;
+                        }
+                        SessionCmd::DismissAlert(id) => {
+                            alert_mgr.dismiss(id);
+                            let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            lock.alerts = alert_mgr.alerts().iter().cloned().collect();
+                            lock.danger_alerts_count = alert_mgr.danger_count();
+                            lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
+                            drop(lock);
+                            repaint();
+                        }
+                        SessionCmd::ClearAlerts => {
+                            alert_mgr.clear();
+                            let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            lock.alerts.clear();
+                            lock.danger_alerts_count = 0;
+                            lock.newest_danger_alert = None;
+                            drop(lock);
+                            repaint();
                         }
                     }
                 }
@@ -484,9 +585,107 @@ async fn run_session_worker(
                                 dirty = true;
                             }
                         }
+                        Some(ConnectionEvent::Param(param_ev)) => {
+                            match param_ev {
+                                lunar_core::params::ParamEvent::Progress { received, total } => {
+                                    let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    lock.param_pull_status = lunar_core::params::ParamPullStatus::Pulling { received, total };
+                                    dirty = true;
+                                }
+                                lunar_core::params::ParamEvent::PullComplete { total } => {
+                                    let pc = params.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                                    if let Some(pc) = pc {
+                                        let all = pc.get_all().await;
+                                        let issues = pc.failsafe_issues().await;
+                                        let mut ui_params: Vec<crate::params::UiParam> = all
+                                            .values()
+                                            .map(crate::params::UiParam::from_param_value)
+                                            .collect();
+                                        ui_params.sort_by(|a, b| a.name.cmp(&b.name));
+
+                                        let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        lock.param_pull_status = lunar_core::params::ParamPullStatus::Complete { total };
+                                        lock.params = ui_params;
+                                        lock.failsafe_issues = issues;
+                                        dirty = true;
+                                    }
+                                }
+                                lunar_core::params::ParamEvent::PullIncomplete { missing } => {
+                                    let pc = params.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                                    if let Some(pc) = pc {
+                                        let all = pc.get_all().await;
+                                        let issues = pc.failsafe_issues().await;
+                                        let mut ui_params: Vec<crate::params::UiParam> = all
+                                            .values()
+                                            .map(crate::params::UiParam::from_param_value)
+                                            .collect();
+                                        ui_params.sort_by(|a, b| a.name.cmp(&b.name));
+
+                                        let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        let rec = ui_params.len() as u16;
+                                        lock.param_pull_status = lunar_core::params::ParamPullStatus::Incomplete {
+                                            received: rec,
+                                            total: rec + missing.len() as u16,
+                                            missing,
+                                        };
+                                        lock.params = ui_params;
+                                        lock.failsafe_issues = issues;
+                                        dirty = true;
+                                    }
+                                }
+                                lunar_core::params::ParamEvent::ParamChanged { name, old: _, new, source: _ } => {
+                                    let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    if let Some(p) = lock.params.iter_mut().find(|p| p.name == name) {
+                                        p.value = new;
+                                        p.raw_f32 = new as f32;
+                                    } else {
+                                        let pv = lunar_core::params::ParamValue {
+                                            name: name.clone(),
+                                            value: new,
+                                            raw_f32: new as f32,
+                                            param_type: 9,
+                                            index: lock.params.len() as u16,
+                                        };
+                                        lock.params.push(crate::params::UiParam::from_param_value(&pv));
+                                        lock.params.sort_by(|a, b| a.name.cmp(&b.name));
+                                    }
+                                    dirty = true;
+                                }
+                                lunar_core::params::ParamEvent::ExternalParamChange { .. } => {}
+                            }
+                        }
+                        Some(ConnectionEvent::Security(sec_ev)) => {
+                            let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if let Some(log_item) = alert_mgr.handle_security_event(&sec_ev) {
+                                if lock.events.len() >= 200 {
+                                    lock.events.pop_front();
+                                }
+                                lock.events.push_back(log_item);
+                            } else {
+                                lock.alerts = alert_mgr.alerts().iter().cloned().collect();
+                                lock.danger_alerts_count = alert_mgr.danger_count();
+                                lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
+                            }
+                            dirty = true;
+                        }
+                        Some(ConnectionEvent::SecurityAlert(sec_alert)) => {
+                            let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            alert_mgr.handle_signing_reject(
+                                sec_alert.system_id,
+                                sec_alert.component_id,
+                                sec_alert.reason,
+                                sec_alert.count,
+                                sec_alert.last_message_id,
+                            );
+                            lock.alerts = alert_mgr.alerts().iter().cloned().collect();
+                            lock.danger_alerts_count = alert_mgr.danger_count();
+                            lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
+                            dirty = true;
+                        }
                         Some(ConnectionEvent::LinkClosed) | None => {
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
                             lock.push_event(EventSeverity::Warning, "Bağlantı kapandı".to_string(), EventSource::Gcs);
@@ -502,6 +701,60 @@ async fn run_session_worker(
                 _ = ticker.tick() => {
                     let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                     lock.link_stats = Some(conn.stats().into());
+
+                    // Evaluate health transitions and trigger sounds/alerts
+                    if lock.status == SessionStatus::Connected {
+                        let age_ms = lock.telemetry_at.map(|t| t.elapsed().as_millis() as u64);
+                        let bp = crate::health::BatteryParams::default();
+                        let b_lvl = crate::health::fresh(
+                            crate::health::battery_level(
+                                lock.telemetry.battery_voltage_v,
+                                lock.telemetry.battery_remaining_pct,
+                                &bp,
+                            ),
+                            age_ms,
+                        );
+                        let l_loss = lock.link_stats.as_ref().map(|s| s.loss_percent);
+                        let l_lvl = crate::health::link_level(lock.status, l_loss, age_ms);
+                        let g_lvl = crate::health::fresh(
+                            crate::health::gps_level(
+                                lock.telemetry.gps_fix.as_deref(),
+                                lock.telemetry.satellites,
+                                lock.telemetry.hdop,
+                            ),
+                            age_ms,
+                        );
+                        let e_lvl = crate::health::fresh(
+                            crate::health::ekf_level(
+                                lock.telemetry.ekf_variance_max,
+                                lock.telemetry.ekf_flags,
+                            ),
+                            age_ms,
+                        );
+
+                        let (new_crits, action) = health_monitor.update(b_lvl, l_lvl, g_lvl, e_lvl, Instant::now());
+                        for crit in new_crits {
+                            alert_mgr.handle_health_critical(crit);
+                        }
+                        lock.alerts = alert_mgr.alerts().iter().cloned().collect();
+                        lock.danger_alerts_count = alert_mgr.danger_count();
+                        lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
+
+                        match action {
+                            crate::health::HealthAudioAction::SpeakAndChime(phrase) => {
+                                sound_mgr.speak(phrase);
+                                sound_mgr.play_critical();
+                            }
+                            crate::health::HealthAudioAction::ChimeRepeat => {
+                                sound_mgr.play_critical();
+                            }
+                            crate::health::HealthAudioAction::CautionBeep => {
+                                sound_mgr.play_caution();
+                            }
+                            crate::health::HealthAudioAction::None => {}
+                        }
+                    }
+
                     drop(lock);
                     if last_repaint.elapsed() >= Duration::from_millis(33) {
                         last_repaint = Instant::now();
@@ -520,6 +773,7 @@ async fn run_session_worker(
                         options.or(default_custom_opts.clone()),
                         shared,
                         commands,
+                        params,
                         &repaint,
                         &mut current_conn,
                     )
@@ -527,6 +781,9 @@ async fn run_session_worker(
                 }
                 SessionCmd::Disconnect => {
                     *commands
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *params
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     let mut lock = shared
@@ -540,7 +797,32 @@ async fn run_session_worker(
                     *commands
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *params
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     break;
+                }
+                SessionCmd::DismissAlert(id) => {
+                    alert_mgr.dismiss(id);
+                    let mut lock = shared
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    lock.alerts = alert_mgr.alerts().iter().cloned().collect();
+                    lock.danger_alerts_count = alert_mgr.danger_count();
+                    lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
+                    drop(lock);
+                    repaint();
+                }
+                SessionCmd::ClearAlerts => {
+                    alert_mgr.clear();
+                    let mut lock = shared
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    lock.alerts.clear();
+                    lock.danger_alerts_count = 0;
+                    lock.newest_danger_alert = None;
+                    drop(lock);
+                    repaint();
                 }
             }
         }
@@ -552,6 +834,7 @@ async fn handle_connect(
     options: Option<ConnectionOptions>,
     shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
+    params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     repaint: &Arc<dyn Fn() + Send + Sync>,
     conn_out: &mut Option<Connection>,
 ) {
@@ -587,7 +870,7 @@ async fn handle_connect(
 
     let opts = options.unwrap_or_else(|| ConnectionOptions {
         request_streams: true,
-        auto_param_pull: false,
+        auto_param_pull: true,
         ..Default::default()
     });
 
@@ -597,10 +880,14 @@ async fn handle_connect(
         Ok(c) => {
             let is_signing = c.is_signing();
             let cmd_client = c.commands();
+            let param_client = c.params();
             *conn_out = Some(c);
             *commands
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cmd_client);
+            *params
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(param_client);
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -618,6 +905,9 @@ async fn handle_connect(
         Err(e) => {
             let err_msg = map_link_error(&e);
             *commands
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *params
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             let mut lock = shared

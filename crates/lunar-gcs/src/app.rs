@@ -9,14 +9,14 @@ use lunar_app::session::Session;
 use crate::pages::Page;
 use crate::pages::analysis::render_analysis_page;
 use crate::pages::fly::{FlyPageState, render_fly_page};
-use crate::pages::parameters::render_parameters_page;
+use crate::pages::parameters::{ParametersPageState, render_parameters_page};
 use crate::pages::plan::render_plan_page;
 use crate::pages::plugins::render_plugins_page;
 use crate::pages::settings::render_settings_page;
 use crate::pages::setup::render_setup_page;
 use crate::theme::{self, Theme};
 use crate::widgets::map_view::MapState;
-use crate::widgets::messages_window::render_messages_window;
+use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
 use crate::widgets::nav_rail::render_nav_rail;
 use crate::widgets::top_bar::{TopBarPopup, render_top_bar};
 
@@ -24,6 +24,8 @@ pub struct LunarGcsApp {
     session: Session,
     map_state: MapState,
     fly_page_state: FlyPageState,
+    params_page_state: ParametersPageState,
+    messages_window_state: MessagesWindowState,
     current_page: Page,
     link_input: String,
     show_messages: bool,
@@ -45,12 +47,26 @@ impl LunarGcsApp {
         // lunaruav-gcs-native --connect udp:0.0.0.0:14550 opens the link at start-up
         let mut args = std::env::args().skip(1);
         let mut link_input = "udp:0.0.0.0:14550".to_string();
+        // --page <fly|plan|setup|params|analysis|plugins|settings> opens that page at start-up.
+        let mut start_page = Page::Fly;
         while let Some(arg) = args.next() {
             if arg == "--connect"
                 && let Some(link) = args.next()
             {
                 session.connect(&link);
                 link_input = link;
+            } else if arg == "--page"
+                && let Some(name) = args.next()
+            {
+                start_page = match name.as_str() {
+                    "plan" => Page::Plan,
+                    "setup" => Page::Setup,
+                    "params" => Page::Parameters,
+                    "analysis" => Page::Analysis,
+                    "plugins" => Page::Plugins,
+                    "settings" => Page::Settings,
+                    _ => Page::Fly,
+                };
             }
         }
 
@@ -58,7 +74,9 @@ impl LunarGcsApp {
             session,
             map_state,
             fly_page_state: FlyPageState::default(),
-            current_page: Page::Fly,
+            params_page_state: ParametersPageState::default(),
+            messages_window_state: MessagesWindowState::default(),
+            current_page: start_page,
             link_input,
             show_messages: false,
             topbar_popup: None,
@@ -146,7 +164,13 @@ impl App for LunarGcsApp {
                     render_setup_page(ui, colors);
                 }
                 Page::Parameters => {
-                    render_parameters_page(ui, colors);
+                    render_parameters_page(
+                        ui,
+                        &mut self.params_page_state,
+                        &self.session,
+                        &snapshot,
+                        colors,
+                    );
                 }
                 Page::Analysis => {
                     render_analysis_page(ui, colors);
@@ -160,6 +184,13 @@ impl App for LunarGcsApp {
             });
 
         // 4. Collapsible Messages window
-        render_messages_window(ctx, &snapshot, &mut self.show_messages, colors);
+        render_messages_window(
+            ctx,
+            &self.session,
+            &snapshot,
+            &mut self.messages_window_state,
+            &mut self.show_messages,
+            colors,
+        );
     }
 }
