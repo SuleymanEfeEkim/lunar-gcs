@@ -8,22 +8,42 @@ use crate::theme::ThemeColors;
 
 pub fn render_nav_rail(ui: &mut Ui, current_page: &mut Page, colors: &ThemeColors) {
     let pages = [
-        (Page::Fly, icons::FLY, "Uçuş"),
-        (Page::Plan, icons::PLAN, "Plan"),
-        (Page::Setup, icons::SETUP, "Kurulum"),
-        (Page::Parameters, icons::PARAMS, "Param."),
-        (Page::Analysis, icons::ANALYSIS, "Analiz"),
-        (Page::Plugins, icons::PLUGINS, "Eklenti"),
-        (Page::Settings, icons::SETTINGS, "Ayarlar"),
+        (Page::Fly, icons::FLY, "Uçuş", "Uçuş ekranı ve harita"),
+        (Page::Plan, icons::PLAN, "Plan", "Görev ve rota planlama"),
+        (
+            Page::Setup,
+            icons::SETUP,
+            "Kurulum",
+            "Araç kalibrasyonu ve donanım kurulumu",
+        ),
+        (
+            Page::Parameters,
+            icons::PARAMS,
+            "Param.",
+            "Araç parametreleri",
+        ),
+        (
+            Page::Analysis,
+            icons::ANALYSIS,
+            "Analiz",
+            "MAVLink mesaj inceleyici ve grafik",
+        ),
+        (Page::Plugins, icons::PLUGINS, "Eklenti", "Yüklü eklentiler"),
+        (
+            Page::Settings,
+            icons::SETTINGS,
+            "Ayarlar",
+            "Uygulama ayarları",
+        ),
     ];
 
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
         ui.add_space(8.0);
 
-        for (page, icon, label) in pages {
+        for (page, icon, label, hint) in pages {
             let is_selected = *current_page == page;
-            if render_rail_button(ui, icon, label, is_selected, colors) {
+            if render_rail_button(ui, icon, label, hint, is_selected, colors) {
                 *current_page = page;
             }
         }
@@ -34,12 +54,15 @@ fn render_rail_button(
     ui: &mut Ui,
     icon: &str,
     label: &str,
+    hint: &str,
     is_selected: bool,
     colors: &ThemeColors,
 ) -> bool {
     let size = vec2(ui.available_width(), 56.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(hint);
     let painter = ui.painter();
 
     // Selected: tinted background + 3 px accent bar on the left edge (no outline box).
@@ -63,7 +86,7 @@ fn render_rail_button(
         rect.center() - vec2(0.0, 9.0),
         egui::Align2::CENTER_CENTER,
         icon,
-        egui::FontId::new(22.0, egui::FontFamily::Proportional),
+        egui::FontId::new(24.0, egui::FontFamily::Proportional),
         icon_color,
     );
     painter.text(

@@ -4,6 +4,7 @@
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
 use lunar_app::plugins::{PluginDetail, PluginManager};
 
+use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 
@@ -74,7 +75,7 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                     .inner_margin(Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.label(
-                            RichText::new(format!("{active_count} / {total_count} Aktif"))
+                            RichText::new(format!("{active_count} / {total_count} aktif"))
                                 .size(12.0)
                                 .strong()
                                 .color(colors.info),
@@ -198,6 +199,7 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                                                             .strong()
                                                             .color(toggle_col),
                                                     )
+                                                    .min_size(vec2(54.0, 32.0))
                                                     .fill(colors.surface)
                                                     .stroke(Stroke::new(1.0_f32, colors.border));
 
@@ -340,7 +342,6 @@ fn render_plugin_details(
             ui.label(
                 RichText::new(format!("ID: {}", plugin.id))
                     .size(11.0)
-                    .monospace()
                     .color(colors.fg_muted),
             );
 
@@ -386,7 +387,7 @@ fn render_plugin_details(
 
             // Permissions
             ui.label(
-                RichText::new("İzinler (Permissions)")
+                RichText::new("İzinler")
                     .size(12.0)
                     .strong()
                     .color(colors.fg_muted),
@@ -407,9 +408,8 @@ fn render_plugin_details(
                             .inner_margin(Margin::symmetric(6, 3))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new(format!("🔒 {perm}"))
+                                    RichText::new(format!("{} {perm}", icons::LOCK))
                                         .size(11.0)
-                                        .monospace()
                                         .color(colors.info),
                                 );
                             });
@@ -421,7 +421,7 @@ fn render_plugin_details(
 
             // Capabilities
             ui.label(
-                RichText::new("Yetenekler (Capabilities)")
+                RichText::new("Yetenekler")
                     .size(12.0)
                     .strong()
                     .color(colors.fg_muted),
@@ -442,9 +442,8 @@ fn render_plugin_details(
                             .inner_margin(Margin::symmetric(6, 3))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new(format!("⚡ {cap}"))
+                                    RichText::new(format!("{} {cap}", icons::ACTIVITY))
                                         .size(11.0)
-                                        .monospace()
                                         .color(colors.ok),
                                 );
                             });
@@ -456,7 +455,7 @@ fn render_plugin_details(
 
             // Dependency Tree
             ui.label(
-                RichText::new("Bağımlılık Ağacı")
+                RichText::new("Bağımlılık ağacı")
                     .size(12.0)
                     .strong()
                     .color(colors.fg_muted),
@@ -476,7 +475,7 @@ fn render_plugin_details(
             } else {
                 for dep in &plugin.dependencies {
                     ui.label(
-                        RichText::new(format!("• {dep}"))
+                        RichText::new(format!("- {dep}"))
                             .size(12.0)
                             .color(colors.fg),
                     );
@@ -512,7 +511,7 @@ fn render_plugin_details(
                     } else {
                         colors.fg_muted
                     };
-                    ui.label(RichText::new(format!("• {dep}{tag}")).size(12.0).color(col));
+                    ui.label(RichText::new(format!("- {dep}{tag}")).size(12.0).color(col));
                 }
             }
         });

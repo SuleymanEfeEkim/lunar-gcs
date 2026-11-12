@@ -860,12 +860,26 @@ impl Session {
             handle.spawn(async move {
                 let res = if let Some(mc) = client {
                     match crate::mission::upload_draft(&mc, &draft, confirm_far, on_ground).await {
-                        Ok(uploaded_items) => {
-                            let mut lock = shared
-                                .write()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            lock.mission_on_vehicle = Some(uploaded_items);
-                            Ok(())
+                        Ok(_uploaded_items) => {
+                            match mc.download(lunar_core::mission::MissionType::Mission).await {
+                                Ok(downloaded_items) => {
+                                    let mut lock = shared
+                                        .write()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    lock.mission_on_vehicle = Some(downloaded_items);
+                                    Ok(())
+                                }
+                                Err(e) => {
+                                    let mut lock = shared
+                                        .write()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    lock.mission_on_vehicle = None;
+                                    Err(crate::commands::UiError::new(
+                                        "Yükleme sonrası görev okunamadı",
+                                        crate::mission::map_mission_error(&e),
+                                    ))
+                                }
+                            }
                         }
                         Err(crate::mission::UploadError::Danger(d)) => Err(
                             crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
@@ -906,14 +920,39 @@ impl Session {
             handle.spawn(async move {
                 let res = if let (Some(mc), Some(cc)) = (client, cmd_client) {
                     match crate::mission::upload_draft(&mc, &draft, false, on_ground).await {
-                        Ok(uploaded_items) => {
-                            {
-                                let mut lock = shared
-                                    .write()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                lock.mission_on_vehicle = Some(uploaded_items);
+                        Ok(_uploaded_items) => {
+                            match mc.download(lunar_core::mission::MissionType::Mission).await {
+                                Ok(downloaded_items) => {
+                                    let matches = crate::mission::missions_equal(
+                                        Some(&draft.items),
+                                        Some(&downloaded_items),
+                                    );
+                                    {
+                                        let mut lock = shared
+                                            .write()
+                                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        lock.mission_on_vehicle = Some(downloaded_items);
+                                    }
+                                    if matches {
+                                        crate::commands::start_mission(Some(&cc)).await
+                                    } else {
+                                        Err(crate::commands::UiError::new(
+                                            "Görev eşleşmiyor",
+                                            "Araçtan okunan görev taslak ile uyuşmuyor",
+                                        ))
+                                    }
+                                }
+                                Err(e) => {
+                                    let mut lock = shared
+                                        .write()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    lock.mission_on_vehicle = None;
+                                    Err(crate::commands::UiError::new(
+                                        "Yükleme sonrası görev okunamadı",
+                                        crate::mission::map_mission_error(&e),
+                                    ))
+                                }
                             }
-                            crate::commands::start_mission(Some(&cc)).await
                         }
                         Err(crate::mission::UploadError::Danger(d)) => Err(
                             crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
@@ -1949,6 +1988,122 @@ mod tests {
             let bytes = lunar_core::link::encode_v2(header, msg).unwrap();
             self.socket.send_to(&bytes, self.gcs_addr).await.unwrap();
         }
+
+        async fn recv_msg(&self) -> Option<MavMessage> {
+            let mut buf = [0u8; 1024];
+            let res =
+                tokio::time::timeout(Duration::from_millis(1500), self.socket.recv_from(&mut buf))
+                    .await
+                    .ok()?
+                    .ok()?;
+            let (len, _) = res;
+            let frames = lunar_core::link::decode_datagram(&buf[..len], Instant::now());
+            frames
+                .into_iter()
+                .find_map(|(_, f)| f.map(|frame| frame.message))
+        }
+
+        async fn handle_mission_upload(&mut self, items: &[lunar_core::mission::MissionItem]) {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline {
+                if let Some(MavMessage::MISSION_COUNT(mc)) = self.recv_msg().await {
+                    assert_eq!(mc.count as usize, items.len());
+                    for seq in 0..items.len() {
+                        self.send(&MavMessage::MISSION_REQUEST_INT(
+                            mavlink::dialects::ardupilotmega::MISSION_REQUEST_INT_DATA {
+                                target_system: 255,
+                                target_component: 190,
+                                seq: seq as u16,
+                                mission_type:
+                                    mavlink::dialects::ardupilotmega::MavMissionType::MAV_MISSION_TYPE_MISSION,
+                            },
+                        ))
+                        .await;
+                        let mut got_item = false;
+                        while let Some(imsg) = self.recv_msg().await {
+                            if let MavMessage::MISSION_ITEM_INT(mi) = imsg {
+                                assert_eq!(mi.seq, seq as u16);
+                                got_item = true;
+                                break;
+                            }
+                        }
+                        assert!(got_item);
+                    }
+                    self.send(&MavMessage::MISSION_ACK(
+                        mavlink::dialects::ardupilotmega::MISSION_ACK_DATA {
+                            target_system: 255,
+                            target_component: 190,
+                            mavtype:
+                                mavlink::dialects::ardupilotmega::MavMissionResult::MAV_MISSION_ACCEPTED,
+                            mission_type:
+                                mavlink::dialects::ardupilotmega::MavMissionType::MAV_MISSION_TYPE_MISSION,
+                            opaque_id: 0,
+                        },
+                    ))
+                    .await;
+                    return;
+                }
+            }
+            panic!("upload handling timed out");
+        }
+
+        async fn handle_mission_download(&mut self, items: &[lunar_core::mission::MissionItem]) {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline {
+                if let Some(MavMessage::MISSION_REQUEST_LIST(_)) = self.recv_msg().await {
+                    self.send(&MavMessage::MISSION_COUNT(
+                        mavlink::dialects::ardupilotmega::MISSION_COUNT_DATA {
+                            target_system: 255,
+                            target_component: 190,
+                            count: items.len() as u16,
+                            mission_type:
+                                mavlink::dialects::ardupilotmega::MavMissionType::MAV_MISSION_TYPE_MISSION,
+                            opaque_id: 0,
+                        },
+                    ))
+                    .await;
+                    for _ in 0..items.len() {
+                        while let Some(imsg) = self.recv_msg().await {
+                            if let MavMessage::MISSION_REQUEST_INT(req) = imsg {
+                                let item = &items[req.seq as usize];
+                                let raw = item.to_mavlink_item_int(255, 190).unwrap();
+                                self.send(&MavMessage::MISSION_ITEM_INT(raw)).await;
+                                break;
+                            }
+                        }
+                    }
+                    while let Some(imsg) = self.recv_msg().await {
+                        if let MavMessage::MISSION_ACK(_) = imsg {
+                            return;
+                        }
+                    }
+                    return;
+                }
+            }
+            panic!("download handling timed out");
+        }
+
+        async fn handle_mission_download_failure(&mut self) {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline {
+                if let Some(MavMessage::MISSION_REQUEST_LIST(_)) = self.recv_msg().await {
+                    self.send(&MavMessage::MISSION_ACK(
+                        mavlink::dialects::ardupilotmega::MISSION_ACK_DATA {
+                            target_system: 255,
+                            target_component: 190,
+                            mavtype:
+                                mavlink::dialects::ardupilotmega::MavMissionResult::MAV_MISSION_ERROR,
+                            mission_type:
+                                mavlink::dialects::ardupilotmega::MavMissionType::MAV_MISSION_TYPE_MISSION,
+                            opaque_id: 0,
+                        },
+                    ))
+                    .await;
+                    return;
+                }
+            }
+            panic!("download failure handling timed out");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2083,5 +2238,112 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(got_err, "expected key load error");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_session_upload_mission_downloads_truth() {
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = FakeVehicle::new(gcs_addr).await;
+
+        let session = Arc::new(Session::new(|| ()));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
+
+        // Connect vehicle
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            vehicle.send(&vehicle_heartbeat(0, true)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        // Handle initial automatic download on connect
+        vehicle.handle_mission_download(&[]).await;
+
+        let items = vec![lunar_core::mission::MissionItem::waypoint(
+            0, 41.0, 29.0, 50.0,
+        )];
+        let draft = crate::mission::MissionDraft {
+            items: items.clone(),
+            ..Default::default()
+        };
+        session.set_mission_draft(draft);
+        session.upload_mission(false);
+
+        vehicle.handle_mission_upload(&items).await;
+        vehicle.handle_mission_download(&items).await;
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut verified = false;
+        while Instant::now() < deadline {
+            if session.snapshot().mission_on_vehicle == Some(items.clone()) {
+                verified = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert!(
+            verified,
+            "mission_on_vehicle was not updated with downloaded truth"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_session_upload_mission_readback_failure() {
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = FakeVehicle::new(gcs_addr).await;
+
+        let session = Arc::new(Session::new(|| ()));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
+
+        // Connect vehicle
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            vehicle.send(&vehicle_heartbeat(0, true)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        // Handle initial automatic download on connect
+        vehicle.handle_mission_download(&[]).await;
+
+        let items = vec![lunar_core::mission::MissionItem::waypoint(
+            0, 41.0, 29.0, 50.0,
+        )];
+        let draft = crate::mission::MissionDraft {
+            items: items.clone(),
+            ..Default::default()
+        };
+        session.set_mission_draft(draft);
+        session.upload_mission(false);
+
+        vehicle.handle_mission_upload(&items).await;
+        vehicle.handle_mission_download_failure().await;
+
+        // Vehicle download failed -> session must reset mission_on_vehicle to None
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut readback_failed = false;
+        while Instant::now() < deadline {
+            if session.snapshot().mission_on_vehicle.is_none() {
+                readback_failed = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert!(readback_failed);
+        assert_eq!(session.snapshot().mission_on_vehicle, None);
     }
 }

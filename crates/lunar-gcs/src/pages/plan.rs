@@ -15,6 +15,7 @@ use lunar_app::mission::{
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
 
+use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::map_view::MapState;
 
@@ -213,9 +214,9 @@ impl Plugin for PlanMapPlugin {
             let r_px = ((p_edge.y - p_center.y).abs() as f32).max(4.0_f32);
 
             let fill_c = if circle.inclusion {
-                Color32::from_rgba_unmultiplied(34, 197, 94, 35)
+                self.colors.ok.linear_multiply(0.2)
             } else {
-                Color32::from_rgba_unmultiplied(239, 68, 68, 35)
+                self.colors.danger.linear_multiply(0.2)
             };
             let stroke_c = if circle.inclusion {
                 self.colors.ok
@@ -379,8 +380,8 @@ impl Plugin for PlanMapPlugin {
             let arrow = vec![tip, right, center_notch, left];
             painter.add(egui::Shape::convex_polygon(
                 arrow,
-                Color32::WHITE,
-                Stroke::new(2.0_f32, Color32::from_rgb(0x11, 0x11, 0x11)),
+                self.colors.fg_on_solid,
+                Stroke::new(2.0_f32, self.colors.map_halo),
             ));
         }
 
@@ -419,8 +420,8 @@ impl Plugin for PlanMapPlugin {
                     p,
                     Align2::CENTER_CENTER,
                     format!("{}", wp.seq),
-                    FontId::new(10.5, egui::FontFamily::Proportional),
-                    Color32::WHITE,
+                    crate::theme::font_meta(),
+                    self.colors.fg_on_solid,
                 );
             } else {
                 painter.circle_filled(p, 9.5_f32, self.colors.surface);
@@ -429,7 +430,7 @@ impl Plugin for PlanMapPlugin {
                     p,
                     Align2::CENTER_CENTER,
                     format!("{}", wp.seq),
-                    FontId::new(10.0, egui::FontFamily::Proportional),
+                    crate::theme::font_meta(),
                     self.colors.fg,
                 );
             }
@@ -438,7 +439,7 @@ impl Plugin for PlanMapPlugin {
             let badge_pos = p + vec2(0.0, 17.0);
             let badge_rect = Rect::from_center_size(badge_pos, vec2(52.0, 16.0));
             let (b_fill, b_stroke, b_text) = if is_selected {
-                (self.colors.info, self.colors.info, Color32::WHITE)
+                (self.colors.info, self.colors.info, self.colors.fg_on_solid)
             } else {
                 (self.colors.surface, self.colors.border, self.colors.fg)
             };
@@ -453,7 +454,7 @@ impl Plugin for PlanMapPlugin {
                 badge_rect.center(),
                 Align2::CENTER_CENTER,
                 badge_text,
-                FontId::new(9.5, egui::FontFamily::Proportional),
+                crate::theme::font_meta(),
                 b_text,
             );
         }
@@ -631,7 +632,7 @@ pub fn render_plan_page(
                     RichText::new("Yükle")
                         .size(13.0)
                         .strong()
-                        .color(Color32::WHITE),
+                        .color(colors.fg_on_solid),
                 )
                 .fill(colors.info);
                 if ui.add_enabled(is_connected, btn_upload).clicked() {
@@ -737,14 +738,14 @@ pub fn render_plan_page(
                         )
                     {
                         ui.label(
-                            RichText::new("● araçtakiyle aynı")
+                            RichText::new(format!("{} araçtakiyle aynı", icons::CHECK))
                                 .size(12.0)
                                 .strong()
                                 .color(colors.ok),
                         );
                     } else {
                         ui.label(
-                            RichText::new("● yüklenmedi")
+                            RichText::new(format!("{} yüklenmedi", icons::WARNING))
                                 .size(12.0)
                                 .strong()
                                 .color(colors.warn),
@@ -942,7 +943,7 @@ pub fn render_plan_page(
                                                 ui.horizontal(|ui| {
                                                     // Seq circle
                                                     let (c_bg, c_fg) = if is_sel {
-                                                        (colors.info, Color32::WHITE)
+                                                        (colors.info, colors.fg_on_solid)
                                                     } else {
                                                         (colors.surface, colors.fg)
                                                     };
@@ -961,10 +962,7 @@ pub fn render_plan_page(
                                                         rect.center(),
                                                         Align2::CENTER_CENTER,
                                                         format!("{}", it.seq),
-                                                        FontId::new(
-                                                            10.0,
-                                                            egui::FontFamily::Proportional,
-                                                        ),
+                                                        crate::theme::font_meta(),
                                                         c_fg,
                                                     );
 
@@ -985,10 +983,10 @@ pub fn render_plan_page(
                                                             egui::Align::Center,
                                                         ),
                                                         |ui| {
-                                                            if ui
+                                                             if ui
                                                                 .button(
-                                                                    RichText::new("🗑")
-                                                                        .size(11.0)
+                                                                    RichText::new(icons::TRASH)
+                                                                        .size(12.0)
                                                                         .color(colors.danger),
                                                                 )
                                                                 .clicked()
@@ -998,7 +996,7 @@ pub fn render_plan_page(
                                                             if idx < items_len - 1
                                                                 && ui
                                                                     .button(
-                                                                        RichText::new("↓").size(11.0),
+                                                                        RichText::new(icons::ARROW_DOWN).size(12.0),
                                                                     )
                                                                     .clicked()
                                                             {
@@ -1007,7 +1005,7 @@ pub fn render_plan_page(
                                                             if idx > 0
                                                                 && ui
                                                                     .button(
-                                                                        RichText::new("↑").size(11.0),
+                                                                        RichText::new(icons::ARROW_UP).size(12.0),
                                                                     )
                                                                     .clicked()
                                                             {
@@ -1230,8 +1228,8 @@ pub fn render_plan_page(
                                             |ui| {
                                                 if ui
                                                     .button(
-                                                        RichText::new("🗑")
-                                                            .size(11.0)
+                                                        RichText::new(icons::TRASH)
+                                                            .size(12.0)
                                                             .color(colors.danger),
                                                     )
                                                     .clicked()
@@ -1276,8 +1274,8 @@ pub fn render_plan_page(
                                             |ui| {
                                                 if ui
                                                     .button(
-                                                        RichText::new("🗑")
-                                                            .size(11.0)
+                                                        RichText::new(icons::TRASH)
+                                                            .size(12.0)
                                                             .color(colors.danger),
                                                     )
                                                     .clicked()
@@ -1367,8 +1365,8 @@ pub fn render_plan_page(
                                             |ui| {
                                                 if ui
                                                     .button(
-                                                        RichText::new("🗑")
-                                                            .size(11.0)
+                                                        RichText::new(icons::TRASH)
+                                                            .size(12.0)
                                                             .color(colors.danger),
                                                     )
                                                     .clicked()
@@ -1634,7 +1632,11 @@ pub fn render_plan_page(
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(RichText::new("✕").size(14.0).color(colors.fg_muted))
+                            .button(
+                                RichText::new(icons::CLOSE)
+                                    .size(14.0)
+                                    .color(colors.fg_muted),
+                            )
                             .clicked()
                         {
                             state.danger_dialog_open = false;
@@ -1658,7 +1660,7 @@ pub fn render_plan_page(
                     .show(ui, |ui| {
                         for err in &state.danger_issues {
                             ui.label(
-                                RichText::new(format!("• {err}"))
+                                RichText::new(format!("- {err}"))
                                     .size(12.0)
                                     .color(colors.danger),
                             );
@@ -1711,7 +1713,11 @@ pub fn render_plan_page(
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(RichText::new("✕").size(14.0).color(colors.fg_muted))
+                            .button(
+                                RichText::new(icons::CLOSE)
+                                    .size(14.0)
+                                    .color(colors.fg_muted),
+                            )
                             .clicked()
                         {
                             state.warn_dialog_open = false;
@@ -1737,7 +1743,7 @@ pub fn render_plan_page(
                     .show(ui, |ui| {
                         for warn in &state.warn_issues {
                             ui.label(
-                                RichText::new(format!("• {warn}"))
+                                RichText::new(format!("- {warn}"))
                                     .size(12.0)
                                     .color(colors.warn),
                             );
@@ -1750,7 +1756,7 @@ pub fn render_plan_page(
                         RichText::new("Yükle")
                             .size(13.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.info);
                     if ui.add(btn_confirm).clicked() {
@@ -1813,7 +1819,7 @@ pub fn render_plan_page(
                         RichText::new("Görevi Temizle")
                             .size(13.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.danger);
                     if ui.add(btn_del).clicked() {
@@ -1854,21 +1860,29 @@ pub fn render_plan_page(
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                                    let icon = if toast.is_error { "✕" } else { "✓" };
+                                    let icon = if toast.is_error {
+                                        icons::CLOSE
+                                    } else {
+                                        icons::CHECK
+                                    };
                                     ui.label(
                                         RichText::new(icon)
                                             .size(14.0)
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(colors.fg_on_solid),
                                     );
                                     ui.label(
                                         RichText::new(&toast.message)
                                             .size(13.0)
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(colors.fg_on_solid),
                                     );
                                     if ui
-                                        .button(RichText::new("✕").size(12.0).color(Color32::WHITE))
+                                        .button(
+                                            RichText::new(icons::CLOSE)
+                                                .size(12.0)
+                                                .color(colors.fg_on_solid),
+                                        )
                                         .clicked()
                                     {
                                         dismiss_id = Some(toast.id);

@@ -49,7 +49,7 @@ impl TileSource for OsmStreet {
 
     fn attribution(&self) -> walkers::sources::Attribution {
         walkers::sources::Attribution {
-            text: "© OpenStreetMap contributors",
+            text: "(c) OpenStreetMap contributors",
             url: "https://www.openstreetmap.org/copyright",
             logo_light: None,
             logo_dark: None,
@@ -220,14 +220,14 @@ impl Plugin for FlightMapPlugin {
                 Stroke::new(1.5_f32, self.colors.info),
             );
             let badge_rect =
-                egui::Rect::from_center_size(p + egui::vec2(0.0, 22.0), egui::vec2(44.0, 16.0));
+                egui::Rect::from_center_size(p + egui::vec2(0.0, 22.0), egui::vec2(44.0, 18.0));
             painter.rect_filled(badge_rect, CornerRadius::same(2), self.colors.info);
             painter.text(
                 badge_rect.center(),
                 Align2::CENTER_CENTER,
                 format!("{t_alt:.0}m"),
-                FontId::new(10.0, egui::FontFamily::Proportional),
-                Color32::WHITE,
+                crate::theme::font_meta(),
+                self.colors.fg_on_solid,
             );
         }
 
@@ -297,8 +297,8 @@ impl Plugin for FlightMapPlugin {
                         p,
                         Align2::CENTER_CENTER,
                         format!("{}", wp.seq),
-                        FontId::new(10.0, egui::FontFamily::Proportional),
-                        Color32::WHITE,
+                        crate::theme::font_meta(),
+                        self.colors.fg_on_solid,
                     );
                 } else {
                     painter.circle_filled(p, 9.0_f32, self.colors.surface);
@@ -307,16 +307,16 @@ impl Plugin for FlightMapPlugin {
                         p,
                         Align2::CENTER_CENTER,
                         format!("{}", wp.seq),
-                        FontId::new(10.0, egui::FontFamily::Proportional),
+                        crate::theme::font_meta(),
                         self.colors.fg,
                     );
                 }
 
                 let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
                 let badge_pos = p + egui::vec2(0.0, 16.0);
-                let badge_rect = egui::Rect::from_center_size(badge_pos, egui::vec2(52.0, 16.0));
+                let badge_rect = egui::Rect::from_center_size(badge_pos, egui::vec2(56.0, 18.0));
                 let (fill, stroke_c, text_c) = if is_current {
-                    (self.colors.info, self.colors.info, Color32::WHITE)
+                    (self.colors.info, self.colors.info, self.colors.fg_on_solid)
                 } else {
                     (self.colors.surface, self.colors.border, self.colors.fg)
                 };
@@ -331,7 +331,7 @@ impl Plugin for FlightMapPlugin {
                     badge_rect.center(),
                     Align2::CENTER_CENTER,
                     badge_text,
-                    FontId::new(9.5, egui::FontFamily::Proportional),
+                    crate::theme::font_meta(),
                     text_c,
                 );
             }
@@ -360,8 +360,8 @@ impl Plugin for FlightMapPlugin {
             let arrow = vec![tip, right, center_notch, left];
             painter.add(egui::Shape::convex_polygon(
                 arrow,
-                Color32::WHITE,
-                Stroke::new(2.0_f32, Color32::from_rgb(0x11, 0x11, 0x11)),
+                self.colors.fg_on_solid,
+                Stroke::new(2.0_f32, self.colors.map_halo),
             ));
         }
 
@@ -434,10 +434,10 @@ pub fn render_map(
     // Floating UI overlays on top of map
     let map_rect = response.rect;
 
-    // 1. "Aracı izle" button (top-left of map)
+    // 1. "Aracı izle" button (grouped with Uydu/Sokak at top-right of map to avoid fly_tools overlap at top-left)
     if !state.following_vehicle && vehicle_pos.is_some() {
-        let btn_pos = map_rect.min + egui::vec2(16.0, 16.0);
-        let btn_rect = egui::Rect::from_min_size(btn_pos, egui::vec2(100.0, 32.0));
+        let btn_pos = egui::pos2(map_rect.max.x - 260.0, map_rect.min.y + 16.0);
+        let btn_rect = egui::Rect::from_min_size(btn_pos, egui::vec2(110.0, 32.0));
 
         let mut child_ui = ui.new_child(egui::UiBuilder::new().max_rect(btn_rect));
         Frame::NONE
@@ -495,15 +495,15 @@ pub fn render_map(
             });
         });
 
-    // 3. Attribution text always visible bottom-right
+    // 3. Attribution text visible at bottom-left (beside nav rail, away from instrument panel)
     let attr_text = if state.is_satellite {
         "Esri, Maxar, Earthstar Geographics"
     } else {
-        "© OpenStreetMap contributors"
+        "(c) OpenStreetMap contributors"
     };
 
-    let attr_pos = egui::pos2(map_rect.max.x - 220.0, map_rect.max.y - 20.0);
-    let attr_rect = egui::Rect::from_min_size(attr_pos, egui::vec2(210.0, 16.0));
+    let attr_pos = egui::pos2(map_rect.min.x + 80.0, map_rect.max.y - 24.0);
+    let attr_rect = egui::Rect::from_min_size(attr_pos, egui::vec2(220.0, 18.0));
     let mut attr_ui = ui.new_child(egui::UiBuilder::new().max_rect(attr_rect));
 
     Frame::NONE
@@ -511,6 +511,10 @@ pub fn render_map(
         .corner_radius(CornerRadius::same(2))
         .inner_margin(Margin::symmetric(6, 2))
         .show(&mut attr_ui, |ui| {
-            ui.label(RichText::new(attr_text).size(10.0).color(Color32::WHITE));
+            ui.label(
+                RichText::new(attr_text)
+                    .size(12.0)
+                    .color(colors.fg_on_solid),
+            );
         });
 }

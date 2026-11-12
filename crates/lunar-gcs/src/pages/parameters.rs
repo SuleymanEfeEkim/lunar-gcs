@@ -14,6 +14,7 @@ use lunar_app::params::{
 };
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 
+use crate::icons;
 use crate::theme::ThemeColors;
 
 /// State for the diff comparison dialog.
@@ -151,7 +152,7 @@ fn render_failsafe_panel(
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("ℹ").size(14.0).color(colors.fg_muted));
+                    ui.label(RichText::new(icons::INFO).size(14.0).color(colors.fg_muted));
                     ui.label(
                         RichText::new("Failsafe durumu bilinmiyor — araç bağlı değil.")
                             .size(13.0)
@@ -179,7 +180,7 @@ fn render_failsafe_panel(
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("ℹ").size(14.0).color(colors.info));
+                    ui.label(RichText::new(icons::INFO).size(14.0).color(colors.info));
                     ui.label(
                         RichText::new(
                             "Failsafe durumu bilinmiyor — parametreler araçtan tam indirilince kontrol edilir.",
@@ -200,7 +201,12 @@ fn render_failsafe_panel(
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("✓").size(14.0).strong().color(colors.ok));
+                    ui.label(
+                        RichText::new(icons::CHECK)
+                            .size(14.0)
+                            .strong()
+                            .color(colors.ok),
+                    );
                     ui.label(
                         RichText::new("Tüm kritik failsafe parametreleri doğru yapılandırılmış.")
                             .size(13.0)
@@ -248,9 +254,9 @@ fn render_failsafe_panel(
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     let arrow = if state.failsafe_collapsed {
-                        "▶"
+                        icons::CARET_RIGHT
                     } else {
-                        "▼"
+                        icons::CARET_DOWN
                     };
                     if ui
                         .button(RichText::new(arrow).size(12.0).color(text_col))
@@ -259,7 +265,12 @@ fn render_failsafe_panel(
                         state.failsafe_collapsed = !state.failsafe_collapsed;
                     }
 
-                    ui.label(RichText::new("⚠").size(14.0).strong().color(text_col));
+                    ui.label(
+                        RichText::new(icons::WARNING)
+                            .size(14.0)
+                            .strong()
+                            .color(text_col),
+                    );
                     let header_text = format!(
                         "Failsafe Yapılandırma Uyarısı ({} kritik, {} dikkat)",
                         danger_count, warn_count
@@ -278,12 +289,12 @@ fn render_failsafe_panel(
                         ui.horizontal(|ui| {
                             let (badge, b_col) = match issue.severity {
                                 lunar_app::params::FailsafeSeverity::Danger => {
-                                    ("TEHLİKE", colors.danger)
+                                    ("Tehlike", colors.danger)
                                 }
                                 lunar_app::params::FailsafeSeverity::Warn => {
-                                    ("DİKKAT", colors.warn)
+                                    ("Dikkat", colors.warn)
                                 }
-                                lunar_app::params::FailsafeSeverity::Info => ("BİLGİ", colors.info),
+                                lunar_app::params::FailsafeSeverity::Info => ("Bilgi", colors.info),
                             };
                             ui.label(RichText::new(badge).size(11.0).strong().color(b_col));
                             if ui
@@ -329,7 +340,10 @@ fn render_toolbar(
                 let is_pulling =
                     matches!(snapshot.param_pull_status, ParamPullStatus::Pulling { .. });
                 if ui
-                    .add_enabled(!is_pulling, egui::Button::new("⬇ Yeniden indir"))
+                    .add_enabled(
+                        !is_pulling,
+                        egui::Button::new(format!("{} Yeniden indir", icons::DOWNLOAD)),
+                    )
                     .on_hover_text("Tüm parametreleri araçtan tekrar çek")
                     .clicked()
                 {
@@ -338,7 +352,7 @@ fn render_toolbar(
 
                 // "Kaydet (.param)" button
                 if ui
-                    .button("💾 Kaydet (.param)")
+                    .button(format!("{} Kaydet (.param)", icons::SAVE))
                     .on_hover_text("Mevcut parametreleri .param dosyası olarak dışa aktar")
                     .clicked()
                 {
@@ -371,7 +385,7 @@ fn render_toolbar(
 
                 // "Karşılaştır (.param)" button
                 if ui
-                    .button("⚖ Karşılaştır (.param)")
+                    .button(format!("{} Karşılaştır (.param)", icons::COMPARE))
                     .on_hover_text("Aracı bir .param dosyası ile karşılaştır")
                     .clicked()
                     && let Some(path) = rfd::FileDialog::new()
@@ -412,10 +426,13 @@ fn render_toolbar(
                 ui.add(
                     egui::TextEdit::singleline(&mut state.search_query)
                         .desired_width(180.0)
-                        .hint_text("🔍 Parametre ara…"),
+                        .hint_text("Parametre ara…"),
                 );
                 if !state.search_query.is_empty()
-                    && ui.button("✕").on_hover_text("Aramayı temizle").clicked()
+                    && ui
+                        .button(icons::CLOSE)
+                        .on_hover_text("Aramayı temizle")
+                        .clicked()
                 {
                     state.search_query.clear();
                 }
@@ -603,7 +620,7 @@ fn render_table_area(
 
     TableBuilder::new(ui)
         .id_salt("params_virtual_table")
-        .striped(true)
+        .striped(false)
         .resizable(true)
         .cell_layout(Layout::left_to_right(Align::Center))
         .column(Column::initial(180.0).at_least(140.0).resizable(true)) // Ad
@@ -611,7 +628,7 @@ fn render_table_area(
         .column(Column::initial(70.0).at_least(50.0).resizable(true)) // Birim
         .column(Column::initial(110.0).at_least(80.0).resizable(true)) // Aralık
         .column(Column::remainder().at_least(180.0)) // Açıklama
-        .header(30.0, |mut header| {
+        .header(32.0, |mut header| {
             header.col(|ui| {
                 ui.strong(RichText::new("Ad").size(13.0).color(colors.fg));
             });
@@ -629,7 +646,7 @@ fn render_table_area(
             });
         })
         .body(|body| {
-            body.rows(30.0, total_rows, |mut row| {
+            body.rows(32.0, total_rows, |mut row| {
                 let row_idx = row.index();
                 let param = filtered_params[row_idx];
                 let param_name = param.name.clone();
@@ -647,7 +664,7 @@ fn render_table_area(
                     }
 
                     if param.is_protected {
-                        ui.label(RichText::new("🔒").size(12.0).color(colors.warn))
+                        ui.label(RichText::new(icons::LOCK).size(12.0).color(colors.warn))
                             .on_hover_text("Kritik parametre: değiştirmek için onay gereklidir.");
                     }
 
@@ -660,7 +677,7 @@ fn render_table_area(
                     );
                 });
 
-                // Col 1: Değer (Inline editable; enum -> combo)
+                // Col 1: Değer (Inline editable; enum -> combo; right-aligned numbers)
                 row.col(|ui| {
                     let enum_opts = param.enum_values();
 
@@ -709,7 +726,7 @@ fn render_table_area(
                         let resp = ui.add(
                             egui::TextEdit::singleline(&mut text)
                                 .desired_width(90.0)
-                                .font(egui::TextStyle::Monospace),
+                                .horizontal_align(Align::RIGHT),
                         );
 
                         if resp.changed() {
@@ -727,7 +744,7 @@ fn render_table_area(
                     // Revert button if dirty
                     if is_dirty {
                         if ui
-                            .button(RichText::new("↺").size(11.0).color(colors.fg_muted))
+                            .button(RichText::new(icons::UNDO).size(12.0).color(colors.fg_muted))
                             .on_hover_text("Değişikliği geri al")
                             .clicked()
                         {
@@ -735,34 +752,48 @@ fn render_table_area(
                             state.draft_text.remove(&param_name);
                         }
 
-                        ui.label(RichText::new("değişti").size(10.0).color(colors.warn));
+                        ui.label(RichText::new("değişti").size(12.0).color(colors.warn));
                     }
 
                     // Per-parameter result badge (ok / uyuşmadı / zaman aşımı)
                     if let Some(res) = state.write_results.get(&param_name) {
                         match res {
                             ParamWriteStatus::Ok => {
-                                ui.label(RichText::new("✓").size(12.0).strong().color(colors.ok))
-                                    .on_hover_text("Araç tarafından doğrulandı ve kaydedildi.");
+                                ui.label(
+                                    RichText::new(icons::CHECK)
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.ok),
+                                )
+                                .on_hover_text("Araç tarafından doğrulandı ve kaydedildi.");
                             }
                             ParamWriteStatus::Mismatch { requested, actual } => {
                                 let tip = format!(
                                     "Değer uyuşmadı! İstenen: {requested}, Araçtaki: {actual}"
                                 );
                                 ui.label(
-                                    RichText::new("⚠").size(12.0).strong().color(colors.danger),
+                                    RichText::new(icons::WARNING)
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.danger),
                                 )
                                 .on_hover_text(tip);
                             }
                             ParamWriteStatus::Timeout => {
                                 ui.label(
-                                    RichText::new("⏱").size(12.0).strong().color(colors.danger),
+                                    RichText::new(icons::CLOCK)
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.danger),
                                 )
                                 .on_hover_text("Zaman aşımı: araç yanıt vermedi.");
                             }
                             ParamWriteStatus::Error(e) => {
                                 ui.label(
-                                    RichText::new("✕").size(12.0).strong().color(colors.danger),
+                                    RichText::new(icons::CLOSE)
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.danger),
                                 )
                                 .on_hover_text(e);
                             }
@@ -871,7 +902,7 @@ fn render_confirm_critical_dialog(
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("🔒").size(18.0).color(colors.danger));
+                            ui.label(RichText::new(icons::LOCK).size(18.0).color(colors.danger));
                             ui.label(
                                 RichText::new("Kritik Parametre Değişikliği")
                                     .size(16.0)
@@ -898,7 +929,7 @@ fn render_confirm_critical_dialog(
                                 .is_some_and(|p| p.is_protected);
                             if is_prot {
                                 ui.label(
-                                    RichText::new(format!("• {name} ➔ {val}"))
+                                    RichText::new(format!("- {name} -> {val}"))
                                         .size(13.0)
                                         .strong()
                                         .color(colors.warn),
@@ -994,7 +1025,7 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
 
                                             if diff.is_protected {
                                                 ui.label(
-                                                    RichText::new("🔒")
+                                                    RichText::new(icons::LOCK)
                                                         .size(11.0)
                                                         .color(colors.warn),
                                                 );
@@ -1012,7 +1043,7 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                                                 .unwrap_or_else(|| "Yok".to_string());
                                             ui.label(
                                                 RichText::new(format!(
-                                                    "{cur_str} ➔ {}",
+                                                    "{cur_str} -> {}",
                                                     lunar_app::params::format_param_val(
                                                         diff.file_value
                                                     )

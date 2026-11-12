@@ -218,13 +218,13 @@ fn render_strip_button(
         rect.center() - vec2(0.0, 9.0),
         egui::Align2::CENTER_CENTER,
         icon,
-        egui::FontId::new(22.0, egui::FontFamily::Proportional),
+        egui::FontId::new(24.0, egui::FontFamily::Proportional),
         actual_icon_color,
     );
 
-    // Long labels (mode names like STABILIZE) get a smaller size instead of being cut.
+    // Long labels (mode names like STABILIZE) get 11px instead of being cut.
     let label_size = if label.chars().count() > 8 {
-        10.0
+        11.0
     } else {
         12.0
     };

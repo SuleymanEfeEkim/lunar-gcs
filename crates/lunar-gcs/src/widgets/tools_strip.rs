@@ -11,12 +11,12 @@ pub fn render_tools_strip(ui: &mut Ui, colors: &ThemeColors) {
 
         let tools = [
             ("ARM", "Arm / Disarm"),
-            ("KALKIŞ", "Kalkış"),
-            ("İNİŞ", "İniş"),
+            ("Kalkış", "Kalkış"),
+            ("İniş", "İniş"),
             ("RTL", "RTL (Eve dönüş)"),
-            ("GÖREV", "Görev başlat"),
-            ("DURAKLAT", "Duraklat (Brake)"),
-            ("MOD", "Uçuş modu değiştir"),
+            ("Görev", "Görev başlat"),
+            ("Duraklat", "Duraklat (Brake)"),
+            ("Mod", "Uçuş modu değiştir"),
         ];
 
         for (label, _hint) in tools {

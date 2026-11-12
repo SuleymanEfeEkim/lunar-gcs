@@ -81,8 +81,7 @@ pub fn render_mode_menu_popup(
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("Uçuş modu")
-                                .size(15.0)
-                                .strong()
+                                .font(crate::theme::font_value())
                                 .color(colors.fg),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -109,7 +108,7 @@ pub fn render_mode_menu_popup(
                             // 1. Primary modes
                             ui.label(
                                 RichText::new("Sık kullanılan modlar")
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(colors.fg_muted),
                             );
                             ui.add_space(2.0);
@@ -137,7 +136,7 @@ pub fn render_mode_menu_popup(
                             // 2. Other modes
                             ui.label(
                                 RichText::new("Diğer modlar")
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(colors.fg_muted),
                             );
                             ui.add_space(2.0);
@@ -199,7 +198,7 @@ fn render_mode_item(
             let check_icon = if is_active { icons::CHECK } else { " " };
             ui.label(
                 RichText::new(check_icon)
-                    .size(13.0)
+                    .size(14.0)
                     .strong()
                     .color(if is_active {
                         colors.info
@@ -210,9 +209,9 @@ fn render_mode_item(
 
             ui.vertical(|ui| {
                 let name_color = if is_active { colors.info } else { colors.fg };
-                ui.label(RichText::new(name).size(13.0).strong().color(name_color));
+                ui.label(RichText::new(name).size(14.0).strong().color(name_color));
                 if let Some(h) = hint {
-                    ui.label(RichText::new(h).size(11.0).color(colors.fg_muted));
+                    ui.label(RichText::new(h).size(12.0).color(colors.fg_muted));
                 }
             });
         });

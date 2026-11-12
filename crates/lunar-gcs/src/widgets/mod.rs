@@ -6,6 +6,7 @@ pub mod map_view;
 pub mod messages_window;
 pub mod mode_menu;
 pub mod nav_rail;
+pub mod shared;
 pub mod slide_to_confirm;
 pub mod tools_strip;
 pub mod top_bar;

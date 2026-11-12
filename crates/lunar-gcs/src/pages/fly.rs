@@ -9,6 +9,7 @@ use egui::{
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, FlyLayoutProfile};
 
+use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::fly_tools::{FlyToolAction, render_fly_tools_strip};
@@ -349,9 +350,9 @@ pub fn render_fly_page(
                         if !is_guided {
                             ui.label(
                                 RichText::new(
-                                    "Buraya git için araç GUIDED modunda ve havada olmalı (Kalkış: GUIDED → Arm → Kalkış).",
+                                    "Buraya git için araç GUIDED modunda ve havada olmalı (Kalkış: GUIDED -> Arm -> Kalkış).",
                                 )
-                                .size(11.0)
+                                .size(12.0)
                                 .color(colors.warn),
                             );
                             ui.add_space(4.0);
@@ -467,7 +468,11 @@ pub fn render_fly_page(
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(RichText::new("✕").size(14.0).color(colors.fg_muted))
+                            .button(
+                                RichText::new(icons::CLOSE)
+                                    .size(14.0)
+                                    .color(colors.fg_muted),
+                            )
                             .clicked()
                         {
                             state.diff_dialog_open = false;
@@ -528,7 +533,7 @@ pub fn render_fly_page(
                         RichText::new("Taslağı yükle ve başlat")
                             .size(14.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.info)
                     .min_size(vec2(ui.available_width(), 38.0));
@@ -609,10 +614,13 @@ pub fn render_fly_page(
                             .show(ui, |ui| {
                                 if ui
                                     .button(
-                                        RichText::new("● Plan taslağı araca yüklenmedi")
-                                            .size(12.0)
-                                            .strong()
-                                            .color(Color32::WHITE),
+                                        RichText::new(format!(
+                                            "{} Plan taslağı araca yüklenmedi",
+                                            icons::WARNING
+                                        ))
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.fg_on_solid),
                                     )
                                     .clicked()
                                 {
@@ -679,19 +687,24 @@ pub fn render_fly_page(
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
-                            ui.label(RichText::new("⚠").size(16.0).strong().color(Color32::WHITE));
+                            ui.label(
+                                RichText::new(icons::WARNING)
+                                    .size(16.0)
+                                    .strong()
+                                    .color(colors.fg_on_solid),
+                            );
                             ui.label(
                                 RichText::new(&alert_strip_text)
                                     .size(13.0)
                                     .strong()
-                                    .color(Color32::WHITE),
+                                    .color(colors.fg_on_solid),
                             );
                             if ui
                                 .button(
-                                    RichText::new("✕ Kapat")
+                                    RichText::new(format!("{} Kapat", icons::CLOSE))
                                         .size(12.0)
                                         .strong()
-                                        .color(Color32::WHITE),
+                                        .color(colors.fg_on_solid),
                                 )
                                 .clicked()
                             {
@@ -732,21 +745,29 @@ pub fn render_fly_page(
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                                    let icon = if toast.is_error { "✕" } else { "✓" };
+                                    let icon = if toast.is_error {
+                                        icons::CLOSE
+                                    } else {
+                                        icons::CHECK
+                                    };
                                     ui.label(
                                         RichText::new(icon)
                                             .size(14.0)
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(colors.fg_on_solid),
                                     );
                                     ui.label(
                                         RichText::new(&toast.message)
                                             .size(13.0)
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(colors.fg_on_solid),
                                     );
                                     if ui
-                                        .button(RichText::new("✕").size(12.0).color(Color32::WHITE))
+                                        .button(
+                                            RichText::new(icons::CLOSE)
+                                                .size(12.0)
+                                                .color(colors.fg_on_solid),
+                                        )
                                         .clicked()
                                     {
                                         dismiss_id = Some(toast.id);
@@ -783,7 +804,7 @@ fn render_teknofest_block(
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new("TEKNOFEST GÖREVİ")
+                                RichText::new("Teknofest görevi")
                                     .size(12.0)
                                     .strong()
                                     .color(colors.info),
@@ -892,7 +913,7 @@ fn render_test_flight_blocks(
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new("TEST UÇUŞU TELEMETRİSİ")
+                                RichText::new("Test uçuşu telemetrisi")
                                     .size(12.0)
                                     .strong()
                                     .color(colors.info),
@@ -902,7 +923,7 @@ fn render_test_flight_blocks(
                             // EKF
                             ui.label(
                                 RichText::new("EKF & Titreşim")
-                                    .size(11.0)
+                                    .size(12.0)
                                     .strong()
                                     .color(colors.fg_muted),
                             );
@@ -912,17 +933,17 @@ fn render_test_flight_blocks(
                             ui.horizontal(|ui| {
                                 ui.label(
                                     RichText::new(if ekf_ok {
-                                        "● EKF Normal"
+                                        "EKF Normal"
                                     } else {
-                                        "● EKF Uyarısı"
+                                        "EKF Uyarısı"
                                     })
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(ekf_color),
                                 );
                                 if let Some(var) = snapshot.telemetry.ekf_variance_max {
                                     ui.label(
                                         RichText::new(format!("Varyans: {var:.2}"))
-                                            .size(11.0)
+                                            .size(12.0)
                                             .color(colors.fg_muted),
                                     );
                                 }
@@ -932,7 +953,7 @@ fn render_test_flight_blocks(
                             // GPS
                             ui.label(
                                 RichText::new("GPS Durumu")
-                                    .size(11.0)
+                                    .size(12.0)
                                     .strong()
                                     .color(colors.fg_muted),
                             );
@@ -949,7 +970,7 @@ fn render_test_flight_blocks(
                                 .unwrap_or_default();
                             ui.label(
                                 RichText::new(format!("Fix: {fix} · Uydu: {sats}{hdop_str}"))
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(colors.fg),
                             );
 
@@ -957,7 +978,7 @@ fn render_test_flight_blocks(
                             // Link
                             ui.label(
                                 RichText::new("Bağlantı İstatistikleri")
-                                    .size(11.0)
+                                    .size(12.0)
                                     .strong()
                                     .color(colors.fg_muted),
                             );
@@ -973,7 +994,7 @@ fn render_test_flight_blocks(
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         RichText::new(format!("Kayıp: {loss_pct:.1}%"))
-                                            .size(11.0)
+                                            .size(12.0)
                                             .color(loss_color),
                                     );
                                     ui.label(
@@ -981,13 +1002,13 @@ fn render_test_flight_blocks(
                                             "TX: {} · RX: {}",
                                             stats.tx_packets, stats.rx_packets
                                         ))
-                                        .size(11.0)
+                                        .size(12.0)
                                         .color(colors.fg_muted),
                                     );
                                 });
                             } else {
                                 ui.label(
-                                    RichText::new("Veri yok").size(11.0).color(colors.fg_muted),
+                                    RichText::new("Veri yok").size(12.0).color(colors.fg_muted),
                                 );
                             }
 
@@ -995,7 +1016,7 @@ fn render_test_flight_blocks(
                             // Batarya
                             ui.label(
                                 RichText::new("Güç")
-                                    .size(11.0)
+                                    .size(12.0)
                                     .strong()
                                     .color(colors.fg_muted),
                             );
@@ -1016,7 +1037,7 @@ fn render_test_flight_blocks(
                                 .unwrap_or_else(|| "—".to_string());
                             ui.label(
                                 RichText::new(format!("{volt} · {curr} · {rem}"))
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(colors.fg),
                             );
                         });

@@ -3,7 +3,7 @@
 //! Drag the handle to ≥ 95% of the track to confirm; releasing early resets.
 //! Keyboard: when focused, holding Enter or Space for 1.5 seconds confirms.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Key, Pos2, Rect, Sense, Stroke, Ui, vec2};
+use egui::{Align2, CornerRadius, FontId, Key, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
 use crate::theme::ThemeColors;
 
@@ -147,7 +147,7 @@ pub fn render_slide_to_confirm(
 
     // 5. Render label text centered
     let text_color = if state.progress > 0.45 {
-        Color32::WHITE
+        colors.fg_on_solid
     } else if disabled {
         colors.fg_muted
     } else {
@@ -191,7 +191,7 @@ pub fn render_slide_to_confirm(
     painter.text(
         handle_rect.center(),
         Align2::CENTER_CENTER,
-        "»",
+        crate::icons::CARET_RIGHT,
         FontId::new(20.0, egui::FontFamily::Proportional),
         icon_color,
     );

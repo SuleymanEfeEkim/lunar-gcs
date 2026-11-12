@@ -5,8 +5,8 @@
 use std::time::Instant;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Pos2, Rect, Shape, Stroke,
-    StrokeKind, Ui, Vec2, vec2,
+    Align2, CornerRadius, FontFamily, FontId, Frame, Margin, Pos2, Rect, Shape, Stroke, StrokeKind,
+    Ui, Vec2, vec2,
 };
 use lunar_app::health::{self, HealthLevel};
 use lunar_app::session::SessionSnapshot;
@@ -18,11 +18,6 @@ pub const PANEL_WIDTH: f32 = 440.0;
 const INNER_WIDTH: f32 = PANEL_WIDTH - 2.0 * 14.0;
 const INSTRUMENT_H: f32 = 150.0;
 const DASH: &str = "—";
-
-// Instrument colours (fixed in both themes, like a real attitude indicator; muted on purpose).
-const SKY: Color32 = Color32::from_rgb(0x2F, 0x6B, 0x9E);
-const GROUND: Color32 = Color32::from_rgb(0x6B, 0x4F, 0x35);
-const SYMBOL: Color32 = Color32::from_rgb(0xF2, 0xB3, 0x3D);
 
 pub fn render_instrument_panel(
     ui: &mut Ui,
@@ -246,8 +241,8 @@ fn small_pair(
     } else {
         colors.fg_muted
     };
-    let font_value = FontId::new(13.0, theme::semibold());
-    let font_label = FontId::new(12.0, FontFamily::Proportional);
+    let font_value = theme::font_body_semibold();
+    let font_label = theme::font_meta();
     if anchor == Align2::RIGHT_CENTER {
         let v = painter.text(
             pos,
@@ -288,7 +283,7 @@ fn no_data(ui: &Ui, rect: Rect, colors: &ThemeColors) {
         rect.center(),
         Align2::CENTER_CENTER,
         "Veri yok",
-        FontId::new(13.0, FontFamily::Proportional),
+        theme::font_body(),
         colors.fg_muted,
     );
 }
@@ -308,7 +303,7 @@ fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &The
     let horizon = center + down * (pitch.clamp(-45.0, 45.0) * px_per_deg);
     let far = rect.width() + rect.height();
 
-    painter.rect_filled(rect, CornerRadius::ZERO, SKY);
+    painter.rect_filled(rect, CornerRadius::ZERO, colors.attitude_sky);
     painter.add(Shape::convex_polygon(
         vec![
             horizon - along * far,
@@ -316,16 +311,16 @@ fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &The
             horizon + along * far + down * far,
             horizon - along * far + down * far,
         ],
-        GROUND,
+        colors.attitude_ground,
         Stroke::NONE,
     ));
     painter.line_segment(
         [horizon - along * far, horizon + along * far],
-        Stroke::new(1.5_f32, Color32::WHITE),
+        Stroke::new(1.5_f32, colors.fg_on_solid),
     );
 
     // Pitch ladder: every 5° a short rung, every 10° a long rung with its value.
-    let ladder = Color32::from_white_alpha(220);
+    let ladder = colors.fg_on_solid.linear_multiply(0.85);
     for step in -6_i32..=6 {
         if step == 0 {
             continue;
@@ -346,7 +341,7 @@ fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &The
                 c + along * (half + 10.0),
                 Align2::CENTER_CENTER,
                 format!("{}", deg.abs() as i32),
-                FontId::new(10.0, FontFamily::Proportional),
+                theme::font_meta(),
                 ladder,
             );
         }
@@ -364,7 +359,7 @@ fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &The
         };
         painter.line_segment(
             [center + dir * arc_r, center + dir * (arc_r - len)],
-            Stroke::new(1.0_f32, Color32::from_white_alpha(200)),
+            Stroke::new(1.0_f32, colors.fg_on_solid.linear_multiply(0.8)),
         );
     }
     let a = (-roll).clamp(-60.0, 60.0).to_radians();
@@ -377,17 +372,17 @@ fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &The
             tip - dir * 8.0 + side * 5.0,
             tip - dir * 8.0 - side * 5.0,
         ],
-        SYMBOL,
+        colors.attitude_symbol,
         Stroke::NONE,
     ));
 
     // Fixed aircraft symbol.
-    let wing = Stroke::new(3.0_f32, SYMBOL);
+    let wing = Stroke::new(3.0_f32, colors.attitude_symbol);
     painter.line_segment([center - vec2(44.0, 0.0), center - vec2(14.0, 0.0)], wing);
     painter.line_segment([center - vec2(14.0, 0.0), center - vec2(14.0, -6.0)], wing);
     painter.line_segment([center + vec2(14.0, 0.0), center + vec2(44.0, 0.0)], wing);
     painter.line_segment([center + vec2(14.0, 0.0), center + vec2(14.0, 6.0)], wing);
-    painter.circle_filled(center, 2.5, SYMBOL);
+    painter.circle_filled(center, 2.5, colors.attitude_symbol);
 
     ui.painter().rect_stroke(
         rect,
@@ -485,7 +480,7 @@ fn draw_compass(
         Pos2::new(rect.center().x, rect.top() + 14.0),
         Align2::CENTER_CENTER,
         format!("{:03.0}°", hdg.rem_euclid(360.0)),
-        FontId::new(15.0, theme::semibold()),
+        theme::font_value(),
         colors.fg,
     );
 }

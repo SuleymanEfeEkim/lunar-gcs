@@ -3,9 +3,7 @@
 use std::collections::VecDeque;
 use std::time::{Instant, SystemTime};
 
-use egui::{
-    Align2, Color32, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, Ui, Window, vec2,
-};
+use egui::{Align2, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, Ui, Window, vec2};
 use lunar_app::alerts::{AlertSeverity, SecurityAlertItem};
 use lunar_app::session::{EventItem, EventSeverity, EventSource, Session, SessionSnapshot};
 
@@ -398,14 +396,14 @@ fn format_current_events(snapshot: &SessionSnapshot, state: &MessagesWindowState
     {
         let time = format_system_time(e.time);
         let src = match e.source {
-            EventSource::Vehicle => "ARAÇ",
+            EventSource::Vehicle => "Araç",
             EventSource::Gcs => "GCS",
         };
         let level = match e.severity {
-            EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical => "KRİTİK",
-            EventSeverity::Error | EventSeverity::Warning => "UYARI",
-            EventSeverity::Notice | EventSeverity::Info => "BİLGİ",
-            EventSeverity::Debug => "AYRINTI",
+            EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical => "Kritik",
+            EventSeverity::Error | EventSeverity::Warning => "Uyarı",
+            EventSeverity::Notice | EventSeverity::Info => "Bilgi",
+            EventSeverity::Debug => "Ayrıntı",
         };
         out.push_str(&format!("{time}\t{src}\t{level}\t{}\n", e.text));
     }
@@ -435,15 +433,15 @@ fn matches_filter(event: &EventItem, filter: EventFilter) -> bool {
 fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
     let (level_text, level_color) = match event.severity {
         EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical => {
-            ("KRİTİK", colors.danger)
+            ("Kritik", colors.danger)
         }
-        EventSeverity::Error | EventSeverity::Warning => ("UYARI", colors.warn),
-        EventSeverity::Notice | EventSeverity::Info => ("BİLGİ", colors.info),
-        EventSeverity::Debug => ("AYRINTI", colors.fg_muted),
+        EventSeverity::Error | EventSeverity::Warning => ("Uyarı", colors.warn),
+        EventSeverity::Notice | EventSeverity::Info => ("Bilgi", colors.info),
+        EventSeverity::Debug => ("Ayrıntı", colors.fg_muted),
     };
 
     let source_str = match event.source {
-        EventSource::Vehicle => "ARAÇ",
+        EventSource::Vehicle => "Araç",
         EventSource::Gcs => "GCS",
     };
 
@@ -473,11 +471,7 @@ fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
                 );
 
                 // Message text
-                ui.label(
-                    RichText::new(&event.text)
-                        .size(12.5)
-                        .color(Color32::from_white_alpha(230)),
-                );
+                ui.label(RichText::new(&event.text).size(14.0).color(colors.fg));
             });
         });
 }

@@ -237,7 +237,7 @@ fn render_general_tab(
     colors: &ThemeColors,
 ) {
     ui.label(
-        RichText::new("Genel Ayarlar")
+        RichText::new("Genel ayarlar")
             .size(18.0)
             .strong()
             .color(colors.fg),
@@ -251,21 +251,21 @@ fn render_general_tab(
 
     // Theme Setting
     ui.label(
-        RichText::new("Arayüz Teması")
+        RichText::new("Arayüz teması")
             .size(13.0)
             .strong()
             .color(colors.fg),
     );
     ui.horizontal(|ui| {
         if ui
-            .selectable_label(settings.theme == ThemeSetting::Dark, "Koyu Tema (Önerilen)")
+            .selectable_label(settings.theme == ThemeSetting::Dark, "Koyu tema (önerilen)")
             .clicked()
         {
             settings.theme = ThemeSetting::Dark;
             let _ = settings.save();
         }
         if ui
-            .selectable_label(settings.theme == ThemeSetting::Light, "Açık Tema")
+            .selectable_label(settings.theme == ThemeSetting::Light, "Açık tema")
             .clicked()
         {
             settings.theme = ThemeSetting::Light;
@@ -277,7 +277,7 @@ fn render_general_tab(
 
     // Altitude Unit Setting
     ui.label(
-        RichText::new("İrtifa Ölçü Birimi")
+        RichText::new("İrtifa ölçü birimi")
             .size(13.0)
             .strong()
             .color(colors.fg),
@@ -303,7 +303,7 @@ fn render_general_tab(
 
     // Speed Unit Setting
     ui.label(
-        RichText::new("Hız Ölçü Birimi")
+        RichText::new("Hız ölçü birimi")
             .size(13.0)
             .strong()
             .color(colors.fg),
@@ -335,7 +335,7 @@ fn render_general_tab(
 
     // Alert Volume Slider & Test Button
     ui.label(
-        RichText::new("Sesli Uyarı Düzeyi")
+        RichText::new("Sesli uyarı düzeyi")
             .size(13.0)
             .strong()
             .color(colors.fg),
@@ -356,7 +356,7 @@ fn render_general_tab(
         }
 
         if ui
-            .button(RichText::new("🔊 Test Sesi Çal").size(12.0))
+            .button(RichText::new(format!("{} Test sesi çal", icons::BELL)).size(12.0))
             .clicked()
         {
             session.sound().set_volume(settings.alert_volume);
@@ -378,7 +378,7 @@ fn render_profiles_tab(
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.label(
-                RichText::new("Bağlantı Profilleri")
+                RichText::new("Bağlantı profilleri")
                     .size(18.0)
                     .strong()
                     .color(colors.fg),
@@ -393,15 +393,15 @@ fn render_profiles_tab(
         });
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .button(
-                    RichText::new("+ Yeni Profil Ekle")
-                        .size(12.0)
-                        .strong()
-                        .color(colors.info),
-                )
-                .clicked()
-            {
+            let add_btn = egui::Button::new(
+                RichText::new(format!("{} Yeni profil ekle", icons::PLUS))
+                    .size(12.0)
+                    .strong()
+                    .color(colors.info),
+            )
+            .min_size(vec2(120.0, 36.0));
+
+            if ui.add(add_btn).clicked() {
                 state.profile_form_open = true;
                 state.editing_profile_id = None;
                 state.form_profile_name = "Yeni Profil".to_string();
@@ -424,9 +424,9 @@ fn render_profiles_tab(
             .show(ui, |ui| {
                 ui.vertical(|ui| {
                     let form_title = if state.editing_profile_id.is_some() {
-                        "Profili Düzenle"
+                        "Profili düzenle"
                     } else {
-                        "Yeni Profil Oluştur"
+                        "Yeni profil oluştur"
                     };
                     ui.label(
                         RichText::new(form_title)
@@ -438,7 +438,7 @@ fn render_profiles_tab(
 
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("Profil Adı:")
+                            RichText::new("Profil adı:")
                                 .size(12.0)
                                 .color(colors.fg_muted),
                         );
@@ -450,17 +450,17 @@ fn render_profiles_tab(
 
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("Bağlantı Türü:")
+                            RichText::new("Bağlantı türü:")
                                 .size(12.0)
                                 .color(colors.fg_muted),
                         );
                         let kinds = ["udp", "udpout", "tcp", "serial"];
                         for &k in &kinds {
                             let label = match k {
-                                "udp" => "UDP Dinle",
-                                "udpout" => "UDP Gönder",
-                                "tcp" => "TCP İstemci",
-                                "serial" => "Seri Port",
+                                "udp" => "UDP dinle",
+                                "udpout" => "UDP gönder",
+                                "tcp" => "TCP istemci",
+                                "serial" => "Seri port",
                                 _ => k,
                             };
                             if ui
@@ -474,9 +474,9 @@ fn render_profiles_tab(
 
                     ui.horizontal(|ui| {
                         let addr_label = if state.form_profile_kind == "serial" {
-                            "Port Adı:"
+                            "Port adı:"
                         } else {
-                            "Ağ Adresi:"
+                            "Ağ adresi:"
                         };
                         ui.label(RichText::new(addr_label).size(12.0).color(colors.fg_muted));
                         ui.add(
@@ -488,7 +488,7 @@ fn render_profiles_tab(
                     if state.form_profile_kind == "serial" {
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new("Baud Hızı:")
+                                RichText::new("Baud hızı:")
                                     .size(12.0)
                                     .color(colors.fg_muted),
                             );
@@ -505,15 +505,16 @@ fn render_profiles_tab(
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui
-                            .button(
-                                RichText::new("Kaydet")
-                                    .size(12.0)
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .clicked()
-                        {
+                        let save_btn = egui::Button::new(
+                            RichText::new("Kaydet")
+                                .size(12.0)
+                                .strong()
+                                .color(colors.fg_on_solid),
+                        )
+                        .fill(colors.info)
+                        .min_size(vec2(80.0, 36.0));
+
+                        if ui.add(save_btn).clicked() {
                             let name = state.form_profile_name.trim();
                             let addr = state.form_profile_address.trim();
                             if !name.is_empty() && !addr.is_empty() {
@@ -551,10 +552,12 @@ fn render_profiles_tab(
                             }
                         }
 
-                        if ui
-                            .button(RichText::new("İptal").size(12.0).color(colors.fg_muted))
-                            .clicked()
-                        {
+                        let cancel_btn = egui::Button::new(
+                            RichText::new("İptal").size(12.0).color(colors.fg_muted),
+                        )
+                        .min_size(vec2(60.0, 36.0));
+
+                        if ui.add(cancel_btn).clicked() {
                             state.profile_form_open = false;
                         }
                     });
@@ -639,7 +642,7 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.label(
-                RichText::new("İmza Anahtarları")
+                RichText::new("İmza anahtarları")
                     .size(18.0)
                     .strong()
                     .color(colors.fg),
@@ -652,15 +655,15 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
         });
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .button(
-                    RichText::new("+ Yeni Anahtar Oluştur")
-                        .size(12.0)
-                        .strong()
-                        .color(colors.info),
-                )
-                .clicked()
-            {
+            let add_key_btn = egui::Button::new(
+                RichText::new(format!("{} Yeni anahtar oluştur", icons::PLUS))
+                    .size(12.0)
+                    .strong()
+                    .color(colors.info),
+            )
+            .min_size(vec2(140.0, 36.0));
+
+            if ui.add(add_key_btn).clicked() {
                 state.key_form_open = true;
                 state.new_key_name = String::new();
                 state.new_key_passphrase = String::new();
@@ -679,9 +682,9 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("🔒").size(14.0));
+                ui.label(RichText::new(icons::LOCK).size(14.0).color(colors.fg_muted));
                 ui.label(
-                    RichText::new("Güvenlik İlkesi: Anahtarlar SHA-256 parmak izi ile listelenir. Gizli anahtar içeriği arayüzde asla gösterilmez ve loglara yazılmaz.")
+                    RichText::new("Güvenlik ilkesi: Anahtarlar SHA-256 parmak izi ile listelenir. Gizli anahtar içeriği arayüzde asla gösterilmez ve loglara yazılmaz.")
                         .size(11.0)
                         .color(colors.fg_muted),
                 );
@@ -700,7 +703,7 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
             .show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Yeni İmza Anahtarı Oluştur")
+                        RichText::new("Yeni imza anahtarı oluştur")
                             .size(14.0)
                             .strong()
                             .color(colors.info),
@@ -709,7 +712,7 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
 
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("Anahtar Adı:")
+                            RichText::new("Anahtar adı:")
                                 .size(12.0)
                                 .color(colors.fg_muted),
                         );
@@ -740,15 +743,16 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui
-                            .button(
-                                RichText::new("Oluştur ve Kaydet")
-                                    .size(12.0)
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .clicked()
-                        {
+                        let create_btn = egui::Button::new(
+                            RichText::new("Oluştur ve kaydet")
+                                .size(12.0)
+                                .strong()
+                                .color(colors.fg_on_solid),
+                        )
+                        .fill(colors.info)
+                        .min_size(vec2(120.0, 36.0));
+
+                        if ui.add(create_btn).clicked() {
                             let name = state.new_key_name.trim();
                             if name.is_empty() {
                                 state.key_error = Some("Anahtar adı boş olamaz".to_string());
@@ -771,10 +775,12 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
                             }
                         }
 
-                        if ui
-                            .button(RichText::new("İptal").size(12.0).color(colors.fg_muted))
-                            .clicked()
-                        {
+                        let cancel_btn = egui::Button::new(
+                            RichText::new("İptal").size(12.0).color(colors.fg_muted),
+                        )
+                        .min_size(vec2(60.0, 36.0));
+
+                        if ui.add(cancel_btn).clicked() {
                             state.key_form_open = false;
                         }
                     });
@@ -798,13 +804,12 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("🔑").size(13.0));
+                                ui.label(RichText::new(icons::KEY).size(13.0).color(colors.info));
                                 ui.label(RichText::new(&key.name).size(13.0).strong().color(colors.fg));
                             });
                             ui.label(
-                                RichText::new(format!("Parmak İzi: {}", key.fingerprint))
+                                RichText::new(format!("Parmak izi: {}", key.fingerprint))
                                     .size(11.0)
-                                    .monospace()
                                     .color(colors.fg_muted),
                             );
                         });
@@ -840,7 +845,7 @@ fn render_map_tab(
     colors: &ThemeColors,
 ) {
     ui.label(
-        RichText::new("Harita Ayarları")
+        RichText::new("Harita ayarları")
             .size(18.0)
             .strong()
             .color(colors.fg),
@@ -854,7 +859,7 @@ fn render_map_tab(
 
     // Default Layer
     ui.label(
-        RichText::new("Varsayılan Harita Katmanı")
+        RichText::new("Varsayılan harita katmanı")
             .size(13.0)
             .strong()
             .color(colors.fg),
@@ -911,7 +916,7 @@ fn render_map_tab(
 
     // Map Tile Cache Size & Clear Button
     ui.label(
-        RichText::new("Karo Önbelleği (Tile Cache)")
+        RichText::new("Karo önbelleği (Tile cache)")
             .size(13.0)
             .strong()
             .color(colors.fg),
@@ -919,14 +924,14 @@ fn render_map_tab(
     ui.horizontal(|ui| {
         let size_mb = state.cache_size_bytes as f64 / (1024.0 * 1024.0);
         ui.label(
-            RichText::new(format!("Kayıtlı Önbellek Boyutu: {:.2} MB", size_mb))
+            RichText::new(format!("Kayıtlı önbellek boyutu: {:.2} MB", size_mb))
                 .size(12.0)
                 .color(colors.fg_muted),
         );
 
         if ui
             .button(
-                RichText::new("Önbelleği Temizle")
+                RichText::new("Önbelleği temizle")
                     .size(12.0)
                     .color(colors.danger),
             )
@@ -942,7 +947,7 @@ fn render_map_tab(
         if let Some(at) = state.cache_cleared_toast {
             if at.elapsed().as_secs_f32() < 3.0 {
                 ui.label(
-                    RichText::new("✓ Önbellek temizlendi")
+                    RichText::new(format!("{} Önbellek temizlendi", icons::CHECK))
                         .size(12.0)
                         .color(colors.ok),
                 );
@@ -995,7 +1000,7 @@ fn render_about_tab(ui: &mut Ui, colors: &ThemeColors) {
 
     // Bundled Components & Licenses
     ui.label(
-        RichText::new("Bileşenler ve Lisanslar")
+        RichText::new("Bileşenler ve lisanslar")
             .size(13.0)
             .strong()
             .color(colors.fg),
@@ -1012,7 +1017,7 @@ fn render_about_tab(ui: &mut Ui, colors: &ThemeColors) {
     for (comp, lic) in components {
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new(format!("• {comp}:"))
+                RichText::new(format!("- {comp}:"))
                     .size(12.0)
                     .color(colors.fg),
             );
@@ -1024,25 +1029,25 @@ fn render_about_tab(ui: &mut Ui, colors: &ThemeColors) {
 
     // Map Attribution
     ui.label(
-        RichText::new("Harita Kaynakları ve Atıflar")
+        RichText::new("Harita kaynakları ve atıflar")
             .size(13.0)
             .strong()
             .color(colors.fg),
     );
     ui.label(
-        RichText::new("• OpenStreetMap: © OpenStreetMap contributors (ODbL lisansı)")
+        RichText::new("- OpenStreetMap: (c) OpenStreetMap contributors (ODbL lisansı)")
             .size(11.0)
             .color(colors.fg_muted),
     );
     ui.label(
         RichText::new(
-            "• Esri World Imagery: Esri, Maxar, Earthstar Geographics ve CBS Kullanıcı Topluluğu",
+            "- Esri World Imagery: Esri, Maxar, Earthstar Geographics ve CBS Kullanıcı Topluluğu",
         )
         .size(11.0)
         .color(colors.fg_muted),
     );
     ui.label(
-        RichText::new("• OpenTopoMap: © OpenTopoMap (CC-BY-SA lisansı)")
+        RichText::new("- OpenTopoMap: (c) OpenTopoMap (CC-BY-SA lisansı)")
             .size(11.0)
             .color(colors.fg_muted),
     );

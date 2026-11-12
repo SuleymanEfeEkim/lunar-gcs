@@ -19,6 +19,7 @@ pub struct ThemeColors {
     pub border: Color32,
     pub fg: Color32,
     pub fg_muted: Color32,
+    pub fg_on_solid: Color32,
     pub ok: Color32,
     pub ok_bg: Color32,
     pub warn: Color32,
@@ -29,6 +30,16 @@ pub struct ThemeColors {
     pub info: Color32,
     pub info_bg: Color32,
     pub map_halo: Color32,
+    pub attitude_sky: Color32,
+    pub attitude_ground: Color32,
+    pub attitude_symbol: Color32,
+    pub plot_alt: Color32,
+    pub plot_speed: Color32,
+    pub plot_climb: Color32,
+    pub plot_roll: Color32,
+    pub plot_pitch: Color32,
+    pub plot_battery: Color32,
+    pub plot_loss: Color32,
 }
 
 pub const DARK_COLORS: ThemeColors = ThemeColors {
@@ -38,6 +49,7 @@ pub const DARK_COLORS: ThemeColors = ThemeColors {
     border: Color32::from_rgb(0x2F, 0x36, 0x3D),
     fg: Color32::from_rgb(0xE9, 0xED, 0xF0),
     fg_muted: Color32::from_rgb(0x98, 0xA2, 0xAD),
+    fg_on_solid: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     ok: Color32::from_rgb(0x3D, 0xCB, 0x6C),
     ok_bg: Color32::from_rgb(0x12, 0x30, 0x1C),
     warn: Color32::from_rgb(0xF2, 0xB3, 0x3D),
@@ -48,6 +60,16 @@ pub const DARK_COLORS: ThemeColors = ThemeColors {
     info: Color32::from_rgb(0x4F, 0xA3, 0xFF),
     info_bg: Color32::from_rgb(0x13, 0x25, 0x3D),
     map_halo: Color32::from_rgb(0x0E, 0x11, 0x14),
+    attitude_sky: Color32::from_rgb(0x1F, 0x5C, 0x99),
+    attitude_ground: Color32::from_rgb(0x66, 0x47, 0x24),
+    attitude_symbol: Color32::from_rgb(0xF2, 0xB3, 0x3D),
+    plot_alt: Color32::from_rgb(0x4F, 0xA3, 0xFF),
+    plot_speed: Color32::from_rgb(0x3D, 0xCB, 0x6C),
+    plot_climb: Color32::from_rgb(0xA7, 0x8B, 0xFA),
+    plot_roll: Color32::from_rgb(0x94, 0xA3, 0xB8),
+    plot_pitch: Color32::from_rgb(0xE8, 0x79, 0xF9),
+    plot_battery: Color32::from_rgb(0xF2, 0xB3, 0x3D),
+    plot_loss: Color32::from_rgb(0xFF, 0x5A, 0x5F),
 };
 
 pub const LIGHT_COLORS: ThemeColors = ThemeColors {
@@ -57,6 +79,7 @@ pub const LIGHT_COLORS: ThemeColors = ThemeColors {
     border: Color32::from_rgb(0xBC, 0xC3, 0xCA),
     fg: Color32::from_rgb(0x0A, 0x0D, 0x10),
     fg_muted: Color32::from_rgb(0x4A, 0x54, 0x61),
+    fg_on_solid: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     ok: Color32::from_rgb(0x0B, 0x7A, 0x2C),
     ok_bg: Color32::from_rgb(0xE1, 0xF3, 0xE6),
     warn: Color32::from_rgb(0x8A, 0x53, 0x00),
@@ -67,6 +90,16 @@ pub const LIGHT_COLORS: ThemeColors = ThemeColors {
     info: Color32::from_rgb(0x00, 0x55, 0xC0),
     info_bg: Color32::from_rgb(0xE1, 0xEB, 0xFA),
     map_halo: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    attitude_sky: Color32::from_rgb(0x2B, 0x6C, 0xB0),
+    attitude_ground: Color32::from_rgb(0x7B, 0x58, 0x2F),
+    attitude_symbol: Color32::from_rgb(0x8A, 0x53, 0x00),
+    plot_alt: Color32::from_rgb(0x00, 0x55, 0xC0),
+    plot_speed: Color32::from_rgb(0x0B, 0x7A, 0x2C),
+    plot_climb: Color32::from_rgb(0x6D, 0x28, 0xD9),
+    plot_roll: Color32::from_rgb(0x47, 0x55, 0x69),
+    plot_pitch: Color32::from_rgb(0x93, 0x33, 0xEA),
+    plot_battery: Color32::from_rgb(0x8A, 0x53, 0x00),
+    plot_loss: Color32::from_rgb(0xB0, 0x12, 0x1A),
 };
 
 impl Theme {
@@ -190,6 +223,38 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
 /// so real weight comes from a semibold face when the system has one.
 pub fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
+}
+
+/// Small / meta font: 12 px proportional (DESIGN.md).
+pub fn font_meta() -> FontId {
+    FontId::new(12.0, FontFamily::Proportional)
+}
+
+/// Body font: 14 px proportional (DESIGN.md).
+pub fn font_body() -> FontId {
+    FontId::new(14.0, FontFamily::Proportional)
+}
+
+/// Body semibold font: 14 px semibold (DESIGN.md).
+pub fn font_body_semibold() -> FontId {
+    FontId::new(14.0, semibold())
+}
+
+/// Value font: 18 px semibold (DESIGN.md).
+pub fn font_value() -> FontId {
+    FontId::new(18.0, semibold())
+}
+
+/// Page title font: 20 px semibold (DESIGN.md).
+#[allow(dead_code)]
+pub fn font_page_title() -> FontId {
+    FontId::new(20.0, semibold())
+}
+
+/// Primary flight display instrument font: 28 px semibold (DESIGN.md).
+#[allow(dead_code)]
+pub fn font_instrument() -> FontId {
+    FontId::new(28.0, semibold())
 }
 
 fn load_system_fonts(ctx: &egui::Context) {

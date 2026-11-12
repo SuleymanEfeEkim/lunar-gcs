@@ -340,7 +340,7 @@ fn render_wizard_sidebar(
                                 colors.surface
                             };
                             let badge_fg = if is_active || is_completed {
-                                Color32::WHITE
+                                colors.fg_on_solid
                             } else {
                                 colors.fg_muted
                             };
@@ -362,7 +362,7 @@ fn render_wizard_sidebar(
                                     rect.center(),
                                     Align2::CENTER_CENTER,
                                     format!("{idx}"),
-                                    FontId::monospace(10.0),
+                                    FontId::proportional(10.0),
                                     badge_fg,
                                 );
                             }
@@ -488,7 +488,7 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
                 .size(13.0)
                 .color(if is_first { colors.fg_muted } else { colors.fg }),
         )
-        .min_size(vec2(80.0, 32.0));
+        .min_size(vec2(80.0, 36.0));
 
         if ui.add_enabled(!is_first, back_btn).clicked() {
             let idx = state.active_step.index();
@@ -500,7 +500,6 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
         ui.label(
             RichText::new(format!("Adım {} / 11", state.active_step.index()))
                 .size(12.0)
-                .monospace()
                 .color(colors.fg_muted),
         );
 
@@ -511,7 +510,7 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
                 .color(if is_last {
                     colors.fg_muted
                 } else {
-                    Color32::WHITE
+                    colors.fg_on_solid
                 }),
         )
         .fill(if is_last {
@@ -519,7 +518,7 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
         } else {
             colors.info
         })
-        .min_size(vec2(80.0, 32.0));
+        .min_size(vec2(80.0, 36.0));
 
         if ui.add_enabled(!is_last, next_btn).clicked() {
             let idx = state.active_step.index();
@@ -638,7 +637,7 @@ fn render_firmware_step(
             RichText::new("Firmware yükle")
                 .size(13.0)
                 .strong()
-                .color(Color32::WHITE),
+                .color(colors.fg_on_solid),
         )
         .fill(colors.danger)
         .min_size(vec2(160.0, 36.0));
@@ -894,7 +893,7 @@ fn draw_frame_diagram(
             pos,
             Align2::CENTER_CENTER,
             format!("{num}"),
-            FontId::monospace(11.0),
+            FontId::proportional(11.0),
             colors.fg,
         );
 
@@ -977,7 +976,7 @@ fn render_accel_step(
                         RichText::new("İvmeölçer kalibrasyonunu başlat")
                             .size(13.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.info)
                     .min_size(vec2(180.0, 36.0));
@@ -991,7 +990,7 @@ fn render_accel_step(
                         RichText::new(format!("Pozisyonu onayla (#{current_pos})"))
                             .size(13.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.ok)
                     .min_size(vec2(180.0, 36.0));
@@ -1052,7 +1051,6 @@ fn render_accel_position_card(
                     ui.label(
                         RichText::new(format!("#{pos}"))
                             .size(11.0)
-                            .monospace()
                             .color(colors.fg_muted),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1060,7 +1058,7 @@ fn render_accel_position_card(
                             ui.label(RichText::new(icons::CHECK).size(13.0).color(colors.ok));
                         } else if is_active {
                             ui.label(
-                                RichText::new("BEKLENİYOR")
+                                RichText::new("Bekleniyor")
                                     .size(10.0)
                                     .strong()
                                     .color(colors.info),
@@ -1385,7 +1383,7 @@ fn render_compass_step(
             for id in sorted_ids {
                 if let Some(prog) = snapshot.setup.compass_progress.get(&id) {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Pusula #{id}:")).size(12.0).monospace().color(colors.fg));
+                        ui.label(RichText::new(format!("Pusula #{id}:")).size(12.0).color(colors.fg));
                         ui.add(egui::ProgressBar::new((prog.pct as f32) / 100.0).text(format!("{} %", prog.pct)));
                     });
                 }
@@ -1427,7 +1425,7 @@ fn render_compass_step(
                         RichText::new("Pusula kalibrasyonunu başlat")
                             .size(13.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.info)
                     .min_size(vec2(180.0, 36.0));
@@ -1447,7 +1445,7 @@ fn render_compass_step(
                         RichText::new("Kalibrasyonu kabul et")
                             .size(13.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.ok)
                     .min_size(vec2(160.0, 36.0));
@@ -1522,7 +1520,6 @@ fn render_rc_step(
                     ui.label(
                         RichText::new(format!("Min: {min}  Max: {max}  Trim: {trim}"))
                             .size(10.0)
-                            .monospace()
                             .color(colors.fg_muted),
                     );
 
@@ -1646,11 +1643,10 @@ fn render_flight_modes_step(
             ui.label(
                 RichText::new(format!("Mevcut PWM: {current_pwm} µs"))
                     .size(12.0)
-                    .monospace()
                     .color(colors.fg_muted),
             );
             ui.label(
-                RichText::new(format!("Aktif Yuva: {slot_str}"))
+                RichText::new(format!("Aktif yuva: {slot_str}"))
                     .size(12.0)
                     .strong()
                     .color(colors.info),
@@ -1705,12 +1701,7 @@ fn render_flight_modes_step(
                                 .strong()
                                 .color(colors.fg),
                         );
-                        ui.label(
-                            RichText::new(pwm_range)
-                                .size(11.0)
-                                .monospace()
-                                .color(colors.fg_muted),
-                        );
+                        ui.label(RichText::new(pwm_range).size(11.0).color(colors.fg_muted));
 
                         egui::ComboBox::from_id_salt(format!("fltmode_slot_{slot}"))
                             .selected_text(copter_mode_name(state.fltmodes[slot_idx]))
@@ -1726,7 +1717,7 @@ fn render_flight_modes_step(
 
                         if is_slot_active {
                             ui.label(
-                                RichText::new("AKTİF")
+                                RichText::new("Aktif")
                                     .size(11.0)
                                     .strong()
                                     .color(colors.info),
@@ -2159,7 +2150,7 @@ fn render_motor_test_step(
         ui.horizontal(|ui| {
             for m in 1..=8 {
                 let is_sel = state.motor_test_motor == m;
-                let btn = egui::Button::new(RichText::new(format!("{m}")).size(13.0).monospace())
+                let btn = egui::Button::new(RichText::new(format!("{m}")).size(13.0))
                     .fill(if is_sel { colors.info } else { colors.surface2 })
                     .min_size(vec2(36.0, 36.0));
 
@@ -2221,7 +2212,7 @@ fn render_motor_test_step(
             RichText::new(format!("Motor {} testini başlat", state.motor_test_motor))
                 .size(13.0)
                 .strong()
-                .color(Color32::WHITE),
+                .color(colors.fg_on_solid),
         )
         .fill(colors.danger)
         .min_size(vec2(180.0, 36.0));
@@ -2284,7 +2275,7 @@ fn render_esc_step(
             RichText::new("ESC kalibrasyonunu başlat")
                 .size(13.0)
                 .strong()
-                .color(Color32::WHITE),
+                .color(colors.fg_on_solid),
         )
         .fill(colors.danger)
         .min_size(vec2(200.0, 36.0));
@@ -2316,7 +2307,7 @@ fn render_propeller_warning_banner(ui: &mut Ui, colors: &ThemeColors) {
                 ui.label(RichText::new(icons::SHIELD_WARNING).size(16.0).color(colors.danger));
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("DİKKAT: Pervaneleri mutlaka sökün! Bu işlem sırasında motorlar aniden dönebilir.")
+                    RichText::new("Dikkat: Pervaneleri mutlaka sökün! Bu işlem sırasında motorlar aniden dönebilir.")
                         .size(12.0)
                         .strong()
                         .color(colors.danger),

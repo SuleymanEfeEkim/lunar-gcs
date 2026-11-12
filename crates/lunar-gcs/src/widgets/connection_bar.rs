@@ -173,7 +173,7 @@ pub fn render_connection_bar(
         } else {
             // Idle / Disconnected controls: Port selector ComboBox
             let current_port_label = if state.selected_port_key == "auto" {
-                "OTOMATİK".to_string()
+                "Otomatik".to_string()
             } else if state.selected_port_key == "udp" {
                 "UDP Dinle".to_string()
             } else if state.selected_port_key == "udpout" {
@@ -198,19 +198,19 @@ pub fn render_connection_bar(
                 .selected_text(RichText::new(current_port_label).size(12.0).color(colors.fg));
 
             let response = port_combo.show_ui(ui, |ui| {
-                // OTOMATİK option
+                // Otomatik option
                 if ui
-                    .selectable_label(state.selected_port_key == "auto", "OTOMATİK")
+                    .selectable_label(state.selected_port_key == "auto", "Otomatik")
                     .clicked()
                 {
                     state.selected_port_key = "auto".to_string();
                 }
 
                 ui.separator();
-                ui.label(RichText::new("Seri Portlar").size(10.0).color(colors.fg_muted));
+                ui.label(RichText::new("Seri Portlar").size(12.0).color(colors.fg_muted));
 
                 if state.ports.is_empty() {
-                    ui.label(RichText::new("Port bulunamadı").size(11.0).color(colors.fg_muted));
+                    ui.label(RichText::new("Port bulunamadı").size(12.0).color(colors.fg_muted));
                 } else {
                     for p in &state.ports {
                         let is_sel = state.selected_port_key == p.name;
@@ -225,7 +225,7 @@ pub fn render_connection_bar(
                 }
 
                 ui.separator();
-                ui.label(RichText::new("Ağ Bağlantıları").size(10.0).color(colors.fg_muted));
+                ui.label(RichText::new("Ağ Bağlantıları").size(12.0).color(colors.fg_muted));
 
                 if ui
                     .selectable_label(state.selected_port_key == "udp", "UDP Dinle (0.0.0.0:14550)")
@@ -259,7 +259,7 @@ pub fn render_connection_bar(
 
                 if !settings.connection_profiles.is_empty() {
                     ui.separator();
-                    ui.label(RichText::new("Kayıtlı Profiller").size(10.0).color(colors.fg_muted));
+                    ui.label(RichText::new("Kayıtlı Profiller").size(12.0).color(colors.fg_muted));
                     for prof in &settings.connection_profiles {
                         let prof_key = format!("profile:{}", prof.id);
                         let is_sel = state.selected_port_key == prof_key;
@@ -305,7 +305,7 @@ pub fn render_connection_bar(
                 let (btn_icon, tooltip, btn_color) = if state.signing_enabled {
                     (
                         icons::SHIELD_CHECK,
-                        format!("MAVLink İmzalama: AKTİF ({key_name})"),
+                        format!("MAVLink İmzalama: Aktif ({key_name})"),
                         colors.ok,
                     )
                 } else {
@@ -335,7 +335,7 @@ pub fn render_connection_bar(
                 RichText::new("Bağlan")
                     .size(12.0)
                     .strong()
-                    .color(Color32::WHITE),
+                    .color(colors.fg_on_solid),
             )
             .fill(colors.info)
             .stroke(Stroke::new(1.0_f32, colors.info));

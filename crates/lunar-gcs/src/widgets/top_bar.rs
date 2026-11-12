@@ -90,7 +90,7 @@ pub fn render_top_bar(
             };
 
             let btn = if has_danger {
-                egui::Button::new(RichText::new(label_text).color(Color32::WHITE).strong())
+                egui::Button::new(RichText::new(label_text).color(colors.fg_on_solid).strong())
                     .fill(colors.danger_solid)
                     .stroke(Stroke::new(1.0_f32, colors.danger))
             } else {
@@ -217,8 +217,13 @@ fn render_connection_badge(ui: &mut Ui, snapshot: &SessionSnapshot, colors: &The
         .corner_radius(CornerRadius::same(4))
         .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
-            ui.label(RichText::new(&state.text).size(13.0).strong().color(fg))
-                .on_hover_text(&state.hint);
+            ui.label(
+                RichText::new(&state.text)
+                    .font(crate::theme::font_meta())
+                    .strong()
+                    .color(fg),
+            )
+            .on_hover_text(&state.hint);
         });
 }
 
@@ -243,6 +248,7 @@ fn render_indicators(
         None,
         clicked_popup,
         popup_rect,
+        64.0,
         colors,
     );
 
@@ -265,6 +271,7 @@ fn render_indicators(
         None,
         clicked_popup,
         popup_rect,
+        64.0,
         colors,
     );
 
@@ -290,6 +297,7 @@ fn render_indicators(
         Some(TopBarPopup::Battery),
         clicked_popup,
         popup_rect,
+        84.0,
         colors,
     );
 
@@ -310,6 +318,7 @@ fn render_indicators(
         Some(TopBarPopup::Gps),
         clicked_popup,
         popup_rect,
+        80.0,
         colors,
     );
 
@@ -329,6 +338,7 @@ fn render_indicators(
         Some(TopBarPopup::Ekf),
         clicked_popup,
         popup_rect,
+        56.0,
         colors,
     );
 
@@ -349,6 +359,7 @@ fn render_indicators(
         Some(TopBarPopup::Link),
         clicked_popup,
         popup_rect,
+        76.0,
         colors,
     );
 }
@@ -363,10 +374,11 @@ fn render_indicator_item(
     popup_kind: Option<TopBarPopup>,
     clicked_popup: &mut Option<TopBarPopup>,
     popup_rect: &mut Rect,
+    min_width: f32,
     colors: &ThemeColors,
 ) {
     let (bg_color, fg_color, icon_color) = match level {
-        HealthLevel::Crit => (colors.danger_solid, Color32::WHITE, Color32::WHITE),
+        HealthLevel::Crit => (colors.danger_solid, colors.fg_on_solid, colors.fg_on_solid),
         HealthLevel::Warn => (Color32::TRANSPARENT, colors.warn, colors.warn),
         HealthLevel::Ok => (Color32::TRANSPARENT, colors.fg, colors.info),
         HealthLevel::Unknown => (Color32::TRANSPARENT, colors.fg_muted, colors.fg_muted),
@@ -378,10 +390,15 @@ fn render_indicator_item(
         .inner_margin(Margin::symmetric(6, 4));
 
     let response = frame.show(ui, |ui| {
+        ui.set_min_width(min_width);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
             ui.label(RichText::new(icon).size(14.0).color(icon_color));
-            ui.label(RichText::new(value).size(15.0).strong().color(fg_color));
+            ui.label(
+                RichText::new(value)
+                    .font(crate::theme::font_body_semibold())
+                    .color(fg_color),
+            );
         });
     });
 
@@ -508,7 +525,7 @@ fn render_topbar_popup_contents(
                             );
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("İyi: 3D fix, en az 8 uydu, HDOP ≤ 1.4")
+                                RichText::new("İyi: 3D fix, en az 8 uydu, HDOP en fazla 1.4")
                                     .size(11.0)
                                     .color(colors.fg_muted),
                             );

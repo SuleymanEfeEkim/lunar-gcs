@@ -176,7 +176,7 @@ pub fn render_confirm_dialog(
                                 RichText::new(
                                     "Pervanelerin çevresinde kimse olmadığından emin olun",
                                 )
-                                .size(13.0)
+                                .size(14.0)
                                 .strong()
                                 .color(colors.danger),
                             );
@@ -221,20 +221,20 @@ pub fn render_confirm_dialog(
                         ui.vertical(|ui| {
                             ui.label(
                                 RichText::new("Arm engelleri:")
-                                    .size(13.0)
+                                    .size(14.0)
                                     .strong()
                                     .color(colors.danger),
                             );
                             for b in &state.blockers {
                                 ui.label(
-                                    RichText::new(format!("• {b}"))
+                                    RichText::new(format!("- {b}"))
                                         .size(12.0)
                                         .color(colors.danger),
                                 );
                             }
                             ui.label(
                                 RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(colors.fg_muted),
                             );
                         });
@@ -253,13 +253,13 @@ pub fn render_confirm_dialog(
                         ui.vertical(|ui| {
                             ui.label(
                                 RichText::new("Araç reddetti (Pre-arm kontrolleri):")
-                                    .size(13.0)
+                                    .size(14.0)
                                     .strong()
                                     .color(colors.danger),
                             );
                             for r in &state.rejection_reasons {
                                 ui.label(
-                                    RichText::new(format!("• {r}"))
+                                    RichText::new(format!("- {r}"))
                                         .size(12.0)
                                         .color(colors.danger),
                                 );
@@ -294,13 +294,13 @@ pub fn render_confirm_dialog(
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new("Klavyeden: Enter veya Boşluk tuşuna 1,5 sn basılı tutun")
-                        .size(11.0)
+                        .size(12.0)
                         .color(colors.fg_muted),
                 );
 
                 ui.add_space(8.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(RichText::new("İptal").size(13.0)).clicked() {
+                    if ui.button(RichText::new("İptal").size(14.0)).clicked() {
                         result = DialogResult::Closed;
                     }
                 });
@@ -318,7 +318,7 @@ pub fn render_confirm_dialog(
                         RichText::new("Onayla")
                             .size(14.0)
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(colors.fg_on_solid),
                     )
                     .fill(colors.info)
                     .min_size(vec2(80.0, 36.0));
