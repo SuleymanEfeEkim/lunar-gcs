@@ -113,18 +113,33 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
 
     visuals.widgets.hovered.corner_radius = r4;
     visuals.widgets.hovered.bg_fill = colors.surface2;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, colors.info);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, colors.fg_muted);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, colors.fg);
 
     visuals.widgets.active.corner_radius = r4;
     visuals.widgets.active.bg_fill = colors.info_bg;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, colors.info);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, colors.info);
     visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, colors.info);
 
     visuals.widgets.open.corner_radius = r4;
     visuals.widgets.open.bg_fill = colors.surface2;
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, colors.border);
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, colors.fg);
+
+    visuals.selection.bg_fill = colors.info_bg;
+    visuals.selection.stroke = Stroke::new(1.0_f32, colors.info);
+    visuals.hyperlink_color = colors.info;
+    visuals.window_stroke = Stroke::new(1.0_f32, colors.border);
+    // One depth strategy (DESIGN.md §4): borders, plus one soft shadow for floating blocks.
+    visuals.window_shadow = egui::Shadow {
+        offset: [0, 2],
+        blur: 8,
+        spread: 0,
+        color: Color32::from_black_alpha(90),
+    };
+    visuals.popup_shadow = visuals.window_shadow;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors.border);
+    visuals.striped = false;
 
     ctx.set_visuals(visuals);
 
@@ -160,34 +175,64 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     .into();
 
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(8.0, 5.0);
+    style.spacing.button_padding = egui::vec2(12.0, 7.0);
+    style.spacing.interact_size = egui::vec2(40.0, 32.0);
+    style.spacing.window_margin = egui::Margin::same(16);
+    style.spacing.menu_margin = egui::Margin::same(8);
+    style.spacing.scroll.bar_width = 8.0;
+    style.spacing.scroll.floating = true;
+    style.interaction.selectable_labels = false;
 
     ctx.set_style(style);
 }
 
+/// Font family for emphasised text (values, titles). egui's `.strong()` only changes colour,
+/// so real weight comes from a semibold face when the system has one.
+pub fn semibold() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+
 fn load_system_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let mut loaded_any = false;
 
-    if let Ok(data) = std::fs::read("C:\\Windows\\Fonts\\segoeui.ttf") {
-        fonts.font_data.insert(
-            "segoeui".to_owned(),
-            Arc::new(egui::FontData::from_owned(data)),
-        );
-        if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-            family.insert(0, "segoeui".to_owned());
-            loaded_any = true;
+    // Icon font first so it is available as a fallback in every family.
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+
+    // UI text face (Turkish glyphs); egui's bundled font stays as the fallback elsewhere.
+    for (name, path) in [
+        ("ui-regular", "C:\\Windows\\Fonts\\segoeui.ttf"),
+        ("ui-semibold", "C:\\Windows\\Fonts\\seguisb.ttf"),
+    ] {
+        if let Ok(data) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert(name.to_owned(), Arc::new(egui::FontData::from_owned(data)));
         }
     }
 
-    if let Ok(data_b) = std::fs::read("C:\\Windows\\Fonts\\segoeuib.ttf") {
-        fonts.font_data.insert(
-            "segoeuib".to_owned(),
-            Arc::new(egui::FontData::from_owned(data_b)),
-        );
+    let proportional: Vec<String> = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+
+    if fonts.font_data.contains_key("ui-regular")
+        && let Some(family) = fonts.families.get_mut(&FontFamily::Proportional)
+    {
+        family.insert(0, "ui-regular".to_owned());
     }
 
-    if loaded_any {
-        ctx.set_fonts(fonts);
+    // "semibold" = semibold face (if present) followed by the normal proportional chain
+    // (which includes the icon font and the bundled fallback).
+    let mut semibold_chain = Vec::new();
+    if fonts.font_data.contains_key("ui-semibold") {
+        semibold_chain.push("ui-semibold".to_owned());
     }
+    if fonts.font_data.contains_key("ui-regular") {
+        semibold_chain.push("ui-regular".to_owned());
+    }
+    semibold_chain.extend(proportional);
+    fonts.families.insert(semibold(), semibold_chain);
+
+    ctx.set_fonts(fonts);
 }

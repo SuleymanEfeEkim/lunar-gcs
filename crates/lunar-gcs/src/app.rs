@@ -10,7 +10,7 @@ use crate::pages::Page;
 use crate::pages::analysis::render_analysis_page;
 use crate::pages::fly::{FlyPageState, render_fly_page};
 use crate::pages::parameters::{ParametersPageState, render_parameters_page};
-use crate::pages::plan::render_plan_page;
+use crate::pages::plan::{PlanPageState, render_plan_page};
 use crate::pages::plugins::render_plugins_page;
 use crate::pages::settings::render_settings_page;
 use crate::pages::setup::render_setup_page;
@@ -24,6 +24,7 @@ pub struct LunarGcsApp {
     session: Session,
     map_state: MapState,
     fly_page_state: FlyPageState,
+    plan_page_state: PlanPageState,
     params_page_state: ParametersPageState,
     messages_window_state: MessagesWindowState,
     current_page: Page,
@@ -43,6 +44,7 @@ impl LunarGcsApp {
             ctx.request_repaint();
         });
         let map_state = MapState::new(&cc.egui_ctx);
+        let plan_page_state = PlanPageState::new(&cc.egui_ctx);
 
         // lunaruav-gcs-native --connect udp:0.0.0.0:14550 opens the link at start-up
         let mut args = std::env::args().skip(1);
@@ -74,6 +76,7 @@ impl LunarGcsApp {
             session,
             map_state,
             fly_page_state: FlyPageState::default(),
+            plan_page_state,
             params_page_state: ParametersPageState::default(),
             messages_window_state: MessagesWindowState::default(),
             current_page: start_page,
@@ -154,11 +157,18 @@ impl App for LunarGcsApp {
                         &snapshot,
                         &mut self.map_state,
                         self.armed_since,
+                        &mut self.current_page,
                         colors,
                     );
                 }
                 Page::Plan => {
-                    render_plan_page(ui, colors);
+                    render_plan_page(
+                        ui,
+                        &mut self.plan_page_state,
+                        &self.session,
+                        &snapshot,
+                        colors,
+                    );
                 }
                 Page::Setup => {
                     render_setup_page(ui, colors);

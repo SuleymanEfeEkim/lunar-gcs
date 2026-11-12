@@ -9,6 +9,7 @@ use egui::{
 use lunar_app::alerts::{AlertSeverity, SecurityAlertItem};
 use lunar_app::session::{EventItem, EventSeverity, EventSource, Session, SessionSnapshot};
 
+use crate::icons;
 use crate::theme::ThemeColors;
 
 /// Filter for event log categories.
@@ -229,7 +230,11 @@ fn render_alert_row(
                 // Dismiss button on right
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .button(RichText::new("✕").size(12.0).color(colors.fg_muted))
+                        .button(
+                            RichText::new(icons::CLOSE)
+                                .size(12.0)
+                                .color(colors.fg_muted),
+                        )
                         .on_hover_text("Bu uyarıyı kapat")
                         .clicked()
                     {
@@ -290,7 +295,11 @@ fn render_log_toolbar(
 
         // Freeze / Unfreeze button
         let is_frozen = state.is_frozen();
-        let freeze_text = if is_frozen { "▶ Devam" } else { "⏸ Dondur" };
+        let freeze_text = if is_frozen {
+            format!("{} Devam", icons::PLAY)
+        } else {
+            format!("{} Dondur", icons::PAUSE)
+        };
         let freeze_btn =
             egui::Button::new(RichText::new(freeze_text).size(12.0).color(if is_frozen {
                 colors.warn
@@ -326,9 +335,9 @@ fn render_log_toolbar(
             .unwrap_or(false);
 
         let copy_label = if copied_recent {
-            "✓ Kopyalandı"
+            format!("{} Kopyalandı", icons::CHECK)
         } else {
-            "📋 Kopyala"
+            format!("{} Kopyala", icons::COPY)
         };
 
         if ui
@@ -343,7 +352,11 @@ fn render_log_toolbar(
 
         // Save button
         if ui
-            .button(RichText::new("💾 Kaydet").size(12.0).color(colors.fg_muted))
+            .button(
+                RichText::new(format!("{} Kaydet", icons::SAVE))
+                    .size(12.0)
+                    .color(colors.fg_muted),
+            )
             .on_hover_text("Görünen satırları .txt olarak kaydet")
             .clicked()
         {

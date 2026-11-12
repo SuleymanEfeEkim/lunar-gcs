@@ -1,18 +1,1886 @@
-//! Plan page placeholder.
+//! Görev Planlama (Plan) page: map with walkers, waypoint editing, geofences,
+//! rally points, QGC .plan compatibility, validation, and transfer controls.
 
-use egui::{RichText, Ui};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use egui::{
+    Align2, Area, Button, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Pos2, Rect,
+    RichText, ScrollArea, Stroke, StrokeKind, Ui, vec2,
+};
+use lunar_app::mission::{
+    FenceCircle, FencePolygon, MissionDraft, RallyPoint, build_plan_json, missions_equal,
+    parse_plan_json, validate_draft,
+};
+use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
+use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
 
 use crate::theme::ThemeColors;
+use crate::widgets::map_view::MapState;
 
-pub fn render_plan_page(ui: &mut Ui, colors: &ThemeColors) {
-    ui.vertical(|ui| {
-        ui.add_space(32.0);
-        ui.label(RichText::new("Plan").size(24.0).strong().color(colors.fg));
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new("Bu sayfa native sürüme taşınıyor")
-                .size(14.0)
-                .color(colors.fg_muted),
-        );
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlanTab {
+    #[default]
+    Mission,
+    Fence,
+    Rally,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FenceDrawMode {
+    #[default]
+    Polygon,
+    Circle,
+}
+
+#[derive(Debug, Clone)]
+pub struct ToastItem {
+    pub id: u64,
+    pub is_error: bool,
+    pub message: String,
+    pub created_at: Instant,
+    pub duration_s: f32,
+}
+
+pub struct PlanPageState {
+    pub map_state: MapState,
+    pub active_tab: PlanTab,
+    pub fence_draw_mode: FenceDrawMode,
+    pub fence_inclusion: bool,
+    pub selected_item_seq: Option<u16>,
+    pub default_altitude: f32,
+    pub in_progress_poly: Vec<(f64, f64)>,
+    pub in_progress_circle_center: Option<(f64, f64)>,
+    pub clear_dialog_open: bool,
+    pub danger_dialog_open: bool,
+    pub danger_issues: Vec<String>,
+    pub warn_dialog_open: bool,
+    pub warn_issues: Vec<String>,
+    pub toasts: Vec<ToastItem>,
+    pub next_toast_id: u64,
+}
+
+impl PlanPageState {
+    pub fn new(ctx: &egui::Context) -> Self {
+        Self {
+            map_state: MapState::new(ctx),
+            active_tab: PlanTab::Mission,
+            fence_draw_mode: FenceDrawMode::Polygon,
+            fence_inclusion: true,
+            selected_item_seq: None,
+            default_altitude: 30.0,
+            in_progress_poly: Vec::new(),
+            in_progress_circle_center: None,
+            clear_dialog_open: false,
+            danger_dialog_open: false,
+            danger_issues: Vec::new(),
+            warn_dialog_open: false,
+            warn_issues: Vec::new(),
+            toasts: Vec::new(),
+            next_toast_id: 1,
+        }
+    }
+
+    pub fn add_toast(&mut self, is_error: bool, message: impl Into<String>) {
+        let id = self.next_toast_id;
+        self.next_toast_id += 1;
+        self.toasts.push(ToastItem {
+            id,
+            is_error,
+            message: message.into(),
+            created_at: Instant::now(),
+            duration_s: if is_error { 10.0 } else { 6.0 },
+        });
+        if self.toasts.len() > 3 {
+            self.toasts.remove(0);
+        }
+    }
+
+    pub fn prune_toasts(&mut self) {
+        self.toasts
+            .retain(|t| t.created_at.elapsed().as_secs_f32() < t.duration_s);
+    }
+}
+
+fn haversine(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let d_lat = (lat2 - lat1).to_radians();
+    let d_lon = (lon2 - lon1).to_radians();
+    let a = (d_lat / 2.0).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * (d_lon / 2.0).sin().powi(2);
+    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
+    6_371_000.0 * c
+}
+
+fn format_distance(dist_m: f64) -> String {
+    if dist_m < 1000.0 {
+        format!("{:.0} m", dist_m)
+    } else {
+        format!("{:.2} km", dist_m / 1000.0)
+    }
+}
+
+fn format_flight_time(time_s: f64) -> String {
+    if time_s < 60.0 {
+        format!("{:.0} sn", time_s)
+    } else {
+        let mins = (time_s / 60.0).floor() as u64;
+        let secs = (time_s % 60.0).round() as u64;
+        format!("{mins} dk {secs} sn")
+    }
+}
+
+fn command_name(cmd: u16) -> &'static str {
+    match cmd {
+        16 => "Hedef Nokta (WAYPOINT)",
+        22 => "Kalkış (TAKEOFF)",
+        21 => "İniş (LAND)",
+        20 => "Eve Dön (RTL)",
+        19 => "Loiter Süre (LOITER_TIME)",
+        178 => "Hız Değiştir (DO_CHANGE_SPEED)",
+        201 => "Kamera Odağı (DO_SET_ROI)",
+        177 => "Komuta Atla (DO_JUMP)",
+        _ => "Diğer",
+    }
+}
+
+struct PlanMapPlugin {
+    draft: MissionDraft,
+    selected_seq: Option<u16>,
+    in_progress_poly: Vec<(f64, f64)>,
+    in_progress_circle_center: Option<(f64, f64)>,
+    vehicle_pos: Option<Position>,
+    heading_deg: Option<f32>,
+    is_lost: bool,
+    home_pos: Option<Position>,
+    colors: ThemeColors,
+    dragged_item: Arc<Mutex<Option<(u16, f64, f64)>>>,
+    clicked_map: Arc<Mutex<Option<(f64, f64)>>>,
+    selected_item: Arc<Mutex<Option<u16>>>,
+}
+
+impl Plugin for PlanMapPlugin {
+    fn run(
+        self: Box<Self>,
+        ui: &mut Ui,
+        response: &egui::Response,
+        projector: &Projector,
+        _map_memory: &MapMemory,
+    ) {
+        let painter = ui.painter();
+        let mut marker_interacted = false;
+
+        // 1. Draw Fence Polygons
+        for poly in &self.draft.fence_polygons {
+            if poly.points.len() >= 3 {
+                let pts: Vec<Pos2> = poly
+                    .points
+                    .iter()
+                    .map(|&(lat, lon)| projector.project(lat_lon(lat, lon)).to_pos2())
+                    .collect();
+
+                let fill_c = if poly.inclusion {
+                    Color32::from_rgba_unmultiplied(34, 197, 94, 35)
+                } else {
+                    Color32::from_rgba_unmultiplied(239, 68, 68, 35)
+                };
+                let stroke_c = if poly.inclusion {
+                    self.colors.ok
+                } else {
+                    self.colors.danger
+                };
+
+                painter.add(egui::Shape::convex_polygon(
+                    pts.clone(),
+                    fill_c,
+                    Stroke::new(2.0_f32, stroke_c),
+                ));
+
+                for pt in &pts {
+                    painter.circle_filled(*pt, 3.5_f32, stroke_c);
+                }
+            }
+        }
+
+        // 2. Draw Fence Circles
+        for circle in &self.draft.fence_circles {
+            let p_center = projector
+                .project(lat_lon(circle.center.0, circle.center.1))
+                .to_pos2();
+            let edge_lat = circle.center.0 + (circle.radius / 6_371_000.0).to_degrees();
+            let p_edge = projector
+                .project(lat_lon(edge_lat, circle.center.1))
+                .to_pos2();
+            let r_px = ((p_edge.y - p_center.y).abs() as f32).max(4.0_f32);
+
+            let fill_c = if circle.inclusion {
+                Color32::from_rgba_unmultiplied(34, 197, 94, 35)
+            } else {
+                Color32::from_rgba_unmultiplied(239, 68, 68, 35)
+            };
+            let stroke_c = if circle.inclusion {
+                self.colors.ok
+            } else {
+                self.colors.danger
+            };
+
+            painter.circle_filled(p_center, r_px, fill_c);
+            painter.circle_stroke(p_center, r_px, Stroke::new(2.0_f32, stroke_c));
+        }
+
+        // 3. Draw in-progress Fence Polygon
+        if !self.in_progress_poly.is_empty() {
+            let pts: Vec<Pos2> = self
+                .in_progress_poly
+                .iter()
+                .map(|&(lat, lon)| projector.project(lat_lon(lat, lon)).to_pos2())
+                .collect();
+
+            if pts.len() >= 2 {
+                painter.add(egui::Shape::line(
+                    pts.clone(),
+                    Stroke::new(2.0_f32, self.colors.warn),
+                ));
+            }
+            for (idx, pt) in pts.iter().enumerate() {
+                if idx == 0 && pts.len() >= 3 {
+                    painter.circle_stroke(*pt, 8.0_f32, Stroke::new(2.0_f32, self.colors.warn));
+                }
+                painter.circle_filled(*pt, 4.0_f32, self.colors.warn);
+            }
+        }
+
+        // 4. Draw in-progress Circle Center
+        if let Some((c_lat, c_lon)) = self.in_progress_circle_center {
+            let p = projector.project(lat_lon(c_lat, c_lon)).to_pos2();
+            painter.circle_filled(p, 5.0_f32, self.colors.warn);
+            painter.circle_stroke(p, 10.0_f32, Stroke::new(1.5_f32, self.colors.warn));
+        }
+
+        // 5. Draw Rally Points
+        for (idx, rp) in self.draft.rally_points.iter().enumerate() {
+            let p = projector.project(lat_lon(rp.lat, rp.lon)).to_pos2();
+            let rect = Rect::from_center_size(p, vec2(20.0, 20.0));
+            painter.rect_filled(rect, CornerRadius::same(2), self.colors.surface);
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(2),
+                Stroke::new(1.5_f32, self.colors.warn),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                p,
+                Align2::CENTER_CENTER,
+                format!("R{}", idx + 1),
+                FontId::new(10.0, egui::FontFamily::Proportional),
+                self.colors.warn,
+            );
+            let badge_rect = Rect::from_center_size(p + vec2(0.0, 16.0), vec2(44.0, 14.0));
+            painter.rect_filled(badge_rect, CornerRadius::same(2), self.colors.surface);
+            painter.rect_stroke(
+                badge_rect,
+                CornerRadius::same(2),
+                Stroke::new(1.0_f32, self.colors.border),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                badge_rect.center(),
+                Align2::CENTER_CENTER,
+                format!("{:.0}m", rp.alt),
+                FontId::new(9.0, egui::FontFamily::Proportional),
+                self.colors.fg,
+            );
+        }
+
+        // 6. Draw Mission Route & Waypoints
+        let valid_wps: Vec<&lunar_core::mission::MissionItem> = self
+            .draft
+            .items
+            .iter()
+            .filter(|it| it.seq != 0 && (it.x != 0 || it.y != 0))
+            .collect();
+
+        if valid_wps.len() >= 2 {
+            let pts: Vec<Pos2> = valid_wps
+                .iter()
+                .map(|it| {
+                    let lat = it.x as f64 / 1e7;
+                    let lon = it.y as f64 / 1e7;
+                    projector.project(lat_lon(lat, lon)).to_pos2()
+                })
+                .collect();
+
+            // Casing line (7px)
+            painter.add(egui::Shape::line(
+                pts.clone(),
+                Stroke::new(7.0_f32, self.colors.map_halo),
+            ));
+            // Info route line (3px)
+            painter.add(egui::Shape::line(
+                pts.clone(),
+                Stroke::new(3.0_f32, self.colors.info),
+            ));
+
+            // Direction arrow chevrons at leg midpoints
+            for i in 0..pts.len() - 1 {
+                let p1 = pts[i];
+                let p2 = pts[i + 1];
+                let delta = p2 - p1;
+                if delta.length() > 24.0 {
+                    let mid = p1 + delta * 0.5;
+                    let dir = delta.normalized();
+                    let normal = vec2(-dir.y, dir.x);
+
+                    let tip = mid + dir * 6.0;
+                    let wing1 = mid - dir * 4.0 + normal * 5.0;
+                    let wing2 = mid - dir * 4.0 - normal * 5.0;
+
+                    painter.line_segment([wing1, tip], Stroke::new(4.0_f32, self.colors.map_halo));
+                    painter.line_segment([wing2, tip], Stroke::new(4.0_f32, self.colors.map_halo));
+                    painter.line_segment([wing1, tip], Stroke::new(2.0_f32, self.colors.info));
+                    painter.line_segment([wing2, tip], Stroke::new(2.0_f32, self.colors.info));
+                }
+            }
+        }
+
+        // 7. Draw Home Marker
+        if let Some(home) = self.home_pos {
+            let p = projector.project(home).to_pos2();
+            painter.circle_filled(p, 12.0_f32, self.colors.surface);
+            painter.circle_stroke(p, 12.0_f32, Stroke::new(2.0_f32, self.colors.info));
+            painter.text(
+                p,
+                Align2::CENTER_CENTER,
+                "H",
+                FontId::new(12.0, egui::FontFamily::Proportional),
+                self.colors.fg,
+            );
+        }
+
+        // 8. Draw Live Vehicle Marker
+        if let Some(vpos) = self.vehicle_pos {
+            let p = projector.project(vpos).to_pos2();
+            let heading = self.heading_deg.unwrap_or(0.0).to_radians();
+
+            if self.is_lost {
+                painter.circle_stroke(p, 22.0_f32, Stroke::new(3.0_f32, self.colors.danger));
+            }
+
+            let tip_len = 16.0;
+            let wing_len = 12.0;
+            let wing_angle = 145.0_f32.to_radians();
+
+            let tip = p + vec2(heading.sin(), -heading.cos()) * tip_len;
+            let left =
+                p + vec2((heading + wing_angle).sin(), -(heading + wing_angle).cos()) * wing_len;
+            let right =
+                p + vec2((heading - wing_angle).sin(), -(heading - wing_angle).cos()) * wing_len;
+            let center_notch = p - vec2(heading.sin(), -heading.cos()) * 4.0;
+
+            let arrow = vec![tip, right, center_notch, left];
+            painter.add(egui::Shape::convex_polygon(
+                arrow,
+                Color32::WHITE,
+                Stroke::new(2.0_f32, Color32::from_rgb(0x11, 0x11, 0x11)),
+            ));
+        }
+
+        // 9. Interactive Waypoint Markers (drag & selection)
+        for wp in &valid_wps {
+            let lat = wp.x as f64 / 1e7;
+            let lon = wp.y as f64 / 1e7;
+            let p = projector.project(lat_lon(lat, lon)).to_pos2();
+            let is_selected = self.selected_seq == Some(wp.seq);
+
+            let marker_rect = Rect::from_center_size(p, vec2(32.0, 32.0));
+            let marker_id = ui.make_persistent_id(format!("plan_wp_drag_{}", wp.seq));
+            let marker_resp = ui.interact(marker_rect, marker_id, egui::Sense::click_and_drag());
+
+            if marker_resp.clicked() {
+                marker_interacted = true;
+                if let Ok(mut lock) = self.selected_item.lock() {
+                    *lock = Some(wp.seq);
+                }
+            }
+
+            if marker_resp.dragged() {
+                marker_interacted = true;
+                if let Some(ptr) = marker_resp.interact_pointer_pos() {
+                    let unproj = projector.unproject(ptr.to_vec2());
+                    if let Ok(mut lock) = self.dragged_item.lock() {
+                        *lock = Some((wp.seq, unproj.y(), unproj.x()));
+                    }
+                }
+            }
+
+            if is_selected {
+                painter.circle_stroke(p, 16.0_f32, Stroke::new(2.5_f32, self.colors.info));
+                painter.circle_filled(p, 11.0_f32, self.colors.info);
+                painter.text(
+                    p,
+                    Align2::CENTER_CENTER,
+                    format!("{}", wp.seq),
+                    FontId::new(10.5, egui::FontFamily::Proportional),
+                    Color32::WHITE,
+                );
+            } else {
+                painter.circle_filled(p, 9.5_f32, self.colors.surface);
+                painter.circle_stroke(p, 9.5_f32, Stroke::new(2.0_f32, self.colors.info));
+                painter.text(
+                    p,
+                    Align2::CENTER_CENTER,
+                    format!("{}", wp.seq),
+                    FontId::new(10.0, egui::FontFamily::Proportional),
+                    self.colors.fg,
+                );
+            }
+
+            let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
+            let badge_pos = p + vec2(0.0, 17.0);
+            let badge_rect = Rect::from_center_size(badge_pos, vec2(52.0, 16.0));
+            let (b_fill, b_stroke, b_text) = if is_selected {
+                (self.colors.info, self.colors.info, Color32::WHITE)
+            } else {
+                (self.colors.surface, self.colors.border, self.colors.fg)
+            };
+            painter.rect_filled(badge_rect, CornerRadius::same(2), b_fill);
+            painter.rect_stroke(
+                badge_rect,
+                CornerRadius::same(2),
+                Stroke::new(1.0_f32, b_stroke),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                badge_rect.center(),
+                Align2::CENTER_CENTER,
+                badge_text,
+                FontId::new(9.5, egui::FontFamily::Proportional),
+                b_text,
+            );
+        }
+
+        // 10. Map Click Handling for adding points
+        if response.clicked()
+            && !marker_interacted
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let unproj = projector.unproject(pos.to_vec2());
+            if let Ok(mut lock) = self.clicked_map.lock() {
+                *lock = Some((unproj.y(), unproj.x()));
+            }
+        }
+    }
+}
+
+pub fn render_plan_page(
+    ui: &mut Ui,
+    state: &mut PlanPageState,
+    session: &Session,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    state.prune_toasts();
+
+    // Process command outcomes from session
+    for outcome in session.poll_outcomes() {
+        match outcome.result {
+            Ok(()) => state.add_toast(false, format!("{} başarılı", outcome.name)),
+            Err(e) => state.add_toast(true, e.message_tr),
+        }
+    }
+
+    let is_connected = snapshot.status == SessionStatus::Connected;
+
+    // --- 1. TOP TOOLBAR ---
+    Frame::NONE
+        .fill(colors.surface)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                // Mode Tabs
+                let mission_btn = Button::new(RichText::new("Görev").size(13.0).strong().color(
+                    if state.active_tab == PlanTab::Mission {
+                        colors.info
+                    } else {
+                        colors.fg_muted
+                    },
+                ))
+                .fill(if state.active_tab == PlanTab::Mission {
+                    colors.info_bg
+                } else {
+                    colors.surface2
+                });
+                if ui.add(mission_btn).clicked() {
+                    state.active_tab = PlanTab::Mission;
+                }
+
+                let fence_btn = Button::new(RichText::new("Geofence").size(13.0).strong().color(
+                    if state.active_tab == PlanTab::Fence {
+                        colors.info
+                    } else {
+                        colors.fg_muted
+                    },
+                ))
+                .fill(if state.active_tab == PlanTab::Fence {
+                    colors.info_bg
+                } else {
+                    colors.surface2
+                });
+                if ui.add(fence_btn).clicked() {
+                    state.active_tab = PlanTab::Fence;
+                }
+
+                let rally_btn = Button::new(RichText::new("Rally").size(13.0).strong().color(
+                    if state.active_tab == PlanTab::Rally {
+                        colors.info
+                    } else {
+                        colors.fg_muted
+                    },
+                ))
+                .fill(if state.active_tab == PlanTab::Rally {
+                    colors.info_bg
+                } else {
+                    colors.surface2
+                });
+                if ui.add(rally_btn).clicked() {
+                    state.active_tab = PlanTab::Rally;
+                }
+
+                ui.separator();
+
+                // Default altitude
+                ui.label(
+                    RichText::new("Varsayılan irtifa:")
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut state.default_altitude)
+                        .range(1.0..=120.0)
+                        .speed(1.0)
+                        .suffix(" m"),
+                );
+
+                ui.separator();
+
+                // File Open (.plan)
+                if ui.button(RichText::new("Aç (.plan)").size(13.0)).clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Plan File", &["plan", "json"])
+                        .pick_file()
+                {
+                    match std::fs::read_to_string(&path) {
+                        Ok(content) => match parse_plan_json(&content) {
+                            Ok(draft) => {
+                                session.set_mission_draft(draft);
+                                state.add_toast(false, "Görev dosyası yüklendi");
+                            }
+                            Err(e) => {
+                                state.add_toast(true, format!("Görev dosyası okunamadı: {e}"));
+                            }
+                        },
+                        Err(e) => {
+                            state.add_toast(true, format!("Dosya açılamadı: {e}"));
+                        }
+                    }
+                }
+
+                // File Save (.plan)
+                if ui
+                    .button(RichText::new("Kaydet (.plan)").size(13.0))
+                    .clicked()
+                {
+                    let draft = snapshot.mission_draft.clone();
+                    match build_plan_json(&draft) {
+                        Ok(json) => {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .add_filter("Plan File", &["plan"])
+                                .set_file_name("mission.plan")
+                                .save_file()
+                            {
+                                if let Err(e) = std::fs::write(&path, json) {
+                                    state.add_toast(true, format!("Kayıt başarısız: {e}"));
+                                } else {
+                                    state.add_toast(false, "Görev dosyası kaydedildi");
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            state.add_toast(true, format!("Plan oluşturulamadı: {e}"));
+                        }
+                    }
+                }
+
+                ui.separator();
+
+                // Download from Vehicle
+                let is_reading = snapshot.mission_is_reading;
+                let btn_download = Button::new(RichText::new("İndir").size(13.0));
+                if ui
+                    .add_enabled(is_connected && !is_reading, btn_download)
+                    .clicked()
+                {
+                    session.read_vehicle_mission();
+                    state.add_toast(false, "Araçtan görev okunuyor…");
+                }
+
+                // Upload to Vehicle: Primary Action
+                let btn_upload = Button::new(
+                    RichText::new("Yükle")
+                        .size(13.0)
+                        .strong()
+                        .color(Color32::WHITE),
+                )
+                .fill(colors.info);
+                if ui.add_enabled(is_connected, btn_upload).clicked() {
+                    let on_ground = snapshot.telemetry.armed != Some(true);
+                    let issues = validate_draft(&snapshot.mission_draft, on_ground);
+                    let dangers: Vec<String> = issues
+                        .iter()
+                        .filter(|i| i.severity == lunar_core::mission::ValidationSeverity::Danger)
+                        .map(|i| i.message_tr.clone())
+                        .collect();
+                    let warns: Vec<String> = issues
+                        .iter()
+                        .filter(|i| i.severity == lunar_core::mission::ValidationSeverity::Warn)
+                        .map(|i| i.message_tr.clone())
+                        .collect();
+
+                    if !dangers.is_empty() {
+                        state.danger_issues = dangers;
+                        state.danger_dialog_open = true;
+                    } else if !warns.is_empty() {
+                        state.warn_issues = warns;
+                        state.warn_dialog_open = true;
+                    } else {
+                        session.upload_mission(false);
+                        state.add_toast(false, "Görev araca yükleniyor…");
+                    }
+                }
+
+                // Clear Vehicle Mission
+                let btn_clear =
+                    Button::new(RichText::new("Temizle").size(13.0).color(colors.fg_muted));
+                if ui.add_enabled(is_connected, btn_clear).clicked() {
+                    state.clear_dialog_open = true;
+                }
+            });
+
+            ui.add_space(6.0);
+
+            // Status Line & Transfer Progress
+            ui.horizontal(|ui| {
+                if snapshot.mission_is_reading {
+                    ui.label(
+                        RichText::new("Araçtaki görev okunuyor…")
+                            .size(12.0)
+                            .color(colors.info),
+                    );
+                } else if let Some(err) = &snapshot.mission_read_error {
+                    ui.label(
+                        RichText::new(format!("Araçtaki görev okunamadı: {err}"))
+                            .size(12.0)
+                            .color(colors.danger),
+                    );
+                    if ui.button(RichText::new("Tekrar oku").size(11.0)).clicked() {
+                        session.read_vehicle_mission();
+                    }
+                } else {
+                    let vehicle_count_str = match &snapshot.mission_on_vehicle {
+                        None => if !is_connected {
+                            "Bağlı değil"
+                        } else {
+                            "Bilinmiyor"
+                        }
+                        .to_string(),
+                        Some(v) => format!("{} nokta", v.iter().filter(|it| it.seq != 0).count()),
+                    };
+
+                    ui.label(RichText::new("Araçta:").size(12.0).color(colors.fg_muted));
+                    ui.label(
+                        RichText::new(vehicle_count_str)
+                            .size(12.0)
+                            .strong()
+                            .color(colors.fg),
+                    );
+
+                    ui.label(RichText::new("vs").size(12.0).color(colors.border));
+
+                    let draft_count = snapshot
+                        .mission_draft
+                        .items
+                        .iter()
+                        .filter(|it| it.seq != 0)
+                        .count();
+
+                    ui.label(RichText::new("Taslak:").size(12.0).color(colors.fg_muted));
+                    ui.label(
+                        RichText::new(format!("{draft_count} nokta"))
+                            .size(12.0)
+                            .strong()
+                            .color(colors.fg),
+                    );
+                    ui.label(RichText::new("—").size(12.0).color(colors.fg_muted));
+
+                    if draft_count == 0 {
+                        ui.label(
+                            RichText::new("taslak boş")
+                                .size(12.0)
+                                .color(colors.fg_muted),
+                        );
+                    } else if snapshot.mission_on_vehicle.is_some()
+                        && missions_equal(
+                            Some(&snapshot.mission_draft.items),
+                            snapshot.mission_on_vehicle.as_deref(),
+                        )
+                    {
+                        ui.label(
+                            RichText::new("● araçtakiyle aynı")
+                                .size(12.0)
+                                .strong()
+                                .color(colors.ok),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new("● yüklenmedi")
+                                .size(12.0)
+                                .strong()
+                                .color(colors.warn),
+                        );
+                    }
+
+                    if draft_count == 0
+                        && snapshot
+                            .mission_on_vehicle
+                            .as_ref()
+                            .is_some_and(|v| v.iter().any(|it| it.seq != 0))
+                        && ui
+                            .button(
+                                RichText::new("Araçtaki görevi düzenlemek için aç")
+                                    .size(11.0)
+                                    .color(colors.info),
+                            )
+                            .clicked()
+                    {
+                        session.copy_vehicle_to_draft();
+                    }
+                }
+
+                // Transfer progress if any
+                if let Some(prog) = snapshot.mission_progress {
+                    ui.separator();
+                    let act = if prog.is_upload {
+                        "Yükleniyor"
+                    } else {
+                        "İndiriliyor"
+                    };
+                    let frac = (prog.done as f32 / prog.total.max(1) as f32).clamp(0.0, 1.0);
+                    ui.label(
+                        RichText::new(format!("{act} ({} / {})", prog.done, prog.total))
+                            .size(12.0)
+                            .color(colors.info),
+                    );
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .desired_width(120.0)
+                            .animate(true),
+                    );
+                    ui.label(
+                        RichText::new(format!("{:.0}%", frac * 100.0))
+                            .size(12.0)
+                            .color(colors.fg_muted),
+                    );
+                }
+            });
+        });
+
+    // --- 2. MAIN SPLIT: LEFT PANEL + RIGHT MAP ---
+    ui.horizontal(|ui| {
+        // --- LEFT PANEL ---
+        let panel_width = 340.0;
+        Frame::NONE
+            .fill(colors.surface)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(panel_width);
+                ui.set_height(ui.available_height());
+
+                ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        match state.active_tab {
+                            PlanTab::Mission => {
+                                // Summary card
+                                Frame::NONE
+                                    .fill(colors.surface2)
+                                    .stroke(Stroke::new(1.0_f32, colors.border))
+                                    .corner_radius(CornerRadius::same(4))
+                                    .inner_margin(Margin::same(10))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new("Görev Özeti")
+                                                    .size(13.0)
+                                                    .strong()
+                                                    .color(colors.fg),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "{} öğe",
+                                                            snapshot.mission_draft.items.len()
+                                                        ))
+                                                        .size(12.0)
+                                                        .color(colors.fg_muted),
+                                                    );
+                                                },
+                                            );
+                                        });
+
+                                        ui.add_space(6.0);
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    RichText::new("Mesafe")
+                                                        .size(11.0)
+                                                        .color(colors.fg_muted),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format_distance(
+                                                        snapshot.mission_draft.total_distance(),
+                                                    ))
+                                                    .size(15.0)
+                                                    .strong()
+                                                    .color(colors.fg),
+                                                );
+                                            });
+                                            ui.add_space(24.0);
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    RichText::new("Tahmini Süre")
+                                                        .size(11.0)
+                                                        .color(colors.fg_muted),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format_flight_time(
+                                                        snapshot
+                                                            .mission_draft
+                                                            .estimated_time(5.0),
+                                                    ))
+                                                    .size(15.0)
+                                                    .strong()
+                                                    .color(colors.fg),
+                                                );
+                                            });
+                                        });
+                                    });
+
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new("Waypoint Listesi")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.fg_muted),
+                                );
+
+                                if snapshot.mission_draft.items.is_empty() {
+                                    Frame::NONE
+                                        .fill(colors.surface2)
+                                        .stroke(Stroke::new(1.0_f32, colors.border))
+                                        .corner_radius(CornerRadius::same(4))
+                                        .inner_margin(Margin::same(16))
+                                        .show(ui, |ui| {
+                                            ui.vertical_centered(|ui| {
+                                                ui.label(
+                                                    RichText::new("Henüz waypoint eklenmedi.")
+                                                        .size(13.0)
+                                                        .strong()
+                                                        .color(colors.fg_muted),
+                                                );
+                                                ui.add_space(4.0);
+                                                ui.label(
+                                                    RichText::new(
+                                                        "Haritaya tıklayarak yeni rota noktaları ekleyin.",
+                                                    )
+                                                    .size(11.0)
+                                                    .color(colors.fg_muted),
+                                                );
+                                            });
+                                        });
+                                } else {
+                                    let mut move_up_idx = None;
+                                    let mut move_down_idx = None;
+                                    let mut remove_seq = None;
+
+                                    let items_len = snapshot.mission_draft.items.len();
+                                    for (idx, it) in
+                                        snapshot.mission_draft.items.iter().enumerate()
+                                    {
+                                        let is_sel = state.selected_item_seq == Some(it.seq);
+                                        let fill_c = if is_sel {
+                                            colors.info_bg
+                                        } else {
+                                            colors.surface2
+                                        };
+                                        let stroke_c = if is_sel {
+                                            colors.info
+                                        } else {
+                                            colors.border
+                                        };
+
+                                        Frame::NONE
+                                            .fill(fill_c)
+                                            .stroke(Stroke::new(1.0_f32, stroke_c))
+                                            .corner_radius(CornerRadius::same(4))
+                                            .inner_margin(Margin::symmetric(8, 6))
+                                            .show(ui, |ui| {
+                                                ui.horizontal(|ui| {
+                                                    // Seq circle
+                                                    let (c_bg, c_fg) = if is_sel {
+                                                        (colors.info, Color32::WHITE)
+                                                    } else {
+                                                        (colors.surface, colors.fg)
+                                                    };
+                                                    let rect = ui
+                                                        .allocate_exact_size(
+                                                            vec2(22.0, 22.0),
+                                                            egui::Sense::hover(),
+                                                        )
+                                                        .0;
+                                                    ui.painter().circle_filled(
+                                                        rect.center(),
+                                                        10.0,
+                                                        c_bg,
+                                                    );
+                                                    ui.painter().text(
+                                                        rect.center(),
+                                                        Align2::CENTER_CENTER,
+                                                        format!("{}", it.seq),
+                                                        FontId::new(
+                                                            10.0,
+                                                            egui::FontFamily::Proportional,
+                                                        ),
+                                                        c_fg,
+                                                    );
+
+                                                    let item_title = format!(
+                                                        "{} · {:.0}m",
+                                                        command_name(it.command),
+                                                        it.z
+                                                    );
+                                                    if ui
+                                                        .selectable_label(is_sel, item_title)
+                                                        .clicked()
+                                                    {
+                                                        state.selected_item_seq = Some(it.seq);
+                                                    }
+
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            if ui
+                                                                .button(
+                                                                    RichText::new("🗑")
+                                                                        .size(11.0)
+                                                                        .color(colors.danger),
+                                                                )
+                                                                .clicked()
+                                                            {
+                                                                remove_seq = Some(it.seq);
+                                                            }
+                                                            if idx < items_len - 1
+                                                                && ui
+                                                                    .button(
+                                                                        RichText::new("↓").size(11.0),
+                                                                    )
+                                                                    .clicked()
+                                                            {
+                                                                move_down_idx = Some(idx);
+                                                            }
+                                                            if idx > 0
+                                                                && ui
+                                                                    .button(
+                                                                        RichText::new("↑").size(11.0),
+                                                                    )
+                                                                    .clicked()
+                                                            {
+                                                                move_up_idx = Some(idx);
+                                                            }
+                                                        },
+                                                    );
+                                                });
+                                            });
+                                        ui.add_space(2.0);
+                                    }
+
+                                    if let Some(s) = remove_seq {
+                                        session.update_draft(|d| d.remove_item(s));
+                                        if state.selected_item_seq == Some(s) {
+                                            state.selected_item_seq = None;
+                                        }
+                                    }
+                                    if let Some(idx) = move_up_idx {
+                                        session.update_draft(|d| d.move_item(idx, idx - 1));
+                                    }
+                                    if let Some(idx) = move_down_idx {
+                                        session.update_draft(|d| d.move_item(idx, idx + 1));
+                                    }
+                                }
+
+                                // Selected item editor
+                                if let Some(seq) = state.selected_item_seq
+                                    && let Some(item) =
+                                        snapshot.mission_draft.items.iter().find(|i| i.seq == seq)
+                                {
+                                    ui.add_space(10.0);
+                                        Frame::NONE
+                                            .fill(colors.surface2)
+                                            .stroke(Stroke::new(1.0_f32, colors.border))
+                                            .corner_radius(CornerRadius::same(4))
+                                            .inner_margin(Margin::same(10))
+                                            .show(ui, |ui| {
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "#{seq} Nokta Detayları"
+                                                        ))
+                                                        .size(13.0)
+                                                        .strong()
+                                                        .color(colors.fg),
+                                                    );
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            if ui.button("Kapat").clicked() {
+                                                                state.selected_item_seq = None;
+                                                            }
+                                                        },
+                                                    );
+                                                });
+
+                                                ui.add_space(6.0);
+
+                                                // Command dropdown
+                                                let mut cur_cmd = item.command;
+                                                egui::ComboBox::from_label("Komut")
+                                                    .selected_text(command_name(cur_cmd))
+                                                    .show_ui(ui, |ui| {
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            16,
+                                                            "Hedef Nokta (WAYPOINT)",
+                                                        );
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            22,
+                                                            "Kalkış (TAKEOFF)",
+                                                        );
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            21,
+                                                            "İniş (LAND)",
+                                                        );
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            20,
+                                                            "Eve Dön (RTL)",
+                                                        );
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            19,
+                                                            "Loiter Süre (LOITER_TIME)",
+                                                        );
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            178,
+                                                            "Hız Değiştir (DO_CHANGE_SPEED)",
+                                                        );
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            201,
+                                                            "Kamera Odağı (DO_SET_ROI)",
+                                                        );
+                                                        ui.selectable_value(
+                                                            &mut cur_cmd,
+                                                            177,
+                                                            "Komuta Atla (DO_JUMP)",
+                                                        );
+                                                    });
+                                                if cur_cmd != item.command {
+                                                    session.update_draft(|d| {
+                                                        d.update_item_command(seq, cur_cmd)
+                                                    });
+                                                }
+
+                                                // Altitude
+                                                let mut alt = item.z;
+                                                ui.horizontal(|ui| {
+                                                    ui.label("İrtifa (m):");
+                                                    if ui
+                                                        .add(
+                                                            egui::DragValue::new(&mut alt)
+                                                                .range(1.0..=120.0)
+                                                                .speed(1.0),
+                                                        )
+                                                        .changed()
+                                                    {
+                                                        session.update_draft(|d| {
+                                                            d.update_item_altitude(seq, alt)
+                                                        });
+                                                    }
+                                                });
+                                            });
+                                    }
+                            }
+                            PlanTab::Fence => {
+                                Frame::NONE
+                                    .fill(colors.surface2)
+                                    .stroke(Stroke::new(1.0_f32, colors.border))
+                                    .corner_radius(CornerRadius::same(4))
+                                    .inner_margin(Margin::same(10))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new("Geofence Sınır Araçları")
+                                                .size(13.0)
+                                                .strong()
+                                                .color(colors.fg),
+                                        );
+                                        ui.add_space(6.0);
+
+                                        // Draw mode
+                                        ui.horizontal(|ui| {
+                                            ui.selectable_value(
+                                                &mut state.fence_draw_mode,
+                                                FenceDrawMode::Polygon,
+                                                "Çokgen (Polygon)",
+                                            );
+                                            ui.selectable_value(
+                                                &mut state.fence_draw_mode,
+                                                FenceDrawMode::Circle,
+                                                "Çember (Circle)",
+                                            );
+                                        });
+
+                                        ui.add_space(4.0);
+                                        // Inclusion / Exclusion
+                                        ui.horizontal(|ui| {
+                                            ui.selectable_value(
+                                                &mut state.fence_inclusion,
+                                                true,
+                                                "Dahil Et (İçeride Kal)",
+                                            );
+                                            ui.selectable_value(
+                                                &mut state.fence_inclusion,
+                                                false,
+                                                "Hariç Tut (Uzak Dur)",
+                                            );
+                                        });
+
+                                        ui.add_space(6.0);
+                                        let hint = if state.fence_draw_mode == FenceDrawMode::Polygon {
+                                            "Çokgen için: Haritaya tıklayarak köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın."
+                                        } else {
+                                            "Çember için: Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın."
+                                        };
+                                        ui.label(
+                                            RichText::new(hint).size(11.0).color(colors.fg_muted),
+                                        );
+                                    });
+
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new("Tanımlı Sınırlar")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.fg_muted),
+                                );
+
+                                // Polygon list
+                                let mut remove_poly_idx = None;
+                                for (idx, poly) in
+                                    snapshot.mission_draft.fence_polygons.iter().enumerate()
+                                {
+                                    ui.horizontal(|ui| {
+                                        let tag = if poly.inclusion { "Dahil" } else { "Hariç" };
+                                        let col = if poly.inclusion {
+                                            colors.ok
+                                        } else {
+                                            colors.danger
+                                        };
+                                        ui.label(RichText::new(tag).size(11.0).color(col));
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "Çokgen ({} köşe)",
+                                                poly.points.len()
+                                            ))
+                                            .size(12.0)
+                                            .color(colors.fg),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .button(
+                                                        RichText::new("🗑")
+                                                            .size(11.0)
+                                                            .color(colors.danger),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    remove_poly_idx = Some(idx);
+                                                }
+                                            },
+                                        );
+                                    });
+                                }
+                                if let Some(i) = remove_poly_idx {
+                                    session.update_draft(|d| {
+                                        if i < d.fence_polygons.len() {
+                                            d.fence_polygons.remove(i);
+                                        }
+                                    });
+                                }
+
+                                // Circle list
+                                let mut remove_circle_idx = None;
+                                for (idx, circle) in
+                                    snapshot.mission_draft.fence_circles.iter().enumerate()
+                                {
+                                    ui.horizontal(|ui| {
+                                        let tag = if circle.inclusion { "Dahil" } else { "Hariç" };
+                                        let col = if circle.inclusion {
+                                            colors.ok
+                                        } else {
+                                            colors.danger
+                                        };
+                                        ui.label(RichText::new(tag).size(11.0).color(col));
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "Çember (R={:.0}m)",
+                                                circle.radius
+                                            ))
+                                            .size(12.0)
+                                            .color(colors.fg),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .button(
+                                                        RichText::new("🗑")
+                                                            .size(11.0)
+                                                            .color(colors.danger),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    remove_circle_idx = Some(idx);
+                                                }
+                                            },
+                                        );
+                                    });
+                                }
+                                if let Some(i) = remove_circle_idx {
+                                    session.update_draft(|d| {
+                                        if i < d.fence_circles.len() {
+                                            d.fence_circles.remove(i);
+                                        }
+                                    });
+                                }
+
+                                if !snapshot.mission_draft.fence_polygons.is_empty()
+                                    || !snapshot.mission_draft.fence_circles.is_empty()
+                                {
+                                    ui.add_space(8.0);
+                                    if ui
+                                        .button(
+                                            RichText::new("Tüm Sınırları Temizle")
+                                                .size(12.0)
+                                                .color(colors.danger),
+                                        )
+                                        .clicked()
+                                    {
+                                        session.update_draft(|d| {
+                                            d.fence_polygons.clear();
+                                            d.fence_circles.clear();
+                                        });
+                                    }
+                                }
+                            }
+                            PlanTab::Rally => {
+                                Frame::NONE
+                                    .fill(colors.surface2)
+                                    .stroke(Stroke::new(1.0_f32, colors.border))
+                                    .corner_radius(CornerRadius::same(4))
+                                    .inner_margin(Margin::same(10))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new("Acil İniş / Rally Noktaları")
+                                                .size(13.0)
+                                                .strong()
+                                                .color(colors.fg),
+                                        );
+                                        ui.add_space(4.0);
+                                        ui.label(
+                                            RichText::new(
+                                                "Haritaya tıklayarak acil durum toplanma veya iniş noktaları belirleyin.",
+                                            )
+                                            .size(11.0)
+                                            .color(colors.fg_muted),
+                                        );
+                                    });
+
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new("Tanımlı Rally Noktaları")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.fg_muted),
+                                );
+
+                                let mut remove_rp_idx = None;
+                                for (idx, rp) in
+                                    snapshot.mission_draft.rally_points.iter().enumerate()
+                                {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "R{} · ({:.5}, {:.5}) · {:.0}m",
+                                                idx + 1,
+                                                rp.lat,
+                                                rp.lon,
+                                                rp.alt
+                                            ))
+                                            .size(12.0)
+                                            .color(colors.fg),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .button(
+                                                        RichText::new("🗑")
+                                                            .size(11.0)
+                                                            .color(colors.danger),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    remove_rp_idx = Some(idx);
+                                                }
+                                            },
+                                        );
+                                    });
+                                }
+                                if let Some(i) = remove_rp_idx {
+                                    session.update_draft(|d| {
+                                        if i < d.rally_points.len() {
+                                            d.rally_points.remove(i);
+                                        }
+                                    });
+                                }
+
+                                if !snapshot.mission_draft.rally_points.is_empty() {
+                                    ui.add_space(8.0);
+                                    if ui
+                                        .button(
+                                            RichText::new("Tüm Rally Noktalarını Temizle")
+                                                .size(12.0)
+                                                .color(colors.danger),
+                                        )
+                                        .clicked()
+                                    {
+                                        session.update_draft(|d| d.rally_points.clear());
+                                    }
+                                }
+                            }
+                        }
+                    });
+            });
+
+        // --- RIGHT MAP ---
+        let map_rect = ui.available_rect_before_wrap();
+        let vehicle_pos = match (snapshot.telemetry.lat, snapshot.telemetry.lon) {
+            (Some(lat), Some(lon)) => Some(lat_lon(lat, lon)),
+            _ => None,
+        };
+        let home_pos = match (snapshot.telemetry.home_lat, snapshot.telemetry.home_lon) {
+            (Some(lat), Some(lon)) => Some(lat_lon(lat, lon)),
+            _ => snapshot.mission_draft.home_position.map(|[lat, lon, _]| lat_lon(lat, lon)),
+        };
+        let is_lost = snapshot.status == SessionStatus::Lost;
+
+        let dragged_item = Arc::new(Mutex::new(None));
+        let dragged_clone = Arc::clone(&dragged_item);
+        let clicked_map = Arc::new(Mutex::new(None));
+        let clicked_clone = Arc::clone(&clicked_map);
+        let selected_item = Arc::new(Mutex::new(None));
+        let selected_clone = Arc::clone(&selected_item);
+
+        let plugin = PlanMapPlugin {
+            draft: snapshot.mission_draft.clone(),
+            selected_seq: state.selected_item_seq,
+            in_progress_poly: state.in_progress_poly.clone(),
+            in_progress_circle_center: state.in_progress_circle_center,
+            vehicle_pos,
+            heading_deg: snapshot.telemetry.heading_deg,
+            is_lost,
+            home_pos,
+            colors: *colors,
+            dragged_item: dragged_clone,
+            clicked_map: clicked_clone,
+            selected_item: selected_clone,
+        };
+
+        let tiles = if state.map_state.is_satellite {
+            &mut state.map_state.satellite_tiles
+        } else {
+            &mut state.map_state.street_tiles
+        };
+
+        let map = Map::new(
+            Some(tiles),
+            &mut state.map_state.map_memory,
+            state.map_state.center_pos,
+        )
+        .with_plugin(plugin);
+
+        let _map_response = ui.add(map);
+
+        // Handle dragged item
+        if let Ok(mut lock) = dragged_item.lock()
+            && let Some((seq, lat, lon)) = lock.take()
+        {
+            session.update_draft(|d| d.update_item_coords(seq, lat, lon));
+        }
+
+        // Handle item selection
+        if let Ok(mut lock) = selected_item.lock()
+            && let Some(seq) = lock.take()
+        {
+            state.selected_item_seq = Some(seq);
+        }
+
+        // Handle map click
+        if let Ok(mut lock) = clicked_map.lock()
+            && let Some((lat, lon)) = lock.take()
+        {
+            match state.active_tab {
+                PlanTab::Mission => {
+                    let alt = state.default_altitude;
+                    session.update_draft(|d| {
+                        d.add_item(lat, lon, Some(alt));
+                    });
+                }
+                PlanTab::Fence => {
+                    if state.fence_draw_mode == FenceDrawMode::Polygon {
+                        if state.in_progress_poly.len() >= 3 {
+                            let first = state.in_progress_poly[0];
+                            let dist = haversine(first.0, first.1, lat, lon);
+                            if dist < 30.0 {
+                                // Close polygon
+                                let pts = std::mem::take(&mut state.in_progress_poly);
+                                let id = format!("poly_{}", snapshot.mission_draft.fence_polygons.len());
+                                let inc = state.fence_inclusion;
+                                session.update_draft(|d| {
+                                    d.fence_polygons.push(FencePolygon {
+                                        id,
+                                        inclusion: inc,
+                                        points: pts,
+                                    });
+                                });
+                            } else {
+                                state.in_progress_poly.push((lat, lon));
+                            }
+                        } else {
+                            state.in_progress_poly.push((lat, lon));
+                        }
+                    } else {
+                        // Circle mode
+                        if let Some(center) = state.in_progress_circle_center.take() {
+                            let radius = haversine(center.0, center.1, lat, lon);
+                            if radius >= 5.0 {
+                                let id = format!(
+                                    "circle_{}",
+                                    snapshot.mission_draft.fence_circles.len()
+                                );
+                                let inc = state.fence_inclusion;
+                                session.update_draft(|d| {
+                                    d.fence_circles.push(FenceCircle {
+                                        id,
+                                        inclusion: inc,
+                                        center,
+                                        radius,
+                                    });
+                                });
+                            }
+                        } else {
+                            state.in_progress_circle_center = Some((lat, lon));
+                        }
+                    }
+                }
+                PlanTab::Rally => {
+                    let id = format!("rally_{}", snapshot.mission_draft.rally_points.len());
+                    let alt = state.default_altitude;
+                    session.update_draft(|d| {
+                        d.rally_points.push(RallyPoint { id, lat, lon, alt });
+                    });
+                }
+            }
+        }
+
+        // Map overlays (Satellite/Street switch & Aracı izle)
+        let toggle_pos = egui::pos2(map_rect.max.x - 140.0, map_rect.min.y + 16.0);
+        let toggle_rect = Rect::from_min_size(toggle_pos, vec2(124.0, 32.0));
+        let mut toggle_ui = ui.new_child(egui::UiBuilder::new().max_rect(toggle_rect));
+
+        Frame::NONE
+            .fill(colors.surface)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(Margin::symmetric(4, 2))
+            .show(&mut toggle_ui, |ui| {
+                ui.horizontal(|ui| {
+                    let sat_btn = Button::new(RichText::new("Uydu").size(12.0).color(
+                        if state.map_state.is_satellite {
+                            colors.info
+                        } else {
+                            colors.fg_muted
+                        },
+                    ));
+                    if ui.add(sat_btn).clicked() {
+                        state.map_state.is_satellite = true;
+                    }
+
+                    let street_btn = Button::new(RichText::new("Sokak").size(12.0).color(
+                        if !state.map_state.is_satellite {
+                            colors.info
+                        } else {
+                            colors.fg_muted
+                        },
+                    ));
+                    if ui.add(street_btn).clicked() {
+                        state.map_state.is_satellite = false;
+                    }
+                });
+            });
+
+        // Center on vehicle button
+        if let Some(pos) = vehicle_pos {
+            let btn_pos = map_rect.min + vec2(16.0, 16.0);
+            let btn_rect = Rect::from_min_size(btn_pos, vec2(110.0, 32.0));
+            let mut btn_ui = ui.new_child(egui::UiBuilder::new().max_rect(btn_rect));
+            Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.info))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(Margin::symmetric(8, 4))
+                .show(&mut btn_ui, |ui| {
+                    if ui
+                        .button(RichText::new("Aracı göster").color(colors.info).strong())
+                        .clicked()
+                    {
+                        state.map_state.center_pos = pos;
+                        state.map_state.map_memory.center_at(pos);
+                    }
+                });
+        }
     });
+
+    // --- 3. MODAL DIALOGS ---
+    let screen_rect = ui.ctx().content_rect();
+
+    // Danger Validation Dialog
+    if state.danger_dialog_open {
+        Area::new(Id::new("plan_danger_dialog_scrim"))
+            .order(Order::Middle)
+            .fixed_pos(screen_rect.min)
+            .show(ui.ctx(), |ui| {
+                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
+            });
+
+        egui::Window::new("Görev Doğrulama Hatası")
+            .id(Id::new("plan_danger_dialog_window"))
+            .order(Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(false)
+            .pivot(Align2::CENTER_CENTER)
+            .fixed_pos(screen_rect.center())
+            .frame(
+                Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(20)),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width(420.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Görev Doğrulama Hatası")
+                            .size(18.0)
+                            .strong()
+                            .color(colors.danger),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(RichText::new("✕").size(14.0).color(colors.fg_muted))
+                            .clicked()
+                        {
+                            state.danger_dialog_open = false;
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Görev aşağıdaki kritik güvenlik hataları nedeniyle yüklenemez:")
+                        .size(13.0)
+                        .color(colors.fg_muted),
+                );
+
+                ui.add_space(8.0);
+                Frame::NONE
+                    .fill(colors.danger_bg)
+                    .stroke(Stroke::new(1.0_f32, colors.danger))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        for err in &state.danger_issues {
+                            ui.label(
+                                RichText::new(format!("• {err}"))
+                                    .size(12.0)
+                                    .color(colors.danger),
+                            );
+                        }
+                    });
+
+                ui.add_space(14.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Kapat").clicked() {
+                        state.danger_dialog_open = false;
+                    }
+                });
+            });
+    }
+
+    // Warning Validation Dialog
+    if state.warn_dialog_open {
+        Area::new(Id::new("plan_warn_dialog_scrim"))
+            .order(Order::Middle)
+            .fixed_pos(screen_rect.min)
+            .show(ui.ctx(), |ui| {
+                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
+            });
+
+        egui::Window::new("Görev Uyarısı")
+            .id(Id::new("plan_warn_dialog_window"))
+            .order(Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(false)
+            .pivot(Align2::CENTER_CENTER)
+            .fixed_pos(screen_rect.center())
+            .frame(
+                Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(20)),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width(420.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Görev Uyarısı")
+                            .size(18.0)
+                            .strong()
+                            .color(colors.warn),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(RichText::new("✕").size(14.0).color(colors.fg_muted))
+                            .clicked()
+                        {
+                            state.warn_dialog_open = false;
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(
+                        "Görev aşağıdaki uyarıları içeriyor. Yine de yüklemek istiyor musunuz?",
+                    )
+                    .size(13.0)
+                    .color(colors.fg_muted),
+                );
+
+                ui.add_space(8.0);
+                Frame::NONE
+                    .fill(colors.warn_bg)
+                    .stroke(Stroke::new(1.0_f32, colors.warn))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        for warn in &state.warn_issues {
+                            ui.label(
+                                RichText::new(format!("• {warn}"))
+                                    .size(12.0)
+                                    .color(colors.warn),
+                            );
+                        }
+                    });
+
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    let btn_confirm = Button::new(
+                        RichText::new("Yükle")
+                            .size(13.0)
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .fill(colors.info);
+                    if ui.add(btn_confirm).clicked() {
+                        state.warn_dialog_open = false;
+                        session.upload_mission(true);
+                        state.add_toast(false, "Görev araca yükleniyor…");
+                    }
+
+                    if ui.button("İptal").clicked() {
+                        state.warn_dialog_open = false;
+                    }
+                });
+            });
+    }
+
+    // Clear Mission Confirm Dialog
+    if state.clear_dialog_open {
+        Area::new(Id::new("plan_clear_dialog_scrim"))
+            .order(Order::Middle)
+            .fixed_pos(screen_rect.min)
+            .show(ui.ctx(), |ui| {
+                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
+            });
+
+        egui::Window::new("Görevi Temizle")
+            .id(Id::new("plan_clear_dialog_window"))
+            .order(Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(false)
+            .pivot(Align2::CENTER_CENTER)
+            .fixed_pos(screen_rect.center())
+            .frame(
+                Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(20)),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width(400.0);
+                ui.label(
+                    RichText::new("Görevi Temizle")
+                        .size(18.0)
+                        .strong()
+                        .color(colors.fg),
+                );
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Araçtaki tüm görev ve rota noktaları silinecek. Emin misiniz?")
+                        .size(14.0)
+                        .color(colors.fg_muted),
+                );
+
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    let btn_del = Button::new(
+                        RichText::new("Görevi Temizle")
+                            .size(13.0)
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .fill(colors.danger);
+                    if ui.add(btn_del).clicked() {
+                        state.clear_dialog_open = false;
+                        session.clear_mission();
+                        state.add_toast(false, "Araçtaki görev temizleniyor…");
+                    }
+
+                    if ui.button("İptal").clicked() {
+                        state.clear_dialog_open = false;
+                    }
+                });
+            });
+    }
+
+    // Toast Notifications
+    if !state.toasts.is_empty() {
+        Area::new(Id::new("plan_toasts_layer"))
+            .order(Order::Foreground)
+            .anchor(Align2::CENTER_TOP, vec2(0.0, 72.0))
+            .show(ui.ctx(), |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+                    let mut dismiss_id = None;
+
+                    for toast in &state.toasts {
+                        let bg = if toast.is_error {
+                            colors.danger
+                        } else {
+                            colors.ok
+                        };
+
+                        Frame::NONE
+                            .fill(bg)
+                            .corner_radius(CornerRadius::same(4))
+                            .stroke(Stroke::new(1.0_f32, bg))
+                            .inner_margin(Margin::symmetric(14, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                                    let icon = if toast.is_error { "✕" } else { "✓" };
+                                    ui.label(
+                                        RichText::new(icon)
+                                            .size(14.0)
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    );
+                                    ui.label(
+                                        RichText::new(&toast.message)
+                                            .size(13.0)
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    );
+                                    if ui
+                                        .button(RichText::new("✕").size(12.0).color(Color32::WHITE))
+                                        .clicked()
+                                    {
+                                        dismiss_id = Some(toast.id);
+                                    }
+                                });
+                            });
+                    }
+
+                    if let Some(did) = dismiss_id {
+                        state.toasts.retain(|t| t.id != did);
+                    }
+                });
+            });
+    }
 }

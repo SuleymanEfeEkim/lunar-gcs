@@ -7,6 +7,7 @@ use lunar_app::health::{self, BatteryParams, HealthLevel};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::{Tone, connection_state};
 
+use crate::icons;
 use crate::theme::ThemeColors;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,9 +80,9 @@ pub fn render_top_bar(
             let total_count = snapshot.events.len() + snapshot.alerts.len();
             let has_danger = snapshot.danger_alerts_count > 0;
             let label_text = if total_count > 0 {
-                format!("🔔 {total_count}")
+                format!("{} {total_count}", icons::BELL)
             } else {
-                "🔔".to_string()
+                icons::BELL.to_string()
             };
 
             let btn = if has_danger {
@@ -198,7 +199,7 @@ fn render_indicators(
     let mode_val = t.mode_name.unwrap_or("—");
     render_indicator_item(
         ui,
-        "✈",
+        icons::AIRCRAFT,
         mode_val,
         "Uçuş modu",
         HealthLevel::Ok,
@@ -220,7 +221,7 @@ fn render_indicators(
     };
     render_indicator_item(
         ui,
-        "⏻",
+        icons::POWER,
         arm_val,
         arm_hint,
         arm_level,
@@ -245,7 +246,7 @@ fn render_indicators(
     let batt_level = health::fresh(raw_batt_level, age_ms);
     render_indicator_item(
         ui,
-        "🔋",
+        icons::BATTERY,
         &batt_val,
         "Batarya",
         batt_level,
@@ -265,7 +266,7 @@ fn render_indicators(
     let gps_level = health::fresh(raw_gps_level, age_ms);
     render_indicator_item(
         ui,
-        "🛰",
+        icons::GPS,
         &gps_val,
         "GPS",
         gps_level,
@@ -284,7 +285,7 @@ fn render_indicators(
     let ekf_level = health::fresh(raw_ekf_level, age_ms);
     render_indicator_item(
         ui,
-        "📊",
+        icons::EKF,
         &ekf_val,
         "EKF (konum kestirimi)",
         ekf_level,
@@ -304,7 +305,7 @@ fn render_indicators(
     let link_level = health::link_level(snapshot.status, loss_pct, age_ms);
     render_indicator_item(
         ui,
-        "📶",
+        icons::LINK,
         &link_val,
         "Telemetri bağlantısı",
         link_level,

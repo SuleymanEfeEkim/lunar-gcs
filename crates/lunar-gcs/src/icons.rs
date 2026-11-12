@@ -1,0 +1,54 @@
+#![allow(dead_code)]
+//! Icon glyphs (Phosphor icon font, MIT). One place for every icon so the UI never uses emoji
+//! or symbols that the text font may not contain (DESIGN.md §10).
+
+use egui_phosphor::regular as ph;
+
+// Navigation
+pub const FLY: &str = ph::PAPER_PLANE_TILT;
+pub const PLAN: &str = ph::MAP_TRIFOLD;
+pub const SETUP: &str = ph::WRENCH;
+pub const PARAMS: &str = ph::SLIDERS_HORIZONTAL;
+pub const ANALYSIS: &str = ph::CHART_LINE;
+pub const PLUGINS: &str = ph::PUZZLE_PIECE;
+pub const SETTINGS: &str = ph::GEAR;
+
+// Fly tools
+pub const POWER: &str = ph::POWER;
+pub const TAKEOFF: &str = ph::AIRPLANE_TAKEOFF;
+pub const LAND: &str = ph::AIRPLANE_LANDING;
+pub const HOME: &str = ph::HOUSE;
+pub const PLAY: &str = ph::PLAY;
+pub const PAUSE: &str = ph::PAUSE;
+pub const MODE: &str = ph::COMPASS;
+
+// Status indicators
+pub const AIRCRAFT: &str = ph::AIRPLANE_TILT;
+pub const BATTERY: &str = ph::BATTERY_FULL;
+pub const BATTERY_LOW: &str = ph::BATTERY_LOW;
+pub const BATTERY_CRIT: &str = ph::BATTERY_WARNING;
+pub const GPS: &str = ph::GPS_FIX;
+pub const EKF: &str = ph::PULSE;
+pub const LINK: &str = ph::BROADCAST;
+pub const BELL: &str = ph::BELL;
+pub const CONNECT: &str = ph::PLUGS_CONNECTED;
+pub const DISCONNECT: &str = ph::PLUGS;
+
+// Generic
+pub const CLOSE: &str = ph::X;
+pub const CHECK: &str = ph::CHECK;
+pub const WARNING: &str = ph::WARNING;
+pub const LOCK: &str = ph::LOCK;
+pub const DOWNLOAD: &str = ph::DOWNLOAD_SIMPLE;
+pub const SAVE: &str = ph::FLOPPY_DISK;
+pub const COMPARE: &str = ph::SCALES;
+pub const SEARCH: &str = ph::MAGNIFYING_GLASS;
+pub const COPY: &str = ph::COPY;
+pub const CARET_RIGHT: &str = ph::CARET_RIGHT;
+pub const CARET_DOWN: &str = ph::CARET_DOWN;
+pub const UNDO: &str = ph::ARROW_COUNTER_CLOCKWISE;
+pub const CLOCK: &str = ph::CLOCK;
+pub const ARROW_RIGHT: &str = ph::ARROW_RIGHT;
+pub const PLUS: &str = ph::PLUS;
+pub const MINUS: &str = ph::MINUS;
+pub const LOCATE: &str = ph::CROSSHAIR;

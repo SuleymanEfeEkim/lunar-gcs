@@ -5,7 +5,8 @@ use lunar_core::mission::{
     MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION, MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION,
     MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION, MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION,
     MAV_CMD_NAV_RALLY_POINT, MissionClient, MissionError, MissionItem, MissionType, PlanError,
-    PlanFile, ValidationIssue, ValidationSeverity, estimated_time, route_distance, validate_mission,
+    PlanFile, ValidationIssue, ValidationSeverity, estimated_time, route_distance,
+    validate_mission,
 };
 use serde::{Deserialize, Serialize};
 
@@ -147,9 +148,7 @@ impl MissionDraft {
     }
 
     /// Convert in-memory fences and rally points to MAVLink mission item lists.
-    pub fn to_mission_item_lists(
-        &self,
-    ) -> (Vec<MissionItem>, Vec<MissionItem>, Vec<MissionItem>) {
+    pub fn to_mission_item_lists(&self) -> (Vec<MissionItem>, Vec<MissionItem>, Vec<MissionItem>) {
         let mut fence_items = Vec::new();
 
         for poly in &self.fence_polygons {
@@ -380,13 +379,7 @@ pub fn validate_draft(draft: &MissionDraft, on_ground: bool) -> Vec<ValidationIs
         }
     }
 
-    validate_mission(
-        &draft.items,
-        home,
-        &fence_polys,
-        &fence_circles,
-        on_ground,
-    )
+    validate_mission(&draft.items, home, &fence_polys, &fence_circles, on_ground)
 }
 
 /// Outcome of attempting to upload a mission.
@@ -450,6 +443,22 @@ pub async fn upload_draft(
     Ok(m_items)
 }
 
+/// Download raw mission items directly from the connected vehicle.
+pub async fn download_vehicle_mission(client: &MissionClient) -> Result<Vec<MissionItem>, String> {
+    client
+        .download(MissionType::Mission)
+        .await
+        .map_err(|e| map_mission_error(&e))
+}
+
+/// Clear mission items from the connected vehicle.
+pub async fn clear_vehicle_mission(client: &MissionClient) -> Result<(), String> {
+    client
+        .clear(MissionType::Mission)
+        .await
+        .map_err(|e| map_mission_error(&e))
+}
+
 /// Decision state when user presses "Görevi başlat".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartMissionGuard {
@@ -473,10 +482,8 @@ pub async fn start_mission_guard(
         .await
         .map_err(|_| "Araçtaki görev okunamadı, başlatılmadı".to_string())?;
 
-    let valid_vehicle_items: Vec<MissionItem> = downloaded
-        .into_iter()
-        .filter(|it| it.seq != 0)
-        .collect();
+    let valid_vehicle_items: Vec<MissionItem> =
+        downloaded.into_iter().filter(|it| it.seq != 0).collect();
 
     if valid_vehicle_items.is_empty() {
         return Err("Araçta görev yok. Önce Plan sayfasından yükleyin.".to_string());
@@ -505,6 +512,113 @@ pub async fn start_mission_guard(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions};
+    use lunar_core::link::{LinkConfig, LinkOptions, decode_datagram, encode_v2};
+    use mavlink::MavHeader;
+    use mavlink::dialects::ardupilotmega::{
+        HEARTBEAT_DATA, MISSION_ACK_DATA, MISSION_COUNT_DATA, MISSION_ITEM_INT_DATA, MavAutopilot,
+        MavCmd, MavFrame, MavMessage, MavMissionResult, MavMissionType, MavModeFlag, MavState,
+        MavType,
+    };
+    use std::time::Duration;
+    use tokio::net::UdpSocket;
+
+    struct TestFakeVehicle {
+        socket: UdpSocket,
+        gcs_addr: std::net::SocketAddr,
+        seq: u8,
+    }
+
+    impl TestFakeVehicle {
+        async fn new(gcs_addr: std::net::SocketAddr) -> Self {
+            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            Self {
+                socket,
+                gcs_addr,
+                seq: 0,
+            }
+        }
+
+        async fn send(&mut self, msg: &MavMessage) {
+            let header = MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: self.seq,
+            };
+            self.seq = self.seq.wrapping_add(1);
+            let bytes = encode_v2(header, msg).unwrap();
+            self.socket.send_to(&bytes, self.gcs_addr).await.unwrap();
+        }
+
+        async fn wait_mission_msg(&self, dur: Duration) -> Option<MavMessage> {
+            let deadline = tokio::time::Instant::now() + dur;
+            let mut buf = vec![0u8; 2048];
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f {
+                        match &f.message {
+                            MavMessage::MISSION_REQUEST_LIST(_)
+                            | MavMessage::MISSION_REQUEST_INT(_)
+                            | MavMessage::MISSION_ACK(_)
+                            | MavMessage::MISSION_COUNT(_) => return Some(f.message),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            None
+        }
+    }
+
+    fn vehicle_heartbeat() -> MavMessage {
+        MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            custom_mode: 0,
+            mavtype: MavType::MAV_TYPE_QUADROTOR,
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+            base_mode: MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+            system_status: MavState::MAV_STATE_ACTIVE,
+            mavlink_version: 3,
+        })
+    }
+
+    async fn setup_test_rig() -> (Connection, TestFakeVehicle, MissionClient) {
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = TestFakeVehicle::new(gcs_addr).await;
+
+        let config: LinkConfig = format!("udp:127.0.0.1:{gcs_port}").parse().unwrap();
+        let link_opts = LinkOptions::default();
+        let conn_opts = ConnectionOptions {
+            request_streams: false,
+            auto_param_pull: false,
+            ..Default::default()
+        };
+
+        let mut conn = Connection::open_with(config, link_opts, conn_opts)
+            .await
+            .unwrap();
+        let client = conn.missions();
+
+        vehicle.send(&vehicle_heartbeat()).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let ev = tokio::time::timeout_at(deadline, conn.next_event())
+                .await
+                .expect("timeout waiting for vehicle")
+                .expect("link closed");
+            if matches!(ev, ConnectionEvent::VehicleConnected(_)) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        (conn, vehicle, client)
+    }
 
     fn make_item(seq: u16, command: u16, x: i32, y: i32, z: f32) -> MissionItem {
         MissionItem {
@@ -678,82 +792,133 @@ mod tests {
         assert!(warn_issues[0].message_tr.contains("2 km'den daha uzak"));
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn test_start_mission_guard_refuses_when_empty() {
-        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
-        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
-        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
-        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
-        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+        let (mut conn, mut vehicle, client) = setup_test_rig().await;
+        let pump = tokio::spawn(async move { while let Some(_ev) = conn.next_event().await {} });
 
-        tokio::spawn(async move {
-            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
-                task_rx.recv().await
-            {
-                // Return empty list
-                let _ = reply.send(Ok(Vec::new()));
-            }
-        });
+        let guard_task = tokio::spawn(async move { start_mission_guard(&client, &[]).await });
 
-        let res = start_mission_guard(&client, &[]).await;
-        assert!(res.is_err());
+        let req = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req, Some(MavMessage::MISSION_REQUEST_LIST(_))));
+
+        vehicle
+            .send(&MavMessage::MISSION_COUNT(MISSION_COUNT_DATA {
+                target_system: 255,
+                target_component: 190,
+                count: 0,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+                opaque_id: 0,
+            }))
+            .await;
+
+        let res = guard_task.await.unwrap();
         assert_eq!(
-            res.unwrap_err(),
-            "Araçta görev yok. Önce Plan sayfasından yükleyin."
+            res,
+            Err("Araçta görev yok. Önce Plan sayfasından yükleyin.".to_string())
         );
+        pump.abort();
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn test_start_mission_guard_refuses_on_download_error() {
-        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
-        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
-        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
-        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
-        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+        let (mut conn, mut vehicle, client) = setup_test_rig().await;
+        let pump = tokio::spawn(async move { while let Some(_ev) = conn.next_event().await {} });
 
-        tokio::spawn(async move {
-            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
-                task_rx.recv().await
-            {
-                let _ = reply.send(Err(MissionError::Timeout));
-            }
-        });
+        let guard_task = tokio::spawn(async move { start_mission_guard(&client, &[]).await });
 
-        let res = start_mission_guard(&client, &[]).await;
-        assert!(res.is_err());
+        let req = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req, Some(MavMessage::MISSION_REQUEST_LIST(_))));
+
+        vehicle
+            .send(&MavMessage::MISSION_ACK(MISSION_ACK_DATA {
+                target_system: 255,
+                target_component: 190,
+                mavtype: MavMissionResult::MAV_MISSION_ERROR,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+                opaque_id: 0,
+            }))
+            .await;
+
+        let res = guard_task.await.unwrap();
         assert_eq!(
-            res.unwrap_err(),
-            "Araçtaki görev okunamadı, başlatılmadı"
+            res,
+            Err("Araçtaki görev okunamadı, başlatılmadı".to_string())
         );
+        pump.abort();
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn test_start_mission_guard_detects_difference() {
-        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
-        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
-        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
-        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
-        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+        let (mut conn, mut vehicle, client) = setup_test_rig().await;
+        let pump = tokio::spawn(async move { while let Some(_ev) = conn.next_event().await {} });
 
-        tokio::spawn(async move {
-            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
-                task_rx.recv().await
-            {
-                // Vehicle has 1 waypoint
-                let _ = reply.send(Ok(vec![make_item(
-                    1,
-                    16,
-                    410_000_000,
-                    290_000_000,
-                    20.0,
-                )]));
-            }
-        });
-
-        // Draft has different waypoint
         let draft = vec![make_item(1, 16, 410_100_000, 290_100_000, 40.0)];
+        let guard_task = tokio::spawn(async move { start_mission_guard(&client, &draft).await });
 
-        let res = start_mission_guard(&client, &draft).await;
+        let req = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req, Some(MavMessage::MISSION_REQUEST_LIST(_))));
+
+        vehicle
+            .send(&MavMessage::MISSION_COUNT(MISSION_COUNT_DATA {
+                target_system: 255,
+                target_component: 190,
+                count: 2,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+                opaque_id: 0,
+            }))
+            .await;
+
+        let req0 = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req0, Some(MavMessage::MISSION_REQUEST_INT(r)) if r.seq == 0));
+
+        vehicle
+            .send(&MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
+                target_system: 255,
+                target_component: 190,
+                seq: 0,
+                frame: MavFrame::MAV_FRAME_GLOBAL,
+                command: MavCmd::MAV_CMD_NAV_WAYPOINT,
+                current: 0,
+                autocontinue: 1,
+                param1: 0.0,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                x: 410_000_000,
+                y: 290_000_000,
+                z: 0.0,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+            }))
+            .await;
+
+        let req1 = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req1, Some(MavMessage::MISSION_REQUEST_INT(r)) if r.seq == 1));
+
+        vehicle
+            .send(&MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
+                target_system: 255,
+                target_component: 190,
+                seq: 1,
+                frame: MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+                command: MavCmd::MAV_CMD_NAV_WAYPOINT,
+                current: 0,
+                autocontinue: 1,
+                param1: 0.0,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                x: 410_000_000,
+                y: 290_000_000,
+                z: 20.0,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+            }))
+            .await;
+
+        let ack = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(ack, Some(MavMessage::MISSION_ACK(_))));
+
+        let res = guard_task.await.unwrap();
         assert!(res.is_ok());
         let (guard, _items) = res.unwrap();
         assert_eq!(
@@ -763,31 +928,84 @@ mod tests {
                 vehicle_count: 1
             }
         );
+        pump.abort();
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn test_start_mission_guard_ready_when_identical() {
-        let (task_tx, mut task_rx) = tokio::sync::mpsc::channel(1);
-        let (_cur_tx, cur_rx) = tokio::sync::watch::channel(None);
-        let (_reach_tx, reach_rx) = tokio::sync::watch::channel(None);
-        let (_prog_tx, prog_rx) = tokio::sync::watch::channel(None);
-        let client = MissionClient::new(task_tx, cur_rx, reach_rx, prog_rx);
+        let (mut conn, mut vehicle, client) = setup_test_rig().await;
+        let pump = tokio::spawn(async move { while let Some(_ev) = conn.next_event().await {} });
 
         let item = make_item(1, 16, 410_000_000, 290_000_000, 20.0);
-        let item_clone = item.clone();
-
-        tokio::spawn(async move {
-            if let Some(lunar_core::mission::protocol::MissionTaskMsg::Download { reply, .. }) =
-                task_rx.recv().await
-            {
-                let _ = reply.send(Ok(vec![item_clone]));
-            }
-        });
-
         let draft = vec![item];
-        let res = start_mission_guard(&client, &draft).await;
+        let guard_task = tokio::spawn(async move { start_mission_guard(&client, &draft).await });
+
+        let req = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req, Some(MavMessage::MISSION_REQUEST_LIST(_))));
+
+        vehicle
+            .send(&MavMessage::MISSION_COUNT(MISSION_COUNT_DATA {
+                target_system: 255,
+                target_component: 190,
+                count: 2,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+                opaque_id: 0,
+            }))
+            .await;
+
+        let req0 = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req0, Some(MavMessage::MISSION_REQUEST_INT(r)) if r.seq == 0));
+
+        vehicle
+            .send(&MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
+                target_system: 255,
+                target_component: 190,
+                seq: 0,
+                frame: MavFrame::MAV_FRAME_GLOBAL,
+                command: MavCmd::MAV_CMD_NAV_WAYPOINT,
+                current: 0,
+                autocontinue: 1,
+                param1: 0.0,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                x: 410_000_000,
+                y: 290_000_000,
+                z: 0.0,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+            }))
+            .await;
+
+        let req1 = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(req1, Some(MavMessage::MISSION_REQUEST_INT(r)) if r.seq == 1));
+
+        vehicle
+            .send(&MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
+                target_system: 255,
+                target_component: 190,
+                seq: 1,
+                frame: MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+                command: MavCmd::MAV_CMD_NAV_WAYPOINT,
+                current: 0,
+                autocontinue: 1,
+                param1: 0.0,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                x: 410_000_000,
+                y: 290_000_000,
+                z: 20.0,
+                mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION,
+            }))
+            .await;
+
+        let ack = vehicle.wait_mission_msg(Duration::from_millis(500)).await;
+        assert!(matches!(ack, Some(MavMessage::MISSION_ACK(_))));
+
+        let res = guard_task.await.unwrap();
         assert!(res.is_ok());
         let (guard, _items) = res.unwrap();
         assert_eq!(guard, StartMissionGuard::Ready { vehicle_count: 1 });
+        pump.abort();
     }
 }

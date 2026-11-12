@@ -20,8 +20,8 @@ pub use health::{
 };
 pub use mission::{
     FenceCircle, FencePolygon, MissionDraft, RallyPoint, StartMissionGuard, UploadError,
-    build_plan_json, map_mission_error, missions_equal, parse_plan_json, start_mission_guard,
-    validate_draft,
+    build_plan_json, clear_vehicle_mission, download_vehicle_mission, map_mission_error,
+    missions_equal, parse_plan_json, start_mission_guard, upload_draft, validate_draft,
 };
 pub use params::{
     FailsafeIssue, FailsafeSeverity, ParamDiff, ParamError, ParamFilter, ParamPullStatus,

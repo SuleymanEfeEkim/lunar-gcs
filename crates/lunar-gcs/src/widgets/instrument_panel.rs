@@ -1,16 +1,28 @@
-//! Primary flight display instrument panel: artificial horizon, compass rose,
-//! 2x2 large instrument values grid, and climb/mode status line.
+//! Flight instrument panel (DESIGN.md §8): attitude indicator, compass with home bearing,
+//! and a 2×2 grid of large values. Everything comes from the session snapshot; stale or
+//! missing data renders as "—" (never the last value).
 
 use std::time::Instant;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Frame, Margin, Pos2, Rect, RichText, Shape, Stroke,
-    TextStyle, Ui, vec2,
+    Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Pos2, Rect, Shape, Stroke,
+    StrokeKind, Ui, Vec2, vec2,
 };
 use lunar_app::health::{self, HealthLevel};
 use lunar_app::session::SessionSnapshot;
 
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
+
+/// Outer width of the panel including its margins (used by the page to place it).
+pub const PANEL_WIDTH: f32 = 440.0;
+const INNER_WIDTH: f32 = PANEL_WIDTH - 2.0 * 14.0;
+const INSTRUMENT_H: f32 = 150.0;
+const DASH: &str = "—";
+
+// Instrument colours (fixed in both themes, like a real attitude indicator; muted on purpose).
+const SKY: Color32 = Color32::from_rgb(0x2F, 0x6B, 0x9E);
+const GROUND: Color32 = Color32::from_rgb(0x6B, 0x4F, 0x35);
+const SYMBOL: Color32 = Color32::from_rgb(0xF2, 0xB3, 0x3D);
 
 pub fn render_instrument_panel(
     ui: &mut Ui,
@@ -24,323 +36,423 @@ pub fn render_instrument_panel(
     let t = &snapshot.telemetry;
     let is_fresh = health::fresh(HealthLevel::Ok, age_ms) != HealthLevel::Unknown;
 
+    let home = match (t.lat, t.lon, t.home_lat, t.home_lon) {
+        (Some(lat), Some(lon), Some(hlat), Some(hlon)) if is_fresh => Some((
+            haversine(lat, lon, hlat, hlon),
+            bearing_deg(lat, lon, hlat, hlon),
+        )),
+        _ => None,
+    };
+
     Frame::NONE
         .fill(colors.surface)
         .stroke(Stroke::new(1.0_f32, colors.border))
         .corner_radius(CornerRadius::same(4))
-        .inner_margin(Margin::symmetric(14, 10))
+        .inner_margin(Margin::same(14))
+        .shadow(ui.visuals().window_shadow)
         .show(ui, |ui| {
-            ui.set_width(410.0);
+            ui.set_width(INNER_WIDTH);
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-            // 1. Top half: Artificial horizon & Compass rose side-by-side
+            // 1. Attitude indicator + compass
+            let gap = 12.0;
+            let att_w = (INNER_WIDTH - gap) * 0.56;
+            let cmp_w = INNER_WIDTH - gap - att_w;
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
+                ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+                let (att_rect, _) =
+                    ui.allocate_exact_size(vec2(att_w, INSTRUMENT_H), egui::Sense::hover());
+                let attitude = if is_fresh {
+                    t.roll_deg.zip(t.pitch_deg)
+                } else {
+                    None
+                };
+                draw_attitude(ui, att_rect, attitude, colors);
 
-                // Artificial Horizon
-                let (h_rect, _) = ui.allocate_exact_size(vec2(220.0, 140.0), egui::Sense::hover());
-                draw_artificial_horizon(ui, h_rect, t.roll_deg, t.pitch_deg, is_fresh, colors);
-
-                // Compass Rose
-                let (c_rect, _) = ui.allocate_exact_size(vec2(170.0, 140.0), egui::Sense::hover());
-                draw_compass_rose(ui, c_rect, t.heading_deg, is_fresh, colors);
+                let (cmp_rect, _) =
+                    ui.allocate_exact_size(vec2(cmp_w, INSTRUMENT_H), egui::Sense::hover());
+                let heading = if is_fresh { t.heading_deg } else { None };
+                draw_compass(ui, cmp_rect, heading, home.map(|(_, b)| b), colors);
             });
 
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
+            ui.add_space(14.0);
 
-            // 2. 2x2 Grid of Large Values (instrument font 28 px)
-            ui.columns(2, |columns| {
-                // Column 1: Bağıl irtifa & Home mesafesi
-                columns[0].vertical(|ui| {
-                    let alt_val = if is_fresh {
-                        t.alt_rel_m
-                            .map(|a| format!("{a:.1} m"))
-                            .unwrap_or_else(|| "—".to_string())
-                    } else {
-                        "—".to_string()
-                    };
-                    render_metric_box(ui, "Bağıl irtifa", &alt_val, colors);
-
-                    ui.add_space(4.0);
-
-                    let dist_val = if is_fresh {
-                        match (t.lat, t.lon, t.home_lat, t.home_lon) {
-                            (Some(lat), Some(lon), Some(hlat), Some(hlon)) => {
-                                let d = haversine(lat, lon, hlat, hlon);
-                                if d >= 1000.0 {
-                                    format!("{:.2} km", d / 1000.0)
-                                } else {
-                                    format!("{:.0} m", d)
-                                }
-                            }
-                            _ => "—".to_string(),
-                        }
-                    } else {
-                        "—".to_string()
-                    };
-                    render_metric_box(ui, "Home mesafesi", &dist_val, colors);
-                });
-
-                // Column 2: Yer hızı & Uçuş süresi
-                columns[1].vertical(|ui| {
-                    let speed_val = if is_fresh {
-                        t.groundspeed_ms
-                            .map(|s| format!("{s:.1} m/s"))
-                            .unwrap_or_else(|| "—".to_string())
-                    } else {
-                        "—".to_string()
-                    };
-                    render_metric_box(ui, "Yer hızı", &speed_val, colors);
-
-                    ui.add_space(4.0);
-
-                    let flight_time_val = match (t.armed, armed_since) {
-                        (Some(true), Some(since)) => {
-                            let secs = since.elapsed().as_secs();
-                            format!("{:02}:{:02}", secs / 60, secs % 60)
-                        }
-                        _ => "—".to_string(),
-                    };
-                    render_metric_box(ui, "Uçuş süresi", &flight_time_val, colors);
-                });
-            });
-
-            ui.add_space(4.0);
-            ui.separator();
-            ui.add_space(2.0);
-
-            // 3. Small line: Tırmanma · Mod
-            let climb_str = if is_fresh {
-                t.climb_ms
-                    .map(|c| format!("{c:+0.1} m/s"))
-                    .unwrap_or_else(|| "—".to_string())
-            } else {
-                "—".to_string()
+            // 2. Large values, 2×2
+            let col_w = (INNER_WIDTH - gap) / 2.0;
+            let alt = fresh_value(is_fresh, t.alt_rel_m.map(|a| format!("{a:.1}")));
+            let speed = fresh_value(is_fresh, t.groundspeed_ms.map(|s| format!("{s:.1}")));
+            let (dist, dist_unit) = match home {
+                Some((d, _)) if d >= 1000.0 => (Some(format!("{:.2}", d / 1000.0)), "km"),
+                Some((d, _)) => (Some(format!("{d:.0}")), "m"),
+                None => (None, "m"),
             };
-            let mode_str = t.mode_name.unwrap_or("—");
-            let status_line = format!("Tırmanma: {climb_str} · Mod: {mode_str}");
+            let flight_time = match (t.armed, armed_since) {
+                (Some(true), Some(since)) if is_fresh => {
+                    let secs = since.elapsed().as_secs();
+                    Some(format!("{:02}:{:02}", secs / 60, secs % 60))
+                }
+                _ => None,
+            };
 
-            ui.label(RichText::new(status_line).size(12.0).color(colors.fg_muted));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+                metric(ui, col_w, "Bağıl irtifa", alt.as_deref(), "m", colors);
+                metric(ui, col_w, "Yer hızı", speed.as_deref(), "m/s", colors);
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+                metric(
+                    ui,
+                    col_w,
+                    "Home mesafesi",
+                    dist.as_deref(),
+                    dist_unit,
+                    colors,
+                );
+                metric(ui, col_w, "Uçuş süresi", flight_time.as_deref(), "", colors);
+            });
+
+            ui.add_space(12.0);
+            let (line, _) = ui.allocate_exact_size(vec2(INNER_WIDTH, 1.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(line, CornerRadius::ZERO, colors.border);
+            ui.add_space(10.0);
+
+            // 3. Secondary line: climb rate and mode
+            let climb = fresh_value(is_fresh, t.climb_ms.map(|c| format!("{c:+.1} m/s")));
+            let mode = fresh_value(is_fresh, t.mode_name.map(str::to_owned));
+            let (row, _) = ui.allocate_exact_size(vec2(INNER_WIDTH, 18.0), egui::Sense::hover());
+            small_pair(
+                ui,
+                row.left_center(),
+                Align2::LEFT_CENTER,
+                "Tırmanma",
+                climb.as_deref(),
+                colors,
+            );
+            small_pair(
+                ui,
+                row.right_center(),
+                Align2::RIGHT_CENTER,
+                "Mod",
+                mode.as_deref(),
+                colors,
+            );
         });
 }
 
-fn render_metric_box(ui: &mut Ui, label: &str, value: &str, colors: &ThemeColors) {
-    ui.label(RichText::new(label).size(11.0).color(colors.fg_muted));
-    ui.label(
-        RichText::new(value)
-            .text_style(TextStyle::Name("Instrument".into()))
-            .strong()
-            .color(colors.fg),
-    );
+fn fresh_value(is_fresh: bool, value: Option<String>) -> Option<String> {
+    if is_fresh { value } else { None }
 }
 
-fn draw_artificial_horizon(
+/// Label on top, large semibold number with a small muted unit on the same baseline.
+fn metric(
     ui: &mut Ui,
-    rect: Rect,
-    roll_deg: Option<f32>,
-    pitch_deg: Option<f32>,
-    is_fresh: bool,
+    width: f32,
+    label: &str,
+    value: Option<&str>,
+    unit: &str,
     colors: &ThemeColors,
 ) {
-    let painter = ui.painter().with_clip_rect(rect);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 52.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.text(
+        rect.left_top(),
+        Align2::LEFT_TOP,
+        label,
+        FontId::new(12.0, FontFamily::Proportional),
+        colors.fg_muted,
+    );
+    let baseline = Pos2::new(rect.left(), rect.bottom());
+    match value {
+        Some(v) => {
+            let number = painter.text(
+                baseline,
+                Align2::LEFT_BOTTOM,
+                v,
+                FontId::new(28.0, theme::semibold()),
+                colors.fg,
+            );
+            if !unit.is_empty() {
+                painter.text(
+                    Pos2::new(number.right() + 5.0, number.bottom() - 5.0),
+                    Align2::LEFT_BOTTOM,
+                    unit,
+                    FontId::new(12.0, FontFamily::Proportional),
+                    colors.fg_muted,
+                );
+            }
+        }
+        None => {
+            painter.text(
+                baseline,
+                Align2::LEFT_BOTTOM,
+                DASH,
+                FontId::new(28.0, theme::semibold()),
+                colors.fg_muted,
+            );
+        }
+    }
+}
 
-    if !is_fresh || roll_deg.is_none() || pitch_deg.is_none() {
-        // Dim background and show "Veri yok"
-        painter.rect_filled(rect, CornerRadius::same(4), colors.surface2);
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(1.0_f32, colors.border),
-            egui::StrokeKind::Outside,
+fn small_pair(
+    ui: &Ui,
+    pos: Pos2,
+    anchor: Align2,
+    label: &str,
+    value: Option<&str>,
+    colors: &ThemeColors,
+) {
+    let painter = ui.painter();
+    let value_text = value.unwrap_or(DASH);
+    let value_color = if value.is_some() {
+        colors.fg
+    } else {
+        colors.fg_muted
+    };
+    let font_value = FontId::new(13.0, theme::semibold());
+    let font_label = FontId::new(12.0, FontFamily::Proportional);
+    if anchor == Align2::RIGHT_CENTER {
+        let v = painter.text(
+            pos,
+            Align2::RIGHT_CENTER,
+            value_text,
+            font_value,
+            value_color,
         );
         painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "Veri yok",
-            FontId::new(16.0, egui::FontFamily::Proportional),
-            colors.danger,
+            Pos2::new(v.left() - 6.0, pos.y),
+            Align2::RIGHT_CENTER,
+            label,
+            font_label,
+            colors.fg_muted,
         );
-        return;
-    }
-
-    let roll = roll_deg.unwrap_or(0.0);
-    let pitch = pitch_deg.unwrap_or(0.0);
-
-    let sky_color = Color32::from_rgb(0x1B, 0x5E, 0x94);
-    let ground_color = Color32::from_rgb(0x54, 0x3D, 0x2B);
-
-    // 1. Sky fills the whole horizon rect
-    painter.rect_filled(rect, CornerRadius::same(4), sky_color);
-
-    // 2. Compute pitch offset and rotation
-    let center = rect.center();
-    let roll_rad = roll.to_radians();
-    let pitch_scale = 2.0;
-    let pitch_offset = pitch.clamp(-45.0, 45.0) * pitch_scale;
-
-    let normal = vec2(-roll_rad.sin(), roll_rad.cos());
-    let tangent = vec2(roll_rad.cos(), roll_rad.sin());
-
-    let horizon_mid = center + normal * pitch_offset;
-
-    // Ground polygon
-    let big = 400.0;
-    let p1 = horizon_mid - tangent * big;
-    let p2 = horizon_mid + tangent * big;
-    let p3 = p2 + normal * big;
-    let p4 = p1 + normal * big;
-
-    painter.add(Shape::convex_polygon(
-        vec![p1, p2, p3, p4],
-        ground_color,
-        Stroke::NONE,
-    ));
-
-    // Horizon line
-    painter.line_segment(
-        [horizon_mid - tangent * big, horizon_mid + tangent * big],
-        Stroke::new(2.0_f32, Color32::WHITE),
-    );
-
-    // Pitch ladder (±10°, ±20°)
-    for &deg in &[-20.0, -10.0, 10.0, 20.0] {
-        let rung_center = center + normal * ((pitch - deg) * pitch_scale);
-        let rung_half_w = 24.0;
-        painter.line_segment(
-            [
-                rung_center - tangent * rung_half_w,
-                rung_center + tangent * rung_half_w,
-            ],
-            Stroke::new(1.5_f32, Color32::from_white_alpha(180)),
+    } else {
+        let l = painter.text(pos, Align2::LEFT_CENTER, label, font_label, colors.fg_muted);
+        painter.text(
+            Pos2::new(l.right() + 6.0, pos.y),
+            Align2::LEFT_CENTER,
+            value_text,
+            font_value,
+            value_color,
         );
     }
-
-    // Fixed aircraft symbol at center
-    let amber = Color32::from_rgb(0xF2, 0xB3, 0x3D);
-    let wing_w = 28.0;
-    let wing_gap = 12.0;
-
-    // Left wing
-    painter.line_segment(
-        [
-            center - vec2(wing_gap + wing_w, 0.0),
-            center - vec2(wing_gap, 0.0),
-        ],
-        Stroke::new(2.5_f32, amber),
-    );
-    // Downward pip
-    painter.line_segment(
-        [center - vec2(wing_gap, 0.0), center - vec2(wing_gap, -5.0)],
-        Stroke::new(2.5_f32, amber),
-    );
-
-    // Right wing
-    painter.line_segment(
-        [
-            center + vec2(wing_gap, 0.0),
-            center + vec2(wing_gap + wing_w, 0.0),
-        ],
-        Stroke::new(2.5_f32, amber),
-    );
-    // Downward pip
-    painter.line_segment(
-        [center + vec2(wing_gap, 0.0), center + vec2(wing_gap, 5.0)],
-        Stroke::new(2.5_f32, amber),
-    );
-
-    // Center dot
-    painter.circle_filled(center, 2.5, amber);
-
-    // Border
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0_f32, colors.border),
-        egui::StrokeKind::Outside,
-    );
 }
 
-fn draw_compass_rose(
-    ui: &mut Ui,
-    rect: Rect,
-    heading_deg: Option<f32>,
-    is_fresh: bool,
-    colors: &ThemeColors,
-) {
-    let painter = ui.painter().with_clip_rect(rect);
-    let center = rect.center();
-    let radius = 50.0;
-
-    // Background and outer ring
+fn no_data(ui: &Ui, rect: Rect, colors: &ThemeColors) {
+    let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(4), colors.surface2);
     painter.rect_stroke(
         rect,
         CornerRadius::same(4),
         Stroke::new(1.0_f32, colors.border),
-        egui::StrokeKind::Outside,
+        StrokeKind::Inside,
     );
-    painter.circle_stroke(center, radius, Stroke::new(1.0_f32, colors.border));
-
-    if !is_fresh || heading_deg.is_none() {
-        painter.text(
-            Pos2::new(center.x, rect.min.y + 18.0),
-            Align2::CENTER_CENTER,
-            "—°",
-            FontId::new(16.0, egui::FontFamily::Proportional),
-            colors.fg_muted,
-        );
-        return;
-    }
-
-    let hdg = heading_deg.unwrap_or(0.0);
-
-    // Heading number at top
     painter.text(
-        Pos2::new(center.x, rect.min.y + 16.0),
+        rect.center(),
         Align2::CENTER_CENTER,
-        format!("{hdg:.0}°"),
-        FontId::new(16.0, egui::FontFamily::Proportional),
-        colors.fg,
+        "Veri yok",
+        FontId::new(13.0, FontFamily::Proportional),
+        colors.fg_muted,
     );
+}
 
-    // Rotating cardinal marks (N, E, S, W)
-    let cardinals = [
-        (0.0, "N", true),
-        (90.0, "E", false),
-        (180.0, "S", false),
-        (270.0, "W", false),
-    ];
+fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &ThemeColors) {
+    let Some((roll, pitch)) = attitude else {
+        no_data(ui, rect, colors);
+        return;
+    };
+    let painter = ui.painter().with_clip_rect(rect);
+    let center = rect.center();
+    let px_per_deg = rect.height() / 60.0; // ±30° visible
+    let roll_rad = roll.to_radians();
+    // Screen axes of the horizon: `along` runs along the horizon line, `down` points to ground.
+    let along = vec2(roll_rad.cos(), -roll_rad.sin());
+    let down = vec2(roll_rad.sin(), roll_rad.cos());
+    let horizon = center + down * (pitch.clamp(-45.0, 45.0) * px_per_deg);
+    let far = rect.width() + rect.height();
 
-    for (card_deg, label, is_north) in cardinals {
-        let angle_rad = (card_deg - hdg).to_radians();
-        let mark_pos = center + vec2(angle_rad.sin(), -angle_rad.cos()) * (radius - 12.0);
-
-        let mark_color = if is_north {
-            colors.danger
-        } else {
-            colors.fg_muted
-        };
-        painter.text(
-            mark_pos,
-            Align2::CENTER_CENTER,
-            label,
-            FontId::new(12.0, egui::FontFamily::Proportional),
-            mark_color,
-        );
-    }
-
-    // Fixed aircraft needle pointing UP (aircraft nose)
-    let needle_color = colors.info;
-    let tip = center - vec2(0.0, 10.0);
-    let left = center + vec2(-5.0, 6.0);
-    let right = center + vec2(5.0, 6.0);
-
+    painter.rect_filled(rect, CornerRadius::ZERO, SKY);
     painter.add(Shape::convex_polygon(
-        vec![tip, right, center, left],
-        needle_color,
+        vec![
+            horizon - along * far,
+            horizon + along * far,
+            horizon + along * far + down * far,
+            horizon - along * far + down * far,
+        ],
+        GROUND,
         Stroke::NONE,
     ));
+    painter.line_segment(
+        [horizon - along * far, horizon + along * far],
+        Stroke::new(1.5_f32, Color32::WHITE),
+    );
+
+    // Pitch ladder: every 5° a short rung, every 10° a long rung with its value.
+    let ladder = Color32::from_white_alpha(220);
+    for step in -6_i32..=6 {
+        if step == 0 {
+            continue;
+        }
+        let deg = step as f32 * 5.0;
+        let c = horizon - down * (deg * px_per_deg);
+        if (c - center).length() > rect.height() * 0.42 {
+            continue;
+        }
+        let major = step % 2 == 0;
+        let half = if major { 22.0 } else { 10.0 };
+        painter.line_segment(
+            [c - along * half, c + along * half],
+            Stroke::new(1.0_f32, ladder),
+        );
+        if major {
+            painter.text(
+                c + along * (half + 10.0),
+                Align2::CENTER_CENTER,
+                format!("{}", deg.abs() as i32),
+                FontId::new(10.0, FontFamily::Proportional),
+                ladder,
+            );
+        }
+    }
+
+    // Roll scale (fixed) and pointer (moves with roll).
+    let arc_r = rect.height() * 0.44;
+    for mark in [-45.0_f32, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 45.0] {
+        let a = mark.to_radians();
+        let dir = vec2(a.sin(), -a.cos());
+        let len = if mark == 0.0 || mark.abs() == 30.0 {
+            8.0
+        } else {
+            5.0
+        };
+        painter.line_segment(
+            [center + dir * arc_r, center + dir * (arc_r - len)],
+            Stroke::new(1.0_f32, Color32::from_white_alpha(200)),
+        );
+    }
+    let a = (-roll).clamp(-60.0, 60.0).to_radians();
+    let dir = vec2(a.sin(), -a.cos());
+    let side = vec2(dir.y, -dir.x);
+    let tip = center + dir * (arc_r - 9.0);
+    painter.add(Shape::convex_polygon(
+        vec![
+            tip,
+            tip - dir * 8.0 + side * 5.0,
+            tip - dir * 8.0 - side * 5.0,
+        ],
+        SYMBOL,
+        Stroke::NONE,
+    ));
+
+    // Fixed aircraft symbol.
+    let wing = Stroke::new(3.0_f32, SYMBOL);
+    painter.line_segment([center - vec2(44.0, 0.0), center - vec2(14.0, 0.0)], wing);
+    painter.line_segment([center - vec2(14.0, 0.0), center - vec2(14.0, -6.0)], wing);
+    painter.line_segment([center + vec2(14.0, 0.0), center + vec2(44.0, 0.0)], wing);
+    painter.line_segment([center + vec2(14.0, 0.0), center + vec2(14.0, 6.0)], wing);
+    painter.circle_filled(center, 2.5, SYMBOL);
+
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, colors.border),
+        StrokeKind::Inside,
+    );
+}
+
+fn draw_compass(
+    ui: &Ui,
+    rect: Rect,
+    heading: Option<f32>,
+    home_bearing: Option<f32>,
+    colors: &ThemeColors,
+) {
+    let Some(hdg) = heading else {
+        no_data(ui, rect, colors);
+        return;
+    };
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, CornerRadius::same(4), colors.surface2);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, colors.border),
+        StrokeKind::Inside,
+    );
+
+    let center = rect.center() + vec2(0.0, 10.0);
+    let radius = (rect.height() * 0.5 - 22.0).min(rect.width() * 0.5 - 12.0);
+    let dir_of = |bearing: f32| -> Vec2 {
+        let a = (bearing - hdg).to_radians();
+        vec2(a.sin(), -a.cos())
+    };
+
+    // Rotating card: tick every 30°, letters on the cardinals.
+    painter.circle_stroke(center, radius, Stroke::new(1.0_f32, colors.border));
+    for step in 0..12 {
+        let bearing = step as f32 * 30.0;
+        let dir = dir_of(bearing);
+        let cardinal = step % 3 == 0;
+        let len = if cardinal { 7.0 } else { 4.0 };
+        painter.line_segment(
+            [center + dir * radius, center + dir * (radius - len)],
+            Stroke::new(1.0_f32, colors.fg_muted),
+        );
+        if cardinal {
+            let (label, color) = match step {
+                0 => ("K", colors.fg),
+                3 => ("D", colors.fg_muted),
+                6 => ("G", colors.fg_muted),
+                _ => ("B", colors.fg_muted),
+            };
+            painter.text(
+                center + dir * (radius - 17.0),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::new(12.0, theme::semibold()),
+                color,
+            );
+        }
+    }
+
+    // Home bearing marker on the ring.
+    if let Some(bearing) = home_bearing {
+        let dir = dir_of(bearing);
+        let side = vec2(dir.y, -dir.x);
+        let tip = center + dir * (radius + 1.0);
+        painter.add(Shape::convex_polygon(
+            vec![
+                tip,
+                tip + dir * 9.0 + side * 5.0,
+                tip + dir * 9.0 - side * 5.0,
+            ],
+            colors.info,
+            Stroke::NONE,
+        ));
+    }
+
+    // Fixed aircraft pointer (nose up).
+    painter.add(Shape::convex_polygon(
+        vec![
+            center - vec2(0.0, 13.0),
+            center + vec2(8.0, 9.0),
+            center + vec2(0.0, 4.0),
+            center + vec2(-8.0, 9.0),
+        ],
+        colors.fg,
+        Stroke::NONE,
+    ));
+
+    // Heading readout.
+    painter.text(
+        Pos2::new(rect.center().x, rect.top() + 14.0),
+        Align2::CENTER_CENTER,
+        format!("{:03.0}°", hdg.rem_euclid(360.0)),
+        FontId::new(15.0, theme::semibold()),
+        colors.fg,
+    );
 }
 
 pub fn haversine(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -353,4 +465,33 @@ pub fn haversine(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let a = (dphi / 2.0).sin().powi(2) + phi1.cos() * phi2.cos() * (dlam / 2.0).sin().powi(2);
     let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
     R * c
+}
+
+/// Initial bearing from point 1 to point 2, degrees clockwise from north (0..360).
+pub fn bearing_deg(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f32 {
+    let phi1 = lat1.to_radians();
+    let phi2 = lat2.to_radians();
+    let dlam = (lon2 - lon1).to_radians();
+    let y = dlam.sin() * phi2.cos();
+    let x = phi1.cos() * phi2.sin() - phi1.sin() * phi2.cos() * dlam.cos();
+    (y.atan2(x).to_degrees().rem_euclid(360.0)) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bearing_cardinals() {
+        assert!((bearing_deg(0.0, 0.0, 1.0, 0.0) - 0.0).abs() < 0.01); // north
+        assert!((bearing_deg(0.0, 0.0, 0.0, 1.0) - 90.0).abs() < 0.01); // east
+        assert!((bearing_deg(1.0, 0.0, 0.0, 0.0) - 180.0).abs() < 0.01); // south
+        assert!((bearing_deg(0.0, 1.0, 0.0, 0.0) - 270.0).abs() < 0.01); // west
+    }
+
+    #[test]
+    fn haversine_one_degree_latitude() {
+        let d = haversine(0.0, 0.0, 1.0, 0.0);
+        assert!((d - 111_195.0).abs() < 100.0, "{d}");
+    }
 }

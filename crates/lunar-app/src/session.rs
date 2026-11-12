@@ -105,6 +105,13 @@ pub struct SessionSnapshot {
     pub alerts: Vec<crate::alerts::SecurityAlertItem>,
     pub danger_alerts_count: usize,
     pub newest_danger_alert: Option<crate::alerts::SecurityAlertItem>,
+    pub mission_draft: crate::mission::MissionDraft,
+    pub mission_on_vehicle: Option<Vec<lunar_core::mission::MissionItem>>,
+    pub mission_is_reading: bool,
+    pub mission_read_error: Option<String>,
+    pub mission_progress: Option<lunar_core::mission::MissionProgress>,
+    pub mission_current_seq: Option<u16>,
+    pub mission_reached_seq: Option<u16>,
 }
 
 impl Default for SessionSnapshot {
@@ -124,6 +131,13 @@ impl Default for SessionSnapshot {
             alerts: Vec::new(),
             danger_alerts_count: 0,
             newest_danger_alert: None,
+            mission_draft: crate::mission::MissionDraft::default(),
+            mission_on_vehicle: None,
+            mission_is_reading: false,
+            mission_read_error: None,
+            mission_progress: None,
+            mission_current_seq: None,
+            mission_reached_seq: None,
         }
     }
 }
@@ -194,6 +208,7 @@ pub struct Session {
     shared: Arc<std::sync::RwLock<SessionSnapshot>>,
     commands: Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
+    missions: Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
     sound: crate::sound::SoundManager,
     outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
@@ -220,6 +235,8 @@ impl Session {
         let commands_clone = Arc::clone(&commands);
         let params = Arc::new(std::sync::RwLock::new(None));
         let params_clone = Arc::clone(&params);
+        let missions = Arc::new(std::sync::RwLock::new(None));
+        let missions_clone = Arc::clone(&missions);
         let sound = crate::sound::SoundManager::new();
         let sound_clone = sound.clone();
         let (outcome_tx, outcome_rx) = tokio::sync::mpsc::unbounded_channel::<CommandOutcome>();
@@ -251,6 +268,7 @@ impl Session {
                         &shared_clone,
                         &commands_clone,
                         &params_clone,
+                        &missions_clone,
                         repaint_for_thread,
                         custom_opts,
                         sound_clone,
@@ -267,6 +285,7 @@ impl Session {
             shared,
             commands,
             params,
+            missions,
             sound,
             outcome_tx,
             outcome_rx,
@@ -290,6 +309,250 @@ impl Session {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Returns the currently active `MissionClient`, if any.
+    pub fn mission_client(&self) -> Option<lunar_core::mission::MissionClient> {
+        self.missions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Access the tokio runtime handle for spawning asynchronous tasks.
+    pub fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
+        self.rt_handle.clone()
+    }
+
+    /// Replaces the current mission draft in shared state.
+    pub fn set_mission_draft(&self, draft: crate::mission::MissionDraft) {
+        let mut lock = self
+            .shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        lock.mission_draft = draft;
+        (self.repaint)();
+    }
+
+    /// Mutates the current mission draft with a closure.
+    pub fn update_draft(&self, f: impl FnOnce(&mut crate::mission::MissionDraft)) {
+        let mut lock = self
+            .shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&mut lock.mission_draft);
+        (self.repaint)();
+    }
+
+    /// Updates the confirmed on-vehicle mission items in shared state.
+    pub fn set_vehicle_mission(&self, items: Vec<lunar_core::mission::MissionItem>) {
+        let mut lock = self
+            .shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        lock.mission_on_vehicle = Some(items);
+        (self.repaint)();
+    }
+
+    /// Copies vehicle mission items into draft (excluding seq 0 home item).
+    pub fn copy_vehicle_to_draft(&self) {
+        let mut lock = self
+            .shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(on_vehicle) = &lock.mission_on_vehicle {
+            let valid_items: Vec<lunar_core::mission::MissionItem> = on_vehicle
+                .iter()
+                .filter(|it| it.seq != 0)
+                .cloned()
+                .enumerate()
+                .map(|(idx, mut it)| {
+                    it.seq = (idx + 1) as u16;
+                    it
+                })
+                .collect();
+            lock.mission_draft.items = valid_items;
+        }
+        (self.repaint)();
+    }
+
+    /// Triggers reading the vehicle mission once.
+    pub fn read_vehicle_mission(&self) {
+        let client = self.mission_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        {
+            let mut lock = self
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.mission_is_reading = true;
+            lock.mission_read_error = None;
+        }
+        (self.repaint)();
+
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                if let Some(mc) = client {
+                    match mc.download(lunar_core::mission::MissionType::Mission).await {
+                        Ok(items) => {
+                            let mut lock = shared
+                                .write()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            lock.mission_on_vehicle = Some(items);
+                            lock.mission_is_reading = false;
+                            lock.mission_read_error = None;
+                        }
+                        Err(e) => {
+                            let mut lock = shared
+                                .write()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            lock.mission_on_vehicle = None;
+                            lock.mission_is_reading = false;
+                            lock.mission_read_error = Some(crate::mission::map_mission_error(&e));
+                        }
+                    }
+                } else {
+                    let mut lock = shared
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    lock.mission_is_reading = false;
+                    lock.mission_read_error = Some("Bağlı araç yok".to_string());
+                }
+                repaint();
+            });
+        }
+    }
+
+    /// Uploads draft to vehicle with validation.
+    pub fn upload_mission(&self, confirm_far: bool) {
+        let client = self.mission_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        let outcome_tx = self.outcome_tx.clone();
+        let draft = self.snapshot().mission_draft;
+        let on_ground = self.snapshot().telemetry.armed != Some(true);
+
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                let res = if let Some(mc) = client {
+                    match crate::mission::upload_draft(&mc, &draft, confirm_far, on_ground).await {
+                        Ok(uploaded_items) => {
+                            let mut lock = shared
+                                .write()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            lock.mission_on_vehicle = Some(uploaded_items);
+                            Ok(())
+                        }
+                        Err(crate::mission::UploadError::Danger(d)) => Err(
+                            crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
+                        ),
+                        Err(crate::mission::UploadError::NeedConfirmation(w)) => {
+                            Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
+                        }
+                        Err(crate::mission::UploadError::Failed(f)) => {
+                            Err(crate::commands::UiError::new("Yükleme başarısız", f))
+                        }
+                    }
+                } else {
+                    Err(crate::commands::UiError::new(
+                        "Bağlı araç yok",
+                        "no vehicle",
+                    ))
+                };
+                let _ = outcome_tx.send(crate::commands::CommandOutcome {
+                    name: "Görev Yükle".to_string(),
+                    result: res,
+                });
+                repaint();
+            });
+        }
+    }
+
+    /// Uploads draft, and upon successful MISSION_ACK, starts the mission.
+    pub fn upload_and_start_mission(&self) {
+        let client = self.mission_client();
+        let cmd_client = self.command_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        let outcome_tx = self.outcome_tx.clone();
+        let draft = self.snapshot().mission_draft;
+        let on_ground = self.snapshot().telemetry.armed != Some(true);
+
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                let res = if let (Some(mc), Some(cc)) = (client, cmd_client) {
+                    match crate::mission::upload_draft(&mc, &draft, false, on_ground).await {
+                        Ok(uploaded_items) => {
+                            {
+                                let mut lock = shared
+                                    .write()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                lock.mission_on_vehicle = Some(uploaded_items);
+                            }
+                            crate::commands::start_mission(Some(&cc)).await
+                        }
+                        Err(crate::mission::UploadError::Danger(d)) => Err(
+                            crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
+                        ),
+                        Err(crate::mission::UploadError::NeedConfirmation(w)) => {
+                            Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
+                        }
+                        Err(crate::mission::UploadError::Failed(f)) => {
+                            Err(crate::commands::UiError::new("Yükleme başarısız", f))
+                        }
+                    }
+                } else {
+                    Err(crate::commands::UiError::new(
+                        "Bağlı araç yok",
+                        "no vehicle",
+                    ))
+                };
+                let _ = outcome_tx.send(crate::commands::CommandOutcome {
+                    name: "Görev Başlat".to_string(),
+                    result: res,
+                });
+                repaint();
+            });
+        }
+    }
+
+    /// Clears the vehicle mission.
+    pub fn clear_mission(&self) {
+        let client = self.mission_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        let outcome_tx = self.outcome_tx.clone();
+
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                let res = if let Some(mc) = client {
+                    match mc.clear(lunar_core::mission::MissionType::Mission).await {
+                        Ok(()) => {
+                            let mut lock = shared
+                                .write()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            lock.mission_on_vehicle = Some(Vec::new());
+                            Ok(())
+                        }
+                        Err(e) => Err(crate::commands::UiError::new(
+                            "Görev silinemedi",
+                            crate::mission::map_mission_error(&e),
+                        )),
+                    }
+                } else {
+                    Err(crate::commands::UiError::new(
+                        "Bağlı araç yok",
+                        "no vehicle",
+                    ))
+                };
+                let _ = outcome_tx.send(crate::commands::CommandOutcome {
+                    name: "Görev Temizle".to_string(),
+                    result: res,
+                });
+                repaint();
+            });
+        }
     }
 
     /// Triggers pulling all parameters from the vehicle.
@@ -490,11 +753,13 @@ impl Drop for Session {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_session_worker(
     cmd_rx: &mut tokio::sync::mpsc::UnboundedReceiver<SessionCmd>,
     shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
+    missions: &Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     default_custom_opts: Option<ConnectionOptions>,
     sound_mgr: crate::sound::SoundManager,
@@ -515,14 +780,19 @@ async fn run_session_worker(
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, params, &repaint, &mut current_conn).await;
+                            *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, params, missions, &repaint, &mut current_conn).await;
                         }
                         SessionCmd::Disconnect => {
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
+                            lock.mission_on_vehicle = None;
+                            lock.mission_is_reading = false;
+                            lock.mission_read_error = None;
                             lock.push_event(EventSeverity::Info, "Bağlantı kesildi".to_string(), EventSource::Gcs);
                             drop(lock);
                             repaint();
@@ -530,6 +800,7 @@ async fn run_session_worker(
                         SessionCmd::Shutdown => {
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             break;
                         }
                         SessionCmd::DismissAlert(id) => {
@@ -559,14 +830,41 @@ async fn run_session_worker(
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Connected;
                             lock.lost_silent_for_s = None;
+                            lock.mission_is_reading = true;
+                            lock.mission_read_error = None;
                             let text = format!("Araç bağlandı (Sistem ID: {})", v.system_id);
                             lock.push_event(EventSeverity::Info, text, EventSource::Gcs);
                             dirty = true;
+                            drop(lock);
+
+                            let mc = conn.missions();
+                            let shared_download = Arc::clone(shared);
+                            let repaint_download = Arc::clone(&repaint);
+                            tokio::spawn(async move {
+                                match mc.download(lunar_core::mission::MissionType::Mission).await {
+                                    Ok(items) => {
+                                        let mut lock = shared_download.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        lock.mission_on_vehicle = Some(items);
+                                        lock.mission_is_reading = false;
+                                        lock.mission_read_error = None;
+                                    }
+                                    Err(err) => {
+                                        let mut lock = shared_download.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        lock.mission_on_vehicle = None;
+                                        lock.mission_is_reading = false;
+                                        lock.mission_read_error = Some(crate::mission::map_mission_error(&err));
+                                    }
+                                }
+                                repaint_download();
+                            });
                         }
                         Some(ConnectionEvent::VehicleLost { system_id: _, silent_for }) => {
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Lost;
                             lock.lost_silent_for_s = Some(silent_for.as_secs_f32());
+                            lock.mission_on_vehicle = None;
+                            lock.mission_is_reading = false;
+                            lock.mission_read_error = None;
                             let text = format!("Bağlantı koptu ({:.0} sn sessiz)", silent_for.as_secs_f32());
                             lock.push_event(EventSeverity::Warning, text, EventSource::Vehicle);
                             dirty = true;
@@ -575,6 +873,10 @@ async fn run_session_worker(
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             if crate::telemetry::apply(&mut lock.telemetry, &frame) {
                                 lock.telemetry_at = Some(Instant::now());
+                                dirty = true;
+                            }
+                            if let MavMessage::MISSION_CURRENT(mc) = &frame.message {
+                                lock.mission_current_seq = Some(mc.seq);
                                 dirty = true;
                             }
                             if let MavMessage::STATUSTEXT(t) = &frame.message {
@@ -682,16 +984,36 @@ async fn run_session_worker(
                             lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
                             dirty = true;
                         }
+                        Some(ConnectionEvent::Mission(mission_ev)) => {
+                            let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            match mission_ev {
+                                lunar_core::mission::MissionEvent::Progress(prog) => {
+                                    lock.mission_progress = Some(prog);
+                                    dirty = true;
+                                }
+                                lunar_core::mission::MissionEvent::Current { seq } => {
+                                    lock.mission_current_seq = Some(seq);
+                                    dirty = true;
+                                }
+                                lunar_core::mission::MissionEvent::ItemReached { seq } => {
+                                    lock.mission_reached_seq = Some(seq);
+                                    dirty = true;
+                                }
+                            }
+                        }
                         Some(ConnectionEvent::LinkClosed) | None => {
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
+                            lock.mission_on_vehicle = None;
+                            lock.mission_is_reading = false;
+                            lock.mission_read_error = None;
                             lock.push_event(EventSeverity::Warning, "Bağlantı kapandı".to_string(), EventSource::Gcs);
                             dirty = true;
                         }
-                        _ => {}
                     }
                     if dirty && last_repaint.elapsed() >= Duration::from_millis(33) {
                         last_repaint = Instant::now();
@@ -774,6 +1096,7 @@ async fn run_session_worker(
                         shared,
                         commands,
                         params,
+                        missions,
                         &repaint,
                         &mut current_conn,
                     )
@@ -786,10 +1109,16 @@ async fn run_session_worker(
                     *params
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *missions
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     let mut lock = shared
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     lock.status = SessionStatus::Idle;
+                    lock.mission_on_vehicle = None;
+                    lock.mission_is_reading = false;
+                    lock.mission_read_error = None;
                     drop(lock);
                     repaint();
                 }
@@ -798,6 +1127,9 @@ async fn run_session_worker(
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     *params
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *missions
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     break;
@@ -829,12 +1161,14 @@ async fn run_session_worker(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_connect(
     link_str: &str,
     options: Option<ConnectionOptions>,
     shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
+    missions: &Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
     repaint: &Arc<dyn Fn() + Send + Sync>,
     conn_out: &mut Option<Connection>,
 ) {
@@ -881,6 +1215,7 @@ async fn handle_connect(
             let is_signing = c.is_signing();
             let cmd_client = c.commands();
             let param_client = c.params();
+            let mission_client = c.missions();
             *conn_out = Some(c);
             *commands
                 .write()
@@ -888,6 +1223,9 @@ async fn handle_connect(
             *params
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(param_client);
+            *missions
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(mission_client);
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -908,6 +1246,9 @@ async fn handle_connect(
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             *params
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *missions
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             let mut lock = shared

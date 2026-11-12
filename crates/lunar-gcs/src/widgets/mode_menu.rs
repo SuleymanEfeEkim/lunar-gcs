@@ -3,6 +3,7 @@
 use egui::{CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, RichText, Stroke, Ui};
 use lunar_core::vehicle::COPTER_MODES;
 
+use crate::icons;
 use crate::theme::ThemeColors;
 
 const PRIMARY_MODES: &[&str] = &[
@@ -86,7 +87,11 @@ pub fn render_mode_menu_popup(
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
-                                .button(RichText::new("✕").size(12.0).color(colors.fg_muted))
+                                .button(
+                                    RichText::new(icons::CLOSE)
+                                        .size(12.0)
+                                        .color(colors.fg_muted),
+                                )
                                 .clicked()
                             {
                                 *is_open = false;
@@ -191,7 +196,7 @@ fn render_mode_item(
     let response = frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            let check_icon = if is_active { "✓" } else { " " };
+            let check_icon = if is_active { icons::CHECK } else { " " };
             ui.label(
                 RichText::new(check_icon)
                     .size(13.0)

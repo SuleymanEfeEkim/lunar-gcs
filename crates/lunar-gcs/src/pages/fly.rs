@@ -24,6 +24,20 @@ pub struct ToastItem {
     pub duration_s: f32,
 }
 
+#[derive(Debug)]
+pub enum MissionGuardOutcome {
+    Refused(String),
+    Ready {
+        vehicle_count: usize,
+        items: Vec<lunar_core::mission::MissionItem>,
+    },
+    Different {
+        draft_count: usize,
+        vehicle_count: usize,
+        items: Vec<lunar_core::mission::MissionItem>,
+    },
+}
+
 pub struct FlyPageState {
     pub confirm_dialog: ConfirmDialogState,
     pub mode_menu_open: bool,
@@ -34,6 +48,9 @@ pub struct FlyPageState {
     pub toasts: Vec<ToastItem>,
     pub next_toast_id: u64,
     pub dismissed_lost: bool,
+    pub guard_rx: Option<tokio::sync::mpsc::UnboundedReceiver<MissionGuardOutcome>>,
+    pub diff_dialog_open: bool,
+    pub diff_dialog_counts: (usize, usize),
 }
 
 impl Default for FlyPageState {
@@ -48,6 +65,9 @@ impl Default for FlyPageState {
             toasts: Vec::new(),
             next_toast_id: 1,
             dismissed_lost: false,
+            guard_rx: None,
+            diff_dialog_open: false,
+            diff_dialog_counts: (0, 0),
         }
     }
 }
@@ -77,6 +97,7 @@ impl FlyPageState {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_fly_page(
     ui: &mut Ui,
     state: &mut FlyPageState,
@@ -84,9 +105,49 @@ pub fn render_fly_page(
     snapshot: &SessionSnapshot,
     map_state: &mut MapState,
     armed_since: Option<Instant>,
+    current_page: &mut crate::pages::Page,
     colors: &ThemeColors,
 ) {
     state.prune_toasts();
+
+    // 0. Process asynchronous mission guard check outcomes
+    let mut outcomes = Vec::new();
+    if let Some(rx) = &mut state.guard_rx {
+        while let Ok(outcome) = rx.try_recv() {
+            outcomes.push(outcome);
+        }
+    }
+    for outcome in outcomes {
+        state.active_command = None;
+        match outcome {
+            MissionGuardOutcome::Refused(err_msg) => {
+                state.add_toast(true, err_msg);
+            }
+            MissionGuardOutcome::Ready {
+                vehicle_count,
+                items,
+            } => {
+                session.set_vehicle_mission(items);
+                state.confirm_dialog.open(
+                    "start_mission",
+                    "Görevi Başlat",
+                    format!(
+                        "Araçta kayıtlı {vehicle_count} noktalı görev başlatılır. Araç otonom olarak rotayı takip edecek."
+                    ),
+                    true,
+                );
+            }
+            MissionGuardOutcome::Different {
+                draft_count,
+                vehicle_count,
+                items,
+            } => {
+                session.set_vehicle_mission(items);
+                state.diff_dialog_open = true;
+                state.diff_dialog_counts = (draft_count, vehicle_count);
+            }
+        }
+    }
 
     // 1. Process asynchronous command outcomes from the session
     for outcome in session.poll_outcomes() {
@@ -200,12 +261,30 @@ pub fn render_fly_page(
                         );
                     }
                     FlyToolAction::StartMission => {
-                        state.confirm_dialog.open(
-                            "start_mission",
-                            "Görevi Başlat",
-                            "Araçta kayıtlı görev başlatılır. Araç otonom olarak rotayı takip edecek.",
-                            true,
-                        );
+                        let draft_items = snapshot.mission_draft.items.clone();
+                        if let Some(mc) = session.mission_client() {
+                            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                            state.guard_rx = Some(rx);
+                            state.active_command = Some("Görev Kontrolü".to_string());
+                            state.add_toast(false, "Araçtaki görev kontrol ediliyor…");
+
+                            if let Some(handle) = session.runtime_handle() {
+                                handle.spawn(async move {
+                                    let outcome = match lunar_app::start_mission_guard(&mc, &draft_items).await {
+                                        Ok((lunar_app::StartMissionGuard::Ready { vehicle_count }, items)) => {
+                                            MissionGuardOutcome::Ready { vehicle_count, items }
+                                        }
+                                        Ok((lunar_app::StartMissionGuard::Different { draft_count, vehicle_count }, items)) => {
+                                            MissionGuardOutcome::Different { draft_count, vehicle_count, items }
+                                        }
+                                        Err(e) => MissionGuardOutcome::Refused(e),
+                                    };
+                                    let _ = tx.send(outcome);
+                                });
+                            }
+                        } else {
+                            state.add_toast(true, "Bağlı araç yok");
+                        }
                     }
                     FlyToolAction::Pause => {
                         state.confirm_dialog.open(
@@ -334,6 +413,202 @@ pub fn render_fly_page(
             state.pending_goto_target = None;
         }
         DialogResult::None => {}
+    }
+
+    // 7.5. Three-choice Dialog for when vehicle mission differs from draft
+    if state.diff_dialog_open {
+        let screen_rect = ui.ctx().content_rect();
+        Area::new(Id::new("diff_dialog_scrim"))
+            .order(Order::Middle)
+            .fixed_pos(screen_rect.min)
+            .show(ui.ctx(), |ui| {
+                let (rect, _) = ui.allocate_exact_size(screen_rect.size(), egui::Sense::click());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
+            });
+
+        egui::Window::new("Araçtaki görev farklı")
+            .id(Id::new("diff_dialog_window"))
+            .order(Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(false)
+            .pivot(Align2::CENTER_CENTER)
+            .fixed_pos(screen_rect.center())
+            .frame(
+                Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(20)),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width(420.0);
+
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Araçtaki görev farklı")
+                            .size(18.0)
+                            .strong()
+                            .color(colors.fg),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(RichText::new("✕").size(14.0).color(colors.fg_muted))
+                            .clicked()
+                        {
+                            state.diff_dialog_open = false;
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(
+                        "Araçtaki görev ile plan sayfasındaki taslağınız birbirinden farklı:",
+                    )
+                    .size(14.0)
+                    .color(colors.fg_muted),
+                );
+
+                ui.add_space(8.0);
+                Frame::NONE
+                    .fill(colors.surface2)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Araçta:").size(13.0).color(colors.fg_muted));
+                            ui.label(
+                                RichText::new(format!("{} nokta", state.diff_dialog_counts.1))
+                                    .size(13.0)
+                                    .strong()
+                                    .color(colors.fg),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Taslakta:").size(13.0).color(colors.fg_muted));
+                            ui.label(
+                                RichText::new(format!("{} nokta", state.diff_dialog_counts.0))
+                                    .size(13.0)
+                                    .strong()
+                                    .color(colors.warn),
+                            );
+                        });
+                    });
+
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Hangi görevi başlatmak istersiniz?")
+                        .size(13.0)
+                        .color(colors.fg),
+                );
+
+                ui.add_space(14.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
+
+                    // 1. Taslağı yükle ve başlat
+                    let btn_upload_start = egui::Button::new(
+                        RichText::new("Taslağı yükle ve başlat")
+                            .size(14.0)
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .fill(colors.info)
+                    .min_size(vec2(ui.available_width(), 38.0));
+
+                    if ui.add(btn_upload_start).clicked() {
+                        state.diff_dialog_open = false;
+                        state.active_command = Some("Görev Başlat".to_string());
+                        session.upload_and_start_mission();
+                    }
+
+                    // 2. Araçtakini başlat
+                    let btn_start_vehicle = egui::Button::new(
+                        RichText::new("Araçtakini başlat")
+                            .size(14.0)
+                            .strong()
+                            .color(colors.info),
+                    )
+                    .fill(colors.surface2)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .min_size(vec2(ui.available_width(), 38.0));
+
+                    if ui.add(btn_start_vehicle).clicked() {
+                        state.diff_dialog_open = false;
+                        state.active_command = Some("Görev Başlat".to_string());
+                        session.send_start_mission();
+                    }
+
+                    // 3. İptal
+                    let btn_cancel =
+                        egui::Button::new(RichText::new("İptal").size(13.0).color(colors.fg_muted))
+                            .fill(Color32::TRANSPARENT)
+                            .min_size(vec2(ui.available_width(), 32.0));
+
+                    if ui.add(btn_cancel).clicked() {
+                        state.diff_dialog_open = false;
+                    }
+                });
+            });
+    }
+
+    // 7.6. Floating Chips on map: Mission Truth & Unuploaded Draft status
+    let is_draft_different = !snapshot.mission_draft.items.is_empty()
+        && !lunar_app::missions_equal(
+            Some(&snapshot.mission_draft.items),
+            snapshot.mission_on_vehicle.as_deref(),
+        );
+
+    if snapshot.mission_on_vehicle.is_none() || is_draft_different {
+        Area::new(Id::new("fly_map_mission_chips_area"))
+            .order(Order::Foreground)
+            .anchor(Align2::CENTER_TOP, vec2(0.0, 72.0))
+            .show(ui.ctx(), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                    if snapshot.mission_on_vehicle.is_none() {
+                        Frame::NONE
+                            .fill(colors.surface)
+                            .stroke(Stroke::new(1.0_f32, colors.border))
+                            .corner_radius(CornerRadius::same(2))
+                            .inner_margin(Margin::symmetric(10, 4))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                    ui.label(
+                                        RichText::new("Araçtaki görev bilinmiyor")
+                                            .size(12.0)
+                                            .color(colors.fg_muted),
+                                    );
+                                });
+                            });
+                    }
+
+                    if is_draft_different {
+                        Frame::NONE
+                            .fill(colors.warn)
+                            .corner_radius(CornerRadius::same(2))
+                            .inner_margin(Margin::symmetric(10, 4))
+                            .show(ui, |ui| {
+                                if ui
+                                    .button(
+                                        RichText::new("● Plan taslağı araca yüklenmedi")
+                                            .size(12.0)
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    )
+                                    .clicked()
+                                {
+                                    *current_page = crate::pages::Page::Plan;
+                                }
+                            });
+                    }
+                });
+            });
     }
 
     // 8. Instrument Panel in Area anchored RIGHT_BOTTOM (-16, -16) with order Foreground

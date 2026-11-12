@@ -16,6 +16,7 @@ lunar-core = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
 egui_extras = { workspace = true }
+egui-phosphor = { workspace = true }
 walkers = { workspace = true }
 directories = { workspace = true }
 image = { workspace = true }

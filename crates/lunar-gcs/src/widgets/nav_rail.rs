@@ -2,23 +2,24 @@
 
 use egui::{CornerRadius, Stroke, Ui, vec2};
 
+use crate::icons;
 use crate::pages::Page;
 use crate::theme::ThemeColors;
 
 pub fn render_nav_rail(ui: &mut Ui, current_page: &mut Page, colors: &ThemeColors) {
     let pages = [
-        (Page::Fly, "✈", "Uçuş"),
-        (Page::Plan, "🗺", "Plan"),
-        (Page::Setup, "🔧", "Kurulum"),
-        (Page::Parameters, "☰", "Param."),
-        (Page::Analysis, "📊", "Analiz"),
-        (Page::Plugins, "🧩", "Eklenti"),
-        (Page::Settings, "⚙", "Ayarlar"),
+        (Page::Fly, icons::FLY, "Uçuş"),
+        (Page::Plan, icons::PLAN, "Plan"),
+        (Page::Setup, icons::SETUP, "Kurulum"),
+        (Page::Parameters, icons::PARAMS, "Param."),
+        (Page::Analysis, icons::ANALYSIS, "Analiz"),
+        (Page::Plugins, icons::PLUGINS, "Eklenti"),
+        (Page::Settings, icons::SETTINGS, "Ayarlar"),
     ];
 
     ui.vertical_centered(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-        ui.add_space(4.0);
+        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+        ui.add_space(8.0);
 
         for (page, icon, label) in pages {
             let is_selected = *current_page == page;
@@ -36,50 +37,51 @@ fn render_rail_button(
     is_selected: bool,
     colors: &ThemeColors,
 ) -> bool {
-    let size = vec2(56.0, 50.0);
+    let size = vec2(ui.available_width(), 56.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let painter = ui.painter();
-    let bg_color = if is_selected || response.hovered() {
-        colors.surface2
-    } else {
-        egui::Color32::TRANSPARENT
-    };
 
-    painter.rect_filled(rect, CornerRadius::same(4), bg_color);
-
+    // Selected: tinted background + 3 px accent bar on the left edge (no outline box).
     if is_selected {
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(1.0_f32, colors.info),
-            egui::StrokeKind::Outside,
-        );
+        painter.rect_filled(rect, CornerRadius::ZERO, colors.info_bg);
+        let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
+        painter.rect_filled(bar, CornerRadius::ZERO, colors.info);
+    } else if response.hovered() {
+        painter.rect_filled(rect, CornerRadius::ZERO, colors.surface2);
     }
 
-    let text_color = if is_selected { colors.info } else { colors.fg };
+    let (icon_color, label_color) = if is_selected {
+        (colors.info, colors.fg)
+    } else if response.hovered() {
+        (colors.fg, colors.fg)
+    } else {
+        (colors.fg_muted, colors.fg_muted)
+    };
 
-    // Draw Icon (top center)
     painter.text(
-        rect.center() - vec2(0.0, 8.0),
+        rect.center() - vec2(0.0, 9.0),
         egui::Align2::CENTER_CENTER,
         icon,
-        egui::FontId::new(18.0, egui::FontFamily::Proportional),
-        text_color,
+        egui::FontId::new(22.0, egui::FontFamily::Proportional),
+        icon_color,
     );
-
-    // Draw Label (bottom center)
     painter.text(
-        rect.center() + vec2(0.0, 12.0),
+        rect.center() + vec2(0.0, 15.0),
         egui::Align2::CENTER_CENTER,
         label,
-        egui::FontId::new(11.0, egui::FontFamily::Proportional),
-        if is_selected {
-            colors.info
-        } else {
-            colors.fg_muted
-        },
+        egui::FontId::new(12.0, egui::FontFamily::Proportional),
+        label_color,
     );
+
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.shrink(2.0),
+            CornerRadius::same(4),
+            Stroke::new(2.0_f32, colors.info),
+            egui::StrokeKind::Inside,
+        );
+    }
 
     response.clicked()
 }

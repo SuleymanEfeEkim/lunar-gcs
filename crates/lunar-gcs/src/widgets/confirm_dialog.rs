@@ -2,6 +2,7 @@
 
 use egui::{Area, Color32, CornerRadius, Frame, Id, Key, Margin, Order, RichText, Stroke, vec2};
 
+use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::slide_to_confirm::{SlideState, SlideTone, render_slide_to_confirm};
 
@@ -135,7 +136,11 @@ pub fn render_confirm_dialog(
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .button(RichText::new("✕").size(14.0).color(colors.fg_muted))
+                        .button(
+                            RichText::new(icons::CLOSE)
+                                .size(14.0)
+                                .color(colors.fg_muted),
+                        )
                         .clicked()
                     {
                         result = DialogResult::Closed;
@@ -162,7 +167,11 @@ pub fn render_confirm_dialog(
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("⚠").size(16.0).color(colors.danger));
+                            ui.label(
+                                RichText::new(icons::WARNING)
+                                    .size(16.0)
+                                    .color(colors.danger),
+                            );
                             ui.label(
                                 RichText::new(
                                     "Pervanelerin çevresinde kimse olmadığından emin olun",
