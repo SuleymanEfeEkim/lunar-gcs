@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 lunar-core = { workspace = true }
+lunar-firmware = { workspace = true }
 thiserror.workspace = true
 tracing.workspace = true
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "macros", "net"] }

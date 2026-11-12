@@ -8,6 +8,7 @@ pub mod health;
 pub mod mission;
 pub mod params;
 pub mod session;
+pub mod setup;
 pub mod sound;
 pub mod telemetry;
 
@@ -31,6 +32,11 @@ pub use params::{
 pub use session::{
     EventItem, EventSeverity, EventSource, LinkStatsSnapshot, Session, SessionSnapshot,
     SessionStatus,
+};
+pub use setup::{
+    CalibStatus, CompassCalUiStatus, CompassProgressUi, CompassReportUi, DetectedBoardInfo,
+    FlashProgressUi, FlashStage, MotorTestUiStatus, SetupSnapshot, SetupStep, board_id_name,
+    calculate_volt_mult, compute_active_slot,
 };
 pub use sound::SoundManager;
 pub use telemetry::{Telemetry, apply};

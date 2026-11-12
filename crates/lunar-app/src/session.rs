@@ -112,6 +112,8 @@ pub struct SessionSnapshot {
     pub mission_progress: Option<lunar_core::mission::MissionProgress>,
     pub mission_current_seq: Option<u16>,
     pub mission_reached_seq: Option<u16>,
+    pub setup: crate::setup::SetupSnapshot,
+    pub is_usb_link: bool,
 }
 
 impl Default for SessionSnapshot {
@@ -138,6 +140,8 @@ impl Default for SessionSnapshot {
             mission_progress: None,
             mission_current_seq: None,
             mission_reached_seq: None,
+            setup: crate::setup::SetupSnapshot::default(),
+            is_usb_link: false,
         }
     }
 }
@@ -209,6 +213,7 @@ pub struct Session {
     commands: Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
+    calibrations: Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     sound: crate::sound::SoundManager,
     outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
@@ -237,6 +242,8 @@ impl Session {
         let params_clone = Arc::clone(&params);
         let missions = Arc::new(std::sync::RwLock::new(None));
         let missions_clone = Arc::clone(&missions);
+        let calibrations = Arc::new(std::sync::RwLock::new(None));
+        let calibrations_clone = Arc::clone(&calibrations);
         let sound = crate::sound::SoundManager::new();
         let sound_clone = sound.clone();
         let (outcome_tx, outcome_rx) = tokio::sync::mpsc::unbounded_channel::<CommandOutcome>();
@@ -269,6 +276,7 @@ impl Session {
                         &commands_clone,
                         &params_clone,
                         &missions_clone,
+                        &calibrations_clone,
                         repaint_for_thread,
                         custom_opts,
                         sound_clone,
@@ -286,6 +294,7 @@ impl Session {
             commands,
             params,
             missions,
+            calibrations,
             sound,
             outcome_tx,
             outcome_rx,
@@ -317,6 +326,393 @@ impl Session {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Returns the currently active `CalibrationClient`, if any.
+    pub fn calibration_client(&self) -> Option<lunar_core::calibration::CalibrationClient> {
+        self.calibrations
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Triggers 6-axis accelerometer calibration start.
+    pub fn setup_start_accel(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("İvmeölçer Kalibrasyonu Başlat", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::start_accel_cal(&c).await
+        });
+    }
+
+    /// Confirms current accelerometer orientation position (1..6).
+    pub fn setup_send_accel_pos(&self, pos: u32) {
+        let calib = self.calibration_client();
+        self.execute_command(format!("İvmeölçer Pozisyon {pos}"), async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::send_accel_pos(&c, pos).await
+        });
+    }
+
+    /// Cancels active accelerometer calibration.
+    pub fn setup_cancel_accel(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("İvmeölçer İptal", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::cancel_accel_cal(&c).await
+        });
+    }
+
+    /// Starts gyroscope calibration.
+    pub fn setup_calibrate_gyro(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Jiroskop Kalibrasyonu", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::calibrate_gyro(&c).await
+        });
+    }
+
+    /// Starts level horizon calibration.
+    pub fn setup_calibrate_level(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Seviye Kalibrasyonu", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::calibrate_level(&c).await
+        });
+    }
+
+    /// Starts barometer calibration.
+    pub fn setup_calibrate_baro(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Barometre Kalibrasyonu", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::calibrate_baro(&c).await
+        });
+    }
+
+    /// Starts onboard compass calibration.
+    pub fn setup_start_compass(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Pusula Kalibrasyonu Başlat", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::start_compass_cal(&c).await
+        });
+    }
+
+    /// Accepts onboard compass calibration results.
+    pub fn setup_accept_compass(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Pusula Kalibrasyonunu Kabul Et", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::accept_compass_cal(&c).await
+        });
+    }
+
+    /// Cancels onboard compass calibration.
+    pub fn setup_cancel_compass(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Pusula Kalibrasyonunu İptal Et", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::cancel_compass_cal(&c).await
+        });
+    }
+
+    /// Reboots autopilot board.
+    pub fn setup_reboot_autopilot(&self) {
+        let cmd = self.command_client();
+        self.execute_command("Otopilot Yeniden Başlat", async move {
+            let Some(c) = cmd else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::reboot_autopilot(&c).await
+        });
+    }
+
+    /// Toggles RC channels stream on/off.
+    pub fn setup_set_rc_stream(&self, enable: bool) {
+        let calib = self.calibration_client();
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                if let Some(c) = calib {
+                    let _ = crate::setup::set_rc_stream(&c, enable).await;
+                }
+            });
+        }
+    }
+
+    /// Starts RC min/max recording calibration.
+    pub fn setup_start_rc_cal(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Kumanda Kalibrasyonu Başlat", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::start_rc_cal(&c).await
+        });
+    }
+
+    /// Saves RC trim positions.
+    pub fn setup_save_rc_trim(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Kumanda Trim Kaydet", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            let _ = crate::setup::save_rc_trim(&c).await?;
+            Ok(())
+        });
+    }
+
+    /// Stops RC calibration and commits min/max/trim.
+    pub fn setup_stop_rc_cal(&self) {
+        let calib = self.calibration_client();
+        self.execute_command("Kumanda Kalibrasyonu Tamamla", async move {
+            let Some(c) = calib else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            let _ = crate::setup::stop_rc_cal(&c).await?;
+            Ok(())
+        });
+    }
+
+    /// Runs motor test with safety limits (throttle <= 20%, duration <= 5s, armed check).
+    pub fn setup_motor_test(&self, motor: u8, throttle_pct: f32, duration_s: f32) {
+        let calib = self.calibration_client();
+        let cmd = self.command_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        self.execute_command(format!("Motor Testi {motor}"), async move {
+            let (Some(cal), Some(cmd_c)) = (calib, cmd) else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            {
+                let mut lock = shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                lock.setup.motor_test = crate::setup::MotorTestUiStatus::Testing { motor };
+            }
+            repaint();
+            let res =
+                crate::setup::run_motor_test(&cal, &cmd_c, motor, throttle_pct, duration_s).await;
+            {
+                let mut lock = shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                lock.setup.motor_test = match &res {
+                    Ok(()) => crate::setup::MotorTestUiStatus::Completed { motor },
+                    Err(e) => crate::setup::MotorTestUiStatus::Failed {
+                        motor,
+                        reason: e.message_tr.clone(),
+                    },
+                };
+            }
+            res
+        });
+    }
+
+    /// Writes ESC calibration flag (`ESC_CALIBRATION=3`).
+    pub fn setup_write_esc_calibration(&self) {
+        let params = self.param_client();
+        self.execute_command("ESC Kalibrasyon Parametresi", async move {
+            let Some(p) = params else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::write_esc_calibration(&p).await
+        });
+    }
+
+    /// Writes Frame class and type.
+    pub fn setup_write_frame(&self, frame_class: i32, frame_type: i32) {
+        let params = self.param_client();
+        self.execute_command("Çerçeve Parametreleri", async move {
+            let Some(p) = params else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::write_frame(&p, frame_class, frame_type).await
+        });
+    }
+
+    /// Writes RC mapping, reverse, min/max/trim.
+    #[allow(clippy::too_many_arguments)]
+    pub fn setup_write_rc_params(
+        &self,
+        roll: i32,
+        pitch: i32,
+        throttle: i32,
+        yaw: i32,
+        reversed: [bool; 8],
+        min: [u16; 8],
+        max: [u16; 8],
+        trim: [u16; 8],
+    ) {
+        let params = self.param_client();
+        self.execute_command("Kumanda Parametreleri Kaydet", async move {
+            let Some(p) = params else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::write_rc_params(&p, roll, pitch, throttle, yaw, reversed, min, max, trim)
+                .await
+        });
+    }
+
+    /// Writes Flight modes channel and 6 modes.
+    pub fn setup_write_flight_modes(&self, ch: i32, modes: [i32; 6]) {
+        let params = self.param_client();
+        self.execute_command("Uçuş Modları Kaydet", async move {
+            let Some(p) = params else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::write_flight_modes(&p, ch, modes).await
+        });
+    }
+
+    /// Writes battery configuration parameters.
+    pub fn setup_write_battery(
+        &self,
+        monitor: i32,
+        capacity: i32,
+        volt_mult: f32,
+        amp_per_vlt: f32,
+    ) {
+        let params = self.param_client();
+        self.execute_command("Batarya Parametreleri Kaydet", async move {
+            let Some(p) = params else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::write_battery_params(&p, monitor, capacity, volt_mult, amp_per_vlt).await
+        });
+    }
+
+    /// Writes failsafe parameters.
+    #[allow(clippy::too_many_arguments)]
+    pub fn setup_write_failsafe(
+        &self,
+        thr_enable: i32,
+        thr_val: i32,
+        gcs_enable: i32,
+        b_low_act: i32,
+        b_low_volt: f32,
+        b_crt_act: i32,
+        b_crt_volt: f32,
+        fence_enable: i32,
+        fence_action: i32,
+        fence_alt_max: i32,
+    ) {
+        let params = self.param_client();
+        self.execute_command("Failsafe Parametreleri Kaydet", async move {
+            let Some(p) = params else {
+                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+            };
+            crate::setup::write_failsafe_params(
+                &p,
+                thr_enable,
+                thr_val,
+                gcs_enable,
+                b_low_act,
+                b_low_volt,
+                b_crt_act,
+                b_crt_volt,
+                fence_enable,
+                fence_action,
+                fence_alt_max,
+            )
+            .await
+        });
+    }
+
+    /// Triggers board detection.
+    pub fn setup_detect_board(&self) {
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                let detected = crate::setup::detect_board(None).await.unwrap_or(None);
+                {
+                    let mut lock = shared
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    lock.setup.detected_board = detected;
+                }
+                repaint();
+            });
+        }
+    }
+
+    /// Fetches firmware manifest for detected board.
+    pub fn setup_fetch_manifest(&self, board_id: Option<u32>) {
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                let res = crate::setup::fetch_firmware_manifest(board_id).await;
+                if let Ok(firmwares) = res {
+                    let mut lock = shared
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    lock.setup.available_firmwares = firmwares;
+                }
+                repaint();
+            });
+        }
+    }
+
+    /// Flashes firmware file or release to autopilot.
+    pub fn setup_flash_firmware(
+        &self,
+        source_type: String,
+        source: String,
+        target_board_id: Option<u32>,
+    ) {
+        let cmd = self.command_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        let is_usb = {
+            let lock = shared
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.is_usb_link
+        };
+
+        self.execute_command("Firmware Yükle", async move {
+            let shared_p = Arc::clone(&shared);
+            let repaint_p = Arc::clone(&repaint);
+            let on_progress = move |prog: lunar_firmware::FirmwareProgress| {
+                let mut lock = shared_p
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                lock.setup.update_flash_progress(&prog);
+                drop(lock);
+                repaint_p();
+            };
+
+            crate::setup::flash_firmware(
+                cmd.as_ref(),
+                is_usb,
+                &source_type,
+                &source,
+                target_board_id,
+                on_progress,
+            )
+            .await
+        });
     }
 
     /// Access the tokio runtime handle for spawning asynchronous tasks.
@@ -760,11 +1156,15 @@ async fn run_session_worker(
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: &Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
+    calibrations: &Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     default_custom_opts: Option<ConnectionOptions>,
     sound_mgr: crate::sound::SoundManager,
 ) {
     let mut current_conn: Option<Connection> = None;
+    let mut calib_rx: Option<
+        tokio::sync::broadcast::Receiver<lunar_core::calibration::CalibrationEvent>,
+    > = None;
     let mut last_repaint = Instant::now();
     let mut ticker = tokio::time::interval(Duration::from_millis(100));
     let mut alert_mgr = crate::alerts::AlertManager::new();
@@ -778,21 +1178,32 @@ async fn run_session_worker(
                     match cmd {
                         SessionCmd::Connect { link, options } => {
                             current_conn = None;
+                            calib_rx = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, params, missions, &repaint, &mut current_conn).await;
+                            *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            {
+                                let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                lock.setup.reset_transient();
+                                lock.is_usb_link = false;
+                            }
+                            handle_connect(&link, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, &repaint, &mut current_conn, &mut calib_rx).await;
                         }
                         SessionCmd::Disconnect => {
                             current_conn = None;
+                            calib_rx = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
+                            lock.setup.reset_transient();
+                            lock.is_usb_link = false;
                             lock.push_event(EventSeverity::Info, "Bağlantı kesildi".to_string(), EventSource::Gcs);
                             drop(lock);
                             repaint();
@@ -801,6 +1212,7 @@ async fn run_session_worker(
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             break;
                         }
                         SessionCmd::DismissAlert(id) => {
@@ -1020,6 +1432,19 @@ async fn run_session_worker(
                         repaint();
                     }
                 }
+                calib_ev = async {
+                    match calib_rx.as_mut() {
+                        Some(rx) => rx.recv().await.ok(),
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some(event) = calib_ev {
+                        let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        lock.setup.handle_calibration_event(&event);
+                        drop(lock);
+                        repaint();
+                    }
+                }
                 _ = ticker.tick() => {
                     let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                     lock.link_stats = Some(conn.stats().into());
@@ -1097,8 +1522,10 @@ async fn run_session_worker(
                         commands,
                         params,
                         missions,
+                        calibrations,
                         &repaint,
                         &mut current_conn,
+                        &mut calib_rx,
                     )
                     .await;
                 }
@@ -1112,6 +1539,10 @@ async fn run_session_worker(
                     *missions
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *calibrations
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    calib_rx = None;
                     let mut lock = shared
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1119,6 +1550,8 @@ async fn run_session_worker(
                     lock.mission_on_vehicle = None;
                     lock.mission_is_reading = false;
                     lock.mission_read_error = None;
+                    lock.setup.reset_transient();
+                    lock.is_usb_link = false;
                     drop(lock);
                     repaint();
                 }
@@ -1130,6 +1563,9 @@ async fn run_session_worker(
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     *missions
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *calibrations
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     break;
@@ -1169,8 +1605,12 @@ async fn handle_connect(
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: &Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
+    calibrations: &Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     repaint: &Arc<dyn Fn() + Send + Sync>,
     conn_out: &mut Option<Connection>,
+    calib_rx_out: &mut Option<
+        tokio::sync::broadcast::Receiver<lunar_core::calibration::CalibrationEvent>,
+    >,
 ) {
     {
         let mut lock = shared
@@ -1210,12 +1650,14 @@ async fn handle_connect(
 
     let link_opts = lunar_core::link::LinkOptions::default();
 
-    match Connection::open_with(config, link_opts, opts).await {
+    match Connection::open_with(config.clone(), link_opts, opts).await {
         Ok(c) => {
             let is_signing = c.is_signing();
             let cmd_client = c.commands();
             let param_client = c.params();
             let mission_client = c.missions();
+            let calib_client = c.calibrations();
+            *calib_rx_out = Some(calib_client.subscribe());
             *conn_out = Some(c);
             *commands
                 .write()
@@ -1226,11 +1668,25 @@ async fn handle_connect(
             *missions
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(mission_client);
+            *calibrations
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(calib_client);
+
+            let is_usb = match &config {
+                LinkConfig::Serial { port, .. } => {
+                    port.to_lowercase().contains("com")
+                        || port.to_lowercase().contains("ttyacm")
+                        || port.to_lowercase().contains("ttyusb")
+                }
+                _ => false,
+            };
+
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             lock.status = SessionStatus::Waiting;
             lock.is_signing = is_signing;
+            lock.is_usb_link = is_usb;
             lock.last_error = None;
             lock.push_event(
                 EventSeverity::Info,
@@ -1251,6 +1707,10 @@ async fn handle_connect(
             *missions
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *calibrations
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *calib_rx_out = None;
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);

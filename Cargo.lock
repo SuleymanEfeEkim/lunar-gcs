@@ -3684,6 +3684,7 @@ name = "lunar-app"
 version = "0.1.0"
 dependencies = [
  "lunar-core",
+ "lunar-firmware",
  "mavlink",
  "rodio",
  "serde",

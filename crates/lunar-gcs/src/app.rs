@@ -13,7 +13,7 @@ use crate::pages::parameters::{ParametersPageState, render_parameters_page};
 use crate::pages::plan::{PlanPageState, render_plan_page};
 use crate::pages::plugins::render_plugins_page;
 use crate::pages::settings::render_settings_page;
-use crate::pages::setup::render_setup_page;
+use crate::pages::setup::{SetupPageState, render_setup_page};
 use crate::theme::{self, Theme};
 use crate::widgets::map_view::MapState;
 use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
@@ -25,6 +25,7 @@ pub struct LunarGcsApp {
     map_state: MapState,
     fly_page_state: FlyPageState,
     plan_page_state: PlanPageState,
+    setup_page_state: SetupPageState,
     params_page_state: ParametersPageState,
     messages_window_state: MessagesWindowState,
     current_page: Page,
@@ -77,6 +78,7 @@ impl LunarGcsApp {
             map_state,
             fly_page_state: FlyPageState::default(),
             plan_page_state,
+            setup_page_state: SetupPageState::default(),
             params_page_state: ParametersPageState::default(),
             messages_window_state: MessagesWindowState::default(),
             current_page: start_page,
@@ -171,7 +173,14 @@ impl App for LunarGcsApp {
                     );
                 }
                 Page::Setup => {
-                    render_setup_page(ui, colors);
+                    render_setup_page(
+                        ui,
+                        &mut self.setup_page_state,
+                        &self.session,
+                        &snapshot,
+                        colors,
+                        ctx,
+                    );
                 }
                 Page::Parameters => {
                     render_parameters_page(

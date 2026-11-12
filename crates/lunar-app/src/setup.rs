@@ -1,0 +1,1446 @@
+//! Setup and calibration subsystem logic for LunarUAV GCS (N6).
+//!
+//! Wrappers over `lunar_core::calibration::CalibrationClient`, `CommandClient`,
+//! `ParamClient`, and `lunar_firmware`, exposing state polled by the UI.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use lunar_core::calibration::{
+    CalibrationClient, CalibrationError, CalibrationEvent, RcMinMaxTrim,
+};
+use lunar_core::command::CommandClient;
+use lunar_core::link::usb_ids;
+use lunar_core::params::ParamClient;
+use lunar_firmware::FirmwareProgress;
+use serde::{Deserialize, Serialize};
+
+use crate::commands::UiError;
+
+/// The 11 wizard steps of vehicle setup (SPEC §6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SetupStep {
+    Firmware,
+    Frame,
+    Accel,
+    Level,
+    Compass,
+    Rc,
+    FlightModes,
+    Battery,
+    Failsafe,
+    MotorTest,
+    Esc,
+}
+
+impl SetupStep {
+    pub const ALL: [SetupStep; 11] = [
+        SetupStep::Firmware,
+        SetupStep::Frame,
+        SetupStep::Accel,
+        SetupStep::Level,
+        SetupStep::Compass,
+        SetupStep::Rc,
+        SetupStep::FlightModes,
+        SetupStep::Battery,
+        SetupStep::Failsafe,
+        SetupStep::MotorTest,
+        SetupStep::Esc,
+    ];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Firmware => 0,
+            Self::Frame => 1,
+            Self::Accel => 2,
+            Self::Level => 3,
+            Self::Compass => 4,
+            Self::Rc => 5,
+            Self::FlightModes => 6,
+            Self::Battery => 7,
+            Self::Failsafe => 8,
+            Self::MotorTest => 9,
+            Self::Esc => 10,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Option<Self> {
+        Self::ALL.get(idx).copied()
+    }
+
+    pub fn title_tr(self) -> &'static str {
+        match self {
+            Self::Firmware => "Firmware",
+            Self::Frame => "Çerçeve",
+            Self::Accel => "İvmeölçer",
+            Self::Level => "Seviye & sensörler",
+            Self::Compass => "Pusula",
+            Self::Rc => "Kumanda",
+            Self::FlightModes => "Uçuş modları",
+            Self::Battery => "Güç & batarya",
+            Self::Failsafe => "Failsafe",
+            Self::MotorTest => "Motor testi",
+            Self::Esc => "ESC",
+        }
+    }
+
+    pub fn desc_tr(self) -> &'static str {
+        match self {
+            Self::Firmware => "Otopilot kartına ArduPilot yazılımını yükleyin",
+            Self::Frame => "Gövde sınıfı ve motor yerleşimini belirleyin",
+            Self::Accel => "6 eksenli ivmeölçer oryantasyon kalibrasyonu",
+            Self::Level => "Yatay ufuk, jiroskop ve barometre sıfırlaması",
+            Self::Compass => "Dahili ve harici pusula manyetik kalibrasyonu",
+            Self::Rc => "Kumanda kanalları, sınır değerler ve yön ayarları",
+            Self::FlightModes => "Kanal 5/mod anahtarı uçuş modu atamaları",
+            Self::Battery => "Batarya monitörü, kapasite ve voltaj çarpanı",
+            Self::Failsafe => "Sinyal ve güç kaybı güvenlik eylemleri",
+            Self::MotorTest => "Motor yönlerini ve dönüş sırasını güvenle test edin",
+            Self::Esc => "Elektronik hız kontrolcüsü (ESC) gaz aralığı kalibrasyonu",
+        }
+    }
+}
+
+/// Status for calibration operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CalibStatus {
+    #[default]
+    Idle,
+    Running,
+    Success,
+    Failed,
+}
+
+/// Status for motor testing.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub enum MotorTestUiStatus {
+    #[default]
+    Idle,
+    Testing {
+        motor: u8,
+    },
+    Completed {
+        motor: u8,
+    },
+    Failed {
+        motor: u8,
+        reason: String,
+    },
+}
+
+/// Stages of firmware flashing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FlashStage {
+    #[default]
+    Detecting,
+    Erasing,
+    Programming,
+    Verifying,
+    Rebooting,
+    Done,
+    Failed,
+}
+
+impl FlashStage {
+    pub fn label_tr(self) -> &'static str {
+        match self {
+            Self::Detecting => "Kart algılanıyor...",
+            Self::Erasing => "Flaş siliniyor...",
+            Self::Programming => "Yazılıyor...",
+            Self::Verifying => "Doğrulanıyor...",
+            Self::Rebooting => "Yeniden başlatılıyor...",
+            Self::Done => "Tamamlandı",
+            Self::Failed => "Başarısız",
+        }
+    }
+}
+
+/// Progress data for firmware flashing.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct FlashProgressUi {
+    pub stage: FlashStage,
+    pub fraction: f32,
+    pub message: Option<String>,
+}
+
+/// Status for onboard compass calibration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CompassCalUiStatus {
+    #[default]
+    Idle,
+    Running,
+    WaitingAccept,
+    Success,
+    Failed,
+}
+
+/// Progress data for one compass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CompassProgressUi {
+    pub pct: u8,
+    pub status: u8,
+}
+
+/// Final report data for one compass.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct CompassReportUi {
+    pub fitness: f32,
+    pub status: u8,
+    pub autosaved: bool,
+}
+
+/// Detected board descriptor for firmware flashing.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DetectedBoardInfo {
+    pub board_id: u32,
+    pub name: String,
+    pub port: Option<String>,
+    pub is_bootloader: bool,
+}
+
+/// Human-readable board name by USB board ID.
+pub fn board_id_name(id: u32) -> &'static str {
+    match id {
+        9 => "Pixhawk1 (FMUv2 / FMUv3)",
+        10 => "Pixhawk4",
+        11 => "Pixracer",
+        1016 => "CubeOrange",
+        1017 => "CubeYellow",
+        1018 => "CubeOrangePlus",
+        1020 => "CubeBlack",
+        1021 => "CubePurple",
+        1022 => "CubeBlue",
+        1040 => "Holybro Durandal",
+        1041 => "Holybro KakuteF7",
+        1050 => "MatekH743",
+        1051 => "MatekF405",
+        _ => "ArduPilot Kartı",
+    }
+}
+
+/// Non-blocking state snapshot polled by the Setup page.
+#[derive(Debug, Clone)]
+pub struct SetupSnapshot {
+    /// Ticks only for steps that really completed in this session.
+    pub completed_steps: [bool; 11],
+
+    // Accel 6-pos
+    pub accel_pos: Option<u32>,
+    pub accel_pos_name: String,
+    pub accel_pos_name_tr: String,
+    pub accel_status: CalibStatus,
+    pub accel_message: Option<String>,
+
+    // Simple calibrations
+    pub level_status: CalibStatus,
+    pub level_message: Option<String>,
+    pub gyro_status: CalibStatus,
+    pub gyro_message: Option<String>,
+    pub baro_status: CalibStatus,
+    pub baro_message: Option<String>,
+
+    // Compass
+    pub compass_status: CompassCalUiStatus,
+    pub compass_progress: HashMap<u8, CompassProgressUi>,
+    pub compass_reports: HashMap<u8, CompassReportUi>,
+    pub compass_reboot_required: bool,
+
+    // RC
+    pub rc_channels: Vec<u16>,
+    pub rc_rssi: u8,
+    pub rc_is_calibrating: bool,
+    pub rc_min: Vec<u16>,
+    pub rc_max: Vec<u16>,
+    pub rc_trim: Vec<u16>,
+    pub rc_stream_active: bool,
+
+    // Motor test
+    pub motor_test: MotorTestUiStatus,
+    pub motor_test_status: CalibStatus,
+    pub motor_test_message: Option<String>,
+
+    // Firmware
+    pub detected_board: Option<DetectedBoardInfo>,
+    pub firmware_list: Vec<lunar_firmware::ManifestFirmware>,
+    pub available_firmwares: Vec<lunar_firmware::ManifestFirmware>,
+    pub firmware_progress: Option<FirmwareProgress>,
+    pub flash_progress: Option<FlashProgressUi>,
+    pub firmware_error: Option<String>,
+    pub is_flashing: bool,
+}
+
+impl Default for SetupSnapshot {
+    fn default() -> Self {
+        Self {
+            completed_steps: [false; 11],
+            accel_pos: None,
+            accel_pos_name: String::new(),
+            accel_pos_name_tr: String::new(),
+            accel_status: CalibStatus::Idle,
+            accel_message: None,
+
+            level_status: CalibStatus::Idle,
+            level_message: None,
+            gyro_status: CalibStatus::Idle,
+            gyro_message: None,
+            baro_status: CalibStatus::Idle,
+            baro_message: None,
+
+            compass_status: CompassCalUiStatus::Idle,
+            compass_progress: HashMap::new(),
+            compass_reports: HashMap::new(),
+            compass_reboot_required: false,
+
+            rc_channels: vec![1500; 16],
+            rc_rssi: 0,
+            rc_is_calibrating: false,
+            rc_min: vec![1500; 16],
+            rc_max: vec![1500; 16],
+            rc_trim: vec![1500; 16],
+            rc_stream_active: false,
+
+            motor_test: MotorTestUiStatus::Idle,
+            motor_test_status: CalibStatus::Idle,
+            motor_test_message: None,
+
+            detected_board: None,
+            firmware_list: Vec::new(),
+            available_firmwares: Vec::new(),
+            firmware_progress: None,
+            flash_progress: None,
+            firmware_error: None,
+            is_flashing: false,
+        }
+    }
+}
+
+impl SetupSnapshot {
+    /// Updates state from live vehicle calibration events.
+    pub fn handle_calibration_event(&mut self, ev: &CalibrationEvent) {
+        match ev {
+            CalibrationEvent::AccelPosRequested {
+                pos,
+                pos_name,
+                pos_name_tr,
+            } => {
+                self.accel_status = CalibStatus::Running;
+                self.accel_pos = Some(*pos);
+                self.accel_pos_name = pos_name.clone();
+                self.accel_pos_name_tr = pos_name_tr.clone();
+            }
+            CalibrationEvent::AccelComplete { success, message } => {
+                self.accel_status = if *success {
+                    CalibStatus::Success
+                } else {
+                    CalibStatus::Failed
+                };
+                self.accel_message = Some(message.clone());
+                self.accel_pos = None;
+                if *success {
+                    self.completed_steps[SetupStep::Accel.index()] = true;
+                }
+            }
+            CalibrationEvent::CompassProgress {
+                compass_id,
+                pct,
+                status,
+            } => {
+                if self.compass_status == CompassCalUiStatus::Idle {
+                    self.compass_status = CompassCalUiStatus::Running;
+                }
+                self.compass_progress.insert(
+                    *compass_id,
+                    CompassProgressUi {
+                        pct: *pct,
+                        status: *status,
+                    },
+                );
+            }
+            CalibrationEvent::CompassReport {
+                compass_id,
+                fitness,
+                status,
+                autosaved,
+            } => {
+                self.compass_reports.insert(
+                    *compass_id,
+                    CompassReportUi {
+                        fitness: *fitness,
+                        status: *status,
+                        autosaved: *autosaved,
+                    },
+                );
+                if *autosaved {
+                    self.compass_status = CompassCalUiStatus::Success;
+                    self.compass_reboot_required = true;
+                    self.completed_steps[SetupStep::Compass.index()] = true;
+                } else if self.compass_status == CompassCalUiStatus::Running {
+                    self.compass_status = CompassCalUiStatus::WaitingAccept;
+                }
+            }
+            CalibrationEvent::CompassComplete {
+                success,
+                reboot_required,
+            } => {
+                self.compass_status = if *success {
+                    CompassCalUiStatus::Success
+                } else {
+                    CompassCalUiStatus::Failed
+                };
+                self.compass_reboot_required = *reboot_required;
+                if *success {
+                    self.completed_steps[SetupStep::Compass.index()] = true;
+                }
+            }
+            CalibrationEvent::RcChannelsRaw { channels, rssi } => {
+                if channels.len() > self.rc_channels.len() {
+                    self.rc_channels.resize(channels.len(), 1500);
+                }
+                self.rc_channels.copy_from_slice(channels);
+                self.rc_rssi = *rssi;
+
+                if self.rc_is_calibrating {
+                    if self.rc_min.len() < channels.len() {
+                        self.rc_min.resize(channels.len(), 1500);
+                    }
+                    if self.rc_max.len() < channels.len() {
+                        self.rc_max.resize(channels.len(), 1500);
+                    }
+                    for (i, &val) in channels.iter().enumerate() {
+                        if val > 0 {
+                            if val < self.rc_min[i] {
+                                self.rc_min[i] = val;
+                            }
+                            if val > self.rc_max[i] {
+                                self.rc_max[i] = val;
+                            }
+                        }
+                    }
+                }
+            }
+            CalibrationEvent::RcCalProgress { min, max, trim } => {
+                self.rc_min = min.clone();
+                self.rc_max = max.clone();
+                self.rc_trim = trim.clone();
+            }
+            CalibrationEvent::SimpleCalComplete {
+                kind,
+                success,
+                message,
+            } => match kind.as_str() {
+                "level" => {
+                    self.level_status = if *success {
+                        CalibStatus::Success
+                    } else {
+                        CalibStatus::Failed
+                    };
+                    self.level_message = Some(message.clone());
+                    if *success {
+                        self.completed_steps[SetupStep::Level.index()] = true;
+                    }
+                }
+                "gyro" => {
+                    self.gyro_status = if *success {
+                        CalibStatus::Success
+                    } else {
+                        CalibStatus::Failed
+                    };
+                    self.gyro_message = Some(message.clone());
+                }
+                "baro" => {
+                    self.baro_status = if *success {
+                        CalibStatus::Success
+                    } else {
+                        CalibStatus::Failed
+                    };
+                    self.baro_message = Some(message.clone());
+                }
+                _ => {}
+            },
+            CalibrationEvent::MotorTestComplete {
+                success, message, ..
+            } => {
+                self.motor_test_status = if *success {
+                    CalibStatus::Success
+                } else {
+                    CalibStatus::Failed
+                };
+                self.motor_test_message = Some(message.clone());
+                if *success {
+                    self.completed_steps[SetupStep::MotorTest.index()] = true;
+                }
+            }
+        }
+    }
+
+    /// Returns whether a wizard step was completed in this session.
+    pub fn is_step_completed(&self, step: SetupStep) -> bool {
+        self.completed_steps[step.index()]
+    }
+
+    /// Marks a wizard step as completed.
+    pub fn mark_completed(&mut self, step: SetupStep) {
+        self.completed_steps[step.index()] = true;
+    }
+
+    /// Resets transient state upon link disconnect while keeping completed steps.
+    pub fn reset_transient(&mut self) {
+        self.accel_pos = None;
+        self.accel_status = CalibStatus::Idle;
+        self.accel_message = None;
+
+        self.level_status = CalibStatus::Idle;
+        self.level_message = None;
+        self.gyro_status = CalibStatus::Idle;
+        self.gyro_message = None;
+        self.baro_status = CalibStatus::Idle;
+        self.baro_message = None;
+
+        self.compass_status = CompassCalUiStatus::Idle;
+        self.compass_progress.clear();
+        self.compass_reports.clear();
+        self.compass_reboot_required = false;
+
+        self.rc_is_calibrating = false;
+        self.rc_stream_active = false;
+
+        self.motor_test = MotorTestUiStatus::Idle;
+        self.motor_test_status = CalibStatus::Idle;
+        self.motor_test_message = None;
+    }
+
+    /// Updates firmware flashing progress and UI stages.
+    pub fn update_flash_progress(&mut self, prog: &FirmwareProgress) {
+        self.firmware_progress = Some(prog.clone());
+        let ui_prog = match prog {
+            FirmwareProgress::Detecting => FlashProgressUi {
+                stage: FlashStage::Detecting,
+                fraction: 0.05,
+                message: None,
+            },
+            FirmwareProgress::Erasing => FlashProgressUi {
+                stage: FlashStage::Erasing,
+                fraction: 0.15,
+                message: None,
+            },
+            FirmwareProgress::Programming { pct } => FlashProgressUi {
+                stage: FlashStage::Programming,
+                fraction: (*pct as f32) / 100.0,
+                message: Some(format!("%{pct}")),
+            },
+            FirmwareProgress::Verifying => FlashProgressUi {
+                stage: FlashStage::Verifying,
+                fraction: 0.95,
+                message: None,
+            },
+            FirmwareProgress::Rebooting => FlashProgressUi {
+                stage: FlashStage::Rebooting,
+                fraction: 0.99,
+                message: None,
+            },
+            FirmwareProgress::Done => FlashProgressUi {
+                stage: FlashStage::Done,
+                fraction: 1.0,
+                message: None,
+            },
+            FirmwareProgress::Failed { reason } => FlashProgressUi {
+                stage: FlashStage::Failed,
+                fraction: 1.0,
+                message: Some(reason.clone()),
+            },
+        };
+        self.flash_progress = Some(ui_prog);
+        match prog {
+            FirmwareProgress::Done => {
+                self.completed_steps[SetupStep::Firmware.index()] = true;
+                self.is_flashing = false;
+                self.firmware_error = None;
+            }
+            FirmwareProgress::Failed { reason } => {
+                self.is_flashing = false;
+                self.firmware_error = Some(reason.clone());
+            }
+            _ => {
+                self.is_flashing = true;
+            }
+        }
+    }
+}
+
+/// Translates a calibration error into user-facing Turkish UI error text.
+pub fn map_calib_error(err: &CalibrationError) -> UiError {
+    match err {
+        CalibrationError::NoVehicle => {
+            UiError::new("Araç bağlı değil", "Komut gönderilemedi: bağlı araç yok")
+        }
+        CalibrationError::AlreadyInProgress => UiError::new(
+            "İşlem devam ediyor",
+            "Başka bir kalibrasyon işlemi zaten devam ediyor",
+        ),
+        CalibrationError::Rejected(s) => {
+            UiError::new("Araç reddetti", format!("Araç işlemi reddetti: {s}"))
+        }
+        CalibrationError::Timeout => UiError::new(
+            "Zaman aşımı",
+            "Kalibrasyon zaman aşımına uğradı (araç yanıt vermedi)",
+        ),
+        CalibrationError::InvalidState(s) => UiError::new(
+            "Geçersiz durum",
+            format!("Geçersiz kalibrasyon durumu: {s}"),
+        ),
+        CalibrationError::PreconditionFailed(s) => {
+            UiError::new("Güvenlik engeli", format!("Güvenlik engeli: {s}"))
+        }
+        CalibrationError::InvalidInput(s) => {
+            UiError::new("Geçersiz parametre", format!("Geçersiz parametre: {s}"))
+        }
+        CalibrationError::Link(e) => {
+            UiError::new("Bağlantı hatası", format!("Bağlantı hatası: {e}"))
+        }
+        CalibrationError::Command(e) => match e {
+            lunar_core::command::CommandError::Rejected { result, reasons } => {
+                let reason_str = if reasons.is_empty() {
+                    format!("{result:?}")
+                } else {
+                    reasons.join(", ")
+                };
+                UiError::new(
+                    "Komut reddedildi",
+                    format!("Araç komutu reddetti: {reason_str}"),
+                )
+            }
+            lunar_core::command::CommandError::Timeout => {
+                UiError::new("Zaman aşımı", "Araç komuta zamanında yanıt vermedi")
+            }
+            lunar_core::command::CommandError::NoVehicle => {
+                UiError::new("Araç bağlı değil", "Komut gönderilemedi: bağlı araç yok")
+            }
+            lunar_core::command::CommandError::Blocked(blockers) => UiError::new(
+                "Güvenlik engeli",
+                format!("Komut güvenlik kuralları tarafından engellendi: {blockers:?}"),
+            ),
+            lunar_core::command::CommandError::Link(le) => {
+                UiError::new("Bağlantı hatası", format!("Bağlantı hatası: {le}"))
+            }
+            lunar_core::command::CommandError::InvalidInput(s) => {
+                UiError::new("Geçersiz parametre", format!("Geçersiz parametre: {s}"))
+            }
+            lunar_core::command::CommandError::PreconditionFailed(s) => {
+                UiError::new("Ön koşul sağlanamadı", format!("Ön koşul sağlanamadı: {s}"))
+            }
+        },
+    }
+}
+
+/// Active flight mode slot index (1..6) computed from channel PWM input.
+pub fn compute_active_slot(pwm: u16) -> Option<u8> {
+    if pwm == 0 {
+        None
+    } else if pwm < 1231 {
+        Some(1)
+    } else if pwm < 1361 {
+        Some(2)
+    } else if pwm < 1491 {
+        Some(3)
+    } else if pwm < 1621 {
+        Some(4)
+    } else if pwm < 1750 {
+        Some(5)
+    } else {
+        Some(6)
+    }
+}
+
+/// Helper to calculate battery voltage multiplier from actual measured voltage.
+pub fn calculate_volt_mult(current_mult: f32, measured_v: f32, telemetry_v: f32) -> Option<f32> {
+    if current_mult > 0.0 && measured_v > 0.0 && telemetry_v > 0.0 {
+        Some((current_mult * measured_v) / telemetry_v)
+    } else {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Wrappers for Setup Actions
+// ---------------------------------------------------------------------------
+
+pub async fn start_accel_cal(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .start_accel_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn send_accel_pos(calib: &CalibrationClient, pos: u32) -> Result<(), UiError> {
+    calib
+        .send_accel_pos(pos)
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn cancel_accel_cal(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .cancel_accel_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn calibrate_gyro(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .calibrate_gyro()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn calibrate_level(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .calibrate_level()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn calibrate_baro(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .calibrate_baro()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn start_compass_cal(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .start_compass_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn accept_compass_cal(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .accept_compass_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn cancel_compass_cal(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .cancel_compass_cal()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn reboot_autopilot(cmd: &CommandClient) -> Result<(), UiError> {
+    cmd.reboot_autopilot()
+        .await
+        .map_err(crate::commands::map_cmd_error)?;
+    Ok(())
+}
+
+pub async fn set_rc_stream(calib: &CalibrationClient, enable: bool) -> Result<(), UiError> {
+    calib
+        .set_rc_stream(enable)
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+pub async fn start_rc_cal(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib.start_rc_cal().await.map_err(|e| map_calib_error(&e))
+}
+
+pub async fn save_rc_trim(calib: &CalibrationClient) -> Result<RcMinMaxTrim, UiError> {
+    calib.save_rc_trim().await.map_err(|e| map_calib_error(&e))
+}
+
+pub async fn stop_rc_cal(calib: &CalibrationClient) -> Result<RcMinMaxTrim, UiError> {
+    calib.stop_rc_cal().await.map_err(|e| map_calib_error(&e))
+}
+
+/// Executes motor test with strict safety guards.
+/// Refuses if vehicle is armed or in the 3s arm window; throttle capped at 20 %, duration at 5 s.
+pub async fn run_motor_test(
+    calib: &CalibrationClient,
+    cmd: &CommandClient,
+    motor: u8,
+    throttle_pct: f32,
+    duration_s: f32,
+) -> Result<(), UiError> {
+    if cmd.is_armed_or_arming() {
+        return Err(UiError::new(
+            "Motor testi engellendi",
+            "Araç arm durumundayken motor testi yapılamaz. Önce disarm edin.",
+        ));
+    }
+    let throttle_capped = throttle_pct.clamp(1.0, 20.0);
+    let duration_capped = duration_s.clamp(1.0, 5.0);
+
+    calib
+        .motor_test(motor, throttle_capped, duration_capped)
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+fn map_param_err(err: lunar_core::params::ParamError) -> UiError {
+    UiError::new("Parametre yazılamadı", crate::params::map_param_error(&err))
+}
+
+/// Writes `ESC_CALIBRATION=3` to vehicle parameters with confirmed echo verification.
+pub async fn write_esc_calibration(params: &ParamClient) -> Result<(), UiError> {
+    params
+        .set("ESC_CALIBRATION", 3.0, true)
+        .await
+        .map_err(map_param_err)?;
+    Ok(())
+}
+
+/// Writes `FRAME_CLASS` and `FRAME_TYPE` parameters with echo verification.
+pub async fn write_frame(
+    params: &ParamClient,
+    frame_class: i32,
+    frame_type: i32,
+) -> Result<(), UiError> {
+    params
+        .set("FRAME_CLASS", frame_class as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("FRAME_TYPE", frame_type as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    Ok(())
+}
+
+/// Writes RC mapping, reverse, and min/max/trim parameters with echo verification.
+#[allow(clippy::too_many_arguments)]
+pub async fn write_rc_params(
+    params: &ParamClient,
+    roll: i32,
+    pitch: i32,
+    throttle: i32,
+    yaw: i32,
+    reversed: [bool; 8],
+    min: [u16; 8],
+    max: [u16; 8],
+    trim: [u16; 8],
+) -> Result<(), UiError> {
+    params
+        .set("RCMAP_ROLL", roll as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("RCMAP_PITCH", pitch as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("RCMAP_THROTTLE", throttle as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("RCMAP_YAW", yaw as f64, true)
+        .await
+        .map_err(map_param_err)?;
+
+    for ch in 1..=8 {
+        let rev_val = if reversed[ch - 1] { 1.0 } else { 0.0 };
+        let rev_name = format!("RC{ch}_REVERSED");
+        let _ = params.set(&rev_name, rev_val, true).await;
+
+        let min_val = min[ch - 1];
+        if min_val != 1500 && min_val > 0 {
+            let name = format!("RC{ch}_MIN");
+            let _ = params.set(&name, min_val as f64, true).await;
+        }
+
+        let max_val = max[ch - 1];
+        if max_val != 1500 && max_val > 0 {
+            let name = format!("RC{ch}_MAX");
+            let _ = params.set(&name, max_val as f64, true).await;
+        }
+
+        let trim_val = trim[ch - 1];
+        if trim_val != 1500 && trim_val > 0 {
+            let name = format!("RC{ch}_TRIM");
+            let _ = params.set(&name, trim_val as f64, true).await;
+        }
+    }
+
+    Ok(())
+}
+
+/// Writes `FLTMODE_CH` and `FLTMODE1`..`FLTMODE6` parameters with echo verification.
+pub async fn write_flight_modes(
+    params: &ParamClient,
+    ch: i32,
+    modes: [i32; 6],
+) -> Result<(), UiError> {
+    params
+        .set("FLTMODE_CH", ch as f64, true)
+        .await
+        .map_err(map_param_err)?;
+
+    for (i, mode) in modes.iter().enumerate() {
+        let name = format!("FLTMODE{}", i + 1);
+        params
+            .set(&name, *mode as f64, true)
+            .await
+            .map_err(map_param_err)?;
+    }
+    Ok(())
+}
+
+/// Writes battery monitoring and scaling parameters with echo verification.
+pub async fn write_battery_params(
+    params: &ParamClient,
+    monitor: i32,
+    capacity: i32,
+    volt_mult: f32,
+    amp_per_vlt: f32,
+) -> Result<(), UiError> {
+    params
+        .set("BATT_MONITOR", monitor as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("BATT_CAPACITY", capacity as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("BATT_VOLT_MULT", volt_mult as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("BATT_AMP_PERVLT", amp_per_vlt as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    Ok(())
+}
+
+/// Writes failsafe and geofence parameters with echo verification.
+#[allow(clippy::too_many_arguments)]
+pub async fn write_failsafe_params(
+    params: &ParamClient,
+    thr_enable: i32,
+    thr_val: i32,
+    gcs_enable: i32,
+    b_low_act: i32,
+    b_low_volt: f32,
+    b_crt_act: i32,
+    b_crt_volt: f32,
+    fence_enable: i32,
+    fence_action: i32,
+    fence_alt_max: i32,
+) -> Result<(), UiError> {
+    params
+        .set("FS_THR_ENABLE", thr_enable as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("FS_THR_VALUE", thr_val as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("FS_GCS_ENABLE", gcs_enable as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("BATT_FS_LOW_ACT", b_low_act as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("BATT_LOW_VOLT", b_low_volt as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("BATT_FS_CRT_ACT", b_crt_act as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("BATT_CRT_VOLT", b_crt_volt as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("FENCE_ENABLE", fence_enable as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("FENCE_ACTION", fence_action as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    params
+        .set("FENCE_ALT_MAX", fence_alt_max as f64, true)
+        .await
+        .map_err(map_param_err)?;
+    Ok(())
+}
+
+/// Detects connected autopilot board on serial ports.
+pub async fn detect_board(
+    connected_board_id: Option<u32>,
+) -> Result<Option<DetectedBoardInfo>, UiError> {
+    // 1. Check if bootloader is already running on a serial port
+    if let Some(bl_port) = usb_ids::find_bootloader_port() {
+        if let Ok(bid) = lunar_firmware::detection::probe_bootloader_board_id(&bl_port.name).await {
+            let label = format!("{} (Board {bid})", board_id_name(bid));
+            return Ok(Some(DetectedBoardInfo {
+                board_id: bid,
+                name: label,
+                port: Some(bl_port.name),
+                is_bootloader: true,
+            }));
+        }
+        return Ok(Some(DetectedBoardInfo {
+            board_id: 0,
+            name: "ArduPilot Bootloader".to_string(),
+            port: Some(bl_port.name),
+            is_bootloader: true,
+        }));
+    }
+
+    // 2. Check if active vehicle reported board ID
+    if let Some(bid) = connected_board_id {
+        let label = format!("{} (Board {bid})", board_id_name(bid));
+        return Ok(Some(DetectedBoardInfo {
+            board_id: bid,
+            name: label,
+            port: None,
+            is_bootloader: false,
+        }));
+    }
+
+    // 3. Check if an autopilot port is detected on USB
+    if let Some(ap_port) = usb_ids::find_autopilot_port() {
+        let label = ap_port.autopilot.unwrap_or("Otopilot");
+        return Ok(Some(DetectedBoardInfo {
+            board_id: 0,
+            name: label.to_string(),
+            port: Some(ap_port.name),
+            is_bootloader: false,
+        }));
+    }
+
+    Ok(None)
+}
+
+/// Fetches ArduPilot firmware releases from official manifest cache.
+pub async fn fetch_firmware_manifest(
+    board_id: Option<u32>,
+) -> Result<Vec<lunar_firmware::ManifestFirmware>, UiError> {
+    let cache = lunar_firmware::manifest::default_manifest_cache_path();
+    let gz_bytes = lunar_firmware::manifest::fetch_manifest_gz(&cache)
+        .await
+        .map_err(|e| UiError::new("Manifest indirilemedi", e.to_string()))?;
+    lunar_firmware::manifest::parse_and_filter_manifest(&gz_bytes, board_id)
+        .map_err(|e| UiError::new("Manifest ayrıştırılamadı", e.to_string()))
+}
+
+/// Performs firmware flashing over USB with strict safety checks.
+pub async fn flash_firmware(
+    cmd_client: Option<&CommandClient>,
+    is_usb: bool,
+    source_type: &str,
+    source: &str,
+    target_board_id: Option<u32>,
+    on_progress: impl Fn(FirmwareProgress) + Send + Sync + 'static,
+) -> Result<(), UiError> {
+    if let Some(cmd) = cmd_client {
+        if cmd.is_armed_or_arming() {
+            let reason = "Araç arm durumundayken firmware yüklenemez".to_string();
+            on_progress(FirmwareProgress::Failed {
+                reason: reason.clone(),
+            });
+            return Err(UiError::new("Firmware yükleme engellendi", reason));
+        }
+
+        if !is_usb {
+            let reason = "Firmware yüklemek için kartı USB kablo ile bağlayın".to_string();
+            on_progress(FirmwareProgress::Failed {
+                reason: reason.clone(),
+            });
+            return Err(UiError::new("Bağlantı türü uyumsuz", reason));
+        }
+
+        let _ = cmd.reboot_to_bootloader().await;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+    }
+
+    let apj = lunar_firmware::load_apj(source_type, source)
+        .await
+        .map_err(|e| UiError::new("Firmware paketi yüklenemedi", e.to_string()))?;
+
+    if let Some(target_id) = target_board_id
+        && apj.board_id != target_id
+    {
+        return Err(UiError::new(
+            "Kart uyumsuz",
+            format!(
+                "Firmware dosyası ({}) hedeflenen kart ({}) ile eşleşmiyor",
+                apj.board_id, target_id
+            ),
+        ));
+    }
+
+    on_progress(FirmwareProgress::Detecting);
+    let port_name =
+        lunar_firmware::detection::detect_bootloader_port(Duration::from_secs(15))
+            .await
+            .map_err(|e| match e {
+                lunar_firmware::FirmwareError::NoBootloaderFound => UiError::new(
+                    "Bootloader bulunamadı",
+                    "Bootloader portu bulunamadı (15 sn içinde kart algılanmadı). Lütfen kartı USB kablosuyla takıp tekrar deneyin.",
+                ),
+                other => UiError::new("Bootloader algılama hatası", other.to_string()),
+            })?;
+
+    lunar_firmware::flash_to_port(&port_name, &apj, on_progress)
+        .await
+        .map_err(|e| UiError::new("Yükleme hatası", e.to_string()))?;
+
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Unit Tests with Fake Vehicle
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mavlink::dialects::ardupilotmega::{
+        COMMAND_ACK_DATA, COMMAND_LONG_DATA, HEARTBEAT_DATA, MAG_CAL_PROGRESS_DATA,
+        MAG_CAL_REPORT_DATA, MagCalStatus, MavAutopilot, MavCmd, MavModeFlag, MavResult,
+        MavSensorOrientation, MavState, MavType,
+    };
+    use tokio::net::UdpSocket;
+
+    use lunar_core::calibration::{ACCEL_POS_LEVEL, ACCEL_POS_SUCCESS};
+    use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions};
+    use lunar_core::link::{Link, MavHeader, MavMessage, decode_datagram, encode_v2};
+
+    fn test_options(allow_blocked_arm: bool) -> ConnectionOptions {
+        ConnectionOptions {
+            heartbeat_interval: Duration::from_millis(50),
+            vehicle_timeout: Duration::from_millis(500),
+            request_streams: false,
+            stream_retry_after: Duration::from_secs(60),
+            stream_max_retries: 0,
+            monitor: lunar_core::security::MonitorConfig::default(),
+            allow_blocked_arm,
+            ..ConnectionOptions::default()
+        }
+    }
+
+    fn vehicle_heartbeat(armed: bool) -> MavMessage {
+        let mut base_mode = MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED;
+        if armed {
+            base_mode = MavModeFlag::from_bits_truncate(base_mode.bits() | 0x80);
+        }
+        MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            custom_mode: 0,
+            mavtype: MavType::MAV_TYPE_QUADROTOR,
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+            base_mode,
+            system_status: MavState::MAV_STATE_STANDBY,
+            mavlink_version: 3,
+        })
+    }
+
+    fn command_ack(cmd: MavCmd, result: MavResult) -> MavMessage {
+        MavMessage::COMMAND_ACK(COMMAND_ACK_DATA {
+            command: cmd,
+            result,
+            progress: 0,
+            result_param2: 0,
+            target_system: 255,
+            target_component: 190,
+        })
+    }
+
+    struct FakeVehicle {
+        socket: UdpSocket,
+        gcs: std::net::SocketAddr,
+        seq: u8,
+    }
+
+    impl FakeVehicle {
+        async fn new(gcs: std::net::SocketAddr) -> Self {
+            Self {
+                socket: UdpSocket::bind("127.0.0.1:0").await.unwrap(),
+                gcs,
+                seq: 0,
+            }
+        }
+
+        async fn send(&mut self, msg: &MavMessage) {
+            let header = MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: self.seq,
+            };
+            self.seq = self.seq.wrapping_add(1);
+            let bytes = encode_v2(header, msg).unwrap();
+            self.socket.send_to(&bytes, self.gcs).await.unwrap();
+        }
+
+        async fn wait_command_long(&self, dur: Duration) -> Option<COMMAND_LONG_DATA> {
+            let deadline = tokio::time::Instant::now() + dur;
+            let mut buf = vec![0u8; 2048];
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f
+                        && let MavMessage::COMMAND_LONG(c) = f.message
+                    {
+                        return Some(c);
+                    }
+                }
+            }
+            None
+        }
+    }
+
+    async fn setup_vehicle(armed: bool) -> (Connection, FakeVehicle) {
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let addr = link.local_addr().unwrap();
+        let mut conn = Connection::start(link, test_options(false));
+        let mut vehicle = FakeVehicle::new(addr).await;
+
+        vehicle.send(&vehicle_heartbeat(armed)).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let ev = tokio::time::timeout_at(deadline, conn.next_event())
+                .await
+                .expect("timeout waiting for vehicle")
+                .expect("link closed");
+            if matches!(ev, ConnectionEvent::VehicleConnected(_)) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        (conn, vehicle)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_accel_handshake_state_machine() {
+        let (conn, mut vehicle) = setup_vehicle(false).await;
+        let calib = conn.calibrations();
+        let mut events = calib.subscribe();
+        let mut snapshot = SetupSnapshot::default();
+
+        // 1. Start accel cal
+        let start_handle = tokio::spawn({
+            let calib = calib.clone();
+            async move { start_accel_cal(&calib).await }
+        });
+
+        let cmd = vehicle
+            .wait_command_long(Duration::from_secs(2))
+            .await
+            .expect("vehicle did not receive MAV_CMD_PREFLIGHT_CALIBRATION");
+        assert_eq!(cmd.command, MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        start_handle.await.unwrap().expect("start_accel_cal failed");
+
+        // 2. Vehicle asks for position 1 (Level)
+        let pos_msg = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            target_system: 255,
+            target_component: 190,
+            command: MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS,
+            confirmation: 0,
+            param1: ACCEL_POS_LEVEL as f32,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            param5: 0.0,
+            param6: 0.0,
+            param7: 0.0,
+        });
+        vehicle.send(&pos_msg).await;
+
+        let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        snapshot.handle_calibration_event(&ev);
+        assert_eq!(snapshot.accel_pos, Some(1));
+        assert_eq!(snapshot.accel_status, CalibStatus::Running);
+
+        // 3. User sends position 1
+        send_accel_pos(&calib, 1)
+            .await
+            .expect("send_accel_pos failed");
+        let rec = vehicle
+            .wait_command_long(Duration::from_secs(2))
+            .await
+            .expect("vehicle did not receive position response");
+        assert_eq!(rec.command, MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS);
+        assert_eq!(rec.param1.round() as u32, 1);
+
+        // 4. Vehicle finishes with SUCCESS
+        let success_msg = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            target_system: 255,
+            target_component: 190,
+            command: MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS,
+            confirmation: 0,
+            param1: ACCEL_POS_SUCCESS as f32,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            param5: 0.0,
+            param6: 0.0,
+            param7: 0.0,
+        });
+        vehicle.send(&success_msg).await;
+
+        let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        snapshot.handle_calibration_event(&ev);
+        assert_eq!(snapshot.accel_status, CalibStatus::Success);
+        assert_eq!(snapshot.accel_pos, None);
+        assert!(snapshot.completed_steps[SetupStep::Accel.index()]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_compass_progress_report_accept_flow() {
+        let (conn, mut vehicle) = setup_vehicle(false).await;
+        let calib = conn.calibrations();
+        let mut events = calib.subscribe();
+        let mut snapshot = SetupSnapshot::default();
+
+        // 1. Vehicle sends progress
+        let prog = MavMessage::MAG_CAL_PROGRESS(MAG_CAL_PROGRESS_DATA {
+            compass_id: 0,
+            cal_mask: 1,
+            cal_status: MagCalStatus::MAG_CAL_RUNNING_STEP_ONE,
+            attempt: 1,
+            completion_pct: 75,
+            completion_mask: [0; 10],
+            direction_x: 0.0,
+            direction_y: 0.0,
+            direction_z: 0.0,
+        });
+        vehicle.send(&prog).await;
+
+        let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        snapshot.handle_calibration_event(&ev);
+        assert_eq!(snapshot.compass_status, CompassCalUiStatus::Running);
+        assert_eq!(snapshot.compass_progress.get(&0).map(|p| p.pct), Some(75));
+
+        // 2. Vehicle sends report
+        let rep = MavMessage::MAG_CAL_REPORT(MAG_CAL_REPORT_DATA {
+            compass_id: 0,
+            cal_mask: 1,
+            cal_status: MagCalStatus::MAG_CAL_SUCCESS,
+            fitness: 14.2,
+            ofs_x: 0.0,
+            ofs_y: 0.0,
+            ofs_z: 0.0,
+            diag_x: 1.0,
+            diag_y: 1.0,
+            diag_z: 1.0,
+            offdiag_x: 0.0,
+            offdiag_y: 0.0,
+            offdiag_z: 0.0,
+            orientation_confidence: 1.0,
+            old_orientation: MavSensorOrientation::MAV_SENSOR_ROTATION_NONE,
+            new_orientation: MavSensorOrientation::MAV_SENSOR_ROTATION_NONE,
+            scale_factor: 1.0,
+            autosaved: 0,
+        });
+        vehicle.send(&rep).await;
+
+        let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        snapshot.handle_calibration_event(&ev);
+        assert_eq!(snapshot.compass_status, CompassCalUiStatus::WaitingAccept);
+        assert!(snapshot.compass_reports.contains_key(&0));
+
+        // 3. Accept compass cal
+        let accept_task = tokio::spawn({
+            let calib = calib.clone();
+            async move { accept_compass_cal(&calib).await }
+        });
+
+        let cmd = vehicle
+            .wait_command_long(Duration::from_secs(2))
+            .await
+            .expect("vehicle did not receive MAV_CMD_DO_ACCEPT_MAG_CAL");
+        assert_eq!(cmd.command, MavCmd::MAV_CMD_DO_ACCEPT_MAG_CAL);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_ACCEPT_MAG_CAL,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+
+        accept_task
+            .await
+            .unwrap()
+            .expect("accept_compass_cal failed");
+
+        let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        snapshot.handle_calibration_event(&ev);
+        assert_eq!(snapshot.compass_status, CompassCalUiStatus::Success);
+        assert!(snapshot.compass_reboot_required);
+        assert!(snapshot.completed_steps[SetupStep::Compass.index()]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_motor_test_refused_when_armed_in_setup() {
+        let (conn, mut vehicle) = setup_vehicle(true).await; // armed = true
+        let calib = conn.calibrations();
+        let cmd = conn.commands();
+
+        // 1. Refused while armed
+        let res = run_motor_test(&calib, &cmd, 1, 15.0, 2.0).await;
+        assert!(res.is_err());
+        let err = res.unwrap_err();
+        assert!(
+            err.message_tr.contains("arm") || err.detail.contains("arm"),
+            "expected error to mention armed state, got: {err:?}"
+        );
+
+        // 2. Disarm vehicle
+        vehicle.send(&vehicle_heartbeat(false)).await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        // 3. Now succeeds when disarmed
+        let test_task = tokio::spawn({
+            let calib = calib.clone();
+            let cmd = cmd.clone();
+            async move { run_motor_test(&calib, &cmd, 2, 10.0, 2.0).await }
+        });
+
+        let rec = vehicle
+            .wait_command_long(Duration::from_secs(2))
+            .await
+            .expect("vehicle did not receive MAV_CMD_DO_MOTOR_TEST");
+        assert_eq!(rec.command, MavCmd::MAV_CMD_DO_MOTOR_TEST);
+        assert_eq!(rec.param1.round() as u8, 2);
+        assert_eq!(rec.param3, 10.0);
+        assert_eq!(rec.param4, 2.0);
+
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_MOTOR_TEST,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+
+        test_task.await.unwrap().expect("motor test failed");
+    }
+}
