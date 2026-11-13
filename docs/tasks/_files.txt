@@ -393,3 +393,4 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
+docs/tasks/035-sitl-smoke-test.md
