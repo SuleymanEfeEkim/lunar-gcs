@@ -1,6 +1,7 @@
 //! Top-level application state, navigation routing, and layout rendering.
 
-use std::time::Instant;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use eframe::{App, CreationContext, Frame};
 use egui::{CentralPanel, Context, SidePanel, TopBottomPanel};
@@ -22,6 +23,121 @@ use crate::widgets::messages_window::{MessagesWindowState, render_messages_windo
 use crate::widgets::nav_rail::render_nav_rail;
 use crate::widgets::top_bar::{TopBarPopup, render_top_bar};
 
+/// Parsed command-line arguments for `lunaruav-gcs-native`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CliArgs {
+    pub connect: Option<String>,
+    pub page: Option<Page>,
+    pub screenshot: Option<PathBuf>,
+    pub screenshot_delay: Duration,
+    pub size: Option<(f32, f32)>,
+}
+
+impl Default for CliArgs {
+    fn default() -> Self {
+        Self {
+            connect: None,
+            page: None,
+            screenshot: None,
+            screenshot_delay: Duration::from_secs(8),
+            size: None,
+        }
+    }
+}
+
+/// Parse a window size parameter (e.g. `1280x800` or `--size 1280x800`) into `(width, height)`.
+/// Returns `None` if the input is malformed or dimensions are non-positive.
+pub fn parse_size(input: &str) -> Option<(f32, f32)> {
+    let s = input.trim();
+    let s = s.strip_prefix("--size").unwrap_or(s).trim_start();
+    let s = s.strip_prefix('=').unwrap_or(s).trim();
+
+    let (w_str, h_str) = s.split_once(['x', 'X'])?;
+    let w: f32 = w_str.trim().parse().ok()?;
+    let h: f32 = h_str.trim().parse().ok()?;
+
+    if w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite() {
+        Some((w, h))
+    } else {
+        None
+    }
+}
+
+/// Convenience alias for `parse_size`.
+#[allow(dead_code)]
+pub fn parse_size_arg(input: &str) -> Option<(f32, f32)> {
+    parse_size(input)
+}
+
+/// Parse a page name into `Page`.
+pub fn parse_page_name(name: &str) -> Page {
+    match name {
+        "plan" => Page::Plan,
+        "setup" => Page::Setup,
+        "params" => Page::Parameters,
+        "analysis" => Page::Analysis,
+        "plugins" => Page::Plugins,
+        "settings" => Page::Settings,
+        _ => Page::Fly,
+    }
+}
+
+/// Parse command-line arguments into `CliArgs`.
+pub fn parse_cli_args<I, S>(args: I) -> CliArgs
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut result = CliArgs::default();
+    let mut iter = args.into_iter();
+
+    while let Some(arg) = iter.next() {
+        let arg_str = arg.as_ref().trim();
+        if arg_str == "--connect" {
+            if let Some(next) = iter.next() {
+                result.connect = Some(next.as_ref().to_string());
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--connect=") {
+            result.connect = Some(val.to_string());
+        } else if arg_str == "--page" {
+            if let Some(next) = iter.next() {
+                result.page = Some(parse_page_name(next.as_ref()));
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--page=") {
+            result.page = Some(parse_page_name(val));
+        } else if arg_str == "--screenshot" {
+            if let Some(next) = iter.next() {
+                result.screenshot = Some(PathBuf::from(next.as_ref()));
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--screenshot=") {
+            result.screenshot = Some(PathBuf::from(val));
+        } else if arg_str == "--screenshot-delay" {
+            if let Some(next) = iter.next()
+                && let Ok(secs) = next.as_ref().parse::<f64>()
+                && secs >= 0.0
+                && secs.is_finite()
+            {
+                result.screenshot_delay = Duration::from_secs_f64(secs);
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--screenshot-delay=") {
+            if let Ok(secs) = val.parse::<f64>()
+                && secs >= 0.0
+                && secs.is_finite()
+            {
+                result.screenshot_delay = Duration::from_secs_f64(secs);
+            }
+        } else if arg_str == "--size" {
+            if let Some(next) = iter.next() {
+                result.size = parse_size(next.as_ref());
+            }
+        } else if arg_str.starts_with("--size=") || arg_str.starts_with("--size ") {
+            result.size = parse_size(arg_str);
+        }
+    }
+
+    result
+}
+
 pub struct LunarGcsApp {
     session: Session,
     map_state: MapState,
@@ -41,10 +157,13 @@ pub struct LunarGcsApp {
     theme: Theme,
     armed_since: Option<Instant>,
     first_frame: bool,
+    cli: CliArgs,
+    screenshot_start: Option<Instant>,
+    screenshot_requested: bool,
 }
 
 impl LunarGcsApp {
-    pub fn new(cc: &CreationContext<'_>) -> Self {
+    pub fn new(cc: &CreationContext<'_>, cli: CliArgs) -> Self {
         let settings = AppSettings::load();
         let theme = match settings.theme {
             ThemeSetting::Light => Theme::Light,
@@ -63,28 +182,10 @@ impl LunarGcsApp {
         let mut connection_bar_state = ConnectionBarState::default();
         connection_bar_state.initialize_from_settings(&settings);
 
-        // lunaruav-gcs-native --connect udp:0.0.0.0:14550 opens the link at start-up
-        let mut args = std::env::args().skip(1);
-        let mut start_page = Page::Fly;
-        while let Some(arg) = args.next() {
-            if arg == "--connect"
-                && let Some(link) = args.next()
-            {
-                session.connect(&link, None);
-            } else if arg == "--page"
-                && let Some(name) = args.next()
-            {
-                start_page = match name.as_str() {
-                    "plan" => Page::Plan,
-                    "setup" => Page::Setup,
-                    "params" => Page::Parameters,
-                    "analysis" => Page::Analysis,
-                    "plugins" => Page::Plugins,
-                    "settings" => Page::Settings,
-                    _ => Page::Fly,
-                };
-            }
+        if let Some(link) = &cli.connect {
+            session.connect(link, None);
         }
+        let start_page = cli.page.unwrap_or(Page::Fly);
 
         Self {
             session,
@@ -105,16 +206,112 @@ impl LunarGcsApp {
             theme,
             armed_since: None,
             first_frame: true,
+            cli,
+            screenshot_start: None,
+            screenshot_requested: false,
         }
     }
 }
 
 impl App for LunarGcsApp {
     fn update(&mut self, ctx: &Context, _frame: &mut Frame) {
-        // Section A.2: Window must start maximized on Windows
+        // Handle incoming screenshot event from egui viewport
+        let mut screenshot_image = None;
+        if self.cli.screenshot.is_some() {
+            ctx.input(|i| {
+                for event in &i.raw.events {
+                    if let egui::Event::Screenshot { image, .. } = event {
+                        screenshot_image = Some(image.clone());
+                    }
+                }
+            });
+        }
+
+        if let Some(image) = screenshot_image
+            && let Some(path) = self.cli.screenshot.take()
+        {
+            let width = u32::try_from(image.size[0]).unwrap_or(0);
+            let height = u32::try_from(image.size[1]).unwrap_or(0);
+
+            if width == 0 || height == 0 {
+                tracing::error!(
+                    width,
+                    height,
+                    path = %path.display(),
+                    "Captured screenshot has invalid dimensions"
+                );
+            } else {
+                let mut raw_pixels = Vec::with_capacity(image.pixels.len() * 4);
+                for color in &image.pixels {
+                    raw_pixels.extend_from_slice(&color.to_array());
+                }
+
+                if let Some(img_buf) = image::RgbaImage::from_raw(width, height, raw_pixels) {
+                    if let Some(parent) = path.parent()
+                        && !parent.as_os_str().is_empty()
+                        && let Err(err) = std::fs::create_dir_all(parent)
+                    {
+                        tracing::error!(
+                            %err,
+                            parent = %parent.display(),
+                            "Failed to create parent directory for screenshot"
+                        );
+                    }
+
+                    match img_buf.save_with_format(&path, image::ImageFormat::Png) {
+                        Ok(()) => {
+                            tracing::info!(
+                                path = %path.display(),
+                                width,
+                                height,
+                                "Screenshot saved successfully"
+                            );
+                        }
+                        Err(err) => {
+                            tracing::error!(
+                                %err,
+                                path = %path.display(),
+                                "Failed to save screenshot image"
+                            );
+                        }
+                    }
+                } else {
+                    tracing::error!(
+                        path = %path.display(),
+                        "Failed to construct RGBA image from raw screenshot buffer"
+                    );
+                }
+            }
+
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+
+        // Section A.2: Window must start maximized on Windows (unless --size was given)
         if self.first_frame {
             self.first_frame = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            if self.cli.size.is_none() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            }
+        }
+
+        // Timer and request trigger for --screenshot
+        if self.cli.screenshot.is_some() {
+            let start = *self.screenshot_start.get_or_insert_with(Instant::now);
+            let elapsed = start.elapsed();
+
+            if elapsed < self.cli.screenshot_delay {
+                ctx.request_repaint();
+            } else if !self.screenshot_requested {
+                self.screenshot_requested = true;
+                tracing::info!(
+                    delay_secs = self.cli.screenshot_delay.as_secs_f32(),
+                    "Triggering viewport screenshot"
+                );
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint();
+            }
         }
 
         // Apply dynamic theme changes if altered in Settings
@@ -260,5 +457,67 @@ impl App for LunarGcsApp {
             &mut self.show_messages,
             colors,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_size() {
+        assert_eq!(parse_size("1280x800"), Some((1280.0, 800.0)));
+        assert_eq!(parse_size("--size 1280x800"), Some((1280.0, 800.0)));
+        assert_eq!(parse_size("--size=1280x800"), Some((1280.0, 800.0)));
+        assert_eq!(parse_size("1920x1080"), Some((1920.0, 1080.0)));
+        assert_eq!(parse_size("1024X600"), Some((1024.0, 600.0)));
+
+        assert_eq!(parse_size(""), None);
+        assert_eq!(parse_size("--size"), None);
+        assert_eq!(parse_size("bad value"), None);
+        assert_eq!(parse_size("1280"), None);
+        assert_eq!(parse_size("1280x"), None);
+        assert_eq!(parse_size("x800"), None);
+        assert_eq!(parse_size("0x800"), None);
+        assert_eq!(parse_size("1280x0"), None);
+        assert_eq!(parse_size("-1280x800"), None);
+        assert_eq!(parse_size("1280x-800"), None);
+        assert_eq!(parse_size("NaNx800"), None);
+    }
+
+    #[test]
+    fn test_parse_cli_args() {
+        let args = parse_cli_args(["--size", "1280x800"]);
+        assert_eq!(args.size, Some((1280.0, 800.0)));
+        assert_eq!(args.screenshot, None);
+        assert_eq!(args.screenshot_delay, Duration::from_secs(8));
+
+        let bad = parse_cli_args(["--size", "bad"]);
+        assert_eq!(bad.size, None);
+
+        let full = parse_cli_args([
+            "--connect",
+            "udp:0.0.0.0:14550",
+            "--page",
+            "setup",
+            "--screenshot",
+            "capture.png",
+            "--screenshot-delay",
+            "3.5",
+            "--size",
+            "1024x768",
+        ]);
+        assert_eq!(full.connect.as_deref(), Some("udp:0.0.0.0:14550"));
+        assert_eq!(full.page, Some(Page::Setup));
+        assert_eq!(full.screenshot, Some(PathBuf::from("capture.png")));
+        assert_eq!(full.screenshot_delay, Duration::from_millis(3500));
+        assert_eq!(full.size, Some((1024.0, 768.0)));
+
+        let defaults = parse_cli_args(Vec::<String>::new());
+        assert_eq!(defaults.connect, None);
+        assert_eq!(defaults.page, None);
+        assert_eq!(defaults.screenshot, None);
+        assert_eq!(defaults.screenshot_delay, Duration::from_secs(8));
+        assert_eq!(defaults.size, None);
     }
 }
