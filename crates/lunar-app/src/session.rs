@@ -2,6 +2,7 @@
 //! and event logs without blocking the UI thread.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -9,6 +10,7 @@ use lunar_core::command::CommandClient;
 use lunar_core::connection::{Connection, ConnectionEvent, ConnectionOptions};
 use lunar_core::link::{LinkConfig, LinkError, MavMessage};
 
+use crate::auth::{AuthError, Permission, Role, User, UserStore, allows};
 use crate::commands::{CommandOutcome, UiError};
 use crate::telemetry::Telemetry;
 
@@ -207,6 +209,12 @@ enum SessionCmd {
     ClearAlerts,
 }
 
+struct AuthState {
+    required: bool,
+    user: Option<crate::auth::User>,
+    audit_path: Option<std::path::PathBuf>,
+}
+
 /// The main application session. Owns a background worker thread with a tokio runtime.
 pub struct Session {
     cmd_tx: tokio::sync::mpsc::UnboundedSender<SessionCmd>,
@@ -221,6 +229,7 @@ pub struct Session {
     sound: crate::sound::SoundManager,
     outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
+    auth: Arc<std::sync::RwLock<AuthState>>,
     rt_handle: Option<tokio::runtime::Handle>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     _bg_thread: Option<std::thread::JoinHandle<()>>,
@@ -259,6 +268,11 @@ impl Session {
         let sound_clone = sound.clone();
         let (outcome_tx, outcome_rx) = tokio::sync::mpsc::unbounded_channel::<CommandOutcome>();
         let outcome_rx = Arc::new(std::sync::Mutex::new(outcome_rx));
+        let auth = Arc::new(std::sync::RwLock::new(AuthState {
+            required: false,
+            user: None,
+            audit_path: None,
+        }));
         let repaint_box: Arc<dyn Fn() + Send + Sync> = Arc::new(repaint);
         let repaint_for_thread = Arc::clone(&repaint_box);
 
@@ -315,30 +329,31 @@ impl Session {
             sound,
             outcome_tx,
             outcome_rx,
+            auth,
             rt_handle,
             repaint: repaint_box,
             _bg_thread: bg_thread,
         }
     }
 
-    /// Returns the currently active `CommandClient`, if any.
-    pub fn command_client(&self) -> Option<CommandClient> {
+    /// Returns the currently active `CommandClient`, if any (raw access).
+    fn raw_command_client(&self) -> Option<CommandClient> {
         self.commands
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
-    /// Returns the currently active `ParamClient`, if any.
-    pub fn param_client(&self) -> Option<lunar_core::params::ParamClient> {
+    /// Returns the currently active `ParamClient`, if any (raw access).
+    fn raw_param_client(&self) -> Option<lunar_core::params::ParamClient> {
         self.params
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
-    /// Returns the currently active `MissionClient`, if any.
-    pub fn mission_client(&self) -> Option<lunar_core::mission::MissionClient> {
+    /// Returns the currently active `MissionClient`, if any (raw access).
+    fn raw_mission_client(&self) -> Option<lunar_core::mission::MissionClient> {
         self.missions
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -350,8 +365,8 @@ impl Session {
         Arc::clone(&self.mission_lock)
     }
 
-    /// Returns the currently active `CalibrationClient`, if any.
-    pub fn calibration_client(&self) -> Option<lunar_core::calibration::CalibrationClient> {
+    /// Returns the currently active `CalibrationClient`, if any (raw access).
+    fn raw_calibration_client(&self) -> Option<lunar_core::calibration::CalibrationClient> {
         self.calibrations
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -374,9 +389,496 @@ impl Session {
             .clone()
     }
 
+    /// Returns the currently active `CommandClient`, if any, and if authorized.
+    pub fn command_client(&self) -> Option<CommandClient> {
+        if self
+            .actor()
+            .is_some_and(|(_, role)| allows(role, Permission::VehicleConfig))
+        {
+            self.raw_command_client()
+        } else {
+            None
+        }
+    }
+
+    /// Returns the currently active `ParamClient`, if any, and if authorized.
+    pub fn param_client(&self) -> Option<lunar_core::params::ParamClient> {
+        if self
+            .actor()
+            .is_some_and(|(_, role)| allows(role, Permission::VehicleConfig))
+        {
+            self.raw_param_client()
+        } else {
+            None
+        }
+    }
+
+    /// Returns the currently active `MissionClient`, if any, and if authorized.
+    pub fn mission_client(&self) -> Option<lunar_core::mission::MissionClient> {
+        if self
+            .actor()
+            .is_some_and(|(_, role)| allows(role, Permission::VehicleConfig))
+        {
+            self.raw_mission_client()
+        } else {
+            None
+        }
+    }
+
+    /// Mission client for the start-mission guard (read-only download + compare).
+    /// Allowed for roles with StartMission (Admin, Moderator).
+    pub fn mission_client_for_start(&self) -> Option<lunar_core::mission::MissionClient> {
+        if self
+            .actor()
+            .is_some_and(|(_, role)| allows(role, Permission::StartMission))
+        {
+            self.raw_mission_client()
+        } else {
+            None
+        }
+    }
+
+    /// Returns the currently active `CalibrationClient`, if any, and if authorized.
+    pub fn calibration_client(&self) -> Option<lunar_core::calibration::CalibrationClient> {
+        if self
+            .actor()
+            .is_some_and(|(_, role)| allows(role, Permission::VehicleConfig))
+        {
+            self.raw_calibration_client()
+        } else {
+            None
+        }
+    }
+
+    /// Returns whether user authentication is currently required.
+    pub fn auth_required(&self) -> bool {
+        self.auth
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .required
+    }
+
+    /// Returns the currently logged in user, if any.
+    pub fn current_user(&self) -> Option<User> {
+        self.auth
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .user
+            .clone()
+    }
+
+    /// Returns the current actor (username, role).
+    /// If authentication is not required, returns `Some(("yerel", Role::Admin))`.
+    pub fn actor(&self) -> Option<(String, Role)> {
+        let auth = self
+            .auth
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !auth.required {
+            Some(("yerel".to_string(), Role::Admin))
+        } else {
+            auth.user.as_ref().map(|u| (u.username.clone(), u.role))
+        }
+    }
+
+    /// Sets the destination path for audit log entries. Default is `None`.
+    pub fn set_audit_path(&self, path: Option<PathBuf>) {
+        let mut auth = self
+            .auth
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        auth.audit_path = path;
+    }
+
+    /// Appends an audit entry to the audit log file if a path is configured.
+    fn record_audit(&self, user: Option<&str>, role: Option<&str>, action: &str, allowed: bool) {
+        let audit_path = self
+            .auth
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .audit_path
+            .clone();
+        let Some(path) = audit_path else {
+            return;
+        };
+        let time = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let record = serde_json::json!({
+            "time": time,
+            "user": user,
+            "role": role,
+            "action": action,
+            "allowed": allowed,
+        });
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                use std::io::Write;
+                if let Err(e) = writeln!(f, "{}", record) {
+                    tracing::warn!("Failed to write audit log: {e}");
+                }
+            }
+            Err(e) => {
+                tracing::warn!("Failed to open audit log {:?}: {e}", path);
+            }
+        }
+    }
+
+    /// Attempts to log in with the provided credentials.
+    pub fn login(
+        &self,
+        store: &mut UserStore,
+        username: &str,
+        password: &str,
+    ) -> Result<User, AuthError> {
+        match store.verify(username, password) {
+            Ok(user) => {
+                {
+                    let mut auth = self
+                        .auth
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    auth.user = Some(user.clone());
+                }
+                let event_text = format!("{} ({}) giriş yaptı", user.username, user.role.label());
+                self.shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_event(EventSeverity::Info, event_text, EventSource::Gcs);
+                (self.repaint)();
+                self.record_audit(Some(&user.username), Some(user.role.label()), "login", true);
+                Ok(user)
+            }
+            Err(err) => {
+                let event_text = format!("Hatalı giriş denemesi: {username}");
+                self.shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_event(EventSeverity::Warning, event_text, EventSource::Gcs);
+                (self.repaint)();
+                self.record_audit(Some(username), None, "login", false);
+                Err(err)
+            }
+        }
+    }
+
+    /// Logs out the currently authenticated user.
+    pub fn logout(&self) {
+        let prev_user = {
+            let mut auth = self
+                .auth
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            auth.user.take()
+        };
+        let (event_text, u_str, r_str) = match &prev_user {
+            Some(u) => (
+                format!("{} ({}) çıkış yaptı", u.username, u.role.label()),
+                Some(u.username.as_str()),
+                Some(u.role.label()),
+            ),
+            None => ("Çıkış yapıldı".to_string(), None, None),
+        };
+        self.shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_event(EventSeverity::Info, event_text, EventSource::Gcs);
+        (self.repaint)();
+        self.record_audit(u_str, r_str, "logout", true);
+    }
+
+    /// Enables or disables mandatory authentication.
+    pub fn set_auth_required(&self, required: bool, store: &UserStore) -> Result<(), String> {
+        if required && !store.has_admin() {
+            return Err("Önce bir yönetici hesabı oluşturun".to_string());
+        }
+
+        let (current_required, current_actor) = {
+            let auth = self
+                .auth
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let actor = if !auth.required {
+                Some(("yerel".to_string(), Role::Admin))
+            } else {
+                auth.user.as_ref().map(|u| (u.username.clone(), u.role))
+            };
+            (auth.required, actor)
+        };
+
+        if !required && current_required {
+            match current_actor.as_ref() {
+                Some((_, Role::Admin)) => {}
+                _ => return Err("Bu işlem için yetkiniz yok".to_string()),
+            }
+        }
+
+        {
+            let mut auth = self
+                .auth
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            auth.required = required;
+            if required {
+                auth.user = None;
+            }
+        }
+
+        let (u_str, r_str) = match &current_actor {
+            Some((u, r)) => (Some(u.as_str()), Some(r.label())),
+            None => (None, None),
+        };
+
+        let event_text = if required {
+            "Kullanıcı doğrulama açıldı".to_string()
+        } else {
+            "Kullanıcı doğrulama kapatıldı".to_string()
+        };
+        self.shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_event(EventSeverity::Info, event_text, EventSource::Gcs);
+        (self.repaint)();
+
+        let action = if required {
+            "enable_auth"
+        } else {
+            "disable_auth"
+        };
+        self.record_audit(u_str, r_str, action, true);
+
+        Ok(())
+    }
+
+    /// Authorizes an action against a permission, recording an audit line,
+    /// pushing GCS events when auth is required, and returning whether permitted.
+    #[allow(dead_code)]
+    pub(crate) fn authorize(&self, perm: Permission, action: &str) -> bool {
+        let actor = self.actor();
+        let allowed = actor
+            .as_ref()
+            .map(|(_, r)| allows(*r, perm))
+            .unwrap_or(false);
+
+        let (u_str, r_str) = match &actor {
+            Some((u, r)) => (Some(u.as_str()), Some(r.label())),
+            None => (None, None),
+        };
+        self.record_audit(u_str, r_str, action, allowed);
+
+        let required = self.auth_required();
+        if required {
+            let user_display = match &actor {
+                Some((u, r)) => format!("{u} ({})", r.label()),
+                None => "Giriş yapılmadı".to_string(),
+            };
+            if allowed {
+                let text = format!("{user_display}: {action}");
+                self.shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_event(EventSeverity::Info, text, EventSource::Gcs);
+                (self.repaint)();
+            } else {
+                let text = format!("{user_display}: {action} — yetki yok");
+                self.shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_event(EventSeverity::Warning, text, EventSource::Gcs);
+                (self.repaint)();
+            }
+        }
+
+        if !allowed {
+            let label = match &actor {
+                Some((_, r)) => r.label(),
+                None => "giriş yok",
+            };
+            let err_msg = format!("Bu işlem için yetkiniz yok ({label})");
+            let outcome = CommandOutcome {
+                name: action.to_string(),
+                result: Err(UiError::new(err_msg, "permission denied")),
+            };
+            let _ = self.outcome_tx.send(outcome);
+            (self.repaint)();
+        }
+
+        allowed
+    }
+
+    /// Creates a new user in the store if authorized as AppAdmin.
+    pub fn admin_create_user(
+        &self,
+        store: &mut UserStore,
+        username: &str,
+        role: Role,
+        password: &str,
+    ) -> Result<(), String> {
+        if !self.authorize(Permission::AppAdmin, "Kullanıcı ekle") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
+        store
+            .create_user(username, role, password)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Deletes a user from the store if authorized as AppAdmin.
+    /// If the deleted user is the currently logged-in user, logs them out.
+    pub fn admin_delete_user(&self, store: &mut UserStore, username: &str) -> Result<(), String> {
+        if !self.authorize(Permission::AppAdmin, "Kullanıcı sil") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
+        store.delete_user(username).map_err(|e| e.to_string())?;
+        if self
+            .current_user()
+            .as_ref()
+            .is_some_and(|u| u.username == username)
+        {
+            self.logout();
+        }
+        Ok(())
+    }
+
+    /// Changes a user's role in the store if authorized as AppAdmin.
+    /// If the changed user is the currently logged-in user, refreshes their role in the session.
+    pub fn admin_change_role(
+        &self,
+        store: &mut UserStore,
+        username: &str,
+        role: Role,
+    ) -> Result<(), String> {
+        if !self.authorize(Permission::AppAdmin, "Rol değiştir") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
+        store
+            .change_role(username, role)
+            .map_err(|e| e.to_string())?;
+        if self
+            .current_user()
+            .as_ref()
+            .is_some_and(|u| u.username == username)
+        {
+            if let Some(user) = store
+                .users()
+                .iter()
+                .find(|u| u.username == username)
+                .cloned()
+            {
+                let mut auth = self
+                    .auth
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                auth.user = Some(user);
+            }
+            (self.repaint)();
+        }
+        Ok(())
+    }
+
+    /// Resets a user's password in the store if authorized as AppAdmin.
+    pub fn admin_reset_password(
+        &self,
+        store: &mut UserStore,
+        username: &str,
+        new_password: &str,
+    ) -> Result<(), String> {
+        if !self.authorize(Permission::AppAdmin, "Şifre sıfırla") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
+        store
+            .change_password(username, new_password)
+            .map_err(|e| e.to_string())?;
+        if self
+            .current_user()
+            .as_ref()
+            .is_some_and(|u| u.username == username)
+        {
+            if let Some(user) = store
+                .users()
+                .iter()
+                .find(|u| u.username == username)
+                .cloned()
+            {
+                let mut auth = self
+                    .auth
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                auth.user = Some(user);
+            }
+            (self.repaint)();
+        }
+        Ok(())
+    }
+
+    /// Changes the current user's own password. No AppAdmin permission needed,
+    /// but requires a logged-in user. When authentication is disabled, returns an error.
+    pub fn change_own_password(
+        &self,
+        store: &mut UserStore,
+        new_password: &str,
+    ) -> Result<(), String> {
+        if !self.auth_required() {
+            return Err("Kullanıcı girişi kapalıyken şifre yok".to_string());
+        }
+        let Some(user) = self.current_user() else {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        };
+        match store.change_password(&user.username, new_password) {
+            Ok(()) => {
+                if let Some(updated) = store
+                    .users()
+                    .iter()
+                    .find(|u| u.username == user.username)
+                    .cloned()
+                {
+                    let mut auth = self
+                        .auth
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    auth.user = Some(updated);
+                }
+                self.record_audit(
+                    Some(&user.username),
+                    Some(user.role.label()),
+                    "Şifremi değiştir",
+                    true,
+                );
+                let text = format!("{}: Şifremi değiştir", user.username);
+                self.shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_event(EventSeverity::Info, text, EventSource::Gcs);
+                (self.repaint)();
+                Ok(())
+            }
+            Err(err) => {
+                self.record_audit(
+                    Some(&user.username),
+                    Some(user.role.label()),
+                    "Şifremi değiştir",
+                    false,
+                );
+                Err(err.to_string())
+            }
+        }
+    }
+
     /// Triggers 6-axis accelerometer calibration start.
     pub fn setup_start_accel(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "İvmeölçer Kalibrasyonu Başlat") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("İvmeölçer Kalibrasyonu Başlat", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -387,8 +889,12 @@ impl Session {
 
     /// Confirms current accelerometer orientation position (1..6).
     pub fn setup_send_accel_pos(&self, pos: u32) {
-        let calib = self.calibration_client();
-        self.execute_command(format!("İvmeölçer Pozisyon {pos}"), async move {
+        let action_name = format!("İvmeölçer Pozisyon {pos}");
+        if !self.authorize(Permission::VehicleConfig, &action_name) {
+            return;
+        }
+        let calib = self.raw_calibration_client();
+        self.execute_command(action_name, async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
             };
@@ -398,7 +904,10 @@ impl Session {
 
     /// Cancels active accelerometer calibration.
     pub fn setup_cancel_accel(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "İvmeölçer İptal") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("İvmeölçer İptal", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -409,7 +918,10 @@ impl Session {
 
     /// Starts gyroscope calibration.
     pub fn setup_calibrate_gyro(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Jiroskop Kalibrasyonu") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Jiroskop Kalibrasyonu", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -420,7 +932,10 @@ impl Session {
 
     /// Starts level horizon calibration.
     pub fn setup_calibrate_level(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Seviye Kalibrasyonu") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Seviye Kalibrasyonu", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -431,7 +946,10 @@ impl Session {
 
     /// Starts barometer calibration.
     pub fn setup_calibrate_baro(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Barometre Kalibrasyonu") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Barometre Kalibrasyonu", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -442,7 +960,10 @@ impl Session {
 
     /// Starts onboard compass calibration.
     pub fn setup_start_compass(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Pusula Kalibrasyonu Başlat") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Pusula Kalibrasyonu Başlat", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -453,7 +974,10 @@ impl Session {
 
     /// Accepts onboard compass calibration results.
     pub fn setup_accept_compass(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Pusula Kalibrasyonunu Kabul Et") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Pusula Kalibrasyonunu Kabul Et", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -464,7 +988,10 @@ impl Session {
 
     /// Cancels onboard compass calibration.
     pub fn setup_cancel_compass(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Pusula Kalibrasyonunu İptal Et") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         self.execute_command("Pusula Kalibrasyonunu İptal Et", async move {
@@ -487,7 +1014,10 @@ impl Session {
 
     /// Reboots autopilot board.
     pub fn setup_reboot_autopilot(&self) {
-        let cmd = self.command_client();
+        if !self.authorize(Permission::VehicleConfig, "Otopilot Yeniden Başlat") {
+            return;
+        }
+        let cmd = self.raw_command_client();
         self.execute_command("Otopilot Yeniden Başlat", async move {
             let Some(c) = cmd else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -498,7 +1028,10 @@ impl Session {
 
     /// Toggles RC channels stream on/off.
     pub fn setup_set_rc_stream(&self, enable: bool) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::ViewTelemetry, "RC akışı") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         if let Some(handle) = &self.rt_handle {
             handle.spawn(async move {
                 if let Some(c) = calib {
@@ -510,7 +1043,10 @@ impl Session {
 
     /// Starts RC min/max recording calibration.
     pub fn setup_start_rc_cal(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Kumanda Kalibrasyonu Başlat") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Kumanda Kalibrasyonu Başlat", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -521,7 +1057,10 @@ impl Session {
 
     /// Saves RC trim positions.
     pub fn setup_save_rc_trim(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Kumanda Trim Kaydet") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Kumanda Trim Kaydet", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -533,7 +1072,10 @@ impl Session {
 
     /// Stops RC calibration and commits min/max/trim.
     pub fn setup_stop_rc_cal(&self) {
-        let calib = self.calibration_client();
+        if !self.authorize(Permission::VehicleConfig, "Kumanda Kalibrasyonu Tamamla") {
+            return;
+        }
+        let calib = self.raw_calibration_client();
         self.execute_command("Kumanda Kalibrasyonu Tamamla", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -545,11 +1087,15 @@ impl Session {
 
     /// Runs motor test with safety limits (throttle <= 20%, duration <= 5s, armed check).
     pub fn setup_motor_test(&self, motor: u8, throttle_pct: f32, duration_s: f32) {
-        let calib = self.calibration_client();
-        let cmd = self.command_client();
+        let action_name = format!("Motor Testi {motor}");
+        if !self.authorize(Permission::VehicleConfig, &action_name) {
+            return;
+        }
+        let calib = self.raw_calibration_client();
+        let cmd = self.raw_command_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
-        self.execute_command(format!("Motor Testi {motor}"), async move {
+        self.execute_command(action_name, async move {
             let (Some(cal), Some(cmd_c)) = (calib, cmd) else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
             };
@@ -580,8 +1126,11 @@ impl Session {
 
     /// Writes ESC calibration flag (`ESC_CALIBRATION=3`).
     pub fn setup_write_esc_calibration(&self) {
-        let cmd = self.command_client();
-        let params = self.param_client();
+        if !self.authorize(Permission::VehicleConfig, "ESC Kalibrasyon Parametresi") {
+            return;
+        }
+        let cmd = self.raw_command_client();
+        let params = self.raw_param_client();
         self.execute_command("ESC Kalibrasyon Parametresi", async move {
             let (Some(c), Some(p)) = (cmd, params) else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -592,7 +1141,10 @@ impl Session {
 
     /// Writes Frame class and type.
     pub fn setup_write_frame(&self, frame_class: i32, frame_type: i32) {
-        let params = self.param_client();
+        if !self.authorize(Permission::VehicleConfig, "Çerçeve Parametreleri") {
+            return;
+        }
+        let params = self.raw_param_client();
         self.execute_command("Çerçeve Parametreleri", async move {
             let Some(p) = params else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -615,7 +1167,10 @@ impl Session {
         trim: [u16; 8],
         calibrated: [bool; 8],
     ) {
-        let params = self.param_client();
+        if !self.authorize(Permission::VehicleConfig, "Kumanda Parametreleri Kaydet") {
+            return;
+        }
+        let params = self.raw_param_client();
         self.execute_command("Kumanda Parametreleri Kaydet", async move {
             let Some(p) = params else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -629,7 +1184,10 @@ impl Session {
 
     /// Writes Flight modes channel and 6 modes.
     pub fn setup_write_flight_modes(&self, ch: i32, modes: [i32; 6]) {
-        let params = self.param_client();
+        if !self.authorize(Permission::VehicleConfig, "Uçuş Modları Kaydet") {
+            return;
+        }
+        let params = self.raw_param_client();
         self.execute_command("Uçuş Modları Kaydet", async move {
             let Some(p) = params else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -646,7 +1204,10 @@ impl Session {
         volt_mult: f32,
         amp_per_vlt: f32,
     ) {
-        let params = self.param_client();
+        if !self.authorize(Permission::VehicleConfig, "Batarya Parametreleri Kaydet") {
+            return;
+        }
+        let params = self.raw_param_client();
         self.execute_command("Batarya Parametreleri Kaydet", async move {
             let Some(p) = params else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -670,7 +1231,10 @@ impl Session {
         fence_action: i32,
         fence_alt_max: i32,
     ) {
-        let params = self.param_client();
+        if !self.authorize(Permission::VehicleConfig, "Failsafe Parametreleri Kaydet") {
+            return;
+        }
+        let params = self.raw_param_client();
         self.execute_command("Failsafe Parametreleri Kaydet", async move {
             let Some(p) = params else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
@@ -694,6 +1258,9 @@ impl Session {
 
     /// Triggers board detection.
     pub fn setup_detect_board(&self) {
+        if !self.authorize(Permission::VehicleConfig, "Kart algıla") {
+            return;
+        }
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let current_board_id = {
@@ -727,6 +1294,9 @@ impl Session {
 
     /// Fetches firmware manifest for detected board.
     pub fn setup_fetch_manifest(&self, board_id: Option<u32>) {
+        if !self.authorize(Permission::VehicleConfig, "Firmware listesi") {
+            return;
+        }
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         if let Some(handle) = &self.rt_handle {
@@ -750,7 +1320,10 @@ impl Session {
         source: String,
         target_board_id: Option<u32>,
     ) {
-        let cmd = self.command_client();
+        if !self.authorize(Permission::VehicleConfig, "Firmware Yükle") {
+            return;
+        }
+        let cmd = self.raw_command_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let is_usb = {
@@ -843,7 +1416,10 @@ impl Session {
 
     /// Triggers reading the vehicle mission once.
     pub fn read_vehicle_mission(&self) {
-        let client = self.mission_client();
+        if !self.authorize(Permission::ViewTelemetry, "Görev oku") {
+            return;
+        }
+        let client = self.raw_mission_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let mission_lock = Arc::clone(&self.mission_lock);
@@ -912,7 +1488,10 @@ impl Session {
 
     /// Uploads draft to vehicle with validation.
     pub fn upload_mission(&self, confirm_far: bool) {
-        let client = self.mission_client();
+        if !self.authorize(Permission::MissionEdit, "Görev Yükle") {
+            return;
+        }
+        let client = self.raw_mission_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let outcome_tx = self.outcome_tx.clone();
@@ -989,8 +1568,11 @@ impl Session {
 
     /// Uploads draft, and upon successful MISSION_ACK, starts the mission.
     pub fn upload_and_start_mission(&self) {
-        let client = self.mission_client();
-        let cmd_client = self.command_client();
+        if !self.authorize(Permission::MissionEdit, "Görev Başlat") {
+            return;
+        }
+        let client = self.raw_mission_client();
+        let cmd_client = self.raw_command_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let outcome_tx = self.outcome_tx.clone();
@@ -1079,7 +1661,10 @@ impl Session {
 
     /// Clears the vehicle mission.
     pub fn clear_mission(&self) {
-        let client = self.mission_client();
+        if !self.authorize(Permission::MissionEdit, "Görev Temizle") {
+            return;
+        }
+        let client = self.raw_mission_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let outcome_tx = self.outcome_tx.clone();
@@ -1139,7 +1724,10 @@ impl Session {
         ),
         String,
     > {
-        let client = self.mission_client();
+        if !self.authorize(Permission::StartMission, "Görev başlat kontrolü") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
+        let client = self.raw_mission_client();
         let Some(mc) = client else {
             return Err("Bağlı araç yok".to_string());
         };
@@ -1148,7 +1736,10 @@ impl Session {
 
     /// Triggers pulling all parameters from the vehicle.
     pub fn pull_params(&self) {
-        let client = self.param_client();
+        if !self.authorize(Permission::ViewTelemetry, "Parametreleri çek") {
+            return;
+        }
+        let client = self.raw_param_client();
         let repaint = Arc::clone(&self.repaint);
         if let Some(handle) = &self.rt_handle {
             handle.spawn(async move {
@@ -1196,7 +1787,7 @@ impl Session {
     }
 
     /// Asynchronously executes a command future on the session runtime and posts the outcome.
-    pub fn execute_command(
+    pub(crate) fn execute_command(
         &self,
         name: impl Into<String>,
         fut: impl std::future::Future<Output = Result<(), UiError>> + Send + 'static,
@@ -1221,7 +1812,10 @@ impl Session {
 
     /// Dispatches an Arm command.
     pub fn send_arm(&self, force: bool) {
-        let client = self.command_client();
+        if !self.authorize(Permission::FlightControl, "Arm") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command("Arm", async move {
             crate::commands::arm(client.as_ref(), force).await
         });
@@ -1229,7 +1823,10 @@ impl Session {
 
     /// Dispatches a Disarm command.
     pub fn send_disarm(&self, force: bool) {
-        let client = self.command_client();
+        if !self.authorize(Permission::FlightControl, "Disarm") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command("Disarm", async move {
             crate::commands::disarm(client.as_ref(), force).await
         });
@@ -1237,16 +1834,23 @@ impl Session {
 
     /// Dispatches a mode change command.
     pub fn send_set_mode(&self, mode: u32) {
-        let client = self.command_client();
         let mode_name = lunar_core::vehicle::copter_mode_name(mode).unwrap_or("Mod");
-        self.execute_command(format!("Mod ({mode_name})"), async move {
+        let action_name = format!("Mod ({mode_name})");
+        if !self.authorize(Permission::FlightControl, &action_name) {
+            return;
+        }
+        let client = self.raw_command_client();
+        self.execute_command(action_name, async move {
             crate::commands::set_mode(client.as_ref(), mode).await
         });
     }
 
     /// Dispatches a Takeoff command.
     pub fn send_takeoff(&self, alt_m: f32) {
-        let client = self.command_client();
+        if !self.authorize(Permission::FlightControl, "Kalkış") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command("Kalkış", async move {
             crate::commands::takeoff(client.as_ref(), alt_m).await
         });
@@ -1254,7 +1858,10 @@ impl Session {
 
     /// Dispatches a Land command.
     pub fn send_land(&self) {
-        let client = self.command_client();
+        if !self.authorize(Permission::SafetyCommand, "İniş") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command("İniş", async move {
             crate::commands::land(client.as_ref()).await
         });
@@ -1262,7 +1869,10 @@ impl Session {
 
     /// Dispatches an RTL command.
     pub fn send_rtl(&self) {
-        let client = self.command_client();
+        if !self.authorize(Permission::SafetyCommand, "RTL") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command(
             "RTL",
             async move { crate::commands::rtl(client.as_ref()).await },
@@ -1271,7 +1881,10 @@ impl Session {
 
     /// Dispatches a start mission command.
     pub fn send_start_mission(&self) {
-        let client = self.command_client();
+        if !self.authorize(Permission::StartMission, "Görev başlat") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command("Görev başlat", async move {
             crate::commands::start_mission(client.as_ref()).await
         });
@@ -1279,7 +1892,10 @@ impl Session {
 
     /// Dispatches a Pause command (sets BRAKE mode 17).
     pub fn send_pause(&self) {
-        let client = self.command_client();
+        if !self.authorize(Permission::SafetyCommand, "Duraklat") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command("Duraklat", async move {
             crate::commands::set_mode(client.as_ref(), 17).await
         });
@@ -1287,7 +1903,10 @@ impl Session {
 
     /// Dispatches a Goto command.
     pub fn send_goto(&self, lat: f64, lon: f64, alt: f32) {
-        let client = self.command_client();
+        if !self.authorize(Permission::FlightControl, "Buraya git") {
+            return;
+        }
+        let client = self.raw_command_client();
         self.execute_command("Buraya git", async move {
             crate::commands::goto(client.as_ref(), lat, lon, alt).await
         });
@@ -1295,12 +1914,15 @@ impl Session {
 
     /// Returns active arm blockers if connected.
     pub fn arm_blockers(&self) -> Result<Vec<String>, UiError> {
-        let client = self.command_client();
+        let client = self.raw_command_client();
         crate::commands::arm_blockers(client.as_ref())
     }
 
     /// Asynchronously initiates a connection to the specified link target with an optional signing key.
     pub fn connect(&self, link: &str, key_name: Option<&str>) {
+        if !self.authorize(Permission::AppAdmin, "Bağlan") {
+            return;
+        }
         let _ = self.cmd_tx.send(SessionCmd::Connect {
             link: link.to_string(),
             options: None,
@@ -1315,6 +1937,9 @@ impl Session {
         options: ConnectionOptions,
         key_name: Option<&str>,
     ) {
+        if !self.authorize(Permission::AppAdmin, "Bağlan") {
+            return;
+        }
         let _ = self.cmd_tx.send(SessionCmd::Connect {
             link: link.to_string(),
             options: Some(options),
@@ -1397,6 +2022,9 @@ impl Session {
 
     /// Disconnects from the current vehicle.
     pub fn disconnect(&self) {
+        if !self.authorize(Permission::AppAdmin, "Bağlantıyı kes") {
+            return;
+        }
         let _ = self.cmd_tx.send(SessionCmd::Disconnect);
     }
 
@@ -2572,5 +3200,269 @@ mod tests {
         }
         assert!(upload_done, "Upload outcome was not received");
         assert_eq!(session.snapshot().mission_on_vehicle, Some(items));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod session_auth_tests {
+    use super::*;
+
+    #[test]
+    fn test_session_auth_default() {
+        let session = Session::new(|| {});
+        assert!(!session.auth_required());
+        assert_eq!(session.actor(), Some(("yerel".to_string(), Role::Admin)));
+        assert!(session.authorize(Permission::FlightControl, "Arm"));
+    }
+
+    #[test]
+    fn test_session_auth_with_store_flow() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!("lunar_session_test_{nanos}"));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let store_path = temp_dir.join("users.json");
+
+        let mut store = UserStore::load(store_path.clone()).unwrap();
+        store
+            .create_user("alice", Role::Viewer, "password123")
+            .unwrap();
+        store
+            .create_user("bob", Role::Admin, "password123")
+            .unwrap();
+
+        let session = Session::new(|| {});
+
+        // 1. set_auth_required(true, &store) ok
+        assert!(session.set_auth_required(true, &store).is_ok());
+        assert!(session.auth_required());
+
+        // 2. actor() == None
+        assert_eq!(session.actor(), None);
+
+        // 3. authorize(..) == false and poll_outcomes() contains the refusal
+        assert!(!session.authorize(Permission::FlightControl, "Arm"));
+        let outcomes = session.poll_outcomes();
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].name, "Arm");
+        assert!(outcomes[0].result.is_err());
+        let err = outcomes[0].result.as_ref().unwrap_err();
+        assert!(err.message_tr.contains("yetkiniz yok"));
+
+        // 4. login Viewer
+        let viewer = session.login(&mut store, "alice", "password123").unwrap();
+        assert_eq!(viewer.username, "alice");
+        assert_eq!(viewer.role, Role::Viewer);
+
+        // authorize(ViewTelemetry) true, authorize(SafetyCommand) false
+        assert!(session.authorize(Permission::ViewTelemetry, "ViewTelemetry"));
+        assert!(!session.authorize(Permission::SafetyCommand, "RTL"));
+
+        // command_client() is None for Viewer (even if disconnected that is None anyway — just assert no panic)
+        assert!(session.command_client().is_none());
+
+        // Viewer set_auth_required(false, ..) -> Err
+        assert!(session.set_auth_required(false, &store).is_err());
+
+        // 5. login Admin -> set_auth_required(false, ..) -> Ok
+        let admin = session.login(&mut store, "bob", "password123").unwrap();
+        assert_eq!(admin.username, "bob");
+        assert_eq!(admin.role, Role::Admin);
+
+        assert!(session.set_auth_required(false, &store).is_ok());
+        assert!(!session.auth_required());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_viewer_send_arm_and_disconnect_refused() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "lunar_session_viewer_arm_{}",
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let mut store = UserStore::load(temp_dir.join("users.json")).unwrap();
+        store
+            .create_user("admin", Role::Admin, "password123")
+            .unwrap();
+        store
+            .create_user("izleyici", Role::Viewer, "password123")
+            .unwrap();
+
+        let session = Session::new(|| {});
+        session.set_auth_required(true, &store).unwrap();
+        session
+            .login(&mut store, "izleyici", "password123")
+            .unwrap();
+
+        session.send_arm(false);
+        session.disconnect();
+        let outcomes = session.poll_outcomes();
+        let arm = outcomes
+            .iter()
+            .find(|o| o.name == "Arm")
+            .expect("Arm outcome");
+        assert!(
+            arm.result
+                .as_ref()
+                .unwrap_err()
+                .message_tr
+                .contains("yetkiniz yok")
+        );
+        let disc = outcomes
+            .iter()
+            .find(|o| o.name == "Bağlantıyı kes")
+            .expect("disconnect outcome");
+        assert!(disc.result.is_err());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_session_set_auth_required_empty_store() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!("lunar_session_empty_test_{nanos}"));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let store_path = temp_dir.join("users.json");
+
+        let empty_store = UserStore::load(store_path.clone()).unwrap();
+        let session = Session::new(|| {});
+
+        let res = session.set_auth_required(true, &empty_store);
+        assert!(res.is_err());
+        assert_eq!(res.unwrap_err(), "Önce bir yönetici hesabı oluşturun");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_session_audit_file() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_file = std::env::temp_dir().join(format!("lunar_audit_test_{nanos}.log"));
+
+        let session = Session::new(|| {});
+        session.set_audit_path(Some(temp_file.clone()));
+
+        assert!(session.authorize(Permission::FlightControl, "Arm"));
+        assert!(session.authorize(Permission::FlightControl, "Disarm"));
+
+        let content = std::fs::read_to_string(&temp_file).unwrap();
+        let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(lines.len(), 2);
+        assert!(content.contains("allowed"));
+
+        let _ = std::fs::remove_file(&temp_file);
+    }
+
+    #[test]
+    fn test_session_user_admin_permissions_and_lifecycle() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!("lunar_session_user_admin_{nanos}"));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let store_path = temp_dir.join("users.json");
+
+        let mut store = UserStore::load(store_path.clone()).unwrap();
+        store
+            .create_user("admin1", Role::Admin, "admin_pass_123")
+            .unwrap();
+        store
+            .create_user("admin2", Role::Admin, "admin_pass_123")
+            .unwrap();
+        store
+            .create_user("admin3", Role::Admin, "admin_pass_123")
+            .unwrap();
+        store
+            .create_user("viewer1", Role::Viewer, "viewer_pass_123")
+            .unwrap();
+
+        // 0. When auth not required, change_own_password returns error
+        let session_no_auth = Session::new(|| {});
+        assert_eq!(
+            session_no_auth
+                .change_own_password(&mut store, "some_pass_123")
+                .unwrap_err(),
+            "Kullanıcı girişi kapalıyken şifre yok"
+        );
+
+        let session = Session::new(|| {});
+        session.set_auth_required(true, &store).unwrap();
+
+        // 1. Viewer logged in
+        session
+            .login(&mut store, "viewer1", "viewer_pass_123")
+            .unwrap();
+
+        // Viewer -> admin_create_user Err and store unchanged
+        let users_count_before = store.users().len();
+        let res_create =
+            session.admin_create_user(&mut store, "unauthorized_user", Role::Viewer, "pass12345");
+        assert!(res_create.is_err());
+        assert_eq!(store.users().len(), users_count_before);
+        assert!(
+            !store
+                .users()
+                .iter()
+                .any(|u| u.username == "unauthorized_user")
+        );
+
+        // change_own_password works for a Viewer
+        let res_own_pw = session.change_own_password(&mut store, "new_viewer_pass_123");
+        assert!(res_own_pw.is_ok());
+        assert!(store.verify("viewer1", "new_viewer_pass_123").is_ok());
+
+        // 2. Admin logged in
+        session
+            .login(&mut store, "admin1", "admin_pass_123")
+            .unwrap();
+
+        // Admin -> admin_create_user Ok
+        let res_create_admin =
+            session.admin_create_user(&mut store, "new_pilot", Role::Moderator, "new_pilot_123");
+        assert!(res_create_admin.is_ok());
+        assert!(store.users().iter().any(|u| u.username == "new_pilot"));
+
+        // Admin demotes self while another admin exists -> actor() role becomes the new role immediately
+        assert_eq!(session.actor().map(|(_, r)| r), Some(Role::Admin));
+        let res_demote = session.admin_change_role(&mut store, "admin1", Role::Moderator);
+        assert!(res_demote.is_ok());
+        assert_eq!(session.actor().map(|(_, r)| r), Some(Role::Moderator));
+
+        // Now that admin1 is Moderator, admin actions fail
+        assert!(
+            session
+                .admin_create_user(&mut store, "another_user", Role::Viewer, "pass12345")
+                .is_err()
+        );
+
+        // 3. Admin deletes self (another admin exists) -> logged out
+        session
+            .login(&mut store, "admin2", "admin_pass_123")
+            .unwrap();
+        assert_eq!(session.actor().map(|(u, _)| u), Some("admin2".to_string()));
+
+        let res_delete = session.admin_delete_user(&mut store, "admin2");
+        assert!(res_delete.is_ok());
+        assert!(!store.users().iter().any(|u| u.username == "admin2"));
+        // Logged out
+        assert!(session.current_user().is_none());
+        assert!(session.actor().is_none());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

@@ -35,6 +35,7 @@ pub const CONNECT: &str = ph::PLUGS_CONNECTED;
 pub const DISCONNECT: &str = ph::PLUGS;
 
 // Generic
+pub const USER: &str = ph::USER;
 pub const CLOSE: &str = ph::X;
 pub const CHECK: &str = ph::CHECK;
 pub const WARNING: &str = ph::WARNING;

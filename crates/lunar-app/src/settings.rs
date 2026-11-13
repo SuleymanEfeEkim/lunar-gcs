@@ -158,6 +158,8 @@ pub struct AppSettings {
     pub map_follow_vehicle: bool,
     #[serde(alias = "layout_profile")]
     pub fly_layout: FlyLayoutProfile,
+    #[serde(default)]
+    pub auth_required: bool,
 }
 
 impl Default for AppSettings {
@@ -187,6 +189,7 @@ impl Default for AppSettings {
             map_default_layer: MapLayerSetting::Satellite,
             map_follow_vehicle: true,
             fly_layout: FlyLayoutProfile::Default,
+            auth_required: false,
         }
     }
 }

@@ -39,6 +39,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 rodio = { version = "0.20", default-features = false }
 tts = "0.26"
 rfd = "0.15"
+argon2 = { version = "0.5", features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny" # allowed only with a SAFETY comment (WebView2 COM calls)

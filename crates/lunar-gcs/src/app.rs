@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use eframe::{App, CreationContext, Frame};
 use egui::{CentralPanel, Context, SidePanel, TopBottomPanel};
+use lunar_app::auth::{Role, UserStore};
 use lunar_app::session::Session;
 use lunar_app::settings::{AppSettings, ThemeSetting};
 
@@ -18,6 +19,7 @@ use crate::pages::settings::{SettingsPageState, render_settings_page};
 use crate::pages::setup::{SetupPageState, render_setup_page};
 use crate::theme::{self, Theme};
 use crate::widgets::connection_bar::ConnectionBarState;
+use crate::widgets::login_screen::{LoginScreenState, render_login_screen};
 use crate::widgets::map_view::MapState;
 use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
 use crate::widgets::nav_rail::render_nav_rail;
@@ -31,6 +33,7 @@ pub struct CliArgs {
     pub screenshot: Option<PathBuf>,
     pub screenshot_delay: Duration,
     pub size: Option<(f32, f32)>,
+    pub login: Option<String>,
 }
 
 impl Default for CliArgs {
@@ -41,6 +44,7 @@ impl Default for CliArgs {
             screenshot: None,
             screenshot_delay: Duration::from_secs(8),
             size: None,
+            login: None,
         }
     }
 }
@@ -132,6 +136,12 @@ where
             }
         } else if arg_str.starts_with("--size=") || arg_str.starts_with("--size ") {
             result.size = parse_size(arg_str);
+        } else if arg_str == "--login" {
+            if let Some(next) = iter.next() {
+                result.login = Some(next.as_ref().to_string());
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--login=") {
+            result.login = Some(val.to_string());
         }
     }
 
@@ -140,6 +150,9 @@ where
 
 pub struct LunarGcsApp {
     session: Session,
+    user_store: UserStore,
+    login_state: LoginScreenState,
+    pending_connect: Option<String>,
     map_state: MapState,
     fly_page_state: FlyPageState,
     plan_page_state: PlanPageState,
@@ -177,18 +190,67 @@ impl LunarGcsApp {
         });
         session.sound().set_volume(settings.alert_volume);
 
+        let default_user_path = UserStore::default_path();
+        let audit_path = default_user_path.parent().map(|p| p.join("audit.log"));
+        session.set_audit_path(audit_path);
+
+        let mut user_store = match UserStore::load(default_user_path.clone()) {
+            Ok(store) => store,
+            Err(err) => {
+                // Keep the unreadable file for inspection and start empty.
+                let backup = default_user_path.with_extension("json.corrupted");
+                let _ = std::fs::rename(&default_user_path, &backup);
+                tracing::error!(
+                    %err,
+                    path = %default_user_path.display(),
+                    backup = %backup.display(),
+                    "Failed to load user store, starting with an empty store"
+                );
+                UserStore::empty(default_user_path.clone())
+            }
+        };
+
+        if settings.auth_required
+            && let Err(err) = session.set_auth_required(true, &user_store)
+        {
+            tracing::warn!(%err, "Could not set auth_required on session (no admin yet)");
+        }
+
+        let mut pending_connect = None;
+        if settings.auth_required {
+            pending_connect = cli.connect.clone();
+            if let Some(user) = &cli.login {
+                let password = std::env::var("LUNAR_PASSWORD").unwrap_or_default();
+                match session.login(&mut user_store, user, &password) {
+                    Ok(_) => {
+                        tracing::info!(user = %user, "CLI login successful");
+                        let is_admin =
+                            session.current_user().as_ref().map(|u| u.role) == Some(Role::Admin);
+                        if is_admin && let Some(link) = pending_connect.take() {
+                            session.connect(&link, None);
+                        }
+                    }
+                    Err(err) => {
+                        tracing::error!(%err, user = %user, "CLI login failed");
+                    }
+                }
+            }
+        } else if let Some(link) = &cli.connect {
+            session.connect(link, None);
+        }
+
         let map_state = MapState::new(&cc.egui_ctx);
         let plan_page_state = PlanPageState::new(&cc.egui_ctx);
         let mut connection_bar_state = ConnectionBarState::default();
         connection_bar_state.initialize_from_settings(&settings);
 
-        if let Some(link) = &cli.connect {
-            session.connect(link, None);
-        }
         let start_page = cli.page.unwrap_or(Page::Fly);
 
         Self {
             session,
+            user_store,
+            login_state: LoginScreenState::default(),
+            pending_connect,
             map_state,
             fly_page_state: FlyPageState::default(),
             plan_page_state,
@@ -325,6 +387,36 @@ impl App for LunarGcsApp {
         }
 
         let colors = self.theme.colors();
+
+        if (self.session.auth_required() && self.session.current_user().is_none())
+            || (self.settings.auth_required && !self.user_store.has_admin())
+        {
+            let mut logged_in_now = false;
+            CentralPanel::default()
+                .frame(egui::Frame::NONE.fill(colors.bg))
+                .show(ctx, |ui| {
+                    logged_in_now = render_login_screen(
+                        ui,
+                        &mut self.login_state,
+                        &self.session,
+                        &mut self.user_store,
+                        &self.settings,
+                        colors,
+                    );
+                });
+
+            if logged_in_now {
+                let is_admin =
+                    self.session.current_user().as_ref().map(|u| u.role) == Some(Role::Admin);
+                if is_admin && let Some(link) = self.pending_connect.take() {
+                    self.session.connect(&link, None);
+                }
+                ctx.request_repaint();
+            }
+
+            return;
+        }
+
         let snapshot = self.session.snapshot();
 
         // Track flight time since armed
@@ -369,7 +461,8 @@ impl App for LunarGcsApp {
                     .inner_margin(egui::Margin::symmetric(4, 8)),
             )
             .show(ctx, |ui| {
-                render_nav_rail(ui, &mut self.current_page, colors);
+                let role = self.session.actor().map(|(_, r)| r);
+                render_nav_rail(ui, &mut self.current_page, role, colors);
             });
 
         // 3. Central area: active page routing (16 px padding on all non-Fly pages)
@@ -443,6 +536,7 @@ impl App for LunarGcsApp {
                         &mut self.settings_page_state,
                         &mut self.settings,
                         &self.session,
+                        &mut self.user_store,
                         colors,
                     );
                 }
@@ -506,12 +600,15 @@ mod tests {
             "3.5",
             "--size",
             "1024x768",
+            "--login",
+            "operator1",
         ]);
         assert_eq!(full.connect.as_deref(), Some("udp:0.0.0.0:14550"));
         assert_eq!(full.page, Some(Page::Setup));
         assert_eq!(full.screenshot, Some(PathBuf::from("capture.png")));
         assert_eq!(full.screenshot_delay, Duration::from_millis(3500));
         assert_eq!(full.size, Some((1024.0, 768.0)));
+        assert_eq!(full.login.as_deref(), Some("operator1"));
 
         let defaults = parse_cli_args(Vec::<String>::new());
         assert_eq!(defaults.connect, None);
@@ -519,5 +616,18 @@ mod tests {
         assert_eq!(defaults.screenshot, None);
         assert_eq!(defaults.screenshot_delay, Duration::from_secs(8));
         assert_eq!(defaults.size, None);
+        assert_eq!(defaults.login, None);
+    }
+
+    #[test]
+    fn test_parse_cli_args_login() {
+        let args_space = parse_cli_args(["--login", "admin_user"]);
+        assert_eq!(args_space.login.as_deref(), Some("admin_user"));
+
+        let args_equal = parse_cli_args(["--login=admin_user2"]);
+        assert_eq!(args_equal.login.as_deref(), Some("admin_user2"));
+
+        let args_none = parse_cli_args(["--page", "fly"]);
+        assert_eq!(args_none.login, None);
     }
 }

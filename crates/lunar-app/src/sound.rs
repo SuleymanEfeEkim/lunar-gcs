@@ -104,6 +104,13 @@ impl SoundManager {
         let volume = Arc::new(AtomicU32::new(100)); // Default 100%
         let vol_thread = Arc::clone(&volume);
 
+        // Tests and automated runs (LUNAR_MUTE set) must never use the speakers:
+        // keep the channel but drop every command.
+        if cfg!(test) || std::env::var_os("LUNAR_MUTE").is_some() {
+            drop(cmd_rx);
+            return Self { cmd_tx, volume };
+        }
+
         std::thread::Builder::new()
             .name("lunar-sound-worker".to_string())
             .spawn(move || {

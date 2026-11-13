@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
+use lunar_app::auth::{Role, UserStore};
 use lunar_app::keys::{KeyInfo, create_signing_key, delete_signing_key, list_signing_keys};
 use lunar_app::session::Session;
 use lunar_app::settings::{
@@ -25,7 +26,9 @@ pub enum SettingsTab {
     Profiles,
     Keys,
     Map,
+    Users,
     About,
+    ChangePassword,
 }
 
 pub struct SettingsPageState {
@@ -55,6 +58,25 @@ pub struct SettingsPageState {
     pub pending_delete_profile: Option<String>,
     pub pending_delete_key: Option<String>,
     pub initialized: bool,
+
+    // Users tab
+    pub auth_toggle_error: Option<String>,
+    pub user_form_open: bool,
+    pub new_user_name: String,
+    pub new_user_role: Role,
+    pub new_user_password: String,
+    pub new_user_password2: String,
+    pub user_action_error: Option<String>,
+    pub resetting_password_user: Option<String>,
+    pub reset_password_pw1: String,
+    pub reset_password_pw2: String,
+    pub pending_delete_user: Option<String>,
+
+    // Change password tab (for Moderator/Viewer)
+    pub change_password_pw1: String,
+    pub change_password_pw2: String,
+    pub change_password_error: Option<String>,
+    pub change_password_success: Option<String>,
 }
 
 impl Default for SettingsPageState {
@@ -78,6 +100,21 @@ impl Default for SettingsPageState {
             pending_delete_profile: None,
             pending_delete_key: None,
             initialized: false,
+            auth_toggle_error: None,
+            user_form_open: false,
+            new_user_name: String::new(),
+            new_user_role: Role::Viewer,
+            new_user_password: String::new(),
+            new_user_password2: String::new(),
+            user_action_error: None,
+            resetting_password_user: None,
+            reset_password_pw1: String::new(),
+            reset_password_pw2: String::new(),
+            pending_delete_user: None,
+            change_password_pw1: String::new(),
+            change_password_pw2: String::new(),
+            change_password_error: None,
+            change_password_success: None,
         }
     }
 }
@@ -98,12 +135,30 @@ pub fn render_settings_page(
     state: &mut SettingsPageState,
     settings: &mut AppSettings,
     session: &Session,
+    user_store: &mut UserStore,
     colors: &ThemeColors,
 ) {
     if !state.initialized {
         state.refresh_keys();
         state.refresh_cache_size();
         state.initialized = true;
+    }
+
+    let current_role = session
+        .current_user()
+        .as_ref()
+        .map(|u| u.role)
+        .or_else(|| session.actor().map(|(_, r)| r));
+
+    let is_mod_or_viewer = matches!(current_role, Some(Role::Moderator | Role::Viewer));
+
+    if is_mod_or_viewer {
+        if state.active_tab != SettingsTab::About && state.active_tab != SettingsTab::ChangePassword
+        {
+            state.active_tab = SettingsTab::ChangePassword;
+        }
+    } else if state.active_tab == SettingsTab::ChangePassword {
+        state.active_tab = SettingsTab::General;
     }
 
     let avail_h = ui.available_height();
@@ -132,15 +187,23 @@ pub fn render_settings_page(
                     );
                     ui.add_space(8.0);
 
-                    let tabs = [
-                        (SettingsTab::General, "Genel", icons::SLIDERS),
-                        (SettingsTab::Profiles, "Bağlantı profilleri", icons::CPU),
-                        (SettingsTab::Keys, "İmza anahtarları", icons::KEY),
-                        (SettingsTab::Map, "Harita", icons::MAP_PIN),
-                        (SettingsTab::About, "Hakkında", icons::INFO),
-                    ];
+                    let tabs: &[(SettingsTab, &str, &str)] = if is_mod_or_viewer {
+                        &[
+                            (SettingsTab::ChangePassword, "Şifremi değiştir", icons::KEY),
+                            (SettingsTab::About, "Hakkında", icons::INFO),
+                        ]
+                    } else {
+                        &[
+                            (SettingsTab::General, "Genel", icons::SLIDERS),
+                            (SettingsTab::Profiles, "Bağlantı profilleri", icons::CPU),
+                            (SettingsTab::Keys, "İmza anahtarları", icons::KEY),
+                            (SettingsTab::Map, "Harita", icons::MAP_PIN),
+                            (SettingsTab::Users, "Kullanıcılar", icons::USER),
+                            (SettingsTab::About, "Hakkında", icons::INFO),
+                        ]
+                    };
 
-                    for (tab, label, icon) in tabs {
+                    for &(tab, label, icon) in tabs {
                         let is_active = state.active_tab == tab;
                         let bg = if is_active {
                             colors.surface2
@@ -189,19 +252,32 @@ pub fn render_settings_page(
                             ui.spacing_mut().item_spacing = vec2(0.0, 16.0);
 
                             match state.active_tab {
-                                SettingsTab::General => {
+                                SettingsTab::General if !is_mod_or_viewer => {
                                     render_general_tab(ui, settings, session, colors);
                                 }
-                                SettingsTab::Profiles => {
+                                SettingsTab::Profiles if !is_mod_or_viewer => {
                                     render_profiles_tab(ui, state, settings, colors);
                                 }
-                                SettingsTab::Keys => {
+                                SettingsTab::Keys if !is_mod_or_viewer => {
                                     render_keys_tab(ui, state, colors);
                                 }
-                                SettingsTab::Map => {
+                                SettingsTab::Map if !is_mod_or_viewer => {
                                     render_map_tab(ui, state, settings, colors);
                                 }
+                                SettingsTab::Users if !is_mod_or_viewer => {
+                                    render_users_tab(
+                                        ui, state, settings, session, user_store, colors,
+                                    );
+                                }
                                 SettingsTab::About => {
+                                    render_about_tab(ui, colors);
+                                }
+                                SettingsTab::ChangePassword => {
+                                    render_change_password_tab(
+                                        ui, state, session, user_store, colors,
+                                    );
+                                }
+                                _ => {
                                     render_about_tab(ui, colors);
                                 }
                             }
@@ -210,7 +286,7 @@ pub fn render_settings_page(
             });
     });
 
-    // Handle Confirm Dialogs for deleting profile or key
+    // Handle Confirm Dialogs for deleting profile, key, or user
     match render_confirm_dialog(ui.ctx(), &mut state.confirm_dialog, colors) {
         DialogResult::Confirmed {
             action_id: "delete_profile",
@@ -228,6 +304,18 @@ pub fn render_settings_page(
             if let Some(name) = state.pending_delete_key.take() {
                 let _ = delete_signing_key(&name);
                 state.refresh_keys();
+            }
+        }
+        DialogResult::Confirmed {
+            action_id: "delete_user",
+            ..
+        } => {
+            if let Some(name) = state.pending_delete_user.take() {
+                if let Err(err) = session.admin_delete_user(user_store, &name) {
+                    state.user_action_error = Some(err);
+                } else {
+                    state.user_action_error = None;
+                }
             }
         }
         _ => {}
@@ -1081,4 +1169,499 @@ fn dir_size(path: &Path) -> u64 {
         }
     }
     total
+}
+
+// ---------------------------------------------------------------------------
+// Tab 5: Users (Admin only)
+// ---------------------------------------------------------------------------
+
+fn format_epoch_date(secs: u64) -> String {
+    if secs == 0 {
+        return "—".to_string();
+    }
+    let days = (secs / 86400) as i64;
+    let z = days + 719468;
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097;
+    let doe = (z - era * 146097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn render_users_tab(
+    ui: &mut Ui,
+    state: &mut SettingsPageState,
+    settings: &mut AppSettings,
+    session: &Session,
+    user_store: &mut UserStore,
+    colors: &ThemeColors,
+) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new("Kullanıcılar")
+                    .size(18.0)
+                    .strong()
+                    .color(colors.fg),
+            );
+            ui.label(
+                RichText::new("Kullanıcı hesapları, yetkiler ve giriş ayarları")
+                    .size(12.0)
+                    .color(colors.fg_muted),
+            );
+        });
+
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let add_btn = egui::Button::new(
+                RichText::new(format!("{} Kullanıcı ekle", icons::PLUS))
+                    .size(12.0)
+                    .strong()
+                    .color(colors.info),
+            )
+            .min_size(vec2(120.0, 36.0));
+
+            if ui.add(add_btn).clicked() {
+                state.user_form_open = !state.user_form_open;
+                state.new_user_name.clear();
+                state.new_user_password.clear();
+                state.new_user_password2.clear();
+                state.new_user_role = Role::Viewer;
+                state.user_action_error = None;
+            }
+        });
+    });
+
+    ui.separator();
+
+    // Toggle "Kullanıcı girişini zorunlu yap"
+    let mut auth_req = settings.auth_required;
+    let chk = ui.checkbox(&mut auth_req, "Kullanıcı girişini zorunlu yap");
+    if chk.changed() {
+        match session.set_auth_required(auth_req, user_store) {
+            Ok(()) => {
+                settings.auth_required = auth_req;
+                let _ = settings.save();
+                state.auth_toggle_error = None;
+            }
+            Err(err) => {
+                state.auth_toggle_error = Some(err.to_string());
+            }
+        }
+    }
+    if let Some(err) = &state.auth_toggle_error {
+        ui.label(RichText::new(err).size(12.0).color(colors.danger));
+    }
+
+    ui.add_space(8.0);
+
+    // Form "Kullanıcı ekle"
+    if state.user_form_open {
+        Frame::NONE
+            .fill(colors.surface2)
+            .stroke(Stroke::new(1.0_f32, colors.info))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Yeni kullanıcı ekle")
+                            .size(14.0)
+                            .strong()
+                            .color(colors.info),
+                    );
+                    ui.add_space(6.0);
+
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Kullanıcı adı:")
+                                .size(12.0)
+                                .color(colors.fg_muted),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.new_user_name)
+                                .desired_width(180.0),
+                        );
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Rol:").size(12.0).color(colors.fg_muted));
+                        egui::ComboBox::from_id_salt("new_user_role_combo")
+                            .selected_text(state.new_user_role.label())
+                            .show_ui(ui, |ui| {
+                                for &r in &[Role::Admin, Role::Moderator, Role::Viewer] {
+                                    ui.selectable_value(&mut state.new_user_role, r, r.label());
+                                }
+                            });
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Şifre:").size(12.0).color(colors.fg_muted));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.new_user_password)
+                                .password(true)
+                                .desired_width(180.0),
+                        );
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Şifre (tekrar):")
+                                .size(12.0)
+                                .color(colors.fg_muted),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.new_user_password2)
+                                .password(true)
+                                .desired_width(180.0),
+                        );
+                    });
+
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let add_save_btn = egui::Button::new(
+                            RichText::new("Kaydet")
+                                .size(12.0)
+                                .strong()
+                                .color(colors.fg_on_solid),
+                        )
+                        .fill(colors.info)
+                        .min_size(vec2(80.0, 36.0));
+
+                        if ui.add(add_save_btn).clicked() {
+                            if state.new_user_password != state.new_user_password2 {
+                                state.user_action_error = Some("Şifreler aynı değil".to_string());
+                            } else {
+                                match session.admin_create_user(
+                                    user_store,
+                                    state.new_user_name.trim(),
+                                    state.new_user_role,
+                                    &state.new_user_password,
+                                ) {
+                                    Ok(()) => {
+                                        state.new_user_name.clear();
+                                        state.new_user_password.clear();
+                                        state.new_user_password2.clear();
+                                        state.user_action_error = None;
+                                        state.user_form_open = false;
+                                    }
+                                    Err(err) => {
+                                        state.user_action_error = Some(err);
+                                    }
+                                }
+                            }
+                        }
+
+                        let cancel_btn = egui::Button::new(
+                            RichText::new("İptal").size(12.0).color(colors.fg_muted),
+                        )
+                        .min_size(vec2(60.0, 36.0));
+
+                        if ui.add(cancel_btn).clicked() {
+                            state.user_form_open = false;
+                            state.new_user_name.clear();
+                            state.new_user_password.clear();
+                            state.new_user_password2.clear();
+                        }
+                    });
+                });
+            });
+        ui.add_space(8.0);
+    }
+
+    // Show action error if any
+    if let Some(err) = &state.user_action_error {
+        ui.label(RichText::new(err).size(12.0).color(colors.danger));
+        ui.add_space(4.0);
+    }
+
+    // Users Table
+    let users = user_store.users().to_vec();
+    if users.is_empty() {
+        ui.label(
+            RichText::new("Kayıtlı kullanıcı bulunmuyor.")
+                .size(12.0)
+                .color(colors.fg_muted),
+        );
+    } else {
+        for user in users {
+            Frame::NONE
+                .fill(colors.surface2)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(&user.username)
+                                    .size(13.0)
+                                    .strong()
+                                    .color(colors.fg),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "Oluşturulma tarihi: {}",
+                                    format_epoch_date(user.created_at)
+                                ))
+                                .size(11.0)
+                                .color(colors.fg_muted),
+                            );
+                        });
+
+                        ui.add_space(16.0);
+
+                        // Role change combo
+                        let mut role_choice = user.role;
+                        egui::ComboBox::from_id_salt(format!("user_role_combo_{}", user.username))
+                            .selected_text(role_choice.label())
+                            .show_ui(ui, |ui| {
+                                for &r in &[Role::Admin, Role::Moderator, Role::Viewer] {
+                                    if ui
+                                        .selectable_value(&mut role_choice, r, r.label())
+                                        .clicked()
+                                        && role_choice != user.role
+                                    {
+                                        if let Err(err) = session.admin_change_role(
+                                            user_store,
+                                            &user.username,
+                                            role_choice,
+                                        ) {
+                                            state.user_action_error = Some(err);
+                                        } else {
+                                            state.user_action_error = None;
+                                        }
+                                    }
+                                }
+                            });
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // Sil button
+                            let del_btn = egui::Button::new(
+                                RichText::new("Sil")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(colors.danger),
+                            )
+                            .min_size(vec2(60.0, 36.0));
+
+                            if ui.add(del_btn).clicked() {
+                                state.pending_delete_user = Some(user.username.clone());
+                                state.confirm_dialog.open(
+                                    "delete_user",
+                                    format!("{} silinsin mi?", user.username),
+                                    "Bu işlem geri alınamaz.",
+                                    false,
+                                );
+                            }
+
+                            // Şifre sıfırla button
+                            let is_resetting =
+                                state.resetting_password_user.as_deref() == Some(&user.username);
+                            let reset_btn_text = if is_resetting {
+                                "Kapat"
+                            } else {
+                                "Şifre sıfırla"
+                            };
+                            let reset_btn = egui::Button::new(
+                                RichText::new(reset_btn_text)
+                                    .size(11.0)
+                                    .color(colors.fg_muted),
+                            )
+                            .min_size(vec2(90.0, 36.0));
+
+                            if ui.add(reset_btn).clicked() {
+                                if is_resetting {
+                                    state.resetting_password_user = None;
+                                    state.reset_password_pw1.clear();
+                                    state.reset_password_pw2.clear();
+                                } else {
+                                    state.resetting_password_user = Some(user.username.clone());
+                                    state.reset_password_pw1.clear();
+                                    state.reset_password_pw2.clear();
+                                }
+                            }
+                        });
+                    });
+
+                    // Inline two password fields for resetting password
+                    if state.resetting_password_user.as_deref() == Some(&user.username) {
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Yeni şifre:")
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.reset_password_pw1)
+                                    .password(true)
+                                    .desired_width(120.0),
+                            );
+                            ui.label(RichText::new("Tekrar:").size(12.0).color(colors.fg_muted));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.reset_password_pw2)
+                                    .password(true)
+                                    .desired_width(120.0),
+                            );
+
+                            let update_btn = egui::Button::new(
+                                RichText::new("Şifreyi güncelle")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(colors.fg_on_solid),
+                            )
+                            .fill(colors.info)
+                            .min_size(vec2(100.0, 32.0));
+
+                            if ui.add(update_btn).clicked() {
+                                if state.reset_password_pw1 != state.reset_password_pw2 {
+                                    state.user_action_error =
+                                        Some("Şifreler aynı değil".to_string());
+                                } else {
+                                    match session.admin_reset_password(
+                                        user_store,
+                                        &user.username,
+                                        &state.reset_password_pw1,
+                                    ) {
+                                        Ok(()) => {
+                                            state.resetting_password_user = None;
+                                            state.reset_password_pw1.clear();
+                                            state.reset_password_pw2.clear();
+                                            state.user_action_error = None;
+                                        }
+                                        Err(err) => {
+                                            state.user_action_error = Some(err);
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+            ui.add_space(6.0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tab 6: Change password (Moderator / Viewer)
+// ---------------------------------------------------------------------------
+
+fn render_change_password_tab(
+    ui: &mut Ui,
+    state: &mut SettingsPageState,
+    session: &Session,
+    user_store: &mut UserStore,
+    colors: &ThemeColors,
+) {
+    ui.label(
+        RichText::new("Şifremi değiştir")
+            .size(18.0)
+            .strong()
+            .color(colors.fg),
+    );
+    ui.label(
+        RichText::new("Hesabınızın yeni şifresini belirleyin")
+            .size(12.0)
+            .color(colors.fg_muted),
+    );
+
+    ui.separator();
+
+    let current_username = session
+        .current_user()
+        .map(|u| u.username)
+        .or_else(|| session.actor().map(|(u, _)| u.to_string()))
+        .unwrap_or_else(|| "Kullanıcı".to_string());
+
+    Frame::NONE
+        .fill(colors.surface2)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(16))
+        .show(ui, |ui| {
+            ui.set_max_width(360.0);
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(format!("Kullanıcı: {current_username}"))
+                        .size(13.0)
+                        .strong()
+                        .color(colors.fg),
+                );
+                ui.add_space(12.0);
+
+                ui.label(
+                    RichText::new("Yeni şifre")
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+                ui.add_space(4.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.change_password_pw1)
+                        .password(true)
+                        .min_size(vec2(ui.available_width(), 36.0)),
+                );
+
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Yeni şifre (tekrar)")
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+                ui.add_space(4.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.change_password_pw2)
+                        .password(true)
+                        .min_size(vec2(ui.available_width(), 36.0)),
+                );
+
+                if let Some(err) = &state.change_password_error {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(err).size(12.0).color(colors.danger));
+                }
+
+                if let Some(succ) = &state.change_password_success {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(succ).size(12.0).color(colors.info));
+                }
+
+                ui.add_space(16.0);
+                let submit_btn = egui::Button::new(
+                    RichText::new("Şifreyi güncelle")
+                        .size(13.0)
+                        .strong()
+                        .color(colors.fg_on_solid),
+                )
+                .fill(colors.info)
+                .min_size(vec2(ui.available_width(), 36.0));
+
+                if ui.add(submit_btn).clicked() {
+                    if state.change_password_pw1 != state.change_password_pw2 {
+                        state.change_password_error = Some("Şifreler aynı değil".to_string());
+                        state.change_password_success = None;
+                    } else {
+                        match session.change_own_password(user_store, &state.change_password_pw1) {
+                            Ok(()) => {
+                                state.change_password_pw1.clear();
+                                state.change_password_pw2.clear();
+                                state.change_password_error = None;
+                                state.change_password_success =
+                                    Some("Şifre başarıyla güncellendi.".to_string());
+                            }
+                            Err(err) => {
+                                state.change_password_error = Some(err);
+                                state.change_password_success = None;
+                            }
+                        }
+                    }
+                }
+            });
+        });
 }

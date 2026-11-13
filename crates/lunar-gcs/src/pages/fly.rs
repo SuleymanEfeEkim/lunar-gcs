@@ -276,8 +276,9 @@ pub fn render_fly_page(
                         );
                     }
                     FlyToolAction::StartMission => {
+                        use lunar_app::SessionStatus;
                         let draft_items = snapshot.mission_draft.items.clone();
-                        if let Some(mc) = session.mission_client() {
+                        if let Some(mc) = session.mission_client_for_start() {
                             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
                             state.guard_rx = Some(rx);
                             state.active_command = Some("Görev Kontrolü".to_string());
@@ -297,6 +298,8 @@ pub fn render_fly_page(
                                     let _ = tx.send(outcome);
                                 });
                             }
+                        } else if session.snapshot().status == SessionStatus::Connected {
+                            state.add_toast(true, "Bu işlem için yetkiniz yok");
                         } else {
                             state.add_toast(true, "Bağlı araç yok");
                         }

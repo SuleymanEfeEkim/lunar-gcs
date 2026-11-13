@@ -309,6 +309,8 @@ Kabaca toplam: MVP (Aşama 0-7) yarı zamanlı bir öğrenci temposuyla **birka�
 
 > **11 Kasım 2026 — arayüz teknolojisi değişti:** Tauri/WebView2 bırakılıyor, arayüz saf Rust (egui + walkers) ile yeniden yazılıyor. Aşamalar ve gerekçe: `docs/NATIVE-UI.md`.
 
+- **13 Kasım 2026** — Yetki kontrolü, kullanıcılar ve şifre doğrulama çekirdekte (Yönetici/Moderatör/Seyirci). Giriş varsayılan kapalı (Mission Planner gibi); uzaktan erişim eklentisi açılınca giriş zorunlu olur; ilk sürüm sadece yerel ağ/hotspot, internet üzerinden erişim ileride ve aynı yetki kontrolünü kullanır. Uzak istemci aynı egui arayüzünün WebAssembly derlemesi olacak — HTML/JS yazılmaz.
+
 ### 8.1 Öncelik: TEKNOFEST
 Şu anki hedef TEKNOFEST'te kullanılacak sağlam bir MVP. Yarışma kategorisi henüz netleşmedi; netleşince plugin öncelikleri (görüntü işleme, payload, otonom görev) ona göre sıralanacak. Mobil (Aşama 10) geriye kaydı. Firmware yükleme (Aşama 9) kullanıcı isteğiyle 11 Kasım 2026'da öne alındı (USB kablo şart; sahte bootloader ile test, gerçek kart donanım bekliyor); Cube Orange elde olmadığı için donanım gerektiren işler (firmware, USB algılama, sensör kalibrasyonu, ESC/motor testi) donanım gelince yapılacak.
 

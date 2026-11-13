@@ -10,6 +10,7 @@ The ONLY terminal commands you may run, typed EXACTLY like this, in the foregrou
 - cargo fmt --all
 - cargo clippy --workspace --all-targets -- -D warnings
 - cargo test --workspace
+- cargo build -p lunar-gcs
 - cargo check -p lunar-gcs
 - cargo check -p lunar-app
 

@@ -867,9 +867,14 @@ fn write_drafts_to_vehicle(
     session: &Session,
     confirm_critical: bool,
 ) {
+    use lunar_app::SessionStatus;
     let client = session.param_client();
     let Some(pc) = client else {
-        state.set_toast("Bağlı araç yok", true);
+        if session.snapshot().status == SessionStatus::Connected {
+            state.set_toast("Bu işlem için yetkiniz yok", true);
+        } else {
+            state.set_toast("Bağlı araç yok", true);
+        }
         return;
     };
 

@@ -11,6 +11,7 @@ crates/lunar-agent/Cargo.toml
 crates/lunar-agent/src/main.rs
 crates/lunar-app/Cargo.toml
 crates/lunar-app/src/alerts.rs
+crates/lunar-app/src/auth.rs
 crates/lunar-app/src/commands.rs
 crates/lunar-app/src/conn_state.rs
 crates/lunar-app/src/health.rs
@@ -92,6 +93,7 @@ crates/lunar-gcs/src/widgets/confirm_dialog.rs
 crates/lunar-gcs/src/widgets/connection_bar.rs
 crates/lunar-gcs/src/widgets/fly_tools.rs
 crates/lunar-gcs/src/widgets/instrument_panel.rs
+crates/lunar-gcs/src/widgets/login_screen.rs
 crates/lunar-gcs/src/widgets/map_view.rs
 crates/lunar-gcs/src/widgets/messages_window.rs
 crates/lunar-gcs/src/widgets/mod.rs
@@ -224,9 +226,19 @@ docs/tasks/039-plugin-developer-docs.md
 docs/tasks/039a-plugins-doc-protocol.md
 docs/tasks/039b-plugins-doc-sdk-readme.md
 docs/tasks/040-core-auth-roles.md
+docs/tasks/040a-auth-module.md
+docs/tasks/040b-session-auth-state.md
+docs/tasks/040c-session-permission-checks.md
+docs/tasks/040d-ui-client-bypass.md
+docs/tasks/040e-sitl-auth-roles.md
+docs/tasks/040f-ui-login-screen.md
+docs/tasks/040g-ui-users-roles.md
+docs/tasks/040h-login-redesign.md
+docs/tasks/040i-user-admin-through-session.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
+docs/tasks/_run-small.md
 docs/tasks/_run.md
 package-lock.json
 package.json
@@ -408,4 +420,3 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
-docs/tasks/_run-small.md

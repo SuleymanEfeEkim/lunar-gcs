@@ -1,12 +1,29 @@
 //! Left navigation rail (64 px wide, icon + small label, selected state).
 
 use egui::{CornerRadius, Stroke, Ui, vec2};
+use lunar_app::auth::Role;
 
 use crate::icons;
 use crate::pages::Page;
 use crate::theme::ThemeColors;
 
-pub fn render_nav_rail(ui: &mut Ui, current_page: &mut Page, colors: &ThemeColors) {
+pub fn render_nav_rail(
+    ui: &mut Ui,
+    current_page: &mut Page,
+    role: Option<Role>,
+    colors: &ThemeColors,
+) {
+    let is_hidden = |page: Page| match role {
+        Some(Role::Moderator | Role::Viewer) => {
+            matches!(page, Page::Setup | Page::Parameters | Page::Plugins)
+        }
+        _ => false,
+    };
+
+    if is_hidden(*current_page) {
+        *current_page = Page::Fly;
+    }
+
     let pages = [
         (Page::Fly, icons::FLY, "Uçuş", "Uçuş ekranı ve harita"),
         (Page::Plan, icons::PLAN, "Plan", "Görev ve rota planlama"),
@@ -42,6 +59,9 @@ pub fn render_nav_rail(ui: &mut Ui, current_page: &mut Page, colors: &ThemeColor
         ui.add_space(8.0);
 
         for (page, icon, label, hint) in pages {
+            if is_hidden(page) {
+                continue;
+            }
             let is_selected = *current_page == page;
             if render_rail_button(ui, icon, label, hint, is_selected, colors) {
                 *current_page = page;

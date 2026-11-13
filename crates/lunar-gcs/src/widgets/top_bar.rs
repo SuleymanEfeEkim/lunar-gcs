@@ -88,6 +88,41 @@ pub fn render_top_bar(
             |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
+                // User chip (only when session.auth_required())
+                if session.auth_required() {
+                    let (username, role_label) = if let Some(user) = session.current_user() {
+                        (user.username.clone(), user.role.label())
+                    } else if let Some((actor, role)) = session.actor() {
+                        (actor.to_string(), role.label())
+                    } else {
+                        ("—".to_string(), "—")
+                    };
+
+                    let chip_text = if density == BarDensity::Tight {
+                        RichText::new(icons::USER).size(14.0).color(colors.fg)
+                    } else {
+                        RichText::new(format!("{}  {} · {}", icons::USER, username, role_label))
+                            .size(12.0)
+                            .color(colors.fg)
+                    };
+
+                    let chip_res = ui.menu_button(chip_text, |ui| {
+                        ui.set_min_width(120.0);
+                        if ui
+                            .button(RichText::new("Çıkış yap").color(colors.fg))
+                            .clicked()
+                        {
+                            session.logout();
+                            ui.close();
+                        }
+                    });
+                    if density == BarDensity::Tight {
+                        chip_res
+                            .response
+                            .on_hover_text(format!("{} · {}", username, role_label));
+                    }
+                }
+
                 // Message log toggle with bell icon and count badge
                 let total_count = snapshot.events.len() + snapshot.alerts.len();
                 let has_danger = snapshot.danger_alerts_count > 0;

@@ -2,6 +2,7 @@
 //! health thresholds, connection states, and background sessions.
 
 pub mod alerts;
+pub mod auth;
 pub mod commands;
 pub mod conn_state;
 pub mod health;
@@ -16,6 +17,7 @@ pub mod sound;
 pub mod telemetry;
 
 pub use alerts::{AlertManager, AlertSeverity, HealthAlertKind, SecurityAlertItem};
+pub use auth::{AuthError, Permission, Role, User, UserStore, allows};
 pub use commands::{CommandOutcome, UiError, map_cmd_error};
 pub use conn_state::{ConnectionState, Tone, connection_state};
 pub use health::{

@@ -1585,3 +1585,212 @@ async fn sitl_esc_calibration_refused_when_armed() {
 
     cleanup_and_disarm(&session).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_auth_roles_enforced() {
+    use lunar_app::auth::{Role, UserStore};
+
+    // 1. Create a UserStore at a unique temp path, create users yonetici (Admin),
+    // moderator (Moderator), seyirci (Viewer), password "sifre12345" each.
+    let auth_path = std::env::temp_dir().join(format!("lunar-auth-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&auth_path);
+    struct AuthFileGuard(std::path::PathBuf);
+    impl Drop for AuthFileGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let _auth_guard = AuthFileGuard(auth_path.clone());
+
+    let mut store = UserStore::load(auth_path.clone()).expect("UserStore yuklenemedi");
+    store
+        .create_user("yonetici", Role::Admin, "sifre12345")
+        .expect("yonetici kullanicisi olusturulamadi");
+    store
+        .create_user("moderator", Role::Moderator, "sifre12345")
+        .expect("moderator kullanicisi olusturulamadi");
+    store
+        .create_user("seyirci", Role::Viewer, "sifre12345")
+        .expect("seyirci kullanicisi olusturulamadi");
+
+    // 2. Session as in other tests; connect while auth is OFF (implicit admin),
+    // wait for connection and 3D fix like the existing tests.
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    let fix_deadline = Instant::now() + Duration::from_secs(30);
+    let mut got_3d_fix = false;
+    while Instant::now() < fix_deadline {
+        let snap = session.snapshot();
+        if gps_fix_3d(snap.telemetry.gps_fix.as_deref()) == Some(true) {
+            got_3d_fix = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(got_3d_fix, "3D GPS fix alinamadi");
+
+    // 3. session.set_auth_required(true, &store) must be Ok.
+    session
+        .set_auth_required(true, &store)
+        .expect("set_auth_required(true) basarisiz");
+
+    // 4. Not logged in: send_arm(false); wait 3 s; vehicle must NOT be armed,
+    // and poll_outcomes() contains an "Arm" outcome whose Err text contains "yetkiniz yok".
+    let _ = session.poll_outcomes();
+    session.send_arm(false);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "Giris yapilmamisken arac arm olmamali"
+    );
+    let outcomes = session.poll_outcomes();
+    let arm_refused = outcomes.iter().any(|o| {
+        o.name.contains("Arm")
+            && o.result.as_ref().err().is_some_and(|e| {
+                e.message_tr.contains("yetkiniz yok") || e.detail.contains("yetkiniz yok")
+            })
+    });
+    assert!(
+        arm_refused,
+        "Giris yapilmamisken Arm yetki reddi alinamadi. Outcomes: {:?}",
+        outcomes
+    );
+
+    // 5. Login seyirci: same arm check (still not armed, refusal outcome).
+    // Also session.param_client().is_none().
+    session
+        .login(&mut store, "seyirci", "sifre12345")
+        .expect("seyirci girisi basarisiz");
+
+    let _ = session.poll_outcomes();
+    session.send_arm(false);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "seyirci rolunde arac arm olmamali"
+    );
+    let outcomes = session.poll_outcomes();
+    let arm_refused = outcomes.iter().any(|o| {
+        o.name.contains("Arm")
+            && o.result.as_ref().err().is_some_and(|e| {
+                e.message_tr.contains("yetkiniz yok") || e.detail.contains("yetkiniz yok")
+            })
+    });
+    assert!(
+        arm_refused,
+        "seyirci rolunde Arm yetki reddi alinamadi. Outcomes: {:?}",
+        outcomes
+    );
+    assert!(
+        session.param_client().is_none(),
+        "seyirci rolunde param_client None olmali"
+    );
+
+    // 6. Login moderator: send_arm(false) -> refused, not armed.
+    // send_rtl() -> an outcome named like the RTL action arrives within 10 s
+    // and is NOT a permission refusal.
+    session
+        .login(&mut store, "moderator", "sifre12345")
+        .expect("moderator girisi basarisiz");
+
+    let _ = session.poll_outcomes();
+    session.send_arm(false);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "moderator rolunde arac arm olmamali"
+    );
+    let outcomes = session.poll_outcomes();
+    let arm_refused = outcomes.iter().any(|o| {
+        o.name.contains("Arm")
+            && o.result.as_ref().err().is_some_and(|e| {
+                e.message_tr.contains("yetkiniz yok") || e.detail.contains("yetkiniz yok")
+            })
+    });
+    assert!(
+        arm_refused,
+        "moderator rolunde Arm yetki reddi alinamadi. Outcomes: {:?}",
+        outcomes
+    );
+
+    let _ = session.poll_outcomes();
+    session.send_rtl();
+    let rtl_deadline = Instant::now() + Duration::from_secs(10);
+    let mut rtl_outcome_seen = false;
+    while Instant::now() < rtl_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name.contains("RTL") || outcome.name.contains("Dön") {
+                if let Err(ref err) = outcome.result {
+                    assert!(
+                        !err.message_tr.contains("yetkiniz yok")
+                            && !err.detail.contains("yetkiniz yok"),
+                        "RTL yetki reddi vermemeliydi, hata: {:?}",
+                        err
+                    );
+                }
+                rtl_outcome_seen = true;
+                break;
+            }
+        }
+        if rtl_outcome_seen {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(rtl_outcome_seen, "10 s icinde RTL sonucu alinamadi");
+
+    // 7. Login yonetici: arm_on_ground(&session).await must be true;
+    // then send_disarm(false) and wait until disarmed.
+    session
+        .login(&mut store, "yonetici", "sifre12345")
+        .expect("yonetici girisi basarisiz");
+
+    // The moderator's RTL may have switched the vehicle to RTL, which is not
+    // armable; the admin switches back to GUIDED first.
+    session.send_set_mode(MODE_GUIDED);
+    let mode_deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < mode_deadline
+        && session.snapshot().telemetry.custom_mode != Some(MODE_GUIDED)
+    {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        session.snapshot().telemetry.custom_mode,
+        Some(MODE_GUIDED),
+        "yonetici GUIDED moda gecemedi"
+    );
+
+    let armed = arm_on_ground(&session).await;
+    assert!(armed, "yonetici rolunde arac yerde arm olamadi");
+
+    session.send_disarm(false);
+    let disarm_deadline = Instant::now() + Duration::from_secs(10);
+    let mut is_disarmed = false;
+    while Instant::now() < disarm_deadline {
+        if session.snapshot().telemetry.armed == Some(false) {
+            is_disarmed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        is_disarmed,
+        "yonetici disarm komutu sonrasi arac disarm olmadi"
+    );
+
+    // 8. set_auth_required(false, &store) Ok (admin logged in),
+    // delete the temp users file, cleanup_and_disarm.
+    session
+        .set_auth_required(false, &store)
+        .expect("set_auth_required(false) basarisiz");
+    let _ = std::fs::remove_file(&auth_path);
+    cleanup_and_disarm(&session).await;
+}
