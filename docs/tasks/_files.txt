@@ -24,6 +24,7 @@ crates/lunar-app/src/settings.rs
 crates/lunar-app/src/setup.rs
 crates/lunar-app/src/sound.rs
 crates/lunar-app/src/telemetry.rs
+crates/lunar-app/tests/sitl_smoke.rs
 crates/lunar-cli/Cargo.toml
 crates/lunar-cli/src/main.rs
 crates/lunar-core/Cargo.toml
@@ -209,6 +210,7 @@ docs/tasks/031-native-layout-fixes.md
 docs/tasks/032-native-layout-fixes-2.md
 docs/tasks/033-native-screenshot-flag.md
 docs/tasks/034-setup-safety-fixes.md
+docs/tasks/035-sitl-smoke-test.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -393,4 +395,4 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
-docs/tasks/035-sitl-smoke-test.md
+docs/tasks/036-sitl-fixes-and-final-polish.md
