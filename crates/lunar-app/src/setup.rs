@@ -829,6 +829,7 @@ pub async fn write_rc_params(
     min: [u16; 8],
     max: [u16; 8],
     trim: [u16; 8],
+    calibrated: [bool; 8],
 ) -> Result<(), UiError> {
     // 1. Validation before writing:
     // RCMAP values must be 1..=16 and all four distinct
@@ -856,8 +857,11 @@ pub async fn write_rc_params(
         }
     }
 
-    // MIN < TRIM < MAX, all within 800..2200 for channels 1..=8
+    // MIN < TRIM < MAX, all within 800..2200 for calibrated channels 1..=8
     for ch in 1..=8 {
+        if !calibrated[ch - 1] {
+            continue;
+        }
         let mi = min[ch - 1];
         let tr = trim[ch - 1];
         let ma = max[ch - 1];
@@ -904,25 +908,27 @@ pub async fn write_rc_params(
             failed_params.push(rev_name);
         }
 
-        let min_val = min[ch - 1];
-        let min_name = format!("RC{ch}_MIN");
-        if let Err(e) = params.set(&min_name, min_val as f64, true).await {
-            tracing::warn!(param = %min_name, error = %e, "Failed to write RC min parameter");
-            failed_params.push(min_name);
-        }
+        if calibrated[ch - 1] {
+            let min_val = min[ch - 1];
+            let min_name = format!("RC{ch}_MIN");
+            if let Err(e) = params.set(&min_name, min_val as f64, true).await {
+                tracing::warn!(param = %min_name, error = %e, "Failed to write RC min parameter");
+                failed_params.push(min_name);
+            }
 
-        let max_val = max[ch - 1];
-        let max_name = format!("RC{ch}_MAX");
-        if let Err(e) = params.set(&max_name, max_val as f64, true).await {
-            tracing::warn!(param = %max_name, error = %e, "Failed to write RC max parameter");
-            failed_params.push(max_name);
-        }
+            let max_val = max[ch - 1];
+            let max_name = format!("RC{ch}_MAX");
+            if let Err(e) = params.set(&max_name, max_val as f64, true).await {
+                tracing::warn!(param = %max_name, error = %e, "Failed to write RC max parameter");
+                failed_params.push(max_name);
+            }
 
-        let trim_val = trim[ch - 1];
-        let trim_name = format!("RC{ch}_TRIM");
-        if let Err(e) = params.set(&trim_name, trim_val as f64, true).await {
-            tracing::warn!(param = %trim_name, error = %e, "Failed to write RC trim parameter");
-            failed_params.push(trim_name);
+            let trim_val = trim[ch - 1];
+            let trim_name = format!("RC{ch}_TRIM");
+            if let Err(e) = params.set(&trim_name, trim_val as f64, true).await {
+                tracing::warn!(param = %trim_name, error = %e, "Failed to write RC trim parameter");
+                failed_params.push(trim_name);
+            }
         }
     }
 
@@ -1637,7 +1643,7 @@ mod tests {
         let (conn, vehicle) = setup_vehicle(false).await;
         let params = conn.params();
 
-        // 1. Invalid MIN >= TRIM
+        // 1. Invalid MIN >= TRIM on calibrated channel
         let res = write_rc_params(
             &params,
             1,
@@ -1648,12 +1654,13 @@ mod tests {
             [1500, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
             [2000; 8],
             [1500; 8],
+            [true; 8],
         )
         .await;
         assert!(res.is_err());
         assert!(res.unwrap_err().detail.contains("MIN < TRIM < MAX"));
 
-        // 2. Out of 800..2200 range
+        // 2. Out of 800..2200 range on calibrated channel
         let res = write_rc_params(
             &params,
             1,
@@ -1664,6 +1671,7 @@ mod tests {
             [700, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
             [2000; 8],
             [1500; 8],
+            [true; 8],
         )
         .await;
         assert!(res.is_err());
@@ -1671,7 +1679,7 @@ mod tests {
 
         // 3. Invalid RCMAP out of range (0)
         let res = write_rc_params(
-            &params, 0, 2, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8],
+            &params, 0, 2, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8], [true; 8],
         )
         .await;
         assert!(res.is_err());
@@ -1679,13 +1687,34 @@ mod tests {
 
         // 4. Duplicate RCMAP
         let res = write_rc_params(
-            &params, 1, 1, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8],
+            &params, 1, 1, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8], [true; 8],
         )
         .await;
         assert!(res.is_err());
         assert!(res.unwrap_err().detail.contains("farklı olmalıdır"));
 
-        // Verify no PARAM_SET was sent
+        // 5. Uncalibrated channel with out-of-range values is skipped in validation
+        let res = write_rc_params(
+            &params,
+            1,
+            2,
+            3,
+            4,
+            [false; 8],
+            [700, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
+            [2000; 8],
+            [1500; 8],
+            [false, true, true, true, true, true, true, true],
+        )
+        .await;
+        // Channel 1 was out-of-range (700) but calibrated[0] == false;
+        // it won't fail validation (though it will fail later trying to write if no mock responder, or succeed validation)
+        // Here we just test validation didn't immediately reject channel 1
+        if let Err(e) = &res {
+            assert!(!e.detail.contains("Kanal 1"));
+        }
+
+        // Verify no PARAM_SET was sent for the invalid cases
         let pset = vehicle.wait_param_set(Duration::from_millis(50)).await;
         assert!(pset.is_none());
     }
@@ -1770,7 +1799,7 @@ mod tests {
         });
 
         let res = write_rc_params(
-            &params, 1, 2, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8],
+            &params, 1, 2, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8], [true; 8],
         )
         .await;
 
@@ -1787,6 +1816,126 @@ mod tests {
             "detail must list RC2_MAX, got: {}",
             err.detail
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_rc_params_only_calibrated_written() {
+        let (conn, vehicle) = setup_vehicle(false).await;
+        let params = conn.params();
+
+        // Populate parameter cache with initial values
+        let mut param_names = vec![
+            "RCMAP_ROLL".to_string(),
+            "RCMAP_PITCH".to_string(),
+            "RCMAP_THROTTLE".to_string(),
+            "RCMAP_YAW".to_string(),
+        ];
+        for ch in 1..=8 {
+            param_names.push(format!("RC{ch}_REVERSED"));
+            param_names.push(format!("RC{ch}_MIN"));
+            param_names.push(format!("RC{ch}_MAX"));
+            param_names.push(format!("RC{ch}_TRIM"));
+        }
+        for (idx, name) in param_names.iter().enumerate() {
+            let val = match name.as_str() {
+                "RCMAP_ROLL" => 1.0,
+                "RCMAP_PITCH" => 2.0,
+                "RCMAP_THROTTLE" => 3.0,
+                "RCMAP_YAW" => 4.0,
+                _ if name.ends_with("_REVERSED") => 0.0,
+                _ if name.ends_with("_MIN") => 1100.0,
+                _ if name.ends_with("_MAX") => 1900.0,
+                _ if name.ends_with("_TRIM") => 1500.0,
+                _ => 1500.0,
+            };
+            let pv = PARAM_VALUE_DATA {
+                param_id: lunar_core::params::str_to_param_id(name).into(),
+                param_value: val,
+                param_type: MavParamType::MAV_PARAM_TYPE_REAL32,
+                param_count: param_names.len() as u16,
+                param_index: idx as u16,
+            };
+            vehicle.send(&MavMessage::PARAM_VALUE(pv.clone())).await;
+        }
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        // Responder task: echoes back all PARAM_SET and records which parameters were set
+        let socket = Arc::clone(&vehicle.socket);
+        let gcs = vehicle.gcs;
+        let set_names = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let set_names_clone = Arc::clone(&set_names);
+        let responder = tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+            let mut buf = vec![0u8; 2048];
+            let mut seq = 100u8;
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f
+                        && let MavMessage::PARAM_SET(ps) = f.message
+                    {
+                        let name = lunar_core::params::param_id_to_str(&ps.param_id);
+                        set_names_clone.lock().unwrap().push(name.clone());
+                        let echo = PARAM_VALUE_DATA {
+                            param_id: ps.param_id,
+                            param_value: ps.param_value,
+                            param_type: ps.param_type,
+                            param_count: 36,
+                            param_index: 0,
+                        };
+                        let header = MavHeader {
+                            system_id: 1,
+                            component_id: 1,
+                            sequence: seq,
+                        };
+                        seq = seq.wrapping_add(1);
+                        if let Ok(bytes) = encode_v2(header, &MavMessage::PARAM_VALUE(echo)) {
+                            let _ = socket.send_to(&bytes, gcs).await;
+                        }
+                    }
+                }
+            }
+        });
+
+        // Only channel 1 and channel 3 are calibrated
+        let calibrated = [true, false, true, false, false, false, false, false];
+        let res = write_rc_params(
+            &params, 1, 2, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8], calibrated,
+        )
+        .await;
+
+        assert!(res.is_ok(), "write_rc_params failed: {:?}", res);
+
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let _ = responder.await;
+        let written = set_names.lock().unwrap().clone();
+
+        // RCMAP should be written
+        assert!(written.contains(&"RCMAP_ROLL".to_string()));
+        assert!(written.contains(&"RCMAP_PITCH".to_string()));
+        assert!(written.contains(&"RCMAP_THROTTLE".to_string()));
+        assert!(written.contains(&"RCMAP_YAW".to_string()));
+
+        // All 8 channels must have REVERSED written
+        for ch in 1..=8 {
+            assert!(written.contains(&format!("RC{ch}_REVERSED")));
+        }
+
+        // Calibrated channels 1 and 3 must have MIN/MAX/TRIM written
+        assert!(written.contains(&"RC1_MIN".to_string()));
+        assert!(written.contains(&"RC1_MAX".to_string()));
+        assert!(written.contains(&"RC1_TRIM".to_string()));
+        assert!(written.contains(&"RC3_MIN".to_string()));
+        assert!(written.contains(&"RC3_MAX".to_string()));
+        assert!(written.contains(&"RC3_TRIM".to_string()));
+
+        // Uncalibrated channels 2, 4..8 must NOT have MIN/MAX/TRIM written
+        for ch in [2, 4, 5, 6, 7, 8] {
+            assert!(!written.contains(&format!("RC{ch}_MIN")));
+            assert!(!written.contains(&format!("RC{ch}_MAX")));
+            assert!(!written.contains(&format!("RC{ch}_TRIM")));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

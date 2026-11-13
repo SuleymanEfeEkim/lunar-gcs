@@ -2533,14 +2533,20 @@ fn handle_confirm_dialog(
                 let mut min = state.rc_min;
                 let mut max = state.rc_max;
                 let mut trim = state.rc_trim;
+                let mut calibrated = [false; 8];
                 for i in 0..8 {
                     let s_min = snapshot.setup.rc_min.get(i).copied().unwrap_or(0);
                     let s_trim = snapshot.setup.rc_trim.get(i).copied().unwrap_or(0);
                     let s_max = snapshot.setup.rc_max.get(i).copied().unwrap_or(0);
-                    if s_min >= 800 && s_max <= 2200 && s_min < s_trim && s_trim < s_max {
+                    if s_max.saturating_sub(s_min) >= 200 {
+                        calibrated[i] = true;
                         min[i] = s_min;
-                        trim[i] = s_trim;
                         max[i] = s_max;
+                        trim[i] = if s_min < s_trim && s_trim < s_max {
+                            s_trim
+                        } else {
+                            (s_min + s_max) / 2
+                        };
                     }
                 }
                 session.setup_write_rc_params(
@@ -2552,6 +2558,7 @@ fn handle_confirm_dialog(
                     min,
                     max,
                     trim,
+                    calibrated,
                 );
             }
             "flash_firmware" => {

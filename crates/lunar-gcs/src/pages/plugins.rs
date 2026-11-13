@@ -374,9 +374,9 @@ fn render_plugin_details(
                             .color(colors.fg),
                     );
                     ui.label(
-                        RichText::new(format!("v{}", plugin.version))
+                        RichText::new(format!("  v{}", plugin.version))
                             .size(13.0)
-                            .color(colors.info),
+                            .color(colors.fg_muted),
                     );
                 });
 
@@ -407,7 +407,7 @@ fn render_plugin_details(
                 if !plugin.authors.is_empty() {
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("Geliştirici:")
+                            RichText::new("Geliştirici: ")
                                 .size(11.0)
                                 .color(colors.fg_muted),
                         );
@@ -420,7 +420,7 @@ fn render_plugin_details(
                 }
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Konum:").size(11.0).color(colors.fg_muted));
+                    ui.label(RichText::new("Konum: ").size(11.0).color(colors.fg_muted));
                     ui.label(RichText::new(&plugin.path).size(11.0).color(colors.fg));
                 });
 

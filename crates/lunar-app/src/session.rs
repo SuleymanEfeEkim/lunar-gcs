@@ -214,6 +214,7 @@ pub struct Session {
     commands: Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
+    mission_lock: Arc<tokio::sync::Mutex<()>>,
     calibrations: Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     logs: Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
     inspector: Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
@@ -245,6 +246,9 @@ impl Session {
         let params_clone = Arc::clone(&params);
         let missions = Arc::new(std::sync::RwLock::new(None));
         let missions_clone = Arc::clone(&missions);
+        let mission_lock = Arc::new(tokio::sync::Mutex::new(()));
+        crate::mission::register_active_mission_lock(&mission_lock);
+        let mission_lock_clone = Arc::clone(&mission_lock);
         let calibrations = Arc::new(std::sync::RwLock::new(None));
         let calibrations_clone = Arc::clone(&calibrations);
         let logs = Arc::new(std::sync::RwLock::new(None));
@@ -283,6 +287,7 @@ impl Session {
                         &commands_clone,
                         &params_clone,
                         &missions_clone,
+                        &mission_lock_clone,
                         &calibrations_clone,
                         &logs_clone,
                         &inspector_clone,
@@ -303,6 +308,7 @@ impl Session {
             commands,
             params,
             missions,
+            mission_lock,
             calibrations,
             logs,
             inspector,
@@ -337,6 +343,11 @@ impl Session {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Returns the session's mission operation serialization lock.
+    pub fn mission_lock(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.mission_lock)
     }
 
     /// Returns the currently active `CalibrationClient`, if any.
@@ -590,14 +601,17 @@ impl Session {
         min: [u16; 8],
         max: [u16; 8],
         trim: [u16; 8],
+        calibrated: [bool; 8],
     ) {
         let params = self.param_client();
         self.execute_command("Kumanda Parametreleri Kaydet", async move {
             let Some(p) = params else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
             };
-            crate::setup::write_rc_params(&p, roll, pitch, throttle, yaw, reversed, min, max, trim)
-                .await
+            crate::setup::write_rc_params(
+                &p, roll, pitch, throttle, yaw, reversed, min, max, trim, calibrated,
+            )
+            .await
         });
     }
 
@@ -820,6 +834,7 @@ impl Session {
         let client = self.mission_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
+        let mission_lock = Arc::clone(&self.mission_lock);
         {
             let mut lock = self
                 .shared
@@ -832,6 +847,25 @@ impl Session {
 
         if let Some(handle) = &self.rt_handle {
             handle.spawn(async move {
+                let _guard = match tokio::time::timeout(
+                    Duration::from_secs(20),
+                    mission_lock.lock(),
+                )
+                .await
+                {
+                    Ok(g) => g,
+                    Err(_) => {
+                        let mut lock = shared
+                            .write()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        lock.mission_is_reading = false;
+                        lock.mission_read_error =
+                            Some("Görev aktarımı meşgul, tekrar deneyin".to_string());
+                        drop(lock);
+                        repaint();
+                        return;
+                    }
+                };
                 if let Some(mc) = client {
                     match mc.download(lunar_core::mission::MissionType::Mission).await {
                         Ok(items) => {
@@ -858,6 +892,7 @@ impl Session {
                     lock.mission_is_reading = false;
                     lock.mission_read_error = Some("Bağlı araç yok".to_string());
                 }
+                drop(_guard);
                 repaint();
             });
         }
@@ -869,49 +904,67 @@ impl Session {
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let outcome_tx = self.outcome_tx.clone();
+        let mission_lock = Arc::clone(&self.mission_lock);
         let draft = self.snapshot().mission_draft;
         let on_ground = self.snapshot().telemetry.armed != Some(true);
 
         if let Some(handle) = &self.rt_handle {
             handle.spawn(async move {
-                let res = if let Some(mc) = client {
-                    match crate::mission::upload_draft(&mc, &draft, confirm_far, on_ground).await {
-                        Ok(_uploaded_items) => {
-                            match mc.download(lunar_core::mission::MissionType::Mission).await {
-                                Ok(downloaded_items) => {
-                                    let mut lock = shared
-                                        .write()
-                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    lock.mission_on_vehicle = Some(downloaded_items);
-                                    Ok(())
+                let res = match tokio::time::timeout(Duration::from_secs(20), mission_lock.lock())
+                    .await
+                {
+                    Ok(_guard) => {
+                        let upload_res = if let Some(mc) = client {
+                            match crate::mission::upload_draft(&mc, &draft, confirm_far, on_ground)
+                                .await
+                            {
+                                Ok(_uploaded_items) => {
+                                    match mc
+                                        .download(lunar_core::mission::MissionType::Mission)
+                                        .await
+                                    {
+                                        Ok(downloaded_items) => {
+                                            let mut lock = shared
+                                                .write()
+                                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                            lock.mission_on_vehicle = Some(downloaded_items);
+                                            Ok(())
+                                        }
+                                        Err(e) => {
+                                            let mut lock = shared
+                                                .write()
+                                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                            lock.mission_on_vehicle = None;
+                                            Err(crate::commands::UiError::new(
+                                                "Yükleme sonrası görev okunamadı",
+                                                crate::mission::map_mission_error(&e),
+                                            ))
+                                        }
+                                    }
                                 }
-                                Err(e) => {
-                                    let mut lock = shared
-                                        .write()
-                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    lock.mission_on_vehicle = None;
-                                    Err(crate::commands::UiError::new(
-                                        "Yükleme sonrası görev okunamadı",
-                                        crate::mission::map_mission_error(&e),
-                                    ))
+                                Err(crate::mission::UploadError::Danger(d)) => Err(
+                                    crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
+                                ),
+                                Err(crate::mission::UploadError::NeedConfirmation(w)) => {
+                                    Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
+                                }
+                                Err(crate::mission::UploadError::Failed(f)) => {
+                                    Err(crate::commands::UiError::new("Yükleme başarısız", f))
                                 }
                             }
-                        }
-                        Err(crate::mission::UploadError::Danger(d)) => Err(
-                            crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
-                        ),
-                        Err(crate::mission::UploadError::NeedConfirmation(w)) => {
-                            Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
-                        }
-                        Err(crate::mission::UploadError::Failed(f)) => {
-                            Err(crate::commands::UiError::new("Yükleme başarısız", f))
-                        }
+                        } else {
+                            Err(crate::commands::UiError::new(
+                                "Bağlı araç yok",
+                                "no vehicle",
+                            ))
+                        };
+                        drop(_guard);
+                        upload_res
                     }
-                } else {
-                    Err(crate::commands::UiError::new(
-                        "Bağlı araç yok",
-                        "no vehicle",
-                    ))
+                    Err(_) => Err(crate::commands::UiError::new(
+                        "Görev aktarımı meşgul, tekrar deneyin",
+                        "Görev aktarımı meşgul, tekrar deneyin",
+                    )),
                 };
                 let _ = outcome_tx.send(crate::commands::CommandOutcome {
                     name: "Görev Yükle".to_string(),
@@ -929,62 +982,79 @@ impl Session {
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let outcome_tx = self.outcome_tx.clone();
+        let mission_lock = Arc::clone(&self.mission_lock);
         let draft = self.snapshot().mission_draft;
         let on_ground = self.snapshot().telemetry.armed != Some(true);
 
         if let Some(handle) = &self.rt_handle {
             handle.spawn(async move {
-                let res = if let (Some(mc), Some(cc)) = (client, cmd_client) {
-                    match crate::mission::upload_draft(&mc, &draft, false, on_ground).await {
-                        Ok(_uploaded_items) => {
-                            match mc.download(lunar_core::mission::MissionType::Mission).await {
-                                Ok(downloaded_items) => {
-                                    let matches = crate::mission::missions_equal(
-                                        Some(&draft.items),
-                                        Some(&downloaded_items),
-                                    );
+                let res = match tokio::time::timeout(Duration::from_secs(20), mission_lock.lock())
+                    .await
+                {
+                    Ok(_guard) => {
+                        let r = if let (Some(mc), Some(cc)) = (client, cmd_client) {
+                            match crate::mission::upload_draft(&mc, &draft, false, on_ground).await
+                            {
+                                Ok(_uploaded_items) => {
+                                    match mc
+                                        .download(lunar_core::mission::MissionType::Mission)
+                                        .await
                                     {
-                                        let mut lock = shared
-                                            .write()
-                                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                        lock.mission_on_vehicle = Some(downloaded_items);
-                                    }
-                                    if matches {
-                                        crate::commands::start_mission(Some(&cc)).await
-                                    } else {
-                                        Err(crate::commands::UiError::new(
-                                            "Görev eşleşmiyor",
-                                            "Araçtan okunan görev taslak ile uyuşmuyor",
-                                        ))
+                                        Ok(downloaded_items) => {
+                                            let matches = crate::mission::missions_equal(
+                                                Some(&draft.items),
+                                                Some(&downloaded_items),
+                                            );
+                                            {
+                                                let mut lock = shared.write().unwrap_or_else(
+                                                    std::sync::PoisonError::into_inner,
+                                                );
+                                                lock.mission_on_vehicle = Some(downloaded_items);
+                                            }
+                                            if matches {
+                                                crate::commands::start_mission(Some(&cc)).await
+                                            } else {
+                                                Err(crate::commands::UiError::new(
+                                                    "Görev eşleşmiyor",
+                                                    "Araçtan okunan görev taslak ile uyuşmuyor",
+                                                ))
+                                            }
+                                        }
+                                        Err(e) => {
+                                            let mut lock = shared
+                                                .write()
+                                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                            lock.mission_on_vehicle = None;
+                                            Err(crate::commands::UiError::new(
+                                                "Yükleme sonrası görev okunamadı",
+                                                crate::mission::map_mission_error(&e),
+                                            ))
+                                        }
                                     }
                                 }
-                                Err(e) => {
-                                    let mut lock = shared
-                                        .write()
-                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    lock.mission_on_vehicle = None;
-                                    Err(crate::commands::UiError::new(
-                                        "Yükleme sonrası görev okunamadı",
-                                        crate::mission::map_mission_error(&e),
-                                    ))
+                                Err(crate::mission::UploadError::Danger(d)) => Err(
+                                    crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
+                                ),
+                                Err(crate::mission::UploadError::NeedConfirmation(w)) => {
+                                    Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
+                                }
+                                Err(crate::mission::UploadError::Failed(f)) => {
+                                    Err(crate::commands::UiError::new("Yükleme başarısız", f))
                                 }
                             }
-                        }
-                        Err(crate::mission::UploadError::Danger(d)) => Err(
-                            crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
-                        ),
-                        Err(crate::mission::UploadError::NeedConfirmation(w)) => {
-                            Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
-                        }
-                        Err(crate::mission::UploadError::Failed(f)) => {
-                            Err(crate::commands::UiError::new("Yükleme başarısız", f))
-                        }
+                        } else {
+                            Err(crate::commands::UiError::new(
+                                "Bağlı araç yok",
+                                "no vehicle",
+                            ))
+                        };
+                        drop(_guard);
+                        r
                     }
-                } else {
-                    Err(crate::commands::UiError::new(
-                        "Bağlı araç yok",
-                        "no vehicle",
-                    ))
+                    Err(_) => Err(crate::commands::UiError::new(
+                        "Görev aktarımı meşgul, tekrar deneyin",
+                        "Görev aktarımı meşgul, tekrar deneyin",
+                    )),
                 };
                 let _ = outcome_tx.send(crate::commands::CommandOutcome {
                     name: "Görev Başlat".to_string(),
@@ -1001,28 +1071,41 @@ impl Session {
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
         let outcome_tx = self.outcome_tx.clone();
+        let mission_lock = Arc::clone(&self.mission_lock);
 
         if let Some(handle) = &self.rt_handle {
             handle.spawn(async move {
-                let res = if let Some(mc) = client {
-                    match mc.clear(lunar_core::mission::MissionType::Mission).await {
-                        Ok(()) => {
-                            let mut lock = shared
-                                .write()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            lock.mission_on_vehicle = Some(Vec::new());
-                            Ok(())
-                        }
-                        Err(e) => Err(crate::commands::UiError::new(
-                            "Görev silinemedi",
-                            crate::mission::map_mission_error(&e),
-                        )),
+                let res = match tokio::time::timeout(Duration::from_secs(20), mission_lock.lock())
+                    .await
+                {
+                    Ok(_guard) => {
+                        let r = if let Some(mc) = client {
+                            match mc.clear(lunar_core::mission::MissionType::Mission).await {
+                                Ok(()) => {
+                                    let mut lock = shared
+                                        .write()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    lock.mission_on_vehicle = Some(Vec::new());
+                                    Ok(())
+                                }
+                                Err(e) => Err(crate::commands::UiError::new(
+                                    "Görev silinemedi",
+                                    crate::mission::map_mission_error(&e),
+                                )),
+                            }
+                        } else {
+                            Err(crate::commands::UiError::new(
+                                "Bağlı araç yok",
+                                "no vehicle",
+                            ))
+                        };
+                        drop(_guard);
+                        r
                     }
-                } else {
-                    Err(crate::commands::UiError::new(
-                        "Bağlı araç yok",
-                        "no vehicle",
-                    ))
+                    Err(_) => Err(crate::commands::UiError::new(
+                        "Görev aktarımı meşgul, tekrar deneyin",
+                        "Görev aktarımı meşgul, tekrar deneyin",
+                    )),
                 };
                 let _ = outcome_tx.send(crate::commands::CommandOutcome {
                     name: "Görev Temizle".to_string(),
@@ -1031,6 +1114,24 @@ impl Session {
                 repaint();
             });
         }
+    }
+
+    /// Runs start mission guard on the connected vehicle, serialized with other mission operations.
+    pub async fn start_mission_guard(
+        &self,
+        draft_items: &[lunar_core::mission::MissionItem],
+    ) -> Result<
+        (
+            crate::mission::StartMissionGuard,
+            Vec<lunar_core::mission::MissionItem>,
+        ),
+        String,
+    > {
+        let client = self.mission_client();
+        let Some(mc) = client else {
+            return Err("Bağlı araç yok".to_string());
+        };
+        crate::mission::start_mission_guard(&mc, draft_items).await
     }
 
     /// Triggers pulling all parameters from the vehicle.
@@ -1318,6 +1419,7 @@ async fn run_session_worker(
     commands: &Arc<std::sync::RwLock<Option<CommandClient>>>,
     params: &Arc<std::sync::RwLock<Option<lunar_core::params::ParamClient>>>,
     missions: &Arc<std::sync::RwLock<Option<lunar_core::mission::MissionClient>>>,
+    mission_lock: &Arc<tokio::sync::Mutex<()>>,
     calibrations: &Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     logs: &Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
     inspector: &Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
@@ -1422,7 +1524,20 @@ async fn run_session_worker(
                             let mc = conn.missions();
                             let shared_download = Arc::clone(shared);
                             let repaint_download = Arc::clone(&repaint);
+                            let mission_lock = Arc::clone(mission_lock);
                             tokio::spawn(async move {
+                                let _guard = match tokio::time::timeout(Duration::from_secs(20), mission_lock.lock()).await {
+                                    Ok(g) => g,
+                                    Err(_) => {
+                                        let mut lock = shared_download.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        lock.mission_on_vehicle = None;
+                                        lock.mission_is_reading = false;
+                                        lock.mission_read_error = Some("Görev aktarımı meşgul, tekrar deneyin".to_string());
+                                        drop(lock);
+                                        repaint_download();
+                                        return;
+                                    }
+                                };
                                 match mc.download(lunar_core::mission::MissionType::Mission).await {
                                     Ok(items) => {
                                         let mut lock = shared_download.write().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1437,6 +1552,7 @@ async fn run_session_worker(
                                         lock.mission_read_error = Some(crate::mission::map_mission_error(&err));
                                     }
                                 }
+                                drop(_guard);
                                 repaint_download();
                             });
                         }
@@ -2379,5 +2495,70 @@ mod tests {
         }
         assert!(readback_failed);
         assert_eq!(session.snapshot().mission_on_vehicle, None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_session_slow_download_queues_upload() {
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = FakeVehicle::new(gcs_addr).await;
+
+        let session = Arc::new(Session::new(|| ()));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
+
+        // Connect vehicle
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            vehicle.send(&vehicle_heartbeat(0, true)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        // Connect automatically initiates a mission download held behind mission_lock.
+        // Immediately start an upload before answering the download.
+        let items = vec![lunar_core::mission::MissionItem::waypoint(
+            0, 41.0, 29.0, 50.0,
+        )];
+        let draft = crate::mission::MissionDraft {
+            items: items.clone(),
+            ..Default::default()
+        };
+        session.set_mission_draft(draft);
+        session.upload_mission(false);
+
+        // Wait slightly so upload is queued waiting for mission_lock
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        // Vehicle answers the download slowly
+        vehicle.handle_mission_download(&[]).await;
+
+        // Now vehicle handles the queued upload, followed by its readback download
+        vehicle.handle_mission_upload(&items).await;
+        vehicle.handle_mission_download(&items).await;
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut upload_done = false;
+        while Instant::now() < deadline {
+            if let Some(outcome) = session.poll_outcome()
+                && outcome.name == "Görev Yükle"
+            {
+                assert!(
+                    outcome.result.is_ok(),
+                    "Upload failed: {:?}",
+                    outcome.result
+                );
+                upload_done = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert!(upload_done, "Upload outcome was not received");
+        assert_eq!(session.snapshot().mission_on_vehicle, Some(items));
     }
 }

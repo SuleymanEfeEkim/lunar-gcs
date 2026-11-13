@@ -159,33 +159,48 @@ async fn sitl_param_write_readback() {
         .param_client()
         .expect("ParamClient bagli oturumda mevcut olmalidir");
 
-    let fetch_deadline = Instant::now() + Duration::from_secs(30);
-    let mut orig_val = None;
-    while Instant::now() < fetch_deadline {
-        if let Some(pv) = pc.get("WPNAV_SPEED").await {
-            orig_val = Some(pv.value);
+    let pull_deadline = Instant::now() + Duration::from_secs(90);
+    while Instant::now() < pull_deadline {
+        let snap = session.snapshot();
+        if matches!(
+            snap.param_pull_status,
+            lunar_core::params::ParamPullStatus::Complete { .. }
+        ) {
             break;
         }
-        if session.snapshot().param_pull_status == lunar_core::params::ParamPullStatus::Idle {
+        if snap.param_pull_status == lunar_core::params::ParamPullStatus::Idle {
             session.pull_params();
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    let orig = orig_val.expect("WPNAV_SPEED parametresi SITL'den okunamadi");
+    assert!(
+        matches!(
+            session.snapshot().param_pull_status,
+            lunar_core::params::ParamPullStatus::Complete { .. }
+        ),
+        "Parametre cekme islemi 90 saniye icinde tamamlanamadi (mevcut durum: {:?})",
+        session.snapshot().param_pull_status
+    );
 
-    // Write WPNAV_SPEED to a new value (same function Parameters page uses: pc.set)
-    let new_val = if (orig - 500.0).abs() < 1.0 {
-        600.0
+    let orig_pv = pc
+        .get("RTL_ALT")
+        .await
+        .expect("RTL_ALT parametresi SITL'den okunamadi");
+    let orig = orig_pv.value;
+
+    // Write RTL_ALT to a new value (same function Parameters page uses: pc.set)
+    let new_val = if (orig - 1500.0).abs() < 1.0 {
+        2000.0
     } else {
-        500.0
+        1500.0
     };
     let echo = pc
-        .set("WPNAV_SPEED", new_val, false)
+        .set("RTL_ALT", new_val, false)
         .await
-        .expect("WPNAV_SPEED yazma islemi ve PARAM_VALUE yankisi basarisiz oldu");
+        .expect("RTL_ALT yazma islemi ve PARAM_VALUE yankisi basarisiz oldu");
 
     assert_eq!(
-        echo.name, "WPNAV_SPEED",
+        echo.name, "RTL_ALT",
         "PARAM_VALUE yanki parametre adi eslesmiyor"
     );
     assert!(
@@ -197,9 +212,9 @@ async fn sitl_param_write_readback() {
 
     // Read back through cache get() and snapshot
     let readback = pc
-        .get("WPNAV_SPEED")
+        .get("RTL_ALT")
         .await
-        .expect("WPNAV_SPEED readback parametresi bulunamadi");
+        .expect("RTL_ALT readback parametresi bulunamadi");
     assert!(
         (readback.value - new_val).abs() < 0.01,
         "Readback degeri beklenen deger ile uyusmuyor: beklenen {}, okunan {}",
@@ -211,7 +226,7 @@ async fn sitl_param_write_readback() {
     let mut snap_matched = false;
     while Instant::now() < snap_deadline {
         let snap = session.snapshot();
-        if let Some(p) = snap.params.iter().find(|p| p.name == "WPNAV_SPEED")
+        if let Some(p) = snap.params.iter().find(|p| p.name == "RTL_ALT")
             && (p.value - new_val).abs() < 0.01
         {
             snap_matched = true;
@@ -221,21 +236,21 @@ async fn sitl_param_write_readback() {
     }
     assert!(
         snap_matched,
-        "SessionSnapshot params listesinde WPNAV_SPEED yeni degeriyle guncellenmedi"
+        "SessionSnapshot params listesinde RTL_ALT yeni degeriyle guncellenmedi"
     );
 
     // Restore original value
     let restore_echo = pc
-        .set("WPNAV_SPEED", orig, false)
+        .set("RTL_ALT", orig, false)
         .await
-        .expect("WPNAV_SPEED orijinal degerine geri yuklenemedi");
+        .expect("RTL_ALT orijinal degerine geri yuklenemedi");
     assert!(
         (restore_echo.value - orig).abs() < 0.01,
         "Geri yukleme yanki degeri orijinal degerle uyusmuyor"
     );
 
     let restored_readback = pc
-        .get("WPNAV_SPEED")
+        .get("RTL_ALT")
         .await
         .expect("Geri yuklenen parametre bulunamadi");
     assert!(

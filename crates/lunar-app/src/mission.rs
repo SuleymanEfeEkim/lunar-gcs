@@ -1,6 +1,8 @@
 //! Mission planning domain logic, QGC .plan compatibility, truth comparison,
 //! pre-upload validation, and start mission guards (SPEC 2.7, Task 019/026).
 
+use std::sync::{Arc, LazyLock, RwLock, Weak};
+
 use lunar_core::mission::{
     MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION, MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION,
     MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION, MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION,
@@ -9,6 +11,28 @@ use lunar_core::mission::{
     validate_mission,
 };
 use serde::{Deserialize, Serialize};
+
+static ACTIVE_MISSION_LOCK: RwLock<Option<Weak<tokio::sync::Mutex<()>>>> = RwLock::new(None);
+static FALLBACK_MISSION_LOCK: LazyLock<Arc<tokio::sync::Mutex<()>>> =
+    LazyLock::new(|| Arc::new(tokio::sync::Mutex::new(())));
+
+/// Registers the current session's mission lock as active.
+pub fn register_active_mission_lock(lock: &Arc<tokio::sync::Mutex<()>>) {
+    if let Ok(mut w) = ACTIVE_MISSION_LOCK.write() {
+        *w = Some(Arc::downgrade(lock));
+    }
+}
+
+/// Returns the active session's mission lock, or a shared fallback if none is registered.
+pub fn get_active_mission_lock() -> Arc<tokio::sync::Mutex<()>> {
+    if let Ok(r) = ACTIVE_MISSION_LOCK.read()
+        && let Some(weak) = r.as_ref()
+        && let Some(arc) = weak.upgrade()
+    {
+        return arc;
+    }
+    Arc::clone(&FALLBACK_MISSION_LOCK)
+}
 
 /// A geofence polygon (inclusion or exclusion).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -445,6 +469,10 @@ pub async fn upload_draft(
 
 /// Download raw mission items directly from the connected vehicle.
 pub async fn download_vehicle_mission(client: &MissionClient) -> Result<Vec<MissionItem>, String> {
+    let lock = get_active_mission_lock();
+    let _guard = tokio::time::timeout(std::time::Duration::from_secs(20), lock.lock())
+        .await
+        .map_err(|_| "Görev aktarımı meşgul, tekrar deneyin".to_string())?;
     client
         .download(MissionType::Mission)
         .await
@@ -453,6 +481,10 @@ pub async fn download_vehicle_mission(client: &MissionClient) -> Result<Vec<Miss
 
 /// Clear mission items from the connected vehicle.
 pub async fn clear_vehicle_mission(client: &MissionClient) -> Result<(), String> {
+    let lock = get_active_mission_lock();
+    let _guard = tokio::time::timeout(std::time::Duration::from_secs(20), lock.lock())
+        .await
+        .map_err(|_| "Görev aktarımı meşgul, tekrar deneyin".to_string())?;
     client
         .clear(MissionType::Mission)
         .await
@@ -477,10 +509,15 @@ pub async fn start_mission_guard(
     client: &MissionClient,
     draft_items: &[MissionItem],
 ) -> Result<(StartMissionGuard, Vec<MissionItem>), String> {
+    let lock = get_active_mission_lock();
+    let _guard = tokio::time::timeout(std::time::Duration::from_secs(20), lock.lock())
+        .await
+        .map_err(|_| "Görev aktarımı meşgul, tekrar deneyin".to_string())?;
     let downloaded = client
         .download(MissionType::Mission)
         .await
         .map_err(|_| "Araçtaki görev okunamadı, başlatılmadı".to_string())?;
+    drop(_guard);
 
     let valid_vehicle_items: Vec<MissionItem> =
         downloaded.into_iter().filter(|it| it.seq != 0).collect();
