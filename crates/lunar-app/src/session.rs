@@ -557,12 +557,13 @@ impl Session {
 
     /// Writes ESC calibration flag (`ESC_CALIBRATION=3`).
     pub fn setup_write_esc_calibration(&self) {
+        let cmd = self.command_client();
         let params = self.param_client();
         self.execute_command("ESC Kalibrasyon Parametresi", async move {
-            let Some(p) = params else {
+            let (Some(c), Some(p)) = (cmd, params) else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
             };
-            crate::setup::write_esc_calibration(&p).await
+            crate::setup::write_esc_calibration(&c, &p).await
         });
     }
 
@@ -669,14 +670,29 @@ impl Session {
     pub fn setup_detect_board(&self) {
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
+        let current_board_id = {
+            let lock = self
+                .shared
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.setup
+                .detected_board
+                .as_ref()
+                .map(|b| b.board_id)
+                .filter(|&id| id != 0)
+        };
         if let Some(handle) = &self.rt_handle {
             handle.spawn(async move {
-                let detected = crate::setup::detect_board(None).await.unwrap_or(None);
+                let detected = crate::setup::detect_board(current_board_id)
+                    .await
+                    .unwrap_or(None);
                 {
                     let mut lock = shared
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    lock.setup.detected_board = detected;
+                    if let Some(det) = detected {
+                        lock.setup.detected_board = Some(det);
+                    }
                 }
                 repaint();
             });
@@ -1443,6 +1459,24 @@ async fn run_session_worker(
                             }
                             if let MavMessage::MISSION_CURRENT(mc) = &frame.message {
                                 lock.mission_current_seq = Some(mc.seq);
+                                dirty = true;
+                            }
+                            if let MavMessage::AUTOPILOT_VERSION(av) = &frame.message
+                                && av.board_version > 0
+                            {
+                                let bid = av.board_version;
+                                let label = format!("{} (Board {bid})", crate::setup::board_id_name(bid));
+                                let mut cur = lock.setup.detected_board.clone().unwrap_or(crate::setup::DetectedBoardInfo {
+                                    board_id: bid,
+                                    name: label.clone(),
+                                    port: None,
+                                    is_bootloader: false,
+                                });
+                                cur.board_id = bid;
+                                if cur.name.is_empty() || cur.name == "ArduPilot Kartı" || cur.name == "Otopilot" {
+                                    cur.name = label;
+                                }
+                                lock.setup.detected_board = Some(cur);
                                 dirty = true;
                             }
                             if let MavMessage::STATUSTEXT(t) = &frame.message {

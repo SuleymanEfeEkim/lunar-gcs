@@ -782,7 +782,17 @@ fn map_param_err(err: lunar_core::params::ParamError) -> UiError {
 }
 
 /// Writes `ESC_CALIBRATION=3` to vehicle parameters with confirmed echo verification.
-pub async fn write_esc_calibration(params: &ParamClient) -> Result<(), UiError> {
+/// Refuses if the vehicle is currently armed or in the arm window.
+pub async fn write_esc_calibration(
+    cmd: &CommandClient,
+    params: &ParamClient,
+) -> Result<(), UiError> {
+    if cmd.is_armed_or_arming() {
+        return Err(UiError::new(
+            "Araç arm durumundayken ESC kalibrasyonu ayarlanamaz",
+            "Araç arm durumundayken ESC kalibrasyonu ayarlanamaz",
+        ));
+    }
     params
         .set("ESC_CALIBRATION", 3.0, true)
         .await
@@ -820,45 +830,107 @@ pub async fn write_rc_params(
     max: [u16; 8],
     trim: [u16; 8],
 ) -> Result<(), UiError> {
-    params
-        .set("RCMAP_ROLL", roll as f64, true)
-        .await
-        .map_err(map_param_err)?;
-    params
-        .set("RCMAP_PITCH", pitch as f64, true)
-        .await
-        .map_err(map_param_err)?;
-    params
-        .set("RCMAP_THROTTLE", throttle as f64, true)
-        .await
-        .map_err(map_param_err)?;
-    params
-        .set("RCMAP_YAW", yaw as f64, true)
-        .await
-        .map_err(map_param_err)?;
+    // 1. Validation before writing:
+    // RCMAP values must be 1..=16 and all four distinct
+    let rcmap = [
+        ("RCMAP_ROLL", roll),
+        ("RCMAP_PITCH", pitch),
+        ("RCMAP_THROTTLE", throttle),
+        ("RCMAP_YAW", yaw),
+    ];
+    for (name, val) in &rcmap {
+        if *val < 1 || *val > 16 {
+            return Err(UiError::new(
+                "Geçersiz kumanda parametreleri",
+                format!("{name} değeri 1 ile 16 arasında olmalıdır: {val}"),
+            ));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (name, val) in &rcmap {
+        if !seen.insert(*val) {
+            return Err(UiError::new(
+                "Geçersiz kumanda parametreleri",
+                format!("RCMAP kanal atamaları birbirinden farklı olmalıdır ({name}: {val})"),
+            ));
+        }
+    }
+
+    // MIN < TRIM < MAX, all within 800..2200 for channels 1..=8
+    for ch in 1..=8 {
+        let mi = min[ch - 1];
+        let tr = trim[ch - 1];
+        let ma = max[ch - 1];
+        if !(800..=2200).contains(&mi) || !(800..=2200).contains(&tr) || !(800..=2200).contains(&ma)
+        {
+            return Err(UiError::new(
+                "Geçersiz kumanda parametreleri",
+                format!(
+                    "Kanal {ch} sınırları 800..2200 aralığında olmalıdır (min: {mi}, trim: {tr}, max: {ma})"
+                ),
+            ));
+        }
+        if !(mi < tr && tr < ma) {
+            return Err(UiError::new(
+                "Geçersiz kumanda parametreleri",
+                format!(
+                    "Kanal {ch} için MIN < TRIM < MAX şartı sağlanmalıdır (min: {mi}, trim: {tr}, max: {ma})"
+                ),
+            ));
+        }
+    }
+
+    // 2. Write parameters and collect all failures
+    let mut failed_params = Vec::new();
+
+    let rcmap_writes = [
+        ("RCMAP_ROLL", roll as f64),
+        ("RCMAP_PITCH", pitch as f64),
+        ("RCMAP_THROTTLE", throttle as f64),
+        ("RCMAP_YAW", yaw as f64),
+    ];
+    for (name, val) in rcmap_writes {
+        if let Err(e) = params.set(name, val, true).await {
+            tracing::warn!(param = %name, error = %e, "Failed to write RC map parameter");
+            failed_params.push(name.to_string());
+        }
+    }
 
     for ch in 1..=8 {
         let rev_val = if reversed[ch - 1] { 1.0 } else { 0.0 };
         let rev_name = format!("RC{ch}_REVERSED");
-        let _ = params.set(&rev_name, rev_val, true).await;
+        if let Err(e) = params.set(&rev_name, rev_val, true).await {
+            tracing::warn!(param = %rev_name, error = %e, "Failed to write RC reversed parameter");
+            failed_params.push(rev_name);
+        }
 
         let min_val = min[ch - 1];
-        if min_val != 1500 && min_val > 0 {
-            let name = format!("RC{ch}_MIN");
-            let _ = params.set(&name, min_val as f64, true).await;
+        let min_name = format!("RC{ch}_MIN");
+        if let Err(e) = params.set(&min_name, min_val as f64, true).await {
+            tracing::warn!(param = %min_name, error = %e, "Failed to write RC min parameter");
+            failed_params.push(min_name);
         }
 
         let max_val = max[ch - 1];
-        if max_val != 1500 && max_val > 0 {
-            let name = format!("RC{ch}_MAX");
-            let _ = params.set(&name, max_val as f64, true).await;
+        let max_name = format!("RC{ch}_MAX");
+        if let Err(e) = params.set(&max_name, max_val as f64, true).await {
+            tracing::warn!(param = %max_name, error = %e, "Failed to write RC max parameter");
+            failed_params.push(max_name);
         }
 
         let trim_val = trim[ch - 1];
-        if trim_val != 1500 && trim_val > 0 {
-            let name = format!("RC{ch}_TRIM");
-            let _ = params.set(&name, trim_val as f64, true).await;
+        let trim_name = format!("RC{ch}_TRIM");
+        if let Err(e) = params.set(&trim_name, trim_val as f64, true).await {
+            tracing::warn!(param = %trim_name, error = %e, "Failed to write RC trim parameter");
+            failed_params.push(trim_name);
         }
+    }
+
+    if !failed_params.is_empty() {
+        return Err(UiError::new(
+            "Kumanda parametrelerinin bir kısmı yazılamadı",
+            failed_params.join(", "),
+        ));
     }
 
     Ok(())
@@ -1031,6 +1103,7 @@ pub async fn fetch_firmware_manifest(
 }
 
 /// Performs firmware flashing over USB with strict safety checks.
+/// Order: armed check -> USB check -> load and parse .apj -> board-id check -> only then reboot to bootloader -> flash.
 pub async fn flash_firmware(
     cmd_client: Option<&CommandClient>,
     is_usb: bool,
@@ -1039,6 +1112,7 @@ pub async fn flash_firmware(
     target_board_id: Option<u32>,
     on_progress: impl Fn(FirmwareProgress) + Send + Sync + 'static,
 ) -> Result<(), UiError> {
+    // 1. Armed check
     if let Some(cmd) = cmd_client {
         if cmd.is_armed_or_arming() {
             let reason = "Araç arm durumundayken firmware yüklenemez".to_string();
@@ -1048,6 +1122,7 @@ pub async fn flash_firmware(
             return Err(UiError::new("Firmware yükleme engellendi", reason));
         }
 
+        // 2. USB check
         if !is_usb {
             let reason = "Firmware yüklemek için kartı USB kablo ile bağlayın".to_string();
             on_progress(FirmwareProgress::Failed {
@@ -1055,38 +1130,72 @@ pub async fn flash_firmware(
             });
             return Err(UiError::new("Bağlantı türü uyumsuz", reason));
         }
+    }
 
+    // Check target board ID
+    let Some(target_id) = target_board_id.filter(|&id| id != 0) else {
+        let reason = "Kart algılanmadı, firmware yüklenmedi".to_string();
+        on_progress(FirmwareProgress::Failed {
+            reason: reason.clone(),
+        });
+        return Err(UiError::new("Kart algılanmadı", reason));
+    };
+
+    // 3. Load and parse .apj before rebooting vehicle
+    let st = if source_type == "custom" {
+        "file"
+    } else {
+        source_type
+    };
+    let apj = match lunar_firmware::load_apj(st, source).await {
+        Ok(a) => a,
+        Err(e) => {
+            let reason = e.to_string();
+            on_progress(FirmwareProgress::Failed {
+                reason: reason.clone(),
+            });
+            return Err(UiError::new("Firmware paketi yüklenemedi", reason));
+        }
+    };
+
+    // 4. Board-id check against loaded APJ
+    if apj.board_id != target_id {
+        let reason = format!(
+            "Firmware dosyası ({}) hedeflenen kart ({}) ile eşleşmiyor",
+            apj.board_id, target_id
+        );
+        on_progress(FirmwareProgress::Failed {
+            reason: reason.clone(),
+        });
+        return Err(UiError::new("Kart uyumsuz", reason));
+    }
+
+    // 5. Only then reboot to bootloader
+    if let Some(cmd) = cmd_client {
         let _ = cmd.reboot_to_bootloader().await;
         tokio::time::sleep(Duration::from_millis(1000)).await;
     }
 
-    let apj = lunar_firmware::load_apj(source_type, source)
-        .await
-        .map_err(|e| UiError::new("Firmware paketi yüklenemedi", e.to_string()))?;
-
-    if let Some(target_id) = target_board_id
-        && apj.board_id != target_id
-    {
-        return Err(UiError::new(
-            "Kart uyumsuz",
-            format!(
-                "Firmware dosyası ({}) hedeflenen kart ({}) ile eşleşmiyor",
-                apj.board_id, target_id
-            ),
-        ));
-    }
-
+    // 6. Flash to port
     on_progress(FirmwareProgress::Detecting);
-    let port_name =
-        lunar_firmware::detection::detect_bootloader_port(Duration::from_secs(15))
-            .await
-            .map_err(|e| match e {
+    let port_name = match lunar_firmware::detection::detect_bootloader_port(Duration::from_secs(15))
+        .await
+    {
+        Ok(p) => p,
+        Err(e) => {
+            let err = match e {
                 lunar_firmware::FirmwareError::NoBootloaderFound => UiError::new(
                     "Bootloader bulunamadı",
                     "Bootloader portu bulunamadı (15 sn içinde kart algılanmadı). Lütfen kartı USB kablosuyla takıp tekrar deneyin.",
                 ),
                 other => UiError::new("Bootloader algılama hatası", other.to_string()),
-            })?;
+            };
+            on_progress(FirmwareProgress::Failed {
+                reason: err.detail.clone(),
+            });
+            return Err(err);
+        }
+    };
 
     lunar_firmware::flash_to_port(&port_name, &apj, on_progress)
         .await
@@ -1104,9 +1213,11 @@ mod tests {
     use super::*;
     use mavlink::dialects::ardupilotmega::{
         COMMAND_ACK_DATA, COMMAND_LONG_DATA, HEARTBEAT_DATA, MAG_CAL_PROGRESS_DATA,
-        MAG_CAL_REPORT_DATA, MagCalStatus, MavAutopilot, MavCmd, MavModeFlag, MavResult,
-        MavSensorOrientation, MavState, MavType,
+        MAG_CAL_REPORT_DATA, MagCalStatus, MavAutopilot, MavCmd, MavModeFlag, MavParamType,
+        MavResult, MavSensorOrientation, MavState, MavType, PARAM_SET_DATA, PARAM_VALUE_DATA,
     };
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU8, Ordering};
     use tokio::net::UdpSocket;
 
     use lunar_core::calibration::{ACCEL_POS_LEVEL, ACCEL_POS_SUCCESS};
@@ -1153,27 +1264,28 @@ mod tests {
     }
 
     struct FakeVehicle {
-        socket: UdpSocket,
+        socket: Arc<UdpSocket>,
         gcs: std::net::SocketAddr,
-        seq: u8,
+        seq: AtomicU8,
     }
 
     impl FakeVehicle {
         async fn new(gcs: std::net::SocketAddr) -> Self {
+            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
             Self {
-                socket: UdpSocket::bind("127.0.0.1:0").await.unwrap(),
+                socket: Arc::new(socket),
                 gcs,
-                seq: 0,
+                seq: AtomicU8::new(0),
             }
         }
 
-        async fn send(&mut self, msg: &MavMessage) {
+        async fn send(&self, msg: &MavMessage) {
+            let seq = self.seq.fetch_add(1, Ordering::Relaxed);
             let header = MavHeader {
                 system_id: 1,
                 component_id: 1,
-                sequence: self.seq,
+                sequence: seq,
             };
-            self.seq = self.seq.wrapping_add(1);
             let bytes = encode_v2(header, msg).unwrap();
             self.socket.send_to(&bytes, self.gcs).await.unwrap();
         }
@@ -1194,6 +1306,23 @@ mod tests {
             }
             None
         }
+
+        async fn wait_param_set(&self, dur: Duration) -> Option<PARAM_SET_DATA> {
+            let deadline = tokio::time::Instant::now() + dur;
+            let mut buf = vec![0u8; 2048];
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f
+                        && let MavMessage::PARAM_SET(ps) = f.message
+                    {
+                        return Some(ps);
+                    }
+                }
+            }
+            None
+        }
     }
 
     async fn setup_vehicle(armed: bool) -> (Connection, FakeVehicle) {
@@ -1202,7 +1331,7 @@ mod tests {
             .unwrap();
         let addr = link.local_addr().unwrap();
         let mut conn = Connection::start(link, test_options(false));
-        let mut vehicle = FakeVehicle::new(addr).await;
+        let vehicle = FakeVehicle::new(addr).await;
 
         vehicle.send(&vehicle_heartbeat(armed)).await;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
@@ -1221,7 +1350,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn test_accel_handshake_state_machine() {
-        let (conn, mut vehicle) = setup_vehicle(false).await;
+        let (conn, vehicle) = setup_vehicle(false).await;
         let calib = conn.calibrations();
         let mut events = calib.subscribe();
         let mut snapshot = SetupSnapshot::default();
@@ -1308,7 +1437,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn test_compass_progress_report_accept_flow() {
-        let (conn, mut vehicle) = setup_vehicle(false).await;
+        let (conn, vehicle) = setup_vehicle(false).await;
         let calib = conn.calibrations();
         let mut events = calib.subscribe();
         let mut snapshot = SetupSnapshot::default();
@@ -1401,7 +1530,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn test_motor_test_refused_when_armed_in_setup() {
-        let (conn, mut vehicle) = setup_vehicle(true).await; // armed = true
+        let (conn, vehicle) = setup_vehicle(true).await; // armed = true
         let calib = conn.calibrations();
         let cmd = conn.commands();
 
@@ -1442,5 +1571,274 @@ mod tests {
             .await;
 
         test_task.await.unwrap().expect("motor test failed");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_esc_calibration_armed_guard() {
+        let (conn, vehicle) = setup_vehicle(true).await; // armed = true
+        let cmd = conn.commands();
+        let params = conn.params();
+
+        // 1. Refused when armed, no PARAM_SET sent
+        let res = write_esc_calibration(&cmd, &params).await;
+        assert!(res.is_err());
+        let err = res.unwrap_err();
+        assert!(
+            err.message_tr
+                .contains("Araç arm durumundayken ESC kalibrasyonu ayarlanamaz")
+                || err
+                    .detail
+                    .contains("Araç arm durumundayken ESC kalibrasyonu ayarlanamaz"),
+            "got error: {err:?}"
+        );
+        let pset = vehicle.wait_param_set(Duration::from_millis(100)).await;
+        assert!(pset.is_none(), "no PARAM_SET must be sent when armed");
+
+        // 2. Disarm vehicle
+        vehicle.send(&vehicle_heartbeat(false)).await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        // Populate ESC_CALIBRATION in param cache
+        let pv = PARAM_VALUE_DATA {
+            param_id: lunar_core::params::str_to_param_id("ESC_CALIBRATION").into(),
+            param_value: 0.0,
+            param_type: MavParamType::MAV_PARAM_TYPE_REAL32,
+            param_count: 1,
+            param_index: 0,
+        };
+        vehicle.send(&MavMessage::PARAM_VALUE(pv.clone())).await;
+        tokio::time::sleep(Duration::from_millis(40)).await;
+
+        // When disarmed, write succeeds upon echo
+        let write_task = tokio::spawn(async move { write_esc_calibration(&cmd, &params).await });
+
+        let pset = vehicle
+            .wait_param_set(Duration::from_secs(2))
+            .await
+            .expect("expected PARAM_SET when disarmed");
+        assert_eq!(
+            lunar_core::params::param_id_to_str(&pset.param_id),
+            "ESC_CALIBRATION"
+        );
+        assert_eq!(pset.param_value, 3.0);
+
+        let mut echo = pv;
+        echo.param_value = 3.0;
+        vehicle.send(&MavMessage::PARAM_VALUE(echo)).await;
+
+        write_task
+            .await
+            .unwrap()
+            .expect("write_esc_calibration failed");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_rc_params_validation() {
+        let (conn, vehicle) = setup_vehicle(false).await;
+        let params = conn.params();
+
+        // 1. Invalid MIN >= TRIM
+        let res = write_rc_params(
+            &params,
+            1,
+            2,
+            3,
+            4,
+            [false; 8],
+            [1500, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
+            [2000; 8],
+            [1500; 8],
+        )
+        .await;
+        assert!(res.is_err());
+        assert!(res.unwrap_err().detail.contains("MIN < TRIM < MAX"));
+
+        // 2. Out of 800..2200 range
+        let res = write_rc_params(
+            &params,
+            1,
+            2,
+            3,
+            4,
+            [false; 8],
+            [700, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
+            [2000; 8],
+            [1500; 8],
+        )
+        .await;
+        assert!(res.is_err());
+        assert!(res.unwrap_err().detail.contains("800..2200"));
+
+        // 3. Invalid RCMAP out of range (0)
+        let res = write_rc_params(
+            &params, 0, 2, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8],
+        )
+        .await;
+        assert!(res.is_err());
+        assert!(res.unwrap_err().detail.contains("1 ile 16"));
+
+        // 4. Duplicate RCMAP
+        let res = write_rc_params(
+            &params, 1, 1, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8],
+        )
+        .await;
+        assert!(res.is_err());
+        assert!(res.unwrap_err().detail.contains("farklı olmalıdır"));
+
+        // Verify no PARAM_SET was sent
+        let pset = vehicle.wait_param_set(Duration::from_millis(50)).await;
+        assert!(pset.is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_rc_params_write_echo_failure_reports_name() {
+        let (conn, vehicle) = setup_vehicle(false).await;
+        let params = conn.params();
+
+        // Populate parameter cache with initial values
+        let mut param_names = vec![
+            "RCMAP_ROLL".to_string(),
+            "RCMAP_PITCH".to_string(),
+            "RCMAP_THROTTLE".to_string(),
+            "RCMAP_YAW".to_string(),
+        ];
+        for ch in 1..=8 {
+            param_names.push(format!("RC{ch}_REVERSED"));
+            param_names.push(format!("RC{ch}_MIN"));
+            param_names.push(format!("RC{ch}_MAX"));
+            param_names.push(format!("RC{ch}_TRIM"));
+        }
+        for (idx, name) in param_names.iter().enumerate() {
+            let val = match name.as_str() {
+                "RCMAP_ROLL" => 1.0,
+                "RCMAP_PITCH" => 2.0,
+                "RCMAP_THROTTLE" => 3.0,
+                "RCMAP_YAW" => 4.0,
+                _ if name.ends_with("_REVERSED") => 0.0,
+                _ if name.ends_with("_MIN") => 1000.0,
+                _ if name.ends_with("_MAX") => 2000.0,
+                _ if name.ends_with("_TRIM") => 1500.0,
+                _ => 1500.0,
+            };
+            let pv = PARAM_VALUE_DATA {
+                param_id: lunar_core::params::str_to_param_id(name).into(),
+                param_value: val,
+                param_type: MavParamType::MAV_PARAM_TYPE_REAL32,
+                param_count: param_names.len() as u16,
+                param_index: idx as u16,
+            };
+            vehicle.send(&MavMessage::PARAM_VALUE(pv.clone())).await;
+        }
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        // Responder task: echoes back all PARAM_SET except RC2_MAX
+        let socket = Arc::clone(&vehicle.socket);
+        let gcs = vehicle.gcs;
+        let responder = tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+            let mut buf = vec![0u8; 2048];
+            let mut seq = 100u8;
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f
+                        && let MavMessage::PARAM_SET(ps) = f.message
+                    {
+                        let name = lunar_core::params::param_id_to_str(&ps.param_id);
+                        if name != "RC2_MAX" {
+                            let echo = PARAM_VALUE_DATA {
+                                param_id: ps.param_id,
+                                param_value: ps.param_value,
+                                param_type: ps.param_type,
+                                param_count: 36,
+                                param_index: 0,
+                            };
+                            let header = MavHeader {
+                                system_id: 1,
+                                component_id: 1,
+                                sequence: seq,
+                            };
+                            seq = seq.wrapping_add(1);
+                            if let Ok(bytes) = encode_v2(header, &MavMessage::PARAM_VALUE(echo)) {
+                                let _ = socket.send_to(&bytes, gcs).await;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let res = write_rc_params(
+            &params, 1, 2, 3, 4, [false; 8], [1000; 8], [2000; 8], [1500; 8],
+        )
+        .await;
+
+        let _ = responder.await;
+
+        assert!(res.is_err());
+        let err = res.unwrap_err();
+        assert_eq!(
+            err.message_tr,
+            "Kumanda parametrelerinin bir kısmı yazılamadı"
+        );
+        assert!(
+            err.detail.contains("RC2_MAX"),
+            "detail must list RC2_MAX, got: {}",
+            err.detail
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_flash_firmware_safety_order() {
+        let (conn, vehicle) = setup_vehicle(false).await;
+        let cmd = conn.commands();
+
+        // 1. Refuses if target_board_id is None / not detected, without rebooting
+        let res = flash_firmware(Some(&cmd), true, "custom", "test.apj", None, |_| {}).await;
+        assert!(res.is_err());
+        let err = res.unwrap_err();
+        assert!(
+            err.detail.contains("Kart algılanmadı, firmware yüklenmedi")
+                || err.message_tr.contains("Kart algılanmadı"),
+            "got: {err:?}"
+        );
+        assert!(
+            vehicle
+                .wait_command_long(Duration::from_millis(50))
+                .await
+                .is_none(),
+            "reboot must not be sent when board is not detected"
+        );
+
+        // 2. Refuses if file cannot be loaded, without rebooting
+        let res = flash_firmware(
+            Some(&cmd),
+            true,
+            "custom",
+            "nonexistent_firmware_12345.apj",
+            Some(10),
+            |_| {},
+        )
+        .await;
+        assert!(res.is_err());
+        assert!(
+            vehicle
+                .wait_command_long(Duration::from_millis(50))
+                .await
+                .is_none(),
+            "reboot must not be sent when file load fails"
+        );
+
+        // 3. Refuses if non-USB, without rebooting
+        let res = flash_firmware(Some(&cmd), false, "custom", "test.apj", Some(10), |_| {}).await;
+        assert!(res.is_err());
+        assert!(
+            vehicle
+                .wait_command_long(Duration::from_millis(50))
+                .await
+                .is_none(),
+            "reboot must not be sent when not USB"
+        );
     }
 }

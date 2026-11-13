@@ -60,6 +60,7 @@ pub struct SetupPageState {
     pub firmware_option: usize, // 0: official, 1: beta, 2: dev, 3: custom
     pub custom_firmware_path: String,
     pub firmware_manifest_loaded: bool,
+    pub firmware_error: Option<String>,
 
     // Step 2: Frame
     pub frame_class: i32,
@@ -73,6 +74,9 @@ pub struct SetupPageState {
     pub rc_map_throttle: i32,
     pub rc_map_yaw: i32,
     pub rc_reversed: [bool; 8],
+    pub rc_min: [u16; 8],
+    pub rc_max: [u16; 8],
+    pub rc_trim: [u16; 8],
     pub rc_initialized: bool,
     pub rc_save_feedback: Option<String>,
 
@@ -123,6 +127,7 @@ impl Default for SetupPageState {
             firmware_option: 0,
             custom_firmware_path: String::new(),
             firmware_manifest_loaded: false,
+            firmware_error: None,
 
             frame_class: 1, // Quad
             frame_type: 1,  // X
@@ -134,6 +139,9 @@ impl Default for SetupPageState {
             rc_map_throttle: 3,
             rc_map_yaw: 4,
             rc_reversed: [false; 8],
+            rc_min: [1000; 8],
+            rc_max: [2000; 8],
+            rc_trim: [1500; 8],
             rc_initialized: false,
             rc_save_feedback: None,
 
@@ -286,7 +294,7 @@ pub fn render_setup_page(
     });
 
     // 4. Modal Confirmation Dialog handling
-    handle_confirm_dialog(ctx, state, session, colors);
+    handle_confirm_dialog(ctx, state, session, snapshot, colors);
 }
 
 // ---------------------------------------------------------------------------
@@ -638,8 +646,17 @@ fn render_firmware_step(
         }
 
         // Action button
+        let detected_board_id = snapshot
+            .setup
+            .detected_board
+            .as_ref()
+            .map(|b| b.board_id)
+            .filter(|&id| id != 0);
+
         let is_armed = snapshot.telemetry.armed == Some(true);
-        let can_flash = !is_armed && (state.firmware_option == 3 && !state.custom_firmware_path.is_empty() || state.firmware_option < 3);
+        let can_flash = !is_armed
+            && (state.firmware_option == 3 && !state.custom_firmware_path.is_empty()
+                || state.firmware_option < 3);
 
         let flash_btn = egui::Button::new(
             RichText::new("Firmware yükle")
@@ -651,13 +668,26 @@ fn render_firmware_step(
         .min_size(vec2(160.0, 36.0));
 
         if ui.add_enabled(can_flash, flash_btn).clicked() {
-            state.confirm_dialog.open(
-                "flash_firmware",
-                "Firmware Yükle",
-                "Otopilota yeni firmware yazılacak. Kart bootloader moduna geçecek ve mevcut bağlantı kesilecektir.",
-                true,
-            );
-            state.confirm_dialog.propeller_warning = true;
+            if detected_board_id.is_none() {
+                state.firmware_error = Some("Kart algılanmadı, firmware yüklenmedi".to_string());
+            } else {
+                state.firmware_error = None;
+                state.confirm_dialog.open(
+                    "flash_firmware",
+                    "Firmware yükle",
+                    "Otopilota yeni firmware yazılacak. Kart bootloader moduna geçecek ve mevcut bağlantı kesilecektir.",
+                    true,
+                );
+                state.confirm_dialog.propeller_warning = true;
+            }
+        }
+
+        if let Some(err) = state
+            .firmware_error
+            .as_deref()
+            .or(snapshot.setup.firmware_error.as_deref())
+        {
+            ui.label(RichText::new(err).size(12.0).color(colors.danger));
         }
     });
 }
@@ -1461,7 +1491,7 @@ fn render_compass_step(
                     if ui.add(btn_accept).clicked() {
                         state.confirm_dialog.open(
                             "compass_accept",
-                            "Pusula Kalibrasyonunu Kabul Et",
+                            "Pusula kalibrasyonunu kabul et",
                             "Yeni pusula ofsetleri kaydedilecek. Değişikliklerin geçerli olması için otopilotun yeniden başlatılması gerekecektir.",
                             true,
                         );
@@ -1595,7 +1625,7 @@ fn render_rc_step(
             if ui.add(save_btn).clicked() {
                 state.confirm_dialog.open(
                     "rc_write",
-                    "Kumanda Parametrelerini Kaydet",
+                    "Kumanda parametrelerini kaydet",
                     "RCMAP, yön terslemeleri ve çubuk limitleri otopilota yazılacak. Kontrol yönlerini mutlaka fiziki olarak kontrol edin.",
                     true,
                 );
@@ -2228,7 +2258,7 @@ fn render_motor_test_step(
         if ui.add_enabled(!is_armed, btn_test).clicked() {
             state.confirm_dialog.open(
                 "motor_test",
-                format!("Motor {} Testini Başlat", state.motor_test_motor),
+                format!("Motor {} testini başlat", state.motor_test_motor),
                 format!(
                     "Motor {} %{:.0} gazla {:.1} saniye boyunca dönecektir. Araçtan uzak durun.",
                     state.motor_test_motor, state.motor_test_throttle, state.motor_test_duration
@@ -2291,7 +2321,7 @@ fn render_esc_step(
         if ui.add_enabled(!is_armed, btn_esc).clicked() {
             state.confirm_dialog.open(
                 "esc_cal",
-                "ESC Kalibrasyonu",
+                "ESC kalibrasyonu",
                 "ESC_CALIBRATION parametresi 3 olarak ayarlanacak ve sonraki açılışta motorlar maksimum gaz sinyali alabilir.",
                 true,
             );
@@ -2380,6 +2410,27 @@ fn sync_parameters_if_needed(state: &mut SetupPageState, snapshot: &SessionSnaps
             if let Some(p) = snapshot.params.iter().find(|p| p.name == name) {
                 state.rc_reversed[ch - 1] = p.value.round() as i32 == 1;
             }
+            let name_min = format!("RC{ch}_MIN");
+            if let Some(p) = snapshot.params.iter().find(|p| p.name == name_min) {
+                let v = p.value.round() as u16;
+                if (800..=2200).contains(&v) {
+                    state.rc_min[ch - 1] = v;
+                }
+            }
+            let name_max = format!("RC{ch}_MAX");
+            if let Some(p) = snapshot.params.iter().find(|p| p.name == name_max) {
+                let v = p.value.round() as u16;
+                if (800..=2200).contains(&v) {
+                    state.rc_max[ch - 1] = v;
+                }
+            }
+            let name_trim = format!("RC{ch}_TRIM");
+            if let Some(p) = snapshot.params.iter().find(|p| p.name == name_trim) {
+                let v = p.value.round() as u16;
+                if (800..=2200).contains(&v) {
+                    state.rc_trim[ch - 1] = v;
+                }
+            }
         }
         state.rc_initialized = true;
     }
@@ -2456,6 +2507,7 @@ fn handle_confirm_dialog(
     ctx: &egui::Context,
     state: &mut SetupPageState,
     session: &Session,
+    snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
     if !state.confirm_dialog.is_open {
@@ -2478,30 +2530,54 @@ fn handle_confirm_dialog(
                 session.setup_accept_compass();
             }
             "rc_write" => {
+                let mut min = state.rc_min;
+                let mut max = state.rc_max;
+                let mut trim = state.rc_trim;
+                for i in 0..8 {
+                    let s_min = snapshot.setup.rc_min.get(i).copied().unwrap_or(0);
+                    let s_trim = snapshot.setup.rc_trim.get(i).copied().unwrap_or(0);
+                    let s_max = snapshot.setup.rc_max.get(i).copied().unwrap_or(0);
+                    if s_min >= 800 && s_max <= 2200 && s_min < s_trim && s_trim < s_max {
+                        min[i] = s_min;
+                        trim[i] = s_trim;
+                        max[i] = s_max;
+                    }
+                }
                 session.setup_write_rc_params(
                     state.rc_map_roll,
                     state.rc_map_pitch,
                     state.rc_map_throttle,
                     state.rc_map_yaw,
                     state.rc_reversed,
-                    [1500; 8],
-                    [1500; 8],
-                    [1500; 8],
+                    min,
+                    max,
+                    trim,
                 );
-                state.rc_save_feedback = Some("Kumanda parametreleri kaydedildi.".to_string());
             }
             "flash_firmware" => {
-                let source_type = if state.firmware_option == 3 {
-                    "custom".to_string()
+                let target_board_id = snapshot
+                    .setup
+                    .detected_board
+                    .as_ref()
+                    .map(|b| b.board_id)
+                    .filter(|&id| id != 0);
+
+                if let Some(board_id) = target_board_id {
+                    let source_type = if state.firmware_option == 3 {
+                        "file".to_string()
+                    } else {
+                        "manifest".to_string()
+                    };
+                    let source = if state.firmware_option == 3 {
+                        state.custom_firmware_path.clone()
+                    } else {
+                        "official".to_string()
+                    };
+                    session.setup_flash_firmware(source_type, source, Some(board_id));
                 } else {
-                    "manifest".to_string()
-                };
-                let source = if state.firmware_option == 3 {
-                    state.custom_firmware_path.clone()
-                } else {
-                    "official".to_string()
-                };
-                session.setup_flash_firmware(source_type, source, None);
+                    state.firmware_error =
+                        Some("Kart algılanmadı, firmware yüklenmedi".to_string());
+                }
             }
             _ => {}
         },
