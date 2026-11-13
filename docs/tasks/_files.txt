@@ -207,6 +207,8 @@ docs/tasks/029-native-polish.md
 docs/tasks/030-native-crash-fixes.md
 docs/tasks/031-native-layout-fixes.md
 docs/tasks/032-native-layout-fixes-2.md
+docs/tasks/033-native-screenshot-flag.md
+docs/tasks/034-setup-safety-fixes.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -391,4 +393,3 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
-docs/tasks/033-native-screenshot-flag.md
