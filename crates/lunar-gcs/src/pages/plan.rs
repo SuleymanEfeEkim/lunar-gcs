@@ -814,20 +814,23 @@ pub fn render_plan_page(
         ui.set_height(avail_h);
         ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
 
-        // --- LEFT PANEL (~380 px wide, scrolls) ---
-        Frame::NONE
-            .fill(colors.surface)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
-                ui.set_width(non_neg(panel_width));
-                ui.set_height(non_neg(avail_h));
+        // --- LEFT COLUMN (exactly 380 px wide, full remaining height) ---
+        ui.allocate_ui_with_layout(
+            vec2(panel_width, avail_h),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(panel_width);
+                ui.set_height(avail_h);
 
-                ScrollArea::vertical()
-                    .id_salt("plan_left_scroll")
-                    .auto_shrink([false, false])
+                Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        ui.set_height(non_neg(ui.available_height()));
+
                         match state.active_tab {
                             PlanTab::Mission => {
                                 // Summary card
@@ -907,13 +910,19 @@ pub fn render_plan_page(
 
                                 ui.add_space(10.0);
                                 ui.label(
-                                    RichText::new("Waypoint Listesi")
+                                    RichText::new("Waypoint listesi")
                                         .size(12.0)
                                         .strong()
                                         .color(colors.fg_muted),
                                 );
+                                ui.add_space(6.0);
 
-                                if snapshot.mission_draft.items.is_empty() {
+                                ScrollArea::vertical()
+                                    .id_salt("plan_waypoints_scroll")
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        ui.set_width(non_neg(ui.available_width()));
+                                        if snapshot.mission_draft.items.is_empty() {
                                     Frame::NONE
                                         .fill(colors.surface2)
                                         .stroke(Stroke::new(1.0_f32, colors.border))
@@ -1062,169 +1071,179 @@ pub fn render_plan_page(
                                         snapshot.mission_draft.items.iter().find(|i| i.seq == seq)
                                 {
                                     ui.add_space(10.0);
-                                        Frame::NONE
-                                            .fill(colors.surface2)
-                                            .stroke(Stroke::new(1.0_f32, colors.border))
-                                            .corner_radius(CornerRadius::same(4))
-                                            .inner_margin(Margin::same(10))
-                                            .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    ui.label(
-                                                        RichText::new(format!(
-                                                            "#{seq} Nokta Detayları"
-                                                        ))
-                                                        .size(13.0)
-                                                        .strong()
-                                                        .color(colors.fg),
+                                    Frame::NONE
+                                        .fill(colors.surface2)
+                                        .stroke(Stroke::new(1.0_f32, colors.border))
+                                        .corner_radius(CornerRadius::same(4))
+                                        .inner_margin(Margin::same(10))
+                                        .show(ui, |ui| {
+                                            ui.set_width(non_neg(ui.available_width()));
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "#{seq} nokta detayları"
+                                                    ))
+                                                    .size(13.0)
+                                                    .strong()
+                                                    .color(colors.fg),
+                                                );
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        if ui.button("Kapat").clicked() {
+                                                            state.selected_item_seq = None;
+                                                        }
+                                                    },
+                                                );
+                                            });
+
+                                            ui.add_space(6.0);
+
+                                            // Command dropdown
+                                            let mut cur_cmd = item.command;
+                                            egui::ComboBox::from_label("Komut")
+                                                .selected_text(command_name(cur_cmd))
+                                                .show_ui(ui, |ui| {
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        16,
+                                                        "Hedef Nokta (WAYPOINT)",
                                                     );
-                                                    ui.with_layout(
-                                                        egui::Layout::right_to_left(
-                                                            egui::Align::Center,
-                                                        ),
-                                                        |ui| {
-                                                            if ui.button("Kapat").clicked() {
-                                                                state.selected_item_seq = None;
-                                                            }
-                                                        },
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        22,
+                                                        "Kalkış (TAKEOFF)",
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        21,
+                                                        "İniş (LAND)",
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        20,
+                                                        "Eve Dön (RTL)",
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        19,
+                                                        "Loiter Süre (LOITER_TIME)",
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        178,
+                                                        "Hız Değiştir (DO_CHANGE_SPEED)",
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        201,
+                                                        "Kamera Odağı (DO_SET_ROI)",
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        177,
+                                                        "Komuta Atla (DO_JUMP)",
                                                     );
                                                 });
+                                            if cur_cmd != item.command {
+                                                session.update_draft(|d| {
+                                                    d.update_item_command(seq, cur_cmd)
+                                                });
+                                            }
 
-                                                ui.add_space(6.0);
-
-                                                // Command dropdown
-                                                let mut cur_cmd = item.command;
-                                                egui::ComboBox::from_label("Komut")
-                                                    .selected_text(command_name(cur_cmd))
-                                                    .show_ui(ui, |ui| {
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            16,
-                                                            "Hedef Nokta (WAYPOINT)",
-                                                        );
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            22,
-                                                            "Kalkış (TAKEOFF)",
-                                                        );
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            21,
-                                                            "İniş (LAND)",
-                                                        );
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            20,
-                                                            "Eve Dön (RTL)",
-                                                        );
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            19,
-                                                            "Loiter Süre (LOITER_TIME)",
-                                                        );
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            178,
-                                                            "Hız Değiştir (DO_CHANGE_SPEED)",
-                                                        );
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            201,
-                                                            "Kamera Odağı (DO_SET_ROI)",
-                                                        );
-                                                        ui.selectable_value(
-                                                            &mut cur_cmd,
-                                                            177,
-                                                            "Komuta Atla (DO_JUMP)",
-                                                        );
-                                                    });
-                                                if cur_cmd != item.command {
+                                            // Altitude
+                                            let mut alt = item.z;
+                                            ui.horizontal(|ui| {
+                                                ui.label("İrtifa (m):");
+                                                if ui
+                                                    .add(
+                                                        egui::DragValue::new(&mut alt)
+                                                            .range(1.0..=120.0)
+                                                            .speed(1.0),
+                                                    )
+                                                    .changed()
+                                                {
                                                     session.update_draft(|d| {
-                                                        d.update_item_command(seq, cur_cmd)
+                                                        d.update_item_altitude(seq, alt)
                                                     });
                                                 }
-
-                                                // Altitude
-                                                let mut alt = item.z;
-                                                ui.horizontal(|ui| {
-                                                    ui.label("İrtifa (m):");
-                                                    if ui
-                                                        .add(
-                                                            egui::DragValue::new(&mut alt)
-                                                                .range(1.0..=120.0)
-                                                                .speed(1.0),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        session.update_draft(|d| {
-                                                            d.update_item_altitude(seq, alt)
-                                                        });
-                                                    }
-                                                });
                                             });
-                                    }
-                            }
-                            PlanTab::Fence => {
-                                Frame::NONE
-                                    .fill(colors.surface2)
-                                    .stroke(Stroke::new(1.0_f32, colors.border))
-                                    .corner_radius(CornerRadius::same(4))
-                                    .inner_margin(Margin::same(10))
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new("Geofence Sınır Araçları")
-                                                .size(13.0)
-                                                .strong()
-                                                .color(colors.fg),
-                                        );
-                                        ui.add_space(6.0);
-
-                                        // Draw mode
-                                        ui.horizontal(|ui| {
-                                            ui.selectable_value(
-                                                &mut state.fence_draw_mode,
-                                                FenceDrawMode::Polygon,
-                                                "Çokgen (Polygon)",
-                                            );
-                                            ui.selectable_value(
-                                                &mut state.fence_draw_mode,
-                                                FenceDrawMode::Circle,
-                                                "Çember (Circle)",
-                                            );
                                         });
-
-                                        ui.add_space(4.0);
-                                        // Inclusion / Exclusion
-                                        ui.horizontal(|ui| {
-                                            ui.selectable_value(
-                                                &mut state.fence_inclusion,
-                                                true,
-                                                "Dahil Et (İçeride Kal)",
-                                            );
-                                            ui.selectable_value(
-                                                &mut state.fence_inclusion,
-                                                false,
-                                                "Hariç Tut (Uzak Dur)",
-                                            );
-                                        });
-
-                                        ui.add_space(6.0);
-                                        let hint = if state.fence_draw_mode == FenceDrawMode::Polygon {
-                                            "Çokgen için: Haritaya tıklayarak köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın."
-                                        } else {
-                                            "Çember için: Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın."
-                                        };
-                                        ui.label(
-                                            RichText::new(hint).size(11.0).color(colors.fg_muted),
-                                        );
-                                    });
-
-                                ui.add_space(10.0);
+                                }
+                            });
+                    }
+                    PlanTab::Fence => {
+                        Frame::NONE
+                            .fill(colors.surface2)
+                            .stroke(Stroke::new(1.0_f32, colors.border))
+                            .corner_radius(CornerRadius::same(4))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(non_neg(ui.available_width()));
                                 ui.label(
-                                    RichText::new("Tanımlı Sınırlar")
-                                        .size(12.0)
+                                    RichText::new("Geofence sınır araçları")
+                                        .size(13.0)
                                         .strong()
-                                        .color(colors.fg_muted),
+                                        .color(colors.fg),
                                 );
+                                ui.add_space(6.0);
+
+                                // Draw mode
+                                ui.horizontal(|ui| {
+                                    ui.selectable_value(
+                                        &mut state.fence_draw_mode,
+                                        FenceDrawMode::Polygon,
+                                        "Çokgen (Polygon)",
+                                    );
+                                    ui.selectable_value(
+                                        &mut state.fence_draw_mode,
+                                        FenceDrawMode::Circle,
+                                        "Çember (Circle)",
+                                    );
+                                });
+
+                                ui.add_space(4.0);
+                                // Inclusion / Exclusion
+                                ui.horizontal(|ui| {
+                                    ui.selectable_value(
+                                        &mut state.fence_inclusion,
+                                        true,
+                                        "Dahil et (içeride kal)",
+                                    );
+                                    ui.selectable_value(
+                                        &mut state.fence_inclusion,
+                                        false,
+                                        "Hariç tut (uzak dur)",
+                                    );
+                                });
+
+                                ui.add_space(6.0);
+                                let hint = if state.fence_draw_mode == FenceDrawMode::Polygon {
+                                    "Çokgen için: Haritaya tıklayarak köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın."
+                                } else {
+                                    "Çember için: Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın."
+                                };
+                                ui.label(
+                                    RichText::new(hint).size(11.0).color(colors.fg_muted),
+                                );
+                            });
+
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new("Tanımlı sınırlar")
+                                .size(12.0)
+                                .strong()
+                                .color(colors.fg_muted),
+                        );
+                        ui.add_space(6.0);
+
+                        ScrollArea::vertical()
+                            .id_salt("plan_fence_scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_width(non_neg(ui.available_width()));
 
                                 // Polygon list
                                 let mut remove_poly_idx = None;
@@ -1324,7 +1343,7 @@ pub fn render_plan_page(
                                     ui.add_space(8.0);
                                     if ui
                                         .button(
-                                            RichText::new("Tüm Sınırları Temizle")
+                                            RichText::new("Tüm sınırları temizle")
                                                 .size(12.0)
                                                 .color(colors.danger),
                                         )
@@ -1336,38 +1355,46 @@ pub fn render_plan_page(
                                         });
                                     }
                                 }
-                            }
-                            PlanTab::Rally => {
-                                Frame::NONE
-                                    .fill(colors.surface2)
-                                    .stroke(Stroke::new(1.0_f32, colors.border))
-                                    .corner_radius(CornerRadius::same(4))
-                                    .inner_margin(Margin::same(10))
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new("Acil İniş / Rally Noktaları")
-                                                .size(13.0)
-                                                .strong()
-                                                .color(colors.fg),
-                                        );
-                                        ui.add_space(4.0);
-                                        ui.label(
-                                            RichText::new(
-                                                "Haritaya tıklayarak acil durum toplanma veya iniş noktaları belirleyin.",
-                                            )
-                                            .size(11.0)
-                                            .color(colors.fg_muted),
-                                        );
-                                    });
-
-                                ui.add_space(10.0);
+                            });
+                    }
+                    PlanTab::Rally => {
+                        Frame::NONE
+                            .fill(colors.surface2)
+                            .stroke(Stroke::new(1.0_f32, colors.border))
+                            .corner_radius(CornerRadius::same(4))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(non_neg(ui.available_width()));
                                 ui.label(
-                                    RichText::new("Tanımlı Rally Noktaları")
-                                        .size(12.0)
+                                    RichText::new("Acil iniş / rally noktaları")
+                                        .size(13.0)
                                         .strong()
-                                        .color(colors.fg_muted),
+                                        .color(colors.fg),
                                 );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(
+                                        "Haritaya tıklayarak acil durum toplanma veya iniş noktaları belirleyin.",
+                                    )
+                                    .size(11.0)
+                                    .color(colors.fg_muted),
+                                );
+                            });
 
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new("Tanımlı rally noktaları")
+                                .size(12.0)
+                                .strong()
+                                .color(colors.fg_muted),
+                        );
+                        ui.add_space(6.0);
+
+                        ScrollArea::vertical()
+                            .id_salt("plan_rally_scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_width(non_neg(ui.available_width()));
                                 let mut remove_rp_idx = None;
                                 for (idx, rp) in
                                     snapshot.mission_draft.rally_points.iter().enumerate()
@@ -1413,7 +1440,7 @@ pub fn render_plan_page(
                                     ui.add_space(8.0);
                                     if ui
                                         .button(
-                                            RichText::new("Tüm Rally Noktalarını Temizle")
+                                            RichText::new("Tüm rally noktalarını temizle")
                                                 .size(12.0)
                                                 .color(colors.danger),
                                         )
@@ -1422,10 +1449,11 @@ pub fn render_plan_page(
                                         session.update_draft(|d| d.rally_points.clear());
                                     }
                                 }
-                            }
-                        }
-                    });
+                            });
+                    }
+                }
             });
+    });
 
         // --- RIGHT MAP ---
         let vehicle_pos = match (snapshot.telemetry.lat, snapshot.telemetry.lon) {

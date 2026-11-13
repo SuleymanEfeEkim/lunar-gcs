@@ -358,9 +358,9 @@ fn render_inspector_tab(
     let available_width = ui.available_width();
     let has_selection = state.selected_msg_id.is_some();
     let table_width = if has_selection {
-        (available_width * 0.58).max(340.0)
+        (available_width * 0.58).clamp(520.0, (available_width - 320.0).max(520.0))
     } else {
-        (available_width - 4.0).max(300.0)
+        available_width
     };
 
     ui.horizontal(|ui| {
@@ -368,267 +368,332 @@ fn render_inspector_tab(
         ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
 
         // Left Pane: TableBuilder Messages Table
-        Frame::NONE
-            .fill(colors.surface)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::same(8))
-            .show(ui, |ui| {
-                ui.set_width(non_neg(table_width));
-                ui.set_height(non_neg(avail_h));
+        ui.allocate_ui_with_layout(
+            vec2(table_width, avail_h),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(table_width);
+                ui.set_height(avail_h);
 
-                let q = state.inspector_filter.trim().to_lowercase();
-                let filtered_stats: Vec<_> = stats
-                    .iter()
-                    .filter(|s| {
-                        if q.is_empty() {
-                            true
-                        } else {
-                            s.name.to_lowercase().contains(&q)
-                                || s.message_id.to_string().contains(&q)
-                        }
-                    })
-                    .collect();
+                Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        ui.set_height(non_neg(ui.available_height()));
 
-                if filtered_stats.is_empty() {
-                    ui.add_space(20.0);
-                    ui.label(
-                        RichText::new("Aramayla eşleşen mesaj bulunamadı")
-                            .size(12.0)
-                            .color(colors.fg_muted),
-                    );
-                    return;
-                }
-
-                TableBuilder::new(ui)
-                    .id_salt("mavlink_inspector_table")
-                    .striped(false)
-                    .auto_shrink([false, false])
-                    .cell_layout(Layout::left_to_right(Align::Center))
-                    .column(Column::exact(50.0))
-                    .column(Column::remainder().at_least(110.0))
-                    .column(Column::exact(80.0))
-                    .column(Column::exact(80.0))
-                    .column(Column::exact(100.0))
-                    .header(32.0, |mut header| {
-                        header.col(|ui| {
-                            ui.label(
-                                RichText::new("ID")
-                                    .size(12.0)
-                                    .strong()
-                                    .color(colors.fg_muted),
-                            );
-                        });
-                        header.col(|ui| {
-                            ui.label(
-                                RichText::new("Mesaj adı")
-                                    .size(12.0)
-                                    .strong()
-                                    .color(colors.fg_muted),
-                            );
-                        });
-                        header.col(|ui| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new("Oran (Hz)")
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.fg_muted),
-                                );
-                            });
-                        });
-                        header.col(|ui| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new("Toplam")
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.fg_muted),
-                                );
-                            });
-                        });
-                        header.col(|ui| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new("Son alınan")
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.fg_muted),
-                                );
-                            });
-                        });
-                    })
-                    .body(|body| {
-                        body.rows(32.0, filtered_stats.len(), |mut row| {
-                            let Some(&s) = filtered_stats.get(row.index()) else {
-                                return;
-                            };
-                            let is_selected = state.selected_msg_id == Some(s.message_id);
-                            row.set_selected(is_selected);
-
-                            row.col(|ui| {
-                                ui.label(
-                                    RichText::new(s.message_id.to_string())
-                                        .size(12.0)
-                                        .color(colors.fg_muted),
-                                );
-                            });
-
-                            let name_text = if s.name.is_empty() {
-                                format!("MSG_{}", s.message_id)
-                            } else {
-                                s.name.clone()
-                            };
-
-                            row.col(|ui| {
-                                let label = ui.selectable_label(
-                                    is_selected,
-                                    RichText::new(&name_text)
-                                        .size(12.0)
-                                        .strong()
-                                        .color(if is_selected { colors.info } else { colors.fg }),
-                                );
-                                if label.clicked() {
-                                    if state.selected_msg_id == Some(s.message_id) {
-                                        state.selected_msg_id = None;
-                                    } else {
-                                        state.selected_msg_id = Some(s.message_id);
-                                    }
+                        let q = state.inspector_filter.trim().to_lowercase();
+                        let filtered_stats: Vec<_> = stats
+                            .iter()
+                            .filter(|s| {
+                                if q.is_empty() {
+                                    true
+                                } else {
+                                    s.name.to_lowercase().contains(&q)
+                                        || s.message_id.to_string().contains(&q)
                                 }
-                            });
+                            })
+                            .collect();
 
-                            row.col(|ui| {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let rate_str = format!("{:.1}", s.rate_hz);
-                                    ui.label(RichText::new(rate_str).size(12.0).color(
-                                        if s.rate_hz > 0.0 {
-                                            colors.info
-                                        } else {
-                                            colors.fg_muted
-                                        },
-                                    ));
-                                });
-                            });
+                        if filtered_stats.is_empty() {
+                            ui.add_space(20.0);
+                            ui.label(
+                                RichText::new("Aramayla eşleşen mesaj bulunamadı")
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            );
+                            return;
+                        }
 
-                            row.col(|ui| {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        TableBuilder::new(ui)
+                            .id_salt("mavlink_inspector_table")
+                            .striped(false)
+                            .auto_shrink([false, false])
+                            .cell_layout(Layout::left_to_right(Align::Center))
+                            .column(Column::exact(70.0))
+                            .column(Column::remainder().at_least(110.0))
+                            .column(Column::exact(110.0))
+                            .column(Column::exact(110.0))
+                            .column(Column::exact(120.0))
+                            .header(32.0, |mut header| {
+                                header.col(|ui| {
                                     ui.label(
-                                        RichText::new(s.count.to_string())
+                                        RichText::new("ID")
                                             .size(12.0)
-                                            .color(colors.fg),
+                                            .strong()
+                                            .color(colors.fg_muted),
                                     );
                                 });
-                            });
-
-                            row.col(|ui| {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let age_str = format_age(s.last_received_ms_ago);
+                                header.col(|ui| {
                                     ui.label(
-                                        RichText::new(age_str).size(12.0).color(colors.fg_muted),
+                                        RichText::new("Mesaj adı")
+                                            .size(12.0)
+                                            .strong()
+                                            .color(colors.fg_muted),
                                     );
                                 });
+                                header.col(|ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(
+                                            RichText::new("Oran (Hz)")
+                                                .size(12.0)
+                                                .strong()
+                                                .color(colors.fg_muted),
+                                        );
+                                    });
+                                });
+                                header.col(|ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(
+                                            RichText::new("Toplam")
+                                                .size(12.0)
+                                                .strong()
+                                                .color(colors.fg_muted),
+                                        );
+                                    });
+                                });
+                                header.col(|ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(
+                                            RichText::new("Son alınan")
+                                                .size(12.0)
+                                                .strong()
+                                                .color(colors.fg_muted),
+                                        );
+                                    });
+                                });
+                            })
+                            .body(|body| {
+                                body.rows(32.0, filtered_stats.len(), |mut row| {
+                                    let Some(&s) = filtered_stats.get(row.index()) else {
+                                        return;
+                                    };
+                                    let is_selected = state.selected_msg_id == Some(s.message_id);
+                                    row.set_selected(is_selected);
+
+                                    row.col(|ui| {
+                                        if ui
+                                            .selectable_label(
+                                                is_selected,
+                                                RichText::new(s.message_id.to_string())
+                                                    .size(12.0)
+                                                    .color(if is_selected {
+                                                        colors.info
+                                                    } else {
+                                                        colors.fg_muted
+                                                    }),
+                                            )
+                                            .clicked()
+                                        {
+                                            state.selected_msg_id = if is_selected {
+                                                None
+                                            } else {
+                                                Some(s.message_id)
+                                            };
+                                        }
+                                    });
+
+                                    let name_text = if s.name.is_empty() {
+                                        format!("MSG_{}", s.message_id)
+                                    } else {
+                                        s.name.clone()
+                                    };
+
+                                    row.col(|ui| {
+                                        if ui
+                                            .selectable_label(
+                                                is_selected,
+                                                RichText::new(&name_text)
+                                                    .size(12.0)
+                                                    .strong()
+                                                    .color(if is_selected {
+                                                        colors.info
+                                                    } else {
+                                                        colors.fg
+                                                    }),
+                                            )
+                                            .clicked()
+                                        {
+                                            state.selected_msg_id = if is_selected {
+                                                None
+                                            } else {
+                                                Some(s.message_id)
+                                            };
+                                        }
+                                    });
+
+                                    row.col(|ui| {
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                let rate_str = format!("{:.1}", s.rate_hz);
+                                                ui.label(RichText::new(rate_str).size(12.0).color(
+                                                    if s.rate_hz > 0.0 {
+                                                        colors.info
+                                                    } else {
+                                                        colors.fg_muted
+                                                    },
+                                                ));
+                                            },
+                                        );
+                                    });
+
+                                    row.col(|ui| {
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    RichText::new(s.count.to_string())
+                                                        .size(12.0)
+                                                        .color(colors.fg),
+                                                );
+                                            },
+                                        );
+                                    });
+
+                                    row.col(|ui| {
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                let age_str = format_age(s.last_received_ms_ago);
+                                                ui.label(
+                                                    RichText::new(age_str)
+                                                        .size(12.0)
+                                                        .color(colors.fg_muted),
+                                                );
+                                            },
+                                        );
+                                    });
+                                });
                             });
-                        });
                     });
-            });
+            },
+        );
 
         // Right Pane: Selected Message Detail View with Copy JSON button
         if let Some(sel_id) = state.selected_msg_id
             && let Some(msg) = stats.iter().find(|s| s.message_id == sel_id)
         {
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::same(12))
-                .show(ui, |ui| {
-                    let right_width = ui.available_width();
-                    ui.set_width(non_neg(right_width));
-                    ui.set_height(non_neg(avail_h));
+            let right_width = ui.available_width();
+            ui.allocate_ui_with_layout(
+                vec2(right_width, avail_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(right_width);
+                    ui.set_height(avail_h);
 
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(&msg.name)
-                                    .size(14.0)
-                                    .strong()
-                                    .color(colors.info),
-                            );
-                            ui.label(
-                                RichText::new(format!("(ID {})", msg.message_id))
-                                    .size(12.0)
-                                    .color(colors.fg_muted),
-                            );
+                    Frame::NONE
+                        .fill(colors.surface)
+                        .stroke(Stroke::new(1.0_f32, colors.border))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(non_neg(ui.available_width()));
+                            ui.set_height(non_neg(ui.available_height()));
 
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .button(
-                                            RichText::new(icons::CLOSE)
-                                                .size(12.0)
-                                                .color(colors.fg_muted),
-                                        )
-                                        .clicked()
-                                    {
-                                        state.selected_msg_id = None;
-                                    }
+                            let pretty_json = if msg.last_json.trim().is_empty() {
+                                String::new()
+                            } else {
+                                match serde_json::from_str::<serde_json::Value>(&msg.last_json) {
+                                    Ok(v) => serde_json::to_string_pretty(&v)
+                                        .unwrap_or_else(|_| msg.last_json.clone()),
+                                    Err(_) => msg.last_json.clone(),
+                                }
+                            };
 
-                                    if ui
-                                        .button(
-                                            RichText::new(format!("{} Kopyala", icons::COPY))
-                                                .size(12.0)
-                                                .color(colors.fg),
-                                        )
-                                        .clicked()
-                                    {
-                                        ui.ctx().copy_text(msg.last_json.clone());
-                                        state.copy_toast = Some((
-                                            format!("'{}' JSON panoya kopyalandı", msg.name),
-                                            Instant::now(),
-                                        ));
-                                    }
-                                },
-                            );
-                        });
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(&msg.name)
+                                            .size(14.0)
+                                            .strong()
+                                            .color(colors.info),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!("(ID {})", msg.message_id))
+                                            .size(12.0)
+                                            .color(colors.fg_muted),
+                                    );
 
-                        ui.separator();
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .button(
+                                                    RichText::new(icons::CLOSE)
+                                                        .size(12.0)
+                                                        .color(colors.fg_muted),
+                                                )
+                                                .clicked()
+                                            {
+                                                state.selected_msg_id = None;
+                                            }
 
-                        ui.label(
-                            RichText::new("Son alınan mesaj içeriği:")
-                                .size(11.0)
-                                .color(colors.fg_muted),
-                        );
-                        ui.add_space(4.0);
-
-                        egui::ScrollArea::vertical()
-                            .id_salt("inspector_json_scroll")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                Frame::NONE
-                                    .fill(colors.surface2)
-                                    .corner_radius(CornerRadius::same(4))
-                                    .inner_margin(Margin::same(8))
-                                    .show(ui, |ui| {
-                                        ui.set_width(non_neg(ui.available_width()));
-                                        if msg.last_json.is_empty() {
-                                            ui.label(
-                                                RichText::new("Henüz veri kaydedilmedi")
+                                            if ui
+                                                .button(
+                                                    RichText::new(format!(
+                                                        "{} Kopyala",
+                                                        icons::COPY
+                                                    ))
                                                     .size(12.0)
-                                                    .color(colors.fg_muted),
-                                            );
-                                        } else {
-                                            ui.label(
-                                                RichText::new(&msg.last_json)
-                                                    .size(12.0)
-                                                    .monospace()
                                                     .color(colors.fg),
-                                            );
-                                        }
+                                                )
+                                                .clicked()
+                                            {
+                                                ui.ctx().copy_text(pretty_json.clone());
+                                                state.copy_toast = Some((
+                                                    format!(
+                                                        "'{}' JSON panoya kopyalandı",
+                                                        msg.name
+                                                    ),
+                                                    Instant::now(),
+                                                ));
+                                            }
+                                        },
+                                    );
+                                });
+
+                                ui.separator();
+
+                                ui.label(
+                                    RichText::new("Son alınan mesaj içeriği:")
+                                        .size(11.0)
+                                        .color(colors.fg_muted),
+                                );
+                                ui.add_space(4.0);
+
+                                egui::ScrollArea::vertical()
+                                    .id_salt("inspector_json_scroll")
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        Frame::NONE
+                                            .fill(colors.surface2)
+                                            .corner_radius(CornerRadius::same(4))
+                                            .inner_margin(Margin::same(8))
+                                            .show(ui, |ui| {
+                                                ui.set_width(non_neg(ui.available_width()));
+                                                if pretty_json.is_empty() {
+                                                    ui.label(
+                                                        RichText::new("Henüz veri kaydedilmedi")
+                                                            .size(12.0)
+                                                            .color(colors.fg_muted),
+                                                    );
+                                                } else {
+                                                    ui.label(
+                                                        RichText::new(&pretty_json)
+                                                            .size(12.0)
+                                                            .monospace()
+                                                            .color(colors.fg),
+                                                    );
+                                                }
+                                            });
                                     });
                             });
-                    });
-                });
+                        });
+                },
+            );
         }
     });
 }

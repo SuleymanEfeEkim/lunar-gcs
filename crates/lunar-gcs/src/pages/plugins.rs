@@ -96,215 +96,247 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
 
         // Content split: left column list, right column detail panel
         let avail_h = ui.available_height();
-        let available_width = ui.available_width();
-        let list_width = (available_width * 0.45).clamp(280.0, 420.0);
+        let list_width = 460.0_f32;
 
         ui.horizontal(|ui| {
             ui.set_height(avail_h);
             ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
 
-            // Left Pane: Plugin Cards List
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::same(8))
-                .show(ui, |ui| {
-                    ui.set_width(non_neg(list_width));
-                    ui.set_height(non_neg(avail_h));
+            // Left Pane: Plugin Cards List (~460 px, vertical list)
+            ui.allocate_ui_with_layout(
+                vec2(list_width, avail_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(list_width);
+                    ui.set_height(avail_h);
 
-                    egui::ScrollArea::vertical()
-                        .id_salt("plugins_list_scroll")
-                        .auto_shrink([false, false])
+                    Frame::NONE
+                        .fill(colors.surface)
+                        .stroke(Stroke::new(1.0_f32, colors.border))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::same(8))
                         .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+                            ui.set_width(non_neg(ui.available_width()));
+                            ui.set_height(non_neg(ui.available_height()));
 
-                            let q = state.search.trim().to_lowercase();
-                            let filtered_plugins: Vec<PluginDetail> = state
-                                .plugins
-                                .iter()
-                                .filter(|p| {
-                                    if q.is_empty() {
-                                        true
+                            egui::ScrollArea::vertical()
+                                .id_salt("plugins_list_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width(non_neg(ui.available_width()));
+                                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+
+                                    let q = state.search.trim().to_lowercase();
+                                    let filtered_plugins: Vec<PluginDetail> = state
+                                        .plugins
+                                        .iter()
+                                        .filter(|p| {
+                                            if q.is_empty() {
+                                                true
+                                            } else {
+                                                p.name.to_lowercase().contains(&q)
+                                                    || p.id.to_lowercase().contains(&q)
+                                                    || p.description.to_lowercase().contains(&q)
+                                            }
+                                        })
+                                        .cloned()
+                                        .collect();
+
+                                    if filtered_plugins.is_empty() {
+                                        ui.add_space(20.0);
+                                        let empty_msg = if state.plugins.is_empty() {
+                                            "Yüklü eklenti bulunmuyor."
+                                        } else {
+                                            "Aramayla eşleşen eklenti bulunamadı."
+                                        };
+                                        ui.label(RichText::new(empty_msg).size(12.0).color(colors.fg_muted));
                                     } else {
-                                        p.name.to_lowercase().contains(&q)
-                                            || p.id.to_lowercase().contains(&q)
-                                            || p.description.to_lowercase().contains(&q)
-                                    }
-                                })
-                                .cloned()
-                                .collect();
+                                        for plugin in filtered_plugins {
+                                            let is_selected = state.selected_plugin_id == Some(plugin.id.clone());
+                                            let card_bg = if is_selected {
+                                                colors.surface2
+                                            } else {
+                                                Color32::TRANSPARENT
+                                            };
+                                            let stroke_c = if is_selected { colors.info } else { colors.border };
 
-                            if filtered_plugins.is_empty() {
-                                ui.add_space(20.0);
-                                let empty_msg = if state.plugins.is_empty() {
-                                    "Yüklü eklenti bulunmuyor."
-                                } else {
-                                    "Aramayla eşleşen eklenti bulunamadı."
-                                };
-                                ui.label(RichText::new(empty_msg).size(12.0).color(colors.fg_muted));
-                            } else {
-                                for plugin in filtered_plugins {
-                                    let is_selected = state.selected_plugin_id == Some(plugin.id.clone());
-                                    let card_bg = if is_selected {
-                                        colors.surface2
-                                    } else {
-                                        Color32::TRANSPARENT
-                                    };
-                                    let stroke_c = if is_selected { colors.info } else { colors.border };
+                                            let frame = Frame::NONE
+                                                .fill(card_bg)
+                                                .stroke(Stroke::new(1.0_f32, stroke_c))
+                                                .corner_radius(CornerRadius::same(6))
+                                                .inner_margin(Margin::same(10));
 
-                                    let frame = Frame::NONE
-                                        .fill(card_bg)
-                                        .stroke(Stroke::new(1.0_f32, stroke_c))
-                                        .corner_radius(CornerRadius::same(6))
-                                        .inner_margin(Margin::same(10));
+                                            let frame_resp = frame.show(ui, |ui| {
+                                                ui.set_width(non_neg(ui.available_width()));
+                                                ui.vertical(|ui| {
+                                                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
 
-                                    let frame_resp = frame.show(ui, |ui| {
-                                        ui.set_width(non_neg(ui.available_width()));
-                                        ui.vertical(|ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.label(
-                                                    RichText::new(&plugin.name)
-                                                        .size(13.0)
-                                                        .strong()
-                                                        .color(colors.fg),
-                                                );
-                                                ui.label(
-                                                    RichText::new(format!("v{}", plugin.version))
-                                                        .size(11.0)
-                                                        .color(colors.fg_muted),
-                                                );
-
-                                                ui.with_layout(
-                                                    egui::Layout::right_to_left(egui::Align::Center),
-                                                    |ui| {
-                                                        // Toggle switch button
-                                                        let toggle_label = if plugin.enabled {
-                                                            "Açık"
-                                                        } else {
-                                                            "Kapalı"
-                                                        };
-                                                        let toggle_col = if plugin.enabled {
-                                                            colors.ok
-                                                        } else {
-                                                            colors.fg_muted
-                                                        };
-
-                                                        let btn = egui::Button::new(
-                                                            RichText::new(toggle_label)
-                                                                .size(11.0)
-                                                                .strong()
-                                                                .color(toggle_col),
-                                                        )
-                                                        .min_size(vec2(54.0, 26.0))
-                                                        .fill(colors.surface)
-                                                        .stroke(Stroke::new(1.0_f32, colors.border));
-
-                                                        if ui.add(btn).clicked() {
-                                                            if plugin.enabled {
-                                                                // Disabling: check active dependents
-                                                                let active_deps = state
-                                                                    .manager
-                                                                    .active_dependents_of(&plugin.id);
-                                                                if !active_deps.is_empty() {
-                                                                    let dependents_str =
-                                                                        active_deps.join(", ");
-                                                                    state.confirm_dialog.open(
-                                                                        "disable_plugin",
-                                                                        format!(
-                                                                            "'{}' Eklentisini Kapat?",
-                                                                            plugin.name
-                                                                        ),
-                                                                        format!("Bu eklentiye bağımlı olan ve şu an çalışan şu eklentiler de devre dışı kalacaktır: {dependents_str}"),
-                                                                        false,
-                                                                    );
-                                                                    state.pending_toggle =
-                                                                        Some((plugin.id.clone(), false));
+                                                    // Row 1: Title + version on one line, state badge and toggle right-aligned
+                                                    ui.horizontal(|ui| {
+                                                        ui.with_layout(
+                                                            egui::Layout::right_to_left(egui::Align::Center),
+                                                            |ui| {
+                                                                // Toggle switch button
+                                                                let toggle_label = if plugin.enabled {
+                                                                    "Açık"
                                                                 } else {
-                                                                    state
-                                                                        .manager
-                                                                        .toggle_enable(&plugin.id, false);
-                                                                    state.reload();
-                                                                }
-                                                            } else {
-                                                                state.manager.toggle_enable(&plugin.id, true);
-                                                                state.reload();
-                                                            }
-                                                        }
+                                                                    "Kapalı"
+                                                                };
+                                                                let toggle_col = if plugin.enabled {
+                                                                    colors.ok
+                                                                } else {
+                                                                    colors.fg_muted
+                                                                };
 
-                                                        // State badge
-                                                        let (badge_text, badge_col) = if plugin.enabled {
-                                                            ("Aktif", colors.ok)
-                                                        } else {
-                                                            ("Devre dışı", colors.fg_muted)
-                                                        };
-                                                        Frame::NONE
-                                                            .fill(colors.surface2)
-                                                            .corner_radius(CornerRadius::same(3))
-                                                            .inner_margin(Margin::symmetric(6, 2))
-                                                            .show(ui, |ui| {
-                                                                ui.label(
-                                                                    RichText::new(badge_text)
-                                                                        .size(10.0)
+                                                                let btn = egui::Button::new(
+                                                                    RichText::new(toggle_label)
+                                                                        .size(11.0)
                                                                         .strong()
-                                                                        .color(badge_col),
+                                                                        .color(toggle_col),
+                                                                )
+                                                                .min_size(vec2(54.0, 26.0))
+                                                                .fill(colors.surface)
+                                                                .stroke(Stroke::new(1.0_f32, colors.border));
+
+                                                                if ui.add(btn).clicked() {
+                                                                    if plugin.enabled {
+                                                                        // Disabling: check active dependents
+                                                                        let active_deps = state
+                                                                            .manager
+                                                                            .active_dependents_of(&plugin.id);
+                                                                        if !active_deps.is_empty() {
+                                                                            let dependents_str =
+                                                                                active_deps.join(", ");
+                                                                            state.confirm_dialog.open(
+                                                                                "disable_plugin",
+                                                                                format!(
+                                                                                    "'{}' eklentisini kapat?",
+                                                                                    plugin.name
+                                                                                ),
+                                                                                format!("Bu eklentiye bağımlı olan ve şu an çalışan şu eklentiler de devre dışı kalacaktır: {dependents_str}"),
+                                                                                false,
+                                                                            );
+                                                                            state.pending_toggle =
+                                                                                Some((plugin.id.clone(), false));
+                                                                        } else {
+                                                                            state
+                                                                                .manager
+                                                                                .toggle_enable(&plugin.id, false);
+                                                                            state.reload();
+                                                                        }
+                                                                    } else {
+                                                                        state.manager.toggle_enable(&plugin.id, true);
+                                                                        state.reload();
+                                                                    }
+                                                                }
+
+                                                                // State badge
+                                                                let (badge_text, badge_col) = if plugin.enabled {
+                                                                    ("Aktif", colors.ok)
+                                                                } else {
+                                                                    ("Devre dışı", colors.fg_muted)
+                                                                };
+                                                                Frame::NONE
+                                                                    .fill(colors.surface2)
+                                                                    .corner_radius(CornerRadius::same(3))
+                                                                    .inner_margin(Margin::symmetric(6, 2))
+                                                                    .show(ui, |ui| {
+                                                                        ui.label(
+                                                                            RichText::new(badge_text)
+                                                                                .size(10.0)
+                                                                                .strong()
+                                                                                .color(badge_col),
+                                                                        );
+                                                                    });
+
+                                                                // Left side: Name and Version
+                                                                ui.with_layout(
+                                                                    egui::Layout::left_to_right(egui::Align::Center),
+                                                                    |ui| {
+                                                                        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                                                        ui.add(
+                                                                            egui::Label::new(
+                                                                                RichText::new(&plugin.name)
+                                                                                    .size(13.0)
+                                                                                    .strong()
+                                                                                    .color(colors.fg),
+                                                                            )
+                                                                            .truncate(),
+                                                                        );
+                                                                        ui.label(
+                                                                            RichText::new(format!("v{}", plugin.version))
+                                                                                .size(11.0)
+                                                                                .color(colors.fg_muted),
+                                                                        );
+                                                                    },
                                                                 );
-                                                            });
-                                                    },
-                                                );
+                                                            },
+                                                        );
+                                                    });
+
+                                                    // Row 2: Description below
+                                                    ui.add_space(2.0);
+                                                    ui.label(
+                                                        RichText::new(&plugin.description)
+                                                            .size(11.0)
+                                                            .color(colors.fg_muted),
+                                                    );
+                                                });
                                             });
 
-                                            ui.add_space(4.0);
-                                            ui.label(
-                                                RichText::new(&plugin.description)
-                                                    .size(11.0)
-                                                    .color(colors.fg_muted),
+                                            let card_resp = ui.interact(
+                                                frame_resp.response.rect,
+                                                egui::Id::new("plugin_card_select").with(&plugin.id),
+                                                egui::Sense::click(),
                                             );
-                                        });
-                                    });
-
-                                    let card_resp = ui.interact(
-                                        frame_resp.response.rect,
-                                        egui::Id::new("plugin_card_select").with(&plugin.id),
-                                        egui::Sense::click(),
-                                    );
-                                    if card_resp.clicked() {
-                                        state.selected_plugin_id = Some(plugin.id.clone());
+                                            if card_resp.clicked() {
+                                                state.selected_plugin_id = Some(plugin.id.clone());
+                                            }
+                                        }
                                     }
-                                }
-                            }
+                                });
                         });
-                });
+                },
+            );
 
             // Right Pane: Selected Plugin Details Panel
             let right_width = ui.available_width();
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(non_neg(right_width));
-                    ui.set_height(non_neg(avail_h));
+            ui.allocate_ui_with_layout(
+                vec2(right_width, avail_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(right_width);
+                    ui.set_height(avail_h);
 
-                    if let Some(sel_id) = &state.selected_plugin_id {
-                        if let Some(plugin) = state.plugins.iter().find(|p| &p.id == sel_id) {
-                            render_plugin_details(ui, plugin, &state.plugins, colors);
-                        } else {
-                            ui.label(
-                                RichText::new("Eklenti seçilmedi")
-                                    .size(13.0)
-                                    .color(colors.fg_muted),
-                            );
-                        }
-                    } else {
-                        ui.label(
-                            RichText::new("Ayrıntıları görüntülemek için soldan bir eklenti seçin.")
-                                .size(13.0)
-                                .color(colors.fg_muted),
-                        );
-                    }
-                });
+                    Frame::NONE
+                        .fill(colors.surface)
+                        .stroke(Stroke::new(1.0_f32, colors.border))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::same(14))
+                        .show(ui, |ui| {
+                            ui.set_width(non_neg(ui.available_width()));
+                            ui.set_height(non_neg(ui.available_height()));
+
+                            if let Some(sel_id) = &state.selected_plugin_id {
+                                if let Some(plugin) = state.plugins.iter().find(|p| &p.id == sel_id) {
+                                    render_plugin_details(ui, plugin, &state.plugins, colors);
+                                } else {
+                                    ui.label(
+                                        RichText::new("Eklenti seçilmedi")
+                                            .size(13.0)
+                                            .color(colors.fg_muted),
+                                    );
+                                }
+                            } else {
+                                ui.label(
+                                    RichText::new("Ayrıntıları görüntülemek için soldan bir eklenti seçin.")
+                                        .size(13.0)
+                                        .color(colors.fg_muted),
+                                );
+                            }
+                        });
+                },
+            );
         });
     });
 
