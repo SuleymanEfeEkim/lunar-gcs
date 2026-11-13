@@ -182,25 +182,30 @@ async fn sitl_param_write_readback() {
         session.snapshot().param_pull_status
     );
 
-    let orig_pv = pc
-        .get("RTL_ALT")
-        .await
-        .expect("RTL_ALT parametresi SITL'den okunamadi");
-    let orig = orig_pv.value;
-
-    // Write RTL_ALT to a new value (same function Parameters page uses: pc.set)
-    let new_val = if (orig - 1500.0).abs() < 1.0 {
-        2000.0
+    // ArduCopter 4.7+ renamed RTL_ALT (cm) to RTL_ALT_M (m); accept either.
+    let mut found = None;
+    for name in ["RTL_ALT_M", "RTL_ALT"] {
+        if let Some(pv) = pc.get(name).await {
+            found = Some((name, pv.value));
+            break;
+        }
+    }
+    let (param_name, orig) = found.expect("RTL_ALT_M / RTL_ALT parametresi SITL'den okunamadi");
+    let (a, b) = if param_name == "RTL_ALT_M" {
+        (15.0, 20.0)
     } else {
-        1500.0
+        (1500.0, 2000.0)
     };
+
+    // Write the RTL altitude to a new value (same function Parameters page uses: pc.set)
+    let new_val = if (orig - a).abs() < 0.01 { b } else { a };
     let echo = pc
-        .set("RTL_ALT", new_val, false)
+        .set(param_name, new_val, false)
         .await
         .expect("RTL_ALT yazma islemi ve PARAM_VALUE yankisi basarisiz oldu");
 
     assert_eq!(
-        echo.name, "RTL_ALT",
+        echo.name, param_name,
         "PARAM_VALUE yanki parametre adi eslesmiyor"
     );
     assert!(
@@ -212,7 +217,7 @@ async fn sitl_param_write_readback() {
 
     // Read back through cache get() and snapshot
     let readback = pc
-        .get("RTL_ALT")
+        .get(param_name)
         .await
         .expect("RTL_ALT readback parametresi bulunamadi");
     assert!(
@@ -226,7 +231,7 @@ async fn sitl_param_write_readback() {
     let mut snap_matched = false;
     while Instant::now() < snap_deadline {
         let snap = session.snapshot();
-        if let Some(p) = snap.params.iter().find(|p| p.name == "RTL_ALT")
+        if let Some(p) = snap.params.iter().find(|p| p.name == param_name)
             && (p.value - new_val).abs() < 0.01
         {
             snap_matched = true;
@@ -241,7 +246,7 @@ async fn sitl_param_write_readback() {
 
     // Restore original value
     let restore_echo = pc
-        .set("RTL_ALT", orig, false)
+        .set(param_name, orig, false)
         .await
         .expect("RTL_ALT orijinal degerine geri yuklenemedi");
     assert!(
@@ -250,7 +255,7 @@ async fn sitl_param_write_readback() {
     );
 
     let restored_readback = pc
-        .get("RTL_ALT")
+        .get(param_name)
         .await
         .expect("Geri yuklenen parametre bulunamadi");
     assert!(
