@@ -204,6 +204,7 @@ docs/tasks/026-native-plan.md
 docs/tasks/027-native-setup.md
 docs/tasks/028-native-rest.md
 docs/tasks/029-native-polish.md
+docs/tasks/030-native-crash-fixes.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -388,4 +389,4 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
-docs/tasks/030-native-crash-fixes.md
+docs/tasks/031-native-layout-fixes.md
