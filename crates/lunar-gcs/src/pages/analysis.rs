@@ -222,69 +222,70 @@ pub fn render_analysis_page(
         ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
 
         // 1. Page Header & Tab Bar
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(RichText::new("Analiz").size(20.0).strong().color(colors.fg));
-                ui.label(
-                    RichText::new(
-                        "MAVLink mesaj inceleme, canlı telemetri grafikleri ve uçuş kayıtları",
-                    )
-                    .size(12.0)
-                    .color(colors.fg_muted),
-                );
-            });
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                Frame::NONE
-                    .fill(colors.surface2)
-                    .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::same(2))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
-
-                        let tabs = [
-                            (
-                                AnalysisTab::Logs,
-                                "Uçuş Kayıtları (DataFlash)",
-                                icons::FOLDER,
-                            ),
-                            (AnalysisTab::Plot, "Canlı Grafik", icons::CHART_BAR),
-                            (
-                                AnalysisTab::Inspector,
-                                "MAVLink Denetleyici",
-                                icons::ACTIVITY,
-                            ),
-                        ];
-
-                        for (tab, label, icon) in tabs {
-                            let is_active = state.active_tab == tab;
-                            let (bg, fg) = if is_active {
-                                (colors.surface, colors.info)
-                            } else {
-                                (Color32::TRANSPARENT, colors.fg_muted)
-                            };
-
-                            let btn = egui::Button::new(
-                                RichText::new(format!("{icon} {label}"))
-                                    .size(12.0)
-                                    .strong()
-                                    .color(fg),
-                            )
-                            .fill(bg)
-                            .stroke(if is_active {
-                                Stroke::new(1.0_f32, colors.border)
-                            } else {
-                                Stroke::NONE
-                            });
-
-                            if ui.add(btn).clicked() {
-                                state.active_tab = tab;
-                            }
-                        }
-                    });
-            });
+        ui.vertical(|ui| {
+            ui.label(RichText::new("Analiz").size(20.0).strong().color(colors.fg));
+            ui.label(
+                RichText::new(
+                    "MAVLink mesaj inceleme, canlı telemetri grafikleri ve uçuş kayıtları",
+                )
+                .size(12.0)
+                .color(colors.fg_muted),
+            );
         });
+
+        ui.add_space(6.0);
+
+        // Tab bar: left-aligned under page title
+        Frame::NONE
+            .fill(colors.surface2)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(Margin::same(2))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+
+                    let tabs = [
+                        (
+                            AnalysisTab::Inspector,
+                            "MAVLink denetleyici",
+                            icons::ACTIVITY,
+                        ),
+                        (AnalysisTab::Plot, "Canlı grafik", icons::CHART_BAR),
+                        (
+                            AnalysisTab::Logs,
+                            "Uçuş kayıtları (DataFlash)",
+                            icons::FOLDER,
+                        ),
+                    ];
+
+                    for (tab, label, icon) in tabs {
+                        let is_active = state.active_tab == tab;
+                        let (bg, fg) = if is_active {
+                            (colors.surface, colors.info)
+                        } else {
+                            (Color32::TRANSPARENT, colors.fg_muted)
+                        };
+
+                        let btn = egui::Button::new(
+                            RichText::new(format!("{icon} {label}"))
+                                .size(12.0)
+                                .strong()
+                                .color(fg),
+                        )
+                        .fill(bg)
+                        .stroke(if is_active {
+                            Stroke::new(1.0_f32, colors.border)
+                        } else {
+                            Stroke::NONE
+                        });
+
+                        if ui.add(btn).clicked() {
+                            state.active_tab = tab;
+                        }
+                    }
+                });
+            });
 
         ui.separator();
 
@@ -353,15 +354,17 @@ fn render_inspector_tab(
     ui.add_space(6.0);
 
     // Split layout: table on left, selected message details on right
+    let avail_h = ui.available_height();
     let available_width = ui.available_width();
     let has_selection = state.selected_msg_id.is_some();
     let table_width = if has_selection {
         (available_width * 0.58).max(340.0)
     } else {
-        available_width
+        (available_width - 4.0).max(300.0)
     };
 
     ui.horizontal(|ui| {
+        ui.set_height(avail_h);
         ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
 
         // Left Pane: TableBuilder Messages Table
@@ -372,7 +375,7 @@ fn render_inspector_tab(
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
                 ui.set_width(non_neg(table_width));
-                ui.set_height(non_neg(ui.available_height() - 8.0));
+                ui.set_height(non_neg(avail_h));
 
                 let q = state.inspector_filter.trim().to_lowercase();
                 let filtered_stats: Vec<_> = stats
@@ -398,13 +401,15 @@ fn render_inspector_tab(
                 }
 
                 TableBuilder::new(ui)
+                    .id_salt("mavlink_inspector_table")
                     .striped(false)
+                    .auto_shrink([false, false])
                     .cell_layout(Layout::left_to_right(Align::Center))
                     .column(Column::exact(50.0))
                     .column(Column::remainder().at_least(110.0))
                     .column(Column::exact(80.0))
                     .column(Column::exact(80.0))
-                    .column(Column::exact(90.0))
+                    .column(Column::exact(100.0))
                     .header(32.0, |mut header| {
                         header.col(|ui| {
                             ui.label(
@@ -537,8 +542,9 @@ fn render_inspector_tab(
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
-                    ui.set_width(non_neg(ui.available_width() - 8.0));
-                    ui.set_height(non_neg(ui.available_height() - 8.0));
+                    let right_width = ui.available_width();
+                    ui.set_width(non_neg(right_width));
+                    ui.set_height(non_neg(avail_h));
 
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
@@ -595,29 +601,32 @@ fn render_inspector_tab(
                         );
                         ui.add_space(4.0);
 
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            Frame::NONE
-                                .fill(colors.surface2)
-                                .corner_radius(CornerRadius::same(4))
-                                .inner_margin(Margin::same(8))
-                                .show(ui, |ui| {
-                                    ui.set_width(non_neg(ui.available_width()));
-                                    if msg.last_json.is_empty() {
-                                        ui.label(
-                                            RichText::new("Henüz veri kaydedilmedi")
-                                                .size(12.0)
-                                                .color(colors.fg_muted),
-                                        );
-                                    } else {
-                                        ui.label(
-                                            RichText::new(&msg.last_json)
-                                                .size(12.0)
-                                                .monospace()
-                                                .color(colors.fg),
-                                        );
-                                    }
-                                });
-                        });
+                        egui::ScrollArea::vertical()
+                            .id_salt("inspector_json_scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                Frame::NONE
+                                    .fill(colors.surface2)
+                                    .corner_radius(CornerRadius::same(4))
+                                    .inner_margin(Margin::same(8))
+                                    .show(ui, |ui| {
+                                        ui.set_width(non_neg(ui.available_width()));
+                                        if msg.last_json.is_empty() {
+                                            ui.label(
+                                                RichText::new("Henüz veri kaydedilmedi")
+                                                    .size(12.0)
+                                                    .color(colors.fg_muted),
+                                            );
+                                        } else {
+                                            ui.label(
+                                                RichText::new(&msg.last_json)
+                                                    .size(12.0)
+                                                    .monospace()
+                                                    .color(colors.fg),
+                                            );
+                                        }
+                                    });
+                            });
                     });
                 });
         }
@@ -943,13 +952,16 @@ fn render_logs_tab(
             ui.set_width(non_neg(ui.available_width()));
             ui.set_height(non_neg(ui.available_height() - 8.0));
 
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("analysis_logs_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Log ID").size(11.0).strong().color(colors.fg_muted));
                     ui.add_space(20.0);
                     ui.label(RichText::new("Boyut").size(11.0).strong().color(colors.fg_muted));
                     ui.add_space(40.0);
-                    ui.label(RichText::new("Zaman Damgası").size(11.0).strong().color(colors.fg_muted));
+                    ui.label(RichText::new("Zaman damgası").size(11.0).strong().color(colors.fg_muted));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(RichText::new("İşlem").size(11.0).strong().color(colors.fg_muted));
                     });

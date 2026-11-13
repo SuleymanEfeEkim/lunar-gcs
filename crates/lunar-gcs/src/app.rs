@@ -175,9 +175,16 @@ impl App for LunarGcsApp {
                 render_nav_rail(ui, &mut self.current_page, colors);
             });
 
-        // 3. Central area: active page routing
+        // 3. Central area: active page routing (16 px padding on all non-Fly pages)
+        let frame = if self.current_page == Page::Fly {
+            egui::Frame::NONE.fill(colors.bg)
+        } else {
+            egui::Frame::NONE
+                .fill(colors.bg)
+                .inner_margin(egui::Margin::same(16))
+        };
         CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(colors.bg))
+            .frame(frame)
             .show(ctx, |ui| match self.current_page {
                 Page::Fly => {
                     render_fly_page(

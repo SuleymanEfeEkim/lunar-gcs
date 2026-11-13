@@ -110,7 +110,7 @@ pub fn render_connection_bar(
         if is_active {
             // Active connection display
             let active_link_text = if state.selected_port_key == "auto" {
-                "Otomatik Bağlantı".to_string()
+                "Otomatik bağlantı".to_string()
             } else if state.selected_port_key == "udp" {
                 format!("UDP: {}", state.network_address)
             } else if state.selected_port_key == "udpout" {

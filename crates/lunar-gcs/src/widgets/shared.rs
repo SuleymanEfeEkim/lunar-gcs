@@ -28,6 +28,26 @@ pub fn safe_size(size: egui::Vec2, min: f32) -> egui::Vec2 {
     vec2(size.x.max(min), size.y.max(min))
 }
 
+/// Formats a float to 1 decimal place, preventing negative zero ("-0.0" -> "0.0").
+pub fn format_1dec(val: f32) -> String {
+    let rounded = (val * 10.0).round() / 10.0;
+    if rounded.abs() < 1e-6 {
+        "0.0".to_string()
+    } else {
+        format!("{rounded:.1}")
+    }
+}
+
+/// Formats a signed float with explicit + / - sign to 1 decimal place, preventing "-0.0".
+pub fn format_signed_1dec(val: f32) -> String {
+    let rounded = (val * 10.0).round() / 10.0;
+    if rounded.abs() < 1e-6 {
+        "+0.0".to_string()
+    } else {
+        format!("{rounded:+.1}")
+    }
+}
+
 /// Badge tone variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeTone {
@@ -334,5 +354,20 @@ mod tests {
     #[test]
     fn test_safe_size() {
         assert_eq!(safe_size(vec2(-5.0, 10.0), 0.0), vec2(0.0, 10.0));
+    }
+
+    #[test]
+    fn test_format_no_negative_zero() {
+        assert_eq!(format_1dec(-0.0), "0.0");
+        assert_eq!(format_1dec(-0.04), "0.0");
+        assert_eq!(format_1dec(0.0), "0.0");
+        assert_eq!(format_1dec(-0.1), "-0.1");
+        assert_eq!(format_1dec(12.34), "12.3");
+
+        assert_eq!(format_signed_1dec(-0.0), "+0.0");
+        assert_eq!(format_signed_1dec(-0.04), "+0.0");
+        assert_eq!(format_signed_1dec(0.0), "+0.0");
+        assert_eq!(format_signed_1dec(-1.2), "-1.2");
+        assert_eq!(format_signed_1dec(1.2), "+1.2");
     }
 }

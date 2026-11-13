@@ -387,6 +387,7 @@ impl Plugin for PlanMapPlugin {
         }
 
         // 9. Interactive Waypoint Markers (drag & selection)
+        let mut drawn_label_rects: Vec<Rect> = Vec::new();
         for wp in &valid_wps {
             let lat = wp.x as f64 / 1e7;
             let lon = wp.y as f64 / 1e7;
@@ -436,28 +437,32 @@ impl Plugin for PlanMapPlugin {
                 );
             }
 
-            let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
             let badge_pos = p + vec2(0.0, 17.0);
             let badge_rect = Rect::from_center_size(badge_pos, vec2(52.0, 16.0));
-            let (b_fill, b_stroke, b_text) = if is_selected {
-                (self.colors.info, self.colors.info, self.colors.fg_on_solid)
-            } else {
-                (self.colors.surface, self.colors.border, self.colors.fg)
-            };
-            painter.rect_filled(badge_rect, CornerRadius::same(2), b_fill);
-            painter.rect_stroke(
-                badge_rect,
-                CornerRadius::same(2),
-                Stroke::new(1.0_f32, b_stroke),
-                StrokeKind::Inside,
-            );
-            painter.text(
-                badge_rect.center(),
-                Align2::CENTER_CENTER,
-                badge_text,
-                crate::theme::font_meta(),
-                b_text,
-            );
+            let overlaps = drawn_label_rects.iter().any(|r| r.intersects(badge_rect));
+            if !overlaps {
+                drawn_label_rects.push(badge_rect);
+                let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
+                let (b_fill, b_stroke, b_text) = if is_selected {
+                    (self.colors.info, self.colors.info, self.colors.fg_on_solid)
+                } else {
+                    (self.colors.surface, self.colors.border, self.colors.fg)
+                };
+                painter.rect_filled(badge_rect, CornerRadius::same(2), b_fill);
+                painter.rect_stroke(
+                    badge_rect,
+                    CornerRadius::same(2),
+                    Stroke::new(1.0_f32, b_stroke),
+                    StrokeKind::Inside,
+                );
+                painter.text(
+                    badge_rect.center(),
+                    Align2::CENTER_CENTER,
+                    badge_text,
+                    crate::theme::font_meta(),
+                    b_text,
+                );
+            }
         }
 
         // 10. Map Click Handling for adding points
@@ -708,7 +713,7 @@ pub fn render_plan_page(
                             .color(colors.fg),
                     );
 
-                    ui.label(RichText::new("vs").size(12.0).color(colors.border));
+                    ui.label(RichText::new("/").size(12.0).color(colors.border));
 
                     let draft_count = snapshot
                         .mission_draft
@@ -770,8 +775,10 @@ pub fn render_plan_page(
                     }
                 }
 
-                // Transfer progress if any
-                if let Some(prog) = snapshot.mission_progress {
+                // Transfer progress if any (hide once finished)
+                if let Some(prog) = snapshot.mission_progress
+                    && prog.done < prog.total
+                {
                     ui.separator();
                     let act = if prog.is_upload {
                         "Yükleniyor"
@@ -799,18 +806,26 @@ pub fn render_plan_page(
         });
 
     // --- 2. MAIN SPLIT: LEFT PANEL + RIGHT MAP ---
+    ui.add_space(6.0);
+    let avail_h = ui.available_height();
+    let panel_width = 380.0_f32;
+
     ui.horizontal(|ui| {
-        // --- LEFT PANEL ---
-        let panel_width = 340.0;
+        ui.set_height(avail_h);
+        ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+
+        // --- LEFT PANEL (~380 px wide, scrolls) ---
         Frame::NONE
             .fill(colors.surface)
             .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(4))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.set_width(non_neg(panel_width));
-                ui.set_height(non_neg(ui.available_height()));
+                ui.set_height(non_neg(avail_h));
 
                 ScrollArea::vertical()
+                    .id_salt("plan_left_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         match state.active_tab {
@@ -824,7 +839,7 @@ pub fn render_plan_page(
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.label(
-                                                RichText::new("Görev Özeti")
+                                                RichText::new("Görev özeti")
                                                     .size(13.0)
                                                     .strong()
                                                     .color(colors.fg),
@@ -846,39 +861,47 @@ pub fn render_plan_page(
 
                                         ui.add_space(6.0);
                                         ui.horizontal(|ui| {
-                                            ui.vertical(|ui| {
-                                                ui.label(
-                                                    RichText::new("Mesafe")
-                                                        .size(11.0)
-                                                        .color(colors.fg_muted),
-                                                );
-                                                ui.label(
-                                                    RichText::new(format_distance(
-                                                        snapshot.mission_draft.total_distance(),
-                                                    ))
-                                                    .size(15.0)
-                                                    .strong()
-                                                    .color(colors.fg),
-                                                );
-                                            });
-                                            ui.add_space(24.0);
-                                            ui.vertical(|ui| {
-                                                ui.label(
-                                                    RichText::new("Tahmini Süre")
-                                                        .size(11.0)
-                                                        .color(colors.fg_muted),
-                                                );
-                                                ui.label(
-                                                    RichText::new(format_flight_time(
-                                                        snapshot
-                                                            .mission_draft
-                                                            .estimated_time(5.0),
-                                                    ))
-                                                    .size(15.0)
-                                                    .strong()
-                                                    .color(colors.fg),
-                                                );
-                                            });
+                                            ui.allocate_ui_with_layout(
+                                                vec2(120.0, 36.0),
+                                                egui::Layout::top_down(egui::Align::Min),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new("Mesafe")
+                                                            .size(11.0)
+                                                            .color(colors.fg_muted),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(format_distance(
+                                                            snapshot.mission_draft.total_distance(),
+                                                        ))
+                                                        .size(15.0)
+                                                        .strong()
+                                                        .color(colors.fg),
+                                                    );
+                                                },
+                                            );
+                                            ui.add_space(16.0);
+                                            ui.allocate_ui_with_layout(
+                                                vec2(140.0, 36.0),
+                                                egui::Layout::top_down(egui::Align::Min),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new("Tahmini süre")
+                                                            .size(11.0)
+                                                            .color(colors.fg_muted),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(format_flight_time(
+                                                            snapshot
+                                                                .mission_draft
+                                                                .estimated_time(5.0),
+                                                        ))
+                                                        .size(15.0)
+                                                        .strong()
+                                                        .color(colors.fg),
+                                                    );
+                                                },
+                                            );
                                         });
                                     });
 
@@ -1405,7 +1428,6 @@ pub fn render_plan_page(
             });
 
         // --- RIGHT MAP ---
-        let map_rect = ui.available_rect_before_wrap();
         let vehicle_pos = match (snapshot.telemetry.lat, snapshot.telemetry.lon) {
             (Some(lat), Some(lon)) => Some(lat_lon(lat, lon)),
             _ => None,
@@ -1451,7 +1473,10 @@ pub fn render_plan_page(
         )
         .with_plugin(plugin);
 
-        let _map_response = ui.add(map);
+        let map_avail_w = ui.available_width();
+        let map_avail_h = ui.available_height();
+        let map_response = ui.add_sized(vec2(non_neg(map_avail_w), non_neg(map_avail_h)), map);
+        let map_rect = map_response.rect;
 
         // Handle dragged item
         if let Ok(mut lock) = dragged_item.lock()

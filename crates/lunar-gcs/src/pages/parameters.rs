@@ -272,7 +272,7 @@ fn render_failsafe_panel(
                             .color(text_col),
                     );
                     let header_text = format!(
-                        "Failsafe Yapılandırma Uyarısı ({} kritik, {} dikkat)",
+                        "Failsafe yapılandırma uyarısı ({} kritik, {} dikkat)",
                         danger_count, warn_count
                     );
                     ui.label(
@@ -437,12 +437,7 @@ fn render_toolbar(
                     state.search_query.clear();
                 }
 
-                ui.separator();
-
-                // Filter chips: Tümü / Değişenler / Standart / Gelişmiş / Korumalı
-                render_filter_chips(ui, state, snapshot, dirty_count, colors);
-
-                // Right aligned counts and primary write button
+                // Right aligned primary write button
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let has_protected_dirty = state.draft_values.keys().any(|name| {
                         snapshot
@@ -473,10 +468,23 @@ fn render_toolbar(
                             write_drafts_to_vehicle(state, session, false);
                         }
                     }
-
-                    let count_info = format!("{total_params} parametre, {dirty_count} değişti");
-                    ui.label(RichText::new(count_info).size(12.0).color(colors.fg_muted));
                 });
+            });
+
+            ui.add_space(6.0);
+
+            // Row 2: Counter text before chips, chips in horizontal_wrapped
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                let count_info = format!("{total_params} parametre · {dirty_count} değişen");
+                ui.label(
+                    RichText::new(count_info)
+                        .size(12.0)
+                        .strong()
+                        .color(colors.fg_muted),
+                );
+                ui.separator();
+                render_filter_chips(ui, state, snapshot, dirty_count, colors);
             });
         });
 }
@@ -622,6 +630,7 @@ fn render_table_area(
         .id_salt("params_virtual_table")
         .striped(false)
         .resizable(true)
+        .auto_shrink([false, false])
         .cell_layout(Layout::left_to_right(Align::Center))
         .column(Column::initial(180.0).at_least(140.0).resizable(true)) // Ad
         .column(Column::initial(190.0).at_least(150.0).resizable(true)) // Değer
@@ -685,11 +694,20 @@ fn render_table_area(
 
                     if !enum_opts.is_empty() {
                         // Enum Combo Box
-                        let current_label = enum_opts
+                        let unknown_label;
+                        let current_label = match enum_opts
                             .iter()
                             .find(|(code, _)| (*code - effective_val).abs() < 1e-6)
-                            .map(|(_, desc)| desc.as_str())
-                            .unwrap_or_else(|| "Bilinmeyen");
+                        {
+                            Some((_, desc)) => desc.as_str(),
+                            None => {
+                                unknown_label = format!(
+                                    "{} (listede yok)",
+                                    lunar_app::params::format_param_val(effective_val)
+                                );
+                                unknown_label.as_str()
+                            }
+                        };
 
                         let combo_id = Id::new(format!("enum_combo_{}", param.name));
                         egui::ComboBox::from_id_salt(combo_id)

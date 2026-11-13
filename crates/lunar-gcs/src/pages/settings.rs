@@ -106,7 +106,9 @@ pub fn render_settings_page(
         state.initialized = true;
     }
 
+    let avail_h = ui.available_height();
     ui.horizontal(|ui| {
+        ui.set_height(avail_h);
         ui.spacing_mut().item_spacing = vec2(16.0, 0.0);
 
         // 1. Left Navigation Menu (Tab buttons)
@@ -117,7 +119,7 @@ pub fn render_settings_page(
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
                 ui.set_width(190.0);
-                ui.set_height(non_neg(ui.available_height() - 8.0));
+                ui.set_height(non_neg(avail_h));
 
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
@@ -132,8 +134,8 @@ pub fn render_settings_page(
 
                     let tabs = [
                         (SettingsTab::General, "Genel", icons::SLIDERS),
-                        (SettingsTab::Profiles, "Bağlantı Profilleri", icons::CPU),
-                        (SettingsTab::Keys, "İmza Anahtarları", icons::KEY),
+                        (SettingsTab::Profiles, "Bağlantı profilleri", icons::CPU),
+                        (SettingsTab::Keys, "İmza anahtarları", icons::KEY),
                         (SettingsTab::Map, "Harita", icons::MAP_PIN),
                         (SettingsTab::About, "Hakkında", icons::INFO),
                     ];
@@ -168,38 +170,43 @@ pub fn render_settings_page(
             });
 
         // 2. Main Content Area
+        let right_width = ui.available_width();
         Frame::NONE
             .fill(colors.surface)
             .stroke(Stroke::new(1.0_f32, colors.border))
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
-                ui.set_width(non_neg(ui.available_width() - 8.0));
-                ui.set_height(non_neg(ui.available_height() - 8.0));
+                ui.set_width(non_neg(right_width));
+                ui.set_height(non_neg(avail_h));
 
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(0.0, 16.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("settings_main_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(non_neg(right_width - 32.0));
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 16.0);
 
-                        match state.active_tab {
-                            SettingsTab::General => {
-                                render_general_tab(ui, settings, session, colors);
+                            match state.active_tab {
+                                SettingsTab::General => {
+                                    render_general_tab(ui, settings, session, colors);
+                                }
+                                SettingsTab::Profiles => {
+                                    render_profiles_tab(ui, state, settings, colors);
+                                }
+                                SettingsTab::Keys => {
+                                    render_keys_tab(ui, state, colors);
+                                }
+                                SettingsTab::Map => {
+                                    render_map_tab(ui, state, settings, colors);
+                                }
+                                SettingsTab::About => {
+                                    render_about_tab(ui, colors);
+                                }
                             }
-                            SettingsTab::Profiles => {
-                                render_profiles_tab(ui, state, settings, colors);
-                            }
-                            SettingsTab::Keys => {
-                                render_keys_tab(ui, state, colors);
-                            }
-                            SettingsTab::Map => {
-                                render_map_tab(ui, state, settings, colors);
-                            }
-                            SettingsTab::About => {
-                                render_about_tab(ui, colors);
-                            }
-                        }
+                        });
                     });
-                });
             });
     });
 

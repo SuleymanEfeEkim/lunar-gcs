@@ -255,11 +255,11 @@ fn render_indicators(
     // Arm (icon + value)
     let (arm_val, arm_level, arm_hint) = match t.armed {
         Some(true) => (
-            "Armed",
+            "Arm edildi",
             HealthLevel::Warn,
             "Motorlar arm: pervaneler dönebilir",
         ),
-        Some(false) => ("Disarmed", HealthLevel::Ok, "Arm durumu"),
+        Some(false) => ("Arm değil", HealthLevel::Ok, "Arm durumu"),
         None => ("—", HealthLevel::Unknown, "Arm durumu"),
     };
     render_indicator_item(
@@ -271,15 +271,21 @@ fn render_indicators(
         None,
         clicked_popup,
         popup_rect,
-        64.0,
+        76.0,
         colors,
     );
 
     // Batarya (icon + large value)
     let batt_val = match (t.battery_remaining_pct, t.battery_voltage_v) {
-        (Some(pct), Some(v)) => format!("{pct}% · {v:.1}V"),
+        (Some(pct), Some(v)) => {
+            let v_str = crate::widgets::shared::format_1dec(v);
+            format!("{pct}% · {v_str}V")
+        }
         (Some(pct), None) => format!("{pct}%"),
-        (None, Some(v)) => format!("{v:.1}V"),
+        (None, Some(v)) => {
+            let v_str = crate::widgets::shared::format_1dec(v);
+            format!("{v_str}V")
+        }
         (None, None) => "—".to_string(),
     };
     let raw_batt_level = health::battery_level(

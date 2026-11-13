@@ -283,13 +283,15 @@ impl Plugin for FlightMapPlugin {
                 }
             }
 
-            // Draw waypoint markers "N · ALT m"
+            // Draw waypoint markers "N · ALT m" (skip label if it overlaps an earlier label)
+            let mut drawn_label_rects: Vec<egui::Rect> = Vec::new();
             for wp in &valid_wps {
                 let lat = wp.x as f64 / 1e7;
                 let lon = wp.y as f64 / 1e7;
                 let p = projector.project(lat_lon(lat, lon)).to_pos2();
                 let is_current = self.current_seq.is_some_and(|s| s == wp.seq);
 
+                // Number inside circle is always drawn
                 if is_current {
                     painter.circle_stroke(p, 14.0_f32, Stroke::new(2.0_f32, self.colors.info));
                     painter.circle_filled(p, 10.0_f32, self.colors.info);
@@ -312,28 +314,32 @@ impl Plugin for FlightMapPlugin {
                     );
                 }
 
-                let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
                 let badge_pos = p + egui::vec2(0.0, 16.0);
                 let badge_rect = egui::Rect::from_center_size(badge_pos, egui::vec2(56.0, 18.0));
-                let (fill, stroke_c, text_c) = if is_current {
-                    (self.colors.info, self.colors.info, self.colors.fg_on_solid)
-                } else {
-                    (self.colors.surface, self.colors.border, self.colors.fg)
-                };
-                painter.rect_filled(badge_rect, CornerRadius::same(2), fill);
-                painter.rect_stroke(
-                    badge_rect,
-                    CornerRadius::same(2),
-                    Stroke::new(1.0_f32, stroke_c),
-                    StrokeKind::Inside,
-                );
-                painter.text(
-                    badge_rect.center(),
-                    Align2::CENTER_CENTER,
-                    badge_text,
-                    crate::theme::font_meta(),
-                    text_c,
-                );
+                let overlaps = drawn_label_rects.iter().any(|r| r.intersects(badge_rect));
+                if !overlaps {
+                    drawn_label_rects.push(badge_rect);
+                    let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
+                    let (fill, stroke_c, text_c) = if is_current {
+                        (self.colors.info, self.colors.info, self.colors.fg_on_solid)
+                    } else {
+                        (self.colors.surface, self.colors.border, self.colors.fg)
+                    };
+                    painter.rect_filled(badge_rect, CornerRadius::same(2), fill);
+                    painter.rect_stroke(
+                        badge_rect,
+                        CornerRadius::same(2),
+                        Stroke::new(1.0_f32, stroke_c),
+                        StrokeKind::Inside,
+                    );
+                    painter.text(
+                        badge_rect.center(),
+                        Align2::CENTER_CENTER,
+                        badge_text,
+                        crate::theme::font_meta(),
+                        text_c,
+                    );
+                }
             }
         }
 

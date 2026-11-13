@@ -103,6 +103,7 @@ pub fn render_mode_menu_popup(
                     ui.add_space(4.0);
 
                     egui::ScrollArea::vertical()
+                        .id_salt("mode_menu_scroll")
                         .max_height(420.0)
                         .show(ui, |ui| {
                             // 1. Primary modes

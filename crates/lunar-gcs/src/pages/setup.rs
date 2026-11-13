@@ -203,9 +203,11 @@ pub fn render_setup_page(
     let available_w = ui.available_width();
     let is_narrow = available_w < 1100.0;
 
+    let avail_h = ui.available_height() - 44.0;
     ui.vertical(|ui| {
         // Main Body: Wizard Navigation (sidebar or combo) + Content Pane
         ui.horizontal(|ui| {
+            ui.set_height(non_neg(avail_h));
             if !is_narrow {
                 // Wide mode: 220px vertical sidebar on the left
                 render_wizard_sidebar(ui, state, snapshot, colors);
@@ -214,6 +216,7 @@ pub fn render_setup_page(
 
             // Right content area
             ui.vertical(|ui| {
+                ui.set_height(non_neg(avail_h));
                 if is_narrow {
                     // Narrow mode (<1100px): top combo box for step selection
                     render_narrow_step_selector(ui, state, snapshot, colors);
@@ -222,6 +225,7 @@ pub fn render_setup_page(
 
                 // Scrollable container for the active step content (fits 1024x600)
                 egui::ScrollArea::vertical()
+                    .id_salt("setup_step_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.add_space(8.0);
@@ -362,7 +366,7 @@ fn render_wizard_sidebar(
                                 ui.painter().text(
                                     rect.center(),
                                     Align2::CENTER_CENTER,
-                                    format!("{idx}"),
+                                    format!("{}", idx + 1),
                                     FontId::proportional(10.0),
                                     badge_fg,
                                 );
@@ -407,7 +411,7 @@ fn render_narrow_step_selector(
 
         let current_title = format!(
             "{}. {}",
-            state.active_step.index(),
+            state.active_step.index() + 1,
             state.active_step.title_tr()
         );
 
@@ -417,9 +421,9 @@ fn render_narrow_step_selector(
                 for step in SetupStep::ALL {
                     let completed = snapshot.setup.is_step_completed(step);
                     let label = if completed {
-                        format!("{} {}. {}", icons::CHECK, step.index(), step.title_tr())
+                        format!("{} {}. {}", icons::CHECK, step.index() + 1, step.title_tr())
                     } else {
-                        format!("{}. {}", step.index(), step.title_tr())
+                        format!("{}. {}", step.index() + 1, step.title_tr())
                     };
 
                     let is_selected = state.active_step == step;
@@ -438,7 +442,7 @@ fn render_narrow_step_selector(
 fn render_step_header(ui: &mut Ui, step: SetupStep, colors: &ThemeColors) {
     ui.vertical(|ui| {
         ui.label(
-            RichText::new(format!("{}. {}", step.index(), step.title_tr()))
+            RichText::new(format!("{}. {}", step.index() + 1, step.title_tr()))
                 .size(18.0)
                 .strong()
                 .color(colors.fg),
@@ -493,15 +497,15 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
 
         if ui.add_enabled(!is_first, back_btn).clicked() {
             let idx = state.active_step.index();
-            if idx > 1
-                && let Some(&prev) = SetupStep::ALL.get(idx - 2)
+            if idx > 0
+                && let Some(&prev) = SetupStep::ALL.get(idx - 1)
             {
                 state.active_step = prev;
             }
         }
 
         ui.label(
-            RichText::new(format!("Adım {} / 11", state.active_step.index()))
+            RichText::new(format!("Adım {} / 11", state.active_step.index() + 1))
                 .size(12.0)
                 .color(colors.fg_muted),
         );
@@ -525,7 +529,7 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
 
         if ui.add_enabled(!is_last, next_btn).clicked() {
             let idx = state.active_step.index();
-            if let Some(&next) = SetupStep::ALL.get(idx) {
+            if let Some(&next) = SetupStep::ALL.get(idx + 1) {
                 state.active_step = next;
             }
         }
@@ -614,6 +618,7 @@ fn render_firmware_step(
         // Release Options
         ui.label(RichText::new("Yüklenecek sürüm").size(13.0).strong().color(colors.fg));
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(16.0, 0.0);
             ui.radio_value(&mut state.firmware_option, 0, "Resmi sürüm (Official)");
             ui.radio_value(&mut state.firmware_option, 1, "Beta sürüm");
             ui.radio_value(&mut state.firmware_option, 2, "Geliştirici (Dev)");

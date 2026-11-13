@@ -76,26 +76,34 @@ pub fn render_instrument_panel(
             // 2. Large values, 2×2
             let col_w = (INNER_WIDTH - gap) / 2.0;
             let (alt_str, alt_unit) = if is_fresh {
-                settings.alt_unit.format_opt(t.alt_rel_m)
+                match t.alt_rel_m {
+                    Some(alt_m) => {
+                        let (val, unit) = match settings.alt_unit {
+                            lunar_app::settings::AltUnit::Meters => (alt_m, "m"),
+                            lunar_app::settings::AltUnit::Feet => (alt_m * 3.28084, "ft"),
+                        };
+                        (crate::widgets::shared::format_1dec(val), unit)
+                    }
+                    None => ("—".to_string(), settings.alt_unit.as_str()),
+                }
             } else {
-                (
-                    "—".to_string(),
-                    match settings.alt_unit {
-                        lunar_app::settings::AltUnit::Meters => "m",
-                        lunar_app::settings::AltUnit::Feet => "ft",
-                    },
-                )
+                ("—".to_string(), settings.alt_unit.as_str())
             };
             let (speed_str, speed_unit) = if is_fresh {
-                settings.speed_unit.format_opt(t.groundspeed_ms)
+                match t.groundspeed_ms {
+                    Some(speed_ms) => {
+                        let (val, unit) = match settings.speed_unit {
+                            lunar_app::settings::SpeedUnit::MetersPerSecond => (speed_ms, "m/s"),
+                            lunar_app::settings::SpeedUnit::KilometersPerHour => {
+                                (speed_ms * 3.6, "km/h")
+                            }
+                        };
+                        (crate::widgets::shared::format_1dec(val), unit)
+                    }
+                    None => ("—".to_string(), settings.speed_unit.as_str()),
+                }
             } else {
-                (
-                    "—".to_string(),
-                    match settings.speed_unit {
-                        lunar_app::settings::SpeedUnit::MetersPerSecond => "m/s",
-                        lunar_app::settings::SpeedUnit::KilometersPerHour => "km/h",
-                    },
-                )
+                ("—".to_string(), settings.speed_unit.as_str())
             };
             let (dist, dist_unit) = match home {
                 Some((d, _)) if d >= 1000.0 => (Some(format!("{:.2}", d / 1000.0)), "km"),
@@ -150,7 +158,11 @@ pub fn render_instrument_panel(
             ui.add_space(10.0);
 
             // 3. Secondary line: climb rate and mode
-            let climb = fresh_value(is_fresh, t.climb_ms.map(|c| format!("{c:+.1} m/s")));
+            let climb = fresh_value(
+                is_fresh,
+                t.climb_ms
+                    .map(|c| format!("{} m/s", crate::widgets::shared::format_signed_1dec(c))),
+            );
             let mode = fresh_value(is_fresh, t.mode_name.map(str::to_owned));
             let (row, _) = ui.allocate_exact_size(vec2(INNER_WIDTH, 18.0), egui::Sense::hover());
             small_pair(
