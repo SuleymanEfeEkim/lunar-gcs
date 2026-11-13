@@ -14,6 +14,7 @@ use lunar_core::link::usb_ids::{self, PortClassification, SerialPortDescriptor};
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::top_bar::BarDensity;
 
 pub const SERIAL_BAUDS: &[u32] = &[
     115_200, 57_600, 921_600, 460_800, 230_400, 38_400, 19_200, 9_600,
@@ -96,6 +97,7 @@ pub fn render_connection_bar(
     snapshot: &SessionSnapshot,
     settings: &mut AppSettings,
     colors: &ThemeColors,
+    density: BarDensity,
 ) {
     state.initialize_from_settings(settings);
 
@@ -104,277 +106,352 @@ pub fn render_connection_bar(
         SessionStatus::Connected | SessionStatus::Waiting | SessionStatus::Connecting
     );
 
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
-        if is_active {
-            // Active connection display
-            let active_link_text = if state.selected_port_key == "auto" {
-                "Otomatik bağlantı".to_string()
-            } else if state.selected_port_key == "udp" {
-                format!("UDP: {}", state.network_address)
-            } else if state.selected_port_key == "udpout" {
-                format!("UDP Out: {}", state.network_address)
-            } else if state.selected_port_key == "tcp" {
-                format!("TCP: {}", state.network_address)
-            } else if let Some(stripped) = state.selected_port_key.strip_prefix("profile:") {
-                let prof_name = settings
-                    .connection_profiles
-                    .iter()
-                    .find(|p| p.id == stripped)
-                    .map(|p| p.name.as_str())
-                    .unwrap_or("Profil");
-                format!("{prof_name}: {}", state.network_address)
-            } else {
-                format!("{}:{}", state.selected_port_key, state.baud)
-            };
-
-            Frame::NONE
-                .fill(colors.surface2)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(4))
-                .inner_margin(Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(&active_link_text)
-                            .size(12.0)
-                            .color(colors.fg_muted),
-                    );
-                });
-
-            // Disconnect button
-            let btn_disconnect = egui::Button::new(
+    if is_active {
+        // Disconnect button (first in right_to_left layout, so it appears on the right)
+        let btn_disconnect = if density == BarDensity::Tight {
+            egui::Button::new(
+                RichText::new(icons::DISCONNECT)
+                    .size(13.0)
+                    .strong()
+                    .color(colors.danger),
+            )
+        } else {
+            egui::Button::new(
                 RichText::new("Bağlantıyı kes")
                     .size(12.0)
                     .strong()
                     .color(colors.danger),
             )
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0_f32, colors.border));
+        }
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(1.0_f32, colors.border));
 
-            if ui
-                .add(btn_disconnect)
-                .on_hover_text("Araç bağlantısını sonlandır")
-                .clicked()
-            {
-                let armed = snapshot.telemetry.armed == Some(true);
-                let consequence = if armed {
-                    "Araç ARMED durumda! Bağlantı kesilirse telemetri ve komut gönderme durur; araçta GCS failsafe (FS_GCS_ENABLE) tetiklenebilir."
-                } else {
-                    "Telemetri akışı durur ve araca komut gönderilemez."
-                };
-                state.disconnect_dialog.open(
-                    "disconnect",
-                    "Bağlantı kesilsin mi?",
-                    consequence,
-                    false,
-                );
-            }
+        let disconnect_tooltip = if density == BarDensity::Tight {
+            "Bağlantıyı kes"
         } else {
-            // Idle / Disconnected controls: Port selector ComboBox
-            let current_port_label = if state.selected_port_key == "auto" {
-                "Otomatik".to_string()
-            } else if state.selected_port_key == "udp" {
-                "UDP Dinle".to_string()
-            } else if state.selected_port_key == "udpout" {
-                "UDP Gönder".to_string()
-            } else if state.selected_port_key == "tcp" {
-                "TCP İstemci".to_string()
-            } else if let Some(stripped) = state.selected_port_key.strip_prefix("profile:") {
-                settings
-                    .connection_profiles
-                    .iter()
-                    .find(|p| p.id == stripped)
-                    .map(|p| format!("Profil: {}", p.name))
-                    .unwrap_or_else(|| "Bilinmeyen Profil".to_string())
-            } else if let Some(p) = state.ports.iter().find(|p| p.name == state.selected_port_key) {
-                format_port_item_label(p)
+            "Araç bağlantısını sonlandır"
+        };
+
+        if ui
+            .add(btn_disconnect)
+            .on_hover_text(disconnect_tooltip)
+            .clicked()
+        {
+            let armed = snapshot.telemetry.armed == Some(true);
+            let consequence = if armed {
+                "Araç ARMED durumda! Bağlantı kesilirse telemetri ve komut gönderme durur; araçta GCS failsafe (FS_GCS_ENABLE) tetiklenebilir."
             } else {
-                state.selected_port_key.clone()
+                "Telemetri akışı durur ve araca komut gönderilemez."
             };
+            state
+                .disconnect_dialog
+                .open("disconnect", "Bağlantı kesilsin mi?", consequence, false);
+        }
 
-            let port_combo = egui::ComboBox::from_id_salt("top_connection_port_combo")
-                .width(170.0)
-                .selected_text(RichText::new(current_port_label).size(12.0).color(colors.fg));
+        // Active connection display (second in right_to_left layout, so it appears on the left)
+        let active_link_text = if state.selected_port_key == "auto" {
+            "Otomatik bağlantı".to_string()
+        } else if state.selected_port_key == "udp" {
+            format!("UDP: {}", state.network_address)
+        } else if state.selected_port_key == "udpout" {
+            format!("UDP Out: {}", state.network_address)
+        } else if state.selected_port_key == "tcp" {
+            format!("TCP: {}", state.network_address)
+        } else if let Some(stripped) = state.selected_port_key.strip_prefix("profile:") {
+            let prof_name = settings
+                .connection_profiles
+                .iter()
+                .find(|p| p.id == stripped)
+                .map(|p| p.name.as_str())
+                .unwrap_or("Profil");
+            format!("{prof_name}: {}", state.network_address)
+        } else {
+            format!("{}:{}", state.selected_port_key, state.baud)
+        };
 
-            let response = port_combo.show_ui(ui, |ui| {
-                // Otomatik option
-                if ui
-                    .selectable_label(state.selected_port_key == "auto", "Otomatik")
-                    .clicked()
-                {
-                    state.selected_port_key = "auto".to_string();
-                }
+        let link_label_text = if density == BarDensity::Full {
+            active_link_text.as_str()
+        } else {
+            icons::CONNECT
+        };
 
-                ui.separator();
-                ui.label(RichText::new("Seri Portlar").size(12.0).color(colors.fg_muted));
-
-                if state.ports.is_empty() {
-                    ui.label(RichText::new("Port bulunamadı").size(12.0).color(colors.fg_muted));
-                } else {
-                    for p in &state.ports {
-                        let is_sel = state.selected_port_key == p.name;
-                        let label = format_port_item_label(p);
-                        if ui.selectable_label(is_sel, label).clicked() {
-                            state.selected_port_key = p.name.clone();
-                            if p.kind == PortClassification::Radio {
-                                state.baud = 57_600;
-                            }
-                        }
-                    }
-                }
-
-                ui.separator();
-                ui.label(RichText::new("Ağ Bağlantıları").size(12.0).color(colors.fg_muted));
-
-                if ui
-                    .selectable_label(state.selected_port_key == "udp", "UDP Dinle (0.0.0.0:14550)")
-                    .clicked()
-                {
-                    state.selected_port_key = "udp".to_string();
-                    if state.network_address.is_empty() || state.network_address == "192.168.4.1:14550" || state.network_address == "127.0.0.1:5760" {
-                        state.network_address = "0.0.0.0:14550".to_string();
-                    }
-                }
-
-                if ui
-                    .selectable_label(state.selected_port_key == "udpout", "UDP Gönder (192.168.4.1:14550)")
-                    .clicked()
-                {
-                    state.selected_port_key = "udpout".to_string();
-                    if state.network_address.is_empty() || state.network_address == "0.0.0.0:14550" || state.network_address == "127.0.0.1:5760" {
-                        state.network_address = "192.168.4.1:14550".to_string();
-                    }
-                }
-
-                if ui
-                    .selectable_label(state.selected_port_key == "tcp", "TCP İstemci (127.0.0.1:5760)")
-                    .clicked()
-                {
-                    state.selected_port_key = "tcp".to_string();
-                    if state.network_address.is_empty() || state.network_address == "0.0.0.0:14550" || state.network_address == "192.168.4.1:14550" {
-                        state.network_address = "127.0.0.1:5760".to_string();
-                    }
-                }
-
-                if !settings.connection_profiles.is_empty() {
-                    ui.separator();
-                    ui.label(RichText::new("Kayıtlı Profiller").size(12.0).color(colors.fg_muted));
-                    for prof in &settings.connection_profiles {
-                        let prof_key = format!("profile:{}", prof.id);
-                        let is_sel = state.selected_port_key == prof_key;
-                        let prof_label = format!("{} ({}:{})", prof.name, prof.kind, prof.address);
-                        if ui.selectable_label(is_sel, prof_label).clicked() {
-                            state.selected_port_key = prof_key;
-                            state.network_address = prof.address.clone();
-                            if let Some(b) = prof.baud {
-                                state.baud = b;
-                            }
-                        }
-                    }
-                }
+        let frame_resp = Frame::NONE
+            .fill(colors.surface2)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(link_label_text)
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
             });
 
-            // When dropdown opens / is clicked, refresh serial ports and keys
-            if response.response.clicked() {
-                state.refresh_ports();
-                state.refresh_keys();
-            }
+        frame_resp.response.on_hover_text(&active_link_text);
+    } else {
+        // Idle / Disconnected controls in reversed order for right_to_left layout:
+        // 1. "Bağlan" button (first in right_to_left, so appears on the right)
+        let btn_connect = egui::Button::new(
+            RichText::new("Bağlan")
+                .size(12.0)
+                .strong()
+                .color(colors.fg_on_solid),
+        )
+        .fill(colors.info)
+        .stroke(Stroke::new(1.0_f32, colors.info));
 
-            // Baud dropdown for serial / auto
-            if state.is_serial_port() {
-                egui::ComboBox::from_id_salt("top_connection_baud_combo")
-                    .width(80.0)
-                    .selected_text(RichText::new(state.baud.to_string()).size(12.0).color(colors.fg))
-                    .show_ui(ui, |ui| {
-                        for &b in SERIAL_BAUDS {
-                            ui.selectable_value(&mut state.baud, b, b.to_string());
-                        }
+        if ui.add(btn_connect).clicked() {
+            state.last_error = None;
+            let target_link = resolve_target_link(state, settings);
+            match target_link {
+                Ok(link) => {
+                    let signing_key_name = if state.signing_enabled {
+                        state.keys.first().map(|k| k.name.clone())
+                    } else {
+                        None
+                    };
+
+                    // Remember last connection in settings
+                    settings.last_connection = Some(LastConnectionSetting {
+                        port_key: state.selected_port_key.clone(),
+                        baud: state.baud.to_string(),
+                        network_address: state.network_address.clone(),
+                        signing_enabled: state.signing_enabled,
+                        signing_key_name: signing_key_name.clone(),
                     });
-            } else {
-                // Address input for network connections
-                let edit = egui::TextEdit::singleline(&mut state.network_address)
-                    .desired_width(130.0)
-                    .hint_text("host:port");
-                ui.add(edit);
-            }
+                    let _ = settings.save();
 
-            // Signing key toggle (visible only when signing keys exist)
-            if let Some(first_key) = state.keys.first() {
-                let key_name = &first_key.name;
-                let (btn_icon, tooltip, btn_color) = if state.signing_enabled {
-                    (
-                        icons::SHIELD_CHECK,
-                        format!("MAVLink İmzalama: Aktif ({key_name})"),
-                        colors.ok,
-                    )
-                } else {
-                    (
-                        icons::SHIELD,
-                        "MAVLink İmzalama: Devre dışı".to_string(),
-                        colors.fg_muted,
-                    )
-                };
-
-                let lock_btn = egui::Button::new(
-                    RichText::new(btn_icon)
-                        .size(14.0)
-                        .strong()
-                        .color(btn_color),
-                )
-                .fill(colors.surface2)
-                .stroke(Stroke::new(1.0_f32, colors.border));
-
-                if ui.add(lock_btn).on_hover_text(tooltip).clicked() {
-                    state.signing_enabled = !state.signing_enabled;
+                    session.connect(&link, signing_key_name.as_deref());
                 }
-            }
-
-            // "Bağlan" button
-            let btn_connect = egui::Button::new(
-                RichText::new("Bağlan")
-                    .size(12.0)
-                    .strong()
-                    .color(colors.fg_on_solid),
-            )
-            .fill(colors.info)
-            .stroke(Stroke::new(1.0_f32, colors.info));
-
-            if ui.add(btn_connect).clicked() {
-                state.last_error = None;
-                let target_link = resolve_target_link(state, settings);
-                match target_link {
-                    Ok(link) => {
-                        let signing_key_name = if state.signing_enabled {
-                            state.keys.first().map(|k| k.name.clone())
-                        } else {
-                            None
-                        };
-
-                        // Remember last connection in settings
-                        settings.last_connection = Some(LastConnectionSetting {
-                            port_key: state.selected_port_key.clone(),
-                            baud: state.baud.to_string(),
-                            network_address: state.network_address.clone(),
-                            signing_enabled: state.signing_enabled,
-                            signing_key_name: signing_key_name.clone(),
-                        });
-                        let _ = settings.save();
-
-                        session.connect(&link, signing_key_name.as_deref());
-                    }
-                    Err(err) => {
-                        state.last_error = Some(err);
-                    }
+                Err(err) => {
+                    state.last_error = Some(err);
                 }
             }
         }
 
-        // Show last connection error if any
+        // 2. Signing key toggle (visible only when signing keys exist)
+        if let Some(first_key) = state.keys.first() {
+            let key_name = &first_key.name;
+            let (btn_icon, tooltip, btn_color) = if state.signing_enabled {
+                (
+                    icons::SHIELD_CHECK,
+                    format!("MAVLink İmzalama: Aktif ({key_name})"),
+                    colors.ok,
+                )
+            } else {
+                (
+                    icons::SHIELD,
+                    "MAVLink İmzalama: Devre dışı".to_string(),
+                    colors.fg_muted,
+                )
+            };
+
+            let lock_btn =
+                egui::Button::new(RichText::new(btn_icon).size(14.0).strong().color(btn_color))
+                    .fill(colors.surface2)
+                    .stroke(Stroke::new(1.0_f32, colors.border));
+
+            if ui.add(lock_btn).on_hover_text(tooltip).clicked() {
+                state.signing_enabled = !state.signing_enabled;
+            }
+        }
+
+        // 3. Baud dropdown for serial / auto OR Address input for network
+        if state.is_serial_port() {
+            egui::ComboBox::from_id_salt("top_connection_baud_combo")
+                .width(80.0)
+                .selected_text(
+                    RichText::new(state.baud.to_string())
+                        .size(12.0)
+                        .color(colors.fg),
+                )
+                .show_ui(ui, |ui| {
+                    for &b in SERIAL_BAUDS {
+                        ui.selectable_value(&mut state.baud, b, b.to_string());
+                    }
+                });
+        } else {
+            let edit = egui::TextEdit::singleline(&mut state.network_address)
+                .desired_width(130.0)
+                .hint_text("host:port");
+            ui.add(edit);
+        }
+
+        // 4. Port selector ComboBox
+        let current_port_label = if state.selected_port_key == "auto" {
+            "Otomatik".to_string()
+        } else if state.selected_port_key == "udp" {
+            "UDP Dinle".to_string()
+        } else if state.selected_port_key == "udpout" {
+            "UDP Gönder".to_string()
+        } else if state.selected_port_key == "tcp" {
+            "TCP İstemci".to_string()
+        } else if let Some(stripped) = state.selected_port_key.strip_prefix("profile:") {
+            settings
+                .connection_profiles
+                .iter()
+                .find(|p| p.id == stripped)
+                .map(|p| format!("Profil: {}", p.name))
+                .unwrap_or_else(|| "Bilinmeyen Profil".to_string())
+        } else if let Some(p) = state
+            .ports
+            .iter()
+            .find(|p| p.name == state.selected_port_key)
+        {
+            format_port_item_label(p)
+        } else {
+            state.selected_port_key.clone()
+        };
+
+        let mut port_combo = egui::ComboBox::from_id_salt("top_connection_port_combo");
+        if density == BarDensity::Full {
+            port_combo = port_combo.width(170.0);
+        }
+        let port_combo_text = if density == BarDensity::Full {
+            RichText::new(&current_port_label)
+                .size(12.0)
+                .color(colors.fg)
+        } else {
+            RichText::new(icons::CONNECT).size(12.0).color(colors.fg)
+        };
+
+        let response = port_combo.selected_text(port_combo_text).show_ui(ui, |ui| {
+            // Otomatik option
+            if ui
+                .selectable_label(state.selected_port_key == "auto", "Otomatik")
+                .clicked()
+            {
+                state.selected_port_key = "auto".to_string();
+            }
+
+            ui.separator();
+            ui.label(
+                RichText::new("Seri Portlar")
+                    .size(12.0)
+                    .color(colors.fg_muted),
+            );
+
+            if state.ports.is_empty() {
+                ui.label(
+                    RichText::new("Port bulunamadı")
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+            } else {
+                for p in &state.ports {
+                    let is_sel = state.selected_port_key == p.name;
+                    let label = format_port_item_label(p);
+                    if ui.selectable_label(is_sel, label).clicked() {
+                        state.selected_port_key = p.name.clone();
+                        if p.kind == PortClassification::Radio {
+                            state.baud = 57_600;
+                        }
+                    }
+                }
+            }
+
+            ui.separator();
+            ui.label(
+                RichText::new("Ağ Bağlantıları")
+                    .size(12.0)
+                    .color(colors.fg_muted),
+            );
+
+            if ui
+                .selectable_label(
+                    state.selected_port_key == "udp",
+                    "UDP Dinle (0.0.0.0:14550)",
+                )
+                .clicked()
+            {
+                state.selected_port_key = "udp".to_string();
+                if state.network_address.is_empty()
+                    || state.network_address == "192.168.4.1:14550"
+                    || state.network_address == "127.0.0.1:5760"
+                {
+                    state.network_address = "0.0.0.0:14550".to_string();
+                }
+            }
+
+            if ui
+                .selectable_label(
+                    state.selected_port_key == "udpout",
+                    "UDP Gönder (192.168.4.1:14550)",
+                )
+                .clicked()
+            {
+                state.selected_port_key = "udpout".to_string();
+                if state.network_address.is_empty()
+                    || state.network_address == "0.0.0.0:14550"
+                    || state.network_address == "127.0.0.1:5760"
+                {
+                    state.network_address = "192.168.4.1:14550".to_string();
+                }
+            }
+
+            if ui
+                .selectable_label(
+                    state.selected_port_key == "tcp",
+                    "TCP İstemci (127.0.0.1:5760)",
+                )
+                .clicked()
+            {
+                state.selected_port_key = "tcp".to_string();
+                if state.network_address.is_empty()
+                    || state.network_address == "0.0.0.0:14550"
+                    || state.network_address == "192.168.4.1:14550"
+                {
+                    state.network_address = "127.0.0.1:5760".to_string();
+                }
+            }
+
+            if !settings.connection_profiles.is_empty() {
+                ui.separator();
+                ui.label(
+                    RichText::new("Kayıtlı Profiller")
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+                for prof in &settings.connection_profiles {
+                    let prof_key = format!("profile:{}", prof.id);
+                    let is_sel = state.selected_port_key == prof_key;
+                    let prof_label = format!("{} ({}:{})", prof.name, prof.kind, prof.address);
+                    if ui.selectable_label(is_sel, prof_label).clicked() {
+                        state.selected_port_key = prof_key;
+                        state.network_address = prof.address.clone();
+                        if let Some(b) = prof.baud {
+                            state.baud = b;
+                        }
+                    }
+                }
+            }
+        });
+
+        // When dropdown opens / is clicked, refresh serial ports and keys
+        if response.response.clicked() {
+            state.refresh_ports();
+            state.refresh_keys();
+        }
+
+        let port_tooltip = if state.selected_port_key == "auto" {
+            "Otomatik bağlantı"
+        } else {
+            &current_port_label
+        };
+        if density != BarDensity::Full {
+            response.response.on_hover_text(port_tooltip);
+        } else {
+            response.response.on_hover_text("Bağlantı portu seçin");
+        }
+
+        // 5. Show last connection error if any (last in right_to_left, so appears on the left)
         if let Some(err) = state.last_error.as_ref().or(snapshot.last_error.as_ref()) {
             ui.label(RichText::new(err).size(11.0).color(colors.danger));
         }
-    });
+    }
 
     // Render Disconnect confirmation dialog if triggered
     if let DialogResult::Confirmed {

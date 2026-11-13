@@ -63,6 +63,10 @@ pub const DEFAULT_STREAM_RATES: &[(u32, f32)] = &[
     (241, 1.0), // VIBRATION
     (65, 5.0),  // RC_CHANNELS
     (242, 0.2), // HOME_POSITION every 5 s
+    // Only emitted while an onboard compass calibration runs; without an
+    // explicit interval the EXTRA3 stream rate may be 0 and no progress arrives.
+    (191, 4.0), // MAG_CAL_PROGRESS
+    (192, 1.0), // MAG_CAL_REPORT
 ];
 
 const ATTITUDE_ID: u32 = 30;

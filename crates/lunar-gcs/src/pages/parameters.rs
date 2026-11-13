@@ -37,6 +37,7 @@ pub struct ParametersPageState {
     pub diff_dialog: Option<DiffDialogState>,
     pub status_toast: Option<(String, bool, std::time::Instant)>,
     pub failsafe_collapsed: bool,
+    pub failsafe_collapse_initialized: bool,
 }
 
 impl Default for ParametersPageState {
@@ -52,6 +53,7 @@ impl Default for ParametersPageState {
             diff_dialog: None,
             status_toast: None,
             failsafe_collapsed: false,
+            failsafe_collapse_initialized: false,
         }
     }
 }
@@ -69,6 +71,14 @@ pub fn render_parameters_page(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
+    if !state.failsafe_collapse_initialized {
+        #[allow(deprecated)]
+        {
+            state.failsafe_collapsed = ui.ctx().screen_rect().height() < 800.0;
+        }
+        state.failsafe_collapse_initialized = true;
+    }
+
     // Dismiss toast after 5 seconds
     if let Some((_, _, at)) = state.status_toast
         && at.elapsed().as_secs_f32() > 5.0

@@ -105,6 +105,12 @@ SITL entegrasyon testleri SITL çalışırken elle çalıştırılır:
 LUNAR_SITL_LINK=tcp:127.0.0.1:5762 cargo test -p lunar-core --test sitl_mission -- --ignored --nocapture
 ```
 
+## Eklenti geliştirme
+
+LunarUAV, harici yetenekler ve telemetri analizleri için modüler bir eklenti sistemi içerir. Mevcut durumda yalnızca manifest okuma ve bağımlılık çözümü çalışmaktadır; eklenti süreci başlatma, JSON-RPC iletişimi ve SDK henüz yazılmamıştır.
+
+Ayrıntılı geliştirici kılavuzu, manifest formatı ve planlanan JSON-RPC protokolü için [docs/PLUGINS.md](docs/PLUGINS.md) belgesini inceleyin.
+
 ## Kurallar (katkı)
 
 - Arayüz yalnızca araçtan gelen gerçek veriyi gösterir.

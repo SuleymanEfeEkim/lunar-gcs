@@ -465,11 +465,23 @@ impl Session {
     /// Cancels onboard compass calibration.
     pub fn setup_cancel_compass(&self) {
         let calib = self.calibration_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
         self.execute_command("Pusula Kalibrasyonunu İptal Et", async move {
             let Some(c) = calib else {
                 return Err(UiError::new("Bağlı araç yok", "no vehicle"));
             };
-            crate::setup::cancel_compass_cal(&c).await
+            let res = crate::setup::cancel_compass_cal(&c).await;
+            if res.is_ok() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let mut lock = shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                lock.setup.compass_status = crate::setup::CompassCalUiStatus::Idle;
+                lock.setup.compass_progress.clear();
+            }
+            repaint();
+            res
         });
     }
 

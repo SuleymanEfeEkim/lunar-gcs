@@ -120,6 +120,7 @@ crates/lunar-video/src/rtsp.rs
 crates/lunar-video/src/udp.rs
 crates/lunar-video/tests/ffmpeg_udp.rs
 docs/NATIVE-UI.md
+docs/PLUGINS.md
 docs/ROADMAP.md
 docs/SECURITY.md
 docs/SITL.md
@@ -211,6 +212,18 @@ docs/tasks/032-native-layout-fixes-2.md
 docs/tasks/033-native-screenshot-flag.md
 docs/tasks/034-setup-safety-fixes.md
 docs/tasks/035-sitl-smoke-test.md
+docs/tasks/036-sitl-fixes-and-final-polish.md
+docs/tasks/037-sitl-smoke-setup-analyze.md
+docs/tasks/037b-sitl-compass-reboot.md
+docs/tasks/037c-sitl-compass-reboot-end.md
+docs/tasks/038-small-window-fixes.md
+docs/tasks/038a-setup-footer.md
+docs/tasks/038b-params-failsafe-collapse.md
+docs/tasks/038c-top-bar-responsive.md
+docs/tasks/039-plugin-developer-docs.md
+docs/tasks/039a-plugins-doc-protocol.md
+docs/tasks/039b-plugins-doc-sdk-readme.md
+docs/tasks/040-core-auth-roles.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -395,4 +408,4 @@ ui/tsconfig.app.json
 ui/tsconfig.json
 ui/tsconfig.node.json
 ui/vite.config.ts
-docs/tasks/036-sitl-fixes-and-final-polish.md
+docs/tasks/_run-small.md

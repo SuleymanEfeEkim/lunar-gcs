@@ -3,14 +3,18 @@
 //! Run with:
 //! cargo test -p lunar-app --test sitl_smoke -- --ignored --test-threads=1 --nocapture
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::collapsible_if)]
 
 use std::time::{Duration, Instant};
 
 use lunar_app::health::gps_fix_3d;
 use lunar_app::mission::{MissionDraft, download_vehicle_mission, missions_equal};
-use lunar_app::session::{Session, SessionStatus};
-use lunar_app::setup::{MotorTestUiStatus, run_motor_test};
+use lunar_app::session::{EventSource, Session, SessionStatus};
+use lunar_app::setup::{
+    CalibStatus, CompassCalUiStatus, MotorTestUiStatus, SetupStep, run_motor_test,
+    write_esc_calibration,
+};
+use lunar_core::calibration::CalibrationEvent;
 use lunar_core::connection::ConnectionOptions;
 use lunar_core::vehicle::{MODE_BRAKE, MODE_GUIDED};
 
@@ -90,6 +94,100 @@ async fn cleanup_and_disarm(session: &Session) {
         }
     }
     session.disconnect();
+}
+
+async fn arm_on_ground(session: &Session) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(45);
+    session.send_arm(false);
+    let mut last_send = Instant::now();
+    let mut last_refusal: Option<String> = None;
+
+    while Instant::now() < deadline {
+        let snap = session.snapshot();
+        if snap.telemetry.armed == Some(true) {
+            let _ = session.poll_outcomes();
+            return true;
+        }
+
+        let newest_vehicle_event = snap
+            .events
+            .iter()
+            .rev()
+            .find(|ev| ev.source == EventSource::Vehicle)
+            .map(|ev| ev.text.clone());
+
+        if let Some(ref text) = newest_vehicle_event {
+            if text.starts_with("PreArm") || text.starts_with("Arm:") {
+                last_refusal = Some(text.clone());
+            }
+        }
+
+        if last_send.elapsed() >= Duration::from_secs(2) {
+            let _ = session.poll_outcomes();
+            session.send_arm(false);
+            last_send = Instant::now();
+        }
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let snap = session.snapshot();
+    if snap.telemetry.armed == Some(true) {
+        let _ = session.poll_outcomes();
+        return true;
+    }
+
+    if let Some(ref text) = last_refusal {
+        eprintln!("{text}");
+    }
+    false
+}
+
+async fn reboot_and_wait(session: &Session) {
+    session.setup_reboot_autopilot();
+    let reboot_deadline = Instant::now() + Duration::from_secs(10);
+    let mut reboot_acked = false;
+    while Instant::now() < reboot_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Otopilot Yeniden Başlat" {
+                assert!(
+                    outcome.result.is_ok(),
+                    "Otopilot yeniden baslatma reddedildi"
+                );
+                reboot_acked = true;
+                break;
+            }
+        }
+        if reboot_acked {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(reboot_acked, "Otopilot yeniden baslat komutu onaylanamadi");
+
+    tokio::time::sleep(Duration::from_secs(5)).await;
+
+    let reconnect_deadline = Instant::now() + Duration::from_secs(60);
+    let mut reconnected = false;
+    while Instant::now() < reconnect_deadline {
+        let snap = session.snapshot();
+        if snap.status == SessionStatus::Connected
+            && gps_fix_3d(snap.telemetry.gps_fix.as_deref()) == Some(true)
+        {
+            break;
+        }
+        if !reconnected && matches!(snap.status, SessionStatus::Idle | SessionStatus::Lost) {
+            session.connect_with_options(&sitl_link(), sitl_connection_options(), None);
+            reconnected = true;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let snap = session.snapshot();
+    assert!(
+        snap.status == SessionStatus::Connected
+            && gps_fix_3d(snap.telemetry.gps_fix.as_deref()) == Some(true),
+        "Yeniden baslatma sonrasi baglanti/GPS gelmedi"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -404,21 +502,7 @@ async fn sitl_arm_takeoff_land() {
     assert!(is_guided, "GUIDED moda gecilemedi");
 
     // 2. Arm (the ACK must come from the vehicle)
-    session.send_arm(false);
-    let arm_deadline = Instant::now() + Duration::from_secs(15);
-    let mut arm_acked = false;
-    while Instant::now() < arm_deadline {
-        for outcome in session.poll_outcomes() {
-            if outcome.name == "Arm" {
-                outcome.result.expect("Arac Arm komutunu reddetti");
-                arm_acked = true;
-            }
-        }
-        if arm_acked && session.snapshot().telemetry.armed == Some(true) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    let arm_acked = arm_on_ground(&session).await;
     assert!(arm_acked, "Aractan Arm onay yaniti (ACK) alinamadi");
     assert_eq!(
         session.snapshot().telemetry.armed,
@@ -515,14 +599,8 @@ async fn sitl_pause_and_rtl() {
     assert!(is_guided, "GUIDED moda gecilemedi");
 
     // Arm
-    session.send_arm(false);
-    let arm_deadline = Instant::now() + Duration::from_secs(15);
-    while Instant::now() < arm_deadline {
-        if session.snapshot().telemetry.armed == Some(true) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    let arm_ok = arm_on_ground(&session).await;
+    assert!(arm_ok, "Arac arm durumuna gecmedi");
     assert_eq!(
         session.snapshot().telemetry.armed,
         Some(true),
@@ -625,14 +703,8 @@ async fn sitl_motor_test_refused_when_armed() {
     assert!(is_guided, "GUIDED moda gecilemedi");
 
     // Arm on the ground
-    session.send_arm(false);
-    let arm_deadline = Instant::now() + Duration::from_secs(15);
-    while Instant::now() < arm_deadline {
-        if session.snapshot().telemetry.armed == Some(true) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    let arm_ok = arm_on_ground(&session).await;
+    assert!(arm_ok, "Arac yerde arm olamadi");
     assert_eq!(
         session.snapshot().telemetry.armed,
         Some(true),
@@ -691,6 +763,811 @@ async fn sitl_motor_test_refused_when_armed() {
             MotorTestUiStatus::Failed { .. }
         ),
         "Snapshot motor_test durumu Failed olmali"
+    );
+
+    // Disarm
+    session.send_disarm(false);
+    let disarm_deadline = Instant::now() + Duration::from_secs(10);
+    let mut is_disarmed = false;
+    while Instant::now() < disarm_deadline {
+        if session.snapshot().telemetry.armed == Some(false) {
+            is_disarmed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(is_disarmed, "Arac disarm olamadi");
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_level_and_gyro_cal() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "Arac kalibrasyon oncesi disarm durumunda olmali"
+    );
+
+    // 1. Level calibration
+    session.setup_calibrate_level();
+    let level_deadline = Instant::now() + Duration::from_secs(15);
+    let mut level_done = false;
+    while Instant::now() < level_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Seviye Kalibrasyonu" {
+                outcome
+                    .result
+                    .expect("Seviye kalibrasyon komutu aractan kabul edilmedi");
+                level_done = true;
+                break;
+            }
+        }
+        if level_done && session.snapshot().setup.level_status == CalibStatus::Success {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        level_done,
+        "Seviye kalibrasyonu 15 s icinde onaylanamadi veya tamamlanamadi"
+    );
+    assert_eq!(
+        session.snapshot().setup.level_status,
+        CalibStatus::Success,
+        "Snapshot level_status Success olmali"
+    );
+    assert!(
+        session.snapshot().setup.is_step_completed(SetupStep::Level),
+        "SetupStep::Level tamamlandi olarak isaretlenmeli"
+    );
+
+    // 2. Gyro calibration
+    session.setup_calibrate_gyro();
+    let gyro_deadline = Instant::now() + Duration::from_secs(15);
+    let mut gyro_done = false;
+    while Instant::now() < gyro_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Jiroskop Kalibrasyonu" {
+                outcome
+                    .result
+                    .expect("Jiroskop kalibrasyon komutu aractan kabul edilmedi");
+                gyro_done = true;
+                break;
+            }
+        }
+        if gyro_done && session.snapshot().setup.gyro_status == CalibStatus::Success {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        gyro_done,
+        "Jiroskop kalibrasyonu 15 s icinde onaylanamadi veya tamamlanamadi"
+    );
+    assert_eq!(
+        session.snapshot().setup.gyro_status,
+        CalibStatus::Success,
+        "Snapshot gyro_status Success olmali"
+    );
+
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "Arac kalibrasyon sonrasi disarm kalmali"
+    );
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_baro_cal() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "Arac barometre kalibrasyonu oncesi disarm durumunda olmali"
+    );
+
+    session.setup_calibrate_baro();
+    let baro_deadline = Instant::now() + Duration::from_secs(15);
+    let mut baro_done = false;
+    while Instant::now() < baro_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Barometre Kalibrasyonu" {
+                outcome
+                    .result
+                    .expect("Barometre kalibrasyon komutu aractan kabul edilmedi");
+                baro_done = true;
+                break;
+            }
+        }
+        if baro_done && session.snapshot().setup.baro_status == CalibStatus::Success {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        baro_done,
+        "Barometre kalibrasyonu 15 s icinde onaylanamadi veya tamamlanamadi"
+    );
+    assert_eq!(
+        session.snapshot().setup.baro_status,
+        CalibStatus::Success,
+        "Snapshot baro_status Success olmali"
+    );
+
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "Arac kalibrasyon sonrasi disarm kalmali"
+    );
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_compass_cal_start_cancel() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    // Start compass calibration
+    session.setup_start_compass();
+    let start_deadline = Instant::now() + Duration::from_secs(10);
+    let mut start_acked = false;
+    while Instant::now() < start_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Pusula Kalibrasyonu Başlat" {
+                outcome
+                    .result
+                    .expect("Pusula kalibrasyonu baslatma komutu aractan reddedildi");
+                start_acked = true;
+                break;
+            }
+        }
+        if start_acked {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(start_acked, "Pusula baslat komutu onaylanamadi");
+
+    // Wait for at least one progress report (MAG_CAL_PROGRESS) within 20 s
+    let progress_deadline = Instant::now() + Duration::from_secs(20);
+    let mut got_progress = false;
+    while Instant::now() < progress_deadline {
+        let snap = session.snapshot();
+        if !snap.setup.compass_progress.is_empty()
+            || snap.setup.compass_status == CompassCalUiStatus::Running
+        {
+            got_progress = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        got_progress,
+        "20 s icinde pusula ilerleme raporu (MAG_CAL_PROGRESS) gelmedi"
+    );
+
+    // Cancel compass calibration
+    session.setup_cancel_compass();
+    let cancel_deadline = Instant::now() + Duration::from_secs(10);
+    let mut cancel_acked = false;
+    while Instant::now() < cancel_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Pusula Kalibrasyonunu İptal Et" {
+                outcome
+                    .result
+                    .expect("Pusula kalibrasyonu iptal islemi basarisiz oldu");
+                cancel_acked = true;
+                break;
+            }
+        }
+        if cancel_acked && session.snapshot().setup.compass_status == CompassCalUiStatus::Idle {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(cancel_acked, "Pusula iptal komutu onaylanamadi");
+
+    // The state must return to idle
+    assert_eq!(
+        session.snapshot().setup.compass_status,
+        CompassCalUiStatus::Idle,
+        "Pusula kalibrasyonu iptal sonrasi durum Idle olmali"
+    );
+
+    // The calibration may already have been saved; ArduPilot then needs a
+    // reboot before it will arm again. Always reboot so later tests can arm.
+    reboot_and_wait(&session).await;
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_flight_modes_write() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    let pc = session
+        .param_client()
+        .expect("ParamClient bagli oturumda mevcut olmalidir");
+
+    // Ensure parameters are loaded
+    let pull_deadline = Instant::now() + Duration::from_secs(90);
+    while Instant::now() < pull_deadline {
+        let snap = session.snapshot();
+        if matches!(
+            snap.param_pull_status,
+            lunar_core::params::ParamPullStatus::Complete { .. }
+        ) {
+            break;
+        }
+        if snap.param_pull_status == lunar_core::params::ParamPullStatus::Idle {
+            session.pull_params();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // Read FLTMODE1..6 and FLTMODE_CH
+    let mut orig_modes = [0i32; 6];
+    for i in 1..=6 {
+        let name = format!("FLTMODE{i}");
+        let p = pc
+            .get(&name)
+            .await
+            .unwrap_or_else(|| panic!("{name} missing"));
+        orig_modes[i - 1] = p.value.round() as i32;
+    }
+    let fltmode_ch = pc
+        .get("FLTMODE_CH")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(5);
+
+    // Change FLTMODE2 (Copter mode: 0=Stabilize, 2=AltHold)
+    let original_mode2 = orig_modes[1];
+    let test_mode2 = if original_mode2 == 2 { 0 } else { 2 };
+    let mut changed_modes = orig_modes;
+    changed_modes[1] = test_mode2;
+
+    // Write through the Setup function
+    session.setup_write_flight_modes(fltmode_ch, changed_modes);
+    let write_deadline = Instant::now() + Duration::from_secs(15);
+    let mut write_done = false;
+    while Instant::now() < write_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Uçuş Modları Kaydet" {
+                outcome
+                    .result
+                    .expect("Ucus modlari kaydetme islemi basarisiz oldu");
+                write_done = true;
+                break;
+            }
+        }
+        if write_done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(write_done, "Ucus modlari 15 s icinde kaydedilemedi");
+
+    // Read back the echo via ParamClient get() and SessionSnapshot
+    let readback = pc
+        .get("FLTMODE2")
+        .await
+        .expect("FLTMODE2 parametresi okunamadi");
+    assert_eq!(
+        readback.value.round() as i32,
+        test_mode2,
+        "FLTMODE2 yanki degeri degistirilen degerle eslesmiyor"
+    );
+
+    let snap_deadline = Instant::now() + Duration::from_secs(5);
+    let mut snap_matched = false;
+    while Instant::now() < snap_deadline {
+        let snap = session.snapshot();
+        if let Some(p) = snap.params.iter().find(|p| p.name == "FLTMODE2")
+            && p.value.round() as i32 == test_mode2
+        {
+            snap_matched = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        snap_matched,
+        "SessionSnapshot params listesinde FLTMODE2 guncellenmedi"
+    );
+
+    // Restore original modes
+    session.setup_write_flight_modes(fltmode_ch, orig_modes);
+    let restore_deadline = Instant::now() + Duration::from_secs(15);
+    let mut restore_done = false;
+    while Instant::now() < restore_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Uçuş Modları Kaydet" {
+                outcome
+                    .result
+                    .expect("Orijinal ucus modlari geri yuklenemedi");
+                restore_done = true;
+                break;
+            }
+        }
+        if restore_done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        restore_done,
+        "Ucus modlari geri yukleme islemi zaman asimina ugradi"
+    );
+
+    let restored_readback = pc
+        .get("FLTMODE2")
+        .await
+        .expect("FLTMODE2 geri yukleme sonrasi okunamadi");
+    assert_eq!(
+        restored_readback.value.round() as i32,
+        original_mode2,
+        "Geri yuklenen FLTMODE2 orijinal degerle eslesmiyor"
+    );
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_failsafe_and_battery_params() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    let pc = session
+        .param_client()
+        .expect("ParamClient bagli oturumda mevcut olmalidir");
+
+    // Pull params if not pulled yet
+    let pull_deadline = Instant::now() + Duration::from_secs(90);
+    while Instant::now() < pull_deadline {
+        let snap = session.snapshot();
+        if matches!(
+            snap.param_pull_status,
+            lunar_core::params::ParamPullStatus::Complete { .. }
+        ) {
+            break;
+        }
+        if snap.param_pull_status == lunar_core::params::ParamPullStatus::Idle {
+            session.pull_params();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    let orig_fs_thr_enable = pc
+        .get("FS_THR_ENABLE")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(1);
+    let orig_fs_thr_value = pc
+        .get("FS_THR_VALUE")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(975);
+    let orig_fs_gcs_enable = pc
+        .get("FS_GCS_ENABLE")
+        .await
+        .expect("FS_GCS_ENABLE missing")
+        .value
+        .round() as i32;
+    let orig_batt_low_act = pc
+        .get("BATT_FS_LOW_ACT")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(1);
+    let orig_batt_low_volt = pc
+        .get("BATT_LOW_VOLT")
+        .await
+        .expect("BATT_LOW_VOLT missing")
+        .value as f32;
+    let orig_batt_crt_act = pc
+        .get("BATT_FS_CRT_ACT")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(2);
+    let orig_batt_crt_volt = pc
+        .get("BATT_CRT_VOLT")
+        .await
+        .map(|p| p.value as f32)
+        .unwrap_or(13.2);
+    let orig_fence_enable = pc
+        .get("FENCE_ENABLE")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(0);
+    let orig_fence_action = pc
+        .get("FENCE_ACTION")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(1);
+    let orig_fence_alt_max = pc
+        .get("FENCE_ALT_MAX")
+        .await
+        .map(|p| p.value.round() as i32)
+        .unwrap_or(120);
+
+    // Pick new test values
+    let test_fs_gcs = if orig_fs_gcs_enable == 1 { 2 } else { 1 };
+    let test_batt_low = if (orig_batt_low_volt - 10.5).abs() < 0.1 {
+        11.0
+    } else {
+        10.5
+    };
+
+    // Write new values through Setup function
+    session.setup_write_failsafe(
+        orig_fs_thr_enable,
+        orig_fs_thr_value,
+        test_fs_gcs,
+        orig_batt_low_act,
+        test_batt_low,
+        orig_batt_crt_act,
+        orig_batt_crt_volt,
+        orig_fence_enable,
+        orig_fence_action,
+        orig_fence_alt_max,
+    );
+
+    let write_deadline = Instant::now() + Duration::from_secs(15);
+    let mut write_done = false;
+    while Instant::now() < write_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Failsafe Parametreleri Kaydet" {
+                outcome
+                    .result
+                    .expect("Failsafe parametreleri kaydetme basarisiz oldu");
+                write_done = true;
+                break;
+            }
+        }
+        if write_done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(write_done, "Failsafe parametreleri 15 s icinde yazilamadi");
+
+    // Check readback echo
+    let readback_gcs = pc
+        .get("FS_GCS_ENABLE")
+        .await
+        .expect("FS_GCS_ENABLE readback");
+    assert_eq!(
+        readback_gcs.value.round() as i32,
+        test_fs_gcs,
+        "FS_GCS_ENABLE readback eslesmiyor"
+    );
+
+    let readback_batt = pc
+        .get("BATT_LOW_VOLT")
+        .await
+        .expect("BATT_LOW_VOLT readback");
+    assert!(
+        ((readback_batt.value as f32) - test_batt_low).abs() < 0.05,
+        "BATT_LOW_VOLT readback eslesmiyor: beklenen {}, okunan {}",
+        test_batt_low,
+        readback_batt.value
+    );
+
+    // Restore original values
+    session.setup_write_failsafe(
+        orig_fs_thr_enable,
+        orig_fs_thr_value,
+        orig_fs_gcs_enable,
+        orig_batt_low_act,
+        orig_batt_low_volt,
+        orig_batt_crt_act,
+        orig_batt_crt_volt,
+        orig_fence_enable,
+        orig_fence_action,
+        orig_fence_alt_max,
+    );
+
+    let restore_deadline = Instant::now() + Duration::from_secs(15);
+    let mut restore_done = false;
+    while Instant::now() < restore_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name == "Failsafe Parametreleri Kaydet" {
+                outcome
+                    .result
+                    .expect("Failsafe parametreleri geri yukleme basarisiz oldu");
+                restore_done = true;
+                break;
+            }
+        }
+        if restore_done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(restore_done, "Failsafe geri yukleme zaman asimina ugradi");
+
+    let restored_gcs = pc
+        .get("FS_GCS_ENABLE")
+        .await
+        .expect("FS_GCS_ENABLE restore");
+    assert_eq!(
+        restored_gcs.value.round() as i32,
+        orig_fs_gcs_enable,
+        "FS_GCS_ENABLE geri yuklenemedi"
+    );
+
+    let restored_batt = pc
+        .get("BATT_LOW_VOLT")
+        .await
+        .expect("BATT_LOW_VOLT restore");
+    assert!(
+        ((restored_batt.value as f32) - orig_batt_low_volt).abs() < 0.05,
+        "BATT_LOW_VOLT geri yuklenemedi"
+    );
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_rc_channels_live() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    // Trigger RC channels stream (same as Setup page RC step does)
+    session.setup_set_rc_stream(true);
+
+    let calib = session
+        .calibration_client()
+        .expect("CalibrationClient bagli oturumda mevcut olmalidir");
+    let mut rx = calib.subscribe();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut valid_channels_arrived = false;
+    let mut last_channels: Vec<u16> = Vec::new();
+
+    while Instant::now() < deadline {
+        while let Ok(ev) = rx.try_recv() {
+            if let CalibrationEvent::RcChannelsRaw { channels, .. } = ev {
+                if channels.len() >= 8 && channels[..8].iter().all(|&v| (800..=2200).contains(&v)) {
+                    last_channels = channels;
+                    valid_channels_arrived = true;
+                    break;
+                }
+            }
+        }
+        if valid_channels_arrived {
+            break;
+        }
+
+        let snap = session.snapshot();
+        if snap.setup.rc_stream_active
+            && snap.setup.rc_channels.len() >= 8
+            && snap.setup.rc_channels[..8]
+                .iter()
+                .all(|&v| (800..=2200).contains(&v))
+        {
+            last_channels = snap.setup.rc_channels;
+            valid_channels_arrived = true;
+            break;
+        }
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    session.setup_set_rc_stream(false);
+
+    assert!(
+        valid_channels_arrived,
+        "5 s icinde gecerli RC_CHANNELS verisi (>=8 kanal, 800..2200 araligi) alinamadi. Son degerler: {:?}",
+        last_channels
+    );
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_dataflash_log_list() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    // Request the log list through the Analyze function (session.logs_list) within 10 s
+    let list_deadline = Instant::now() + Duration::from_secs(10);
+    let mut log_entries = Vec::new();
+    while Instant::now() < list_deadline {
+        if let Ok(entries) = session.logs_list().await {
+            if !entries.is_empty() {
+                log_entries = entries;
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    assert!(
+        !log_entries.is_empty(),
+        "10 s icinde aractan log listesi alinamadi (en az 1 log bekleniyordu)"
+    );
+
+    let non_empty_logs: Vec<_> = log_entries.iter().filter(|e| e.size > 0).collect();
+    assert!(
+        !non_empty_logs.is_empty(),
+        "Aracta boyutu > 0 olan en az 1 DataFlash logu bulunmalidir"
+    );
+
+    // Pick the smallest log with size > 0
+    let smallest = non_empty_logs
+        .into_iter()
+        .min_by_key(|e| e.size)
+        .expect("en kucuk log");
+
+    let temp_dir = std::env::temp_dir();
+    let temp_file = temp_dir.join(format!("sitl_smoke_log_{}.bin", smallest.id));
+    if temp_file.exists() {
+        let _ = std::fs::remove_file(&temp_file);
+    }
+
+    // Download the smallest log with progress reporting (timeout 120 s)
+    let log_id = smallest.id;
+    let log_size = smallest.size;
+    let dest_path = temp_file.clone();
+
+    let mut download_fut =
+        Box::pin(session.logs_start_download(log_id, log_size, dest_path.clone()));
+
+    let dl_deadline = Instant::now() + Duration::from_secs(120);
+    let mut saw_progress = false;
+    let mut download_done = false;
+
+    while Instant::now() < dl_deadline {
+        tokio::select! {
+            res = &mut download_fut => {
+                res.expect("Log indirme basarisiz oldu");
+                download_done = true;
+                break;
+            }
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                if let Some(prog) = session.logs_progress() {
+                    if prog.id == log_id && (prog.received_bytes > 0 || prog.pct > 0.0) {
+                        saw_progress = true;
+                    }
+                }
+            }
+        }
+    }
+
+    assert!(download_done, "Log indirme 120 s icinde tamamlanamadi");
+    assert!(
+        saw_progress,
+        "Log indirme sirasinda ilerleme bildirimi (progress) gorulmedi"
+    );
+    assert!(
+        temp_file.exists(),
+        "Indirilen log dosyasi diskte mevcut degil"
+    );
+    let downloaded_len = std::fs::metadata(&temp_file)
+        .expect("Indirilen log dosya bilgisi alinamadi")
+        .len();
+    assert_eq!(
+        downloaded_len, log_size as u64,
+        "Indirilen dosya boyutu bildirilen log boyutu ile eslesmiyor"
+    );
+
+    // Delete temp file
+    let _ = std::fs::remove_file(&temp_file);
+
+    cleanup_and_disarm(&session).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_esc_calibration_refused_when_armed() {
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    // GUIDED mode
+    session.send_set_mode(MODE_GUIDED);
+    let mode_deadline = Instant::now() + Duration::from_secs(10);
+    let mut is_guided = false;
+    while Instant::now() < mode_deadline {
+        if session.snapshot().telemetry.custom_mode == Some(MODE_GUIDED) {
+            is_guided = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(is_guided, "GUIDED moda gecilemedi");
+
+    // Arm on the ground
+    let arm_ok = arm_on_ground(&session).await;
+    assert!(arm_ok, "Arac yerde arm olamadi");
+    assert_eq!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "Arac yerde arm olamadi"
+    );
+
+    let cmd = session
+        .command_client()
+        .expect("CommandClient mevcut olmali");
+    let params = session.param_client().expect("ParamClient mevcut olmali");
+
+    // 1. Direct public function test: write_esc_calibration must refuse when armed
+    let res = write_esc_calibration(&cmd, &params).await;
+    assert!(
+        res.is_err(),
+        "write_esc_calibration arm durumundayken hata dondurmeli"
+    );
+    let err = res.unwrap_err();
+    assert!(
+        err.message_tr.contains("arm") || err.detail.contains("arm"),
+        "Beklenmeyen hata: {:?}",
+        err
+    );
+
+    // 2. UI session dispatch: setup_write_esc_calibration must also be refused
+    session.setup_write_esc_calibration();
+    let outcome_deadline = Instant::now() + Duration::from_secs(5);
+    let mut ui_refused = false;
+    while Instant::now() < outcome_deadline {
+        for outcome in session.poll_outcomes() {
+            if outcome.name.contains("ESC Kalibrasyon") {
+                assert!(
+                    outcome.result.is_err(),
+                    "ESC kalibrasyonu arm durumundayken basarili olmamali"
+                );
+                ui_refused = true;
+                break;
+            }
+        }
+        if ui_refused {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        ui_refused,
+        "setup_write_esc_calibration arm durumundayken reddedilmedi"
     );
 
     // Disarm

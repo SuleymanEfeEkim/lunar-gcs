@@ -1,7 +1,8 @@
 //! Top bar component: connection badge, telemetry indicators, link controls, and message toggle.
 
 use egui::{
-    Color32, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, RichText, Stroke, Ui, vec2,
+    Align, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, Rect, RichText, Stroke,
+    Ui, UiBuilder, vec2,
 };
 use lunar_app::health::{self, BatteryParams, HealthLevel};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
@@ -11,6 +12,13 @@ use lunar_app::{Tone, connection_state};
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::connection_bar::{ConnectionBarState, render_connection_bar};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BarDensity {
+    Full,
+    Compact,
+    Tight,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopBarPopup {
@@ -53,6 +61,15 @@ pub fn render_top_bar(
     active_popup: &mut Option<TopBarPopup>,
     colors: &ThemeColors,
 ) {
+    let avail_w = ui.available_width();
+    let density = if avail_w >= 1400.0 {
+        BarDensity::Full
+    } else if avail_w >= 1100.0 {
+        BarDensity::Compact
+    } else {
+        BarDensity::Tight
+    };
+
     let age_ms = snapshot
         .telemetry_at
         .map(|t| t.elapsed().as_millis() as u64);
@@ -61,119 +78,156 @@ pub fn render_top_bar(
     let mut clicked_popup = None;
 
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+        let full = ui.available_rect_before_wrap();
 
-        // 1. Connection status badge
-        render_connection_badge(ui, snapshot, colors);
+        // 1. Right side controls drawn first using right-to-left layout
+        let right_res = ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(full)
+                .layout(Layout::right_to_left(Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-        ui.separator();
-
-        // 2. Telemetry indicators: icon + large value (no text label; tooltip names it)
-        render_indicators(
-            ui,
-            snapshot,
-            age_ms,
-            &mut clicked_popup,
-            &mut popup_rect,
-            colors,
-        );
-
-        // 3. Right side controls
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Message log toggle with bell icon and count badge
-            let total_count = snapshot.events.len() + snapshot.alerts.len();
-            let has_danger = snapshot.danger_alerts_count > 0;
-            let label_text = if total_count > 0 {
-                format!("{} {total_count}", icons::BELL)
-            } else {
-                icons::BELL.to_string()
-            };
-
-            let btn = if has_danger {
-                egui::Button::new(RichText::new(label_text).color(colors.fg_on_solid).strong())
-                    .fill(colors.danger_solid)
-                    .stroke(Stroke::new(1.0_f32, colors.danger))
-            } else {
-                egui::Button::new(RichText::new(label_text))
-            };
-
-            if ui
-                .add(btn)
-                .on_hover_text(if has_danger {
-                    format!("{} kritik güvenlik uyarısı!", snapshot.danger_alerts_count)
+                // Message log toggle with bell icon and count badge
+                let total_count = snapshot.events.len() + snapshot.alerts.len();
+                let has_danger = snapshot.danger_alerts_count > 0;
+                let label_text = if total_count > 0 {
+                    format!("{} {total_count}", icons::BELL)
                 } else {
-                    "Mesajlar ve Güvenlik Uyarıları".to_string()
-                })
-                .clicked()
-            {
-                *show_messages = !*show_messages;
-            }
+                    icons::BELL.to_string()
+                };
 
-            // Layout Profile Pencil Menu
-            let current_profile_name = match settings.fly_layout {
-                FlyLayoutProfile::Default => "Varsayılan",
-                FlyLayoutProfile::Teknofest => "TEKNOFEST",
-                FlyLayoutProfile::TestFlight => "Test uçuşu",
-            };
+                let btn = if has_danger {
+                    egui::Button::new(RichText::new(label_text).color(colors.fg_on_solid).strong())
+                        .fill(colors.danger_solid)
+                        .stroke(Stroke::new(1.0_f32, colors.danger))
+                } else {
+                    egui::Button::new(RichText::new(label_text))
+                };
 
-            egui::ComboBox::from_id_salt("top_bar_layout_profile_combo")
-                .selected_text(
+                if ui
+                    .add(btn)
+                    .on_hover_text(if has_danger {
+                        format!("{} kritik güvenlik uyarısı!", snapshot.danger_alerts_count)
+                    } else {
+                        "Mesajlar ve Güvenlik Uyarıları".to_string()
+                    })
+                    .clicked()
+                {
+                    *show_messages = !*show_messages;
+                }
+
+                // Layout Profile Pencil Menu
+                let current_profile_name = match settings.fly_layout {
+                    FlyLayoutProfile::Default => "Varsayılan",
+                    FlyLayoutProfile::Teknofest => "TEKNOFEST",
+                    FlyLayoutProfile::TestFlight => "Test uçuşu",
+                };
+
+                let profile_label = if density == BarDensity::Full {
                     RichText::new(format!("{} {}", icons::PENCIL, current_profile_name))
                         .size(12.0)
-                        .color(colors.fg),
-                )
-                .show_ui(ui, |ui| {
-                    ui.label(
-                        RichText::new("Uçuş Ekranı Düzeni")
-                            .size(10.0)
-                            .color(colors.fg_muted),
-                    );
-                    if ui
-                        .selectable_label(
-                            settings.fly_layout == FlyLayoutProfile::Default,
-                            "Varsayılan",
-                        )
-                        .clicked()
-                    {
-                        settings.fly_layout = FlyLayoutProfile::Default;
-                        let _ = settings.save();
-                    }
-                    if ui
-                        .selectable_label(
-                            settings.fly_layout == FlyLayoutProfile::Teknofest,
-                            "TEKNOFEST",
-                        )
-                        .clicked()
-                    {
-                        settings.fly_layout = FlyLayoutProfile::Teknofest;
-                        let _ = settings.save();
-                    }
-                    if ui
-                        .selectable_label(
-                            settings.fly_layout == FlyLayoutProfile::TestFlight,
-                            "Test uçuşu",
-                        )
-                        .clicked()
-                    {
-                        settings.fly_layout = FlyLayoutProfile::TestFlight;
-                        let _ = settings.save();
-                    }
-                });
+                        .color(colors.fg)
+                } else {
+                    RichText::new(icons::PENCIL).size(12.0).color(colors.fg)
+                };
 
-            // Connection Bar (Left-to-right inside allocated horizontal space)
-            ui.scope(|ui| {
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    render_connection_bar(
-                        ui,
-                        connection_bar_state,
-                        session,
-                        snapshot,
-                        settings,
-                        colors,
-                    );
-                });
-            });
-        });
+                let profile_combo_res =
+                    egui::ComboBox::from_id_salt("top_bar_layout_profile_combo")
+                        .selected_text(profile_label)
+                        .show_ui(ui, |ui| {
+                            ui.label(
+                                RichText::new("Uçuş Ekranı Düzeni")
+                                    .size(10.0)
+                                    .color(colors.fg_muted),
+                            );
+                            if ui
+                                .selectable_label(
+                                    settings.fly_layout == FlyLayoutProfile::Default,
+                                    "Varsayılan",
+                                )
+                                .clicked()
+                            {
+                                settings.fly_layout = FlyLayoutProfile::Default;
+                                let _ = settings.save();
+                            }
+                            if ui
+                                .selectable_label(
+                                    settings.fly_layout == FlyLayoutProfile::Teknofest,
+                                    "TEKNOFEST",
+                                )
+                                .clicked()
+                            {
+                                settings.fly_layout = FlyLayoutProfile::Teknofest;
+                                let _ = settings.save();
+                            }
+                            if ui
+                                .selectable_label(
+                                    settings.fly_layout == FlyLayoutProfile::TestFlight,
+                                    "Test uçuşu",
+                                )
+                                .clicked()
+                            {
+                                settings.fly_layout = FlyLayoutProfile::TestFlight;
+                                let _ = settings.save();
+                            }
+                        });
+
+                if density != BarDensity::Full {
+                    profile_combo_res
+                        .response
+                        .on_hover_text(format!("Uçuş ekranı düzeni: {current_profile_name}"));
+                }
+
+                // Connection Bar (lays out right-to-left with its parent)
+                render_connection_bar(
+                    ui,
+                    connection_bar_state,
+                    session,
+                    snapshot,
+                    settings,
+                    colors,
+                    density,
+                );
+            },
+        );
+
+        let right_w = if right_res.response.rect.is_positive() {
+            right_res.response.rect.width()
+        } else {
+            0.0
+        };
+
+        // 2. Left group drawn in child ui with clamped width and clip rect
+        let left_w = (full.width() - right_w - 12.0).max(0.0);
+        let mut left_rect = full;
+        left_rect.set_width(left_w);
+
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(left_rect)
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| {
+                ui.set_clip_rect(left_rect);
+                ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+
+                // 1. Connection status badge
+                render_connection_badge(ui, snapshot, colors);
+
+                ui.separator();
+
+                // 2. Telemetry indicators
+                render_indicators(
+                    ui,
+                    snapshot,
+                    age_ms,
+                    &mut clicked_popup,
+                    &mut popup_rect,
+                    colors,
+                    density,
+                );
+            },
+        );
     });
 
     if let Some(p) = clicked_popup {
@@ -234,6 +288,7 @@ fn render_indicators(
     clicked_popup: &mut Option<TopBarPopup>,
     popup_rect: &mut Rect,
     colors: &ThemeColors,
+    density: BarDensity,
 ) {
     let t = &snapshot.telemetry;
 
@@ -352,10 +407,21 @@ fn render_indicators(
     let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
     let link_val = match (snapshot.status, loss_pct) {
         (SessionStatus::Lost, _) => "Kayıp".to_string(),
-        (SessionStatus::Connected, Some(loss)) => format!("{:.0}% kayıp", loss),
+        (SessionStatus::Connected, Some(loss)) => {
+            if density == BarDensity::Tight {
+                format!("{loss:.0}%")
+            } else {
+                format!("{loss:.0}% kayıp")
+            }
+        }
         _ => "—".to_string(),
     };
     let link_level = health::link_level(snapshot.status, loss_pct, age_ms);
+    let link_min_width = if density == BarDensity::Tight {
+        48.0
+    } else {
+        76.0
+    };
     render_indicator_item(
         ui,
         icons::LINK,
@@ -365,7 +431,7 @@ fn render_indicators(
         Some(TopBarPopup::Link),
         clicked_popup,
         popup_rect,
-        76.0,
+        link_min_width,
         colors,
     );
 }

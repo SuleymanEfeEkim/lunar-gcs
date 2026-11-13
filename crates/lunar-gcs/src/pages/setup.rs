@@ -211,86 +211,80 @@ pub fn render_setup_page(
     let available_w = ui.available_width();
     let is_narrow = available_w < 1100.0;
 
-    let avail_h = ui.available_height() - 44.0;
-    ui.vertical(|ui| {
-        // Main Body: Wizard Navigation (sidebar or combo) + Content Pane
-        ui.horizontal(|ui| {
-            ui.set_height(non_neg(avail_h));
-            if !is_narrow {
-                // Wide mode: 220px vertical sidebar on the left
-                render_wizard_sidebar(ui, state, snapshot, colors);
-                ui.separator();
-            }
+    egui::TopBottomPanel::bottom("setup_bottom_nav")
+        .show_inside(ui, |ui| render_bottom_nav_bar(ui, state, colors));
 
-            // Right content area
-            ui.vertical(|ui| {
-                ui.set_height(non_neg(avail_h));
-                if is_narrow {
-                    // Narrow mode (<1100px): top combo box for step selection
-                    render_narrow_step_selector(ui, state, snapshot, colors);
-                    ui.separator();
+    if !is_narrow {
+        egui::SidePanel::left("setup_wizard_sidebar")
+            .resizable(false)
+            .exact_width(220.0)
+            .show_inside(ui, |ui| {
+                render_wizard_sidebar(ui, state, snapshot, colors);
+            });
+    }
+
+    egui::CentralPanel::default().show_inside(ui, |ui| {
+        if is_narrow {
+            // Narrow mode (<1100px): top combo box for step selection
+            render_narrow_step_selector(ui, state, snapshot, colors);
+            ui.separator();
+        }
+
+        // Scrollable container for the active step content (fits 1024x600)
+        egui::ScrollArea::vertical()
+            .id_salt("setup_step_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(8.0);
+                render_step_header(ui, state.active_step, colors);
+                ui.add_space(12.0);
+
+                // Disconnected warning (informational for all steps except firmware)
+                if snapshot.status != SessionStatus::Connected
+                    && state.active_step != SetupStep::Firmware
+                {
+                    render_disconnected_banner(ui, colors);
+                    ui.add_space(10.0);
                 }
 
-                // Scrollable container for the active step content (fits 1024x600)
-                egui::ScrollArea::vertical()
-                    .id_salt("setup_step_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.add_space(8.0);
-                        render_step_header(ui, state.active_step, colors);
-                        ui.add_space(12.0);
+                match state.active_step {
+                    SetupStep::Firmware => {
+                        render_firmware_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::Frame => {
+                        render_frame_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::Accel => {
+                        render_accel_step(ui, session, snapshot, colors);
+                    }
+                    SetupStep::Level => {
+                        render_level_step(ui, session, snapshot, colors);
+                    }
+                    SetupStep::Compass => {
+                        render_compass_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::Rc => {
+                        render_rc_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::FlightModes => {
+                        render_flight_modes_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::Battery => {
+                        render_battery_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::Failsafe => {
+                        render_failsafe_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::MotorTest => {
+                        render_motor_test_step(ui, state, session, snapshot, colors);
+                    }
+                    SetupStep::Esc => {
+                        render_esc_step(ui, state, snapshot, colors);
+                    }
+                }
 
-                        // Disconnected warning (informational for all steps except firmware)
-                        if snapshot.status != SessionStatus::Connected
-                            && state.active_step != SetupStep::Firmware
-                        {
-                            render_disconnected_banner(ui, colors);
-                            ui.add_space(10.0);
-                        }
-
-                        match state.active_step {
-                            SetupStep::Firmware => {
-                                render_firmware_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::Frame => {
-                                render_frame_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::Accel => {
-                                render_accel_step(ui, session, snapshot, colors);
-                            }
-                            SetupStep::Level => {
-                                render_level_step(ui, session, snapshot, colors);
-                            }
-                            SetupStep::Compass => {
-                                render_compass_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::Rc => {
-                                render_rc_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::FlightModes => {
-                                render_flight_modes_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::Battery => {
-                                render_battery_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::Failsafe => {
-                                render_failsafe_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::MotorTest => {
-                                render_motor_test_step(ui, state, session, snapshot, colors);
-                            }
-                            SetupStep::Esc => {
-                                render_esc_step(ui, state, snapshot, colors);
-                            }
-                        }
-
-                        ui.add_space(24.0);
-                    });
+                ui.add_space(24.0);
             });
-        });
-
-        // Bottom Wizard Navigation Bar (Geri / Step Indicator / İleri)
-        render_bottom_nav_bar(ui, state, colors);
     });
 
     // 4. Modal Confirmation Dialog handling

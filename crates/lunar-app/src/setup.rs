@@ -393,6 +393,7 @@ impl SetupSnapshot {
                 }
             }
             CalibrationEvent::RcChannelsRaw { channels, rssi } => {
+                self.rc_stream_active = true;
                 if channels.len() > self.rc_channels.len() {
                     self.rc_channels.resize(channels.len(), 1500);
                 }

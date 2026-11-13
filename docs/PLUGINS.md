@@ -1,0 +1,673 @@
+# LunarUAV Eklenti (Plugin) Geliştirici Kılavuzu
+
+> Durum: manifest okuma ve bağımlılık çözümü çalışıyor. Eklenti süreci başlatma, JSON-RPC iletişimi ve SDK henüz yazılmadı; 5. bölüm planlanan protokoldür (SPEC 4).
+
+Bu belge, LunarUAV Yer Kontrol İstasyonu (GCS) için eklenti geliştirmek isteyen yazılımcılar için temel referans kılavuzudur. Eklenti mimarisi, bildirim dosyası (`plugin.toml`), bağımlılık çözücü, güvenlik izinleri ve JSON-RPC 2.0 protokolü bu belgede ayrıntılı olarak açıklanmıştır.
+
+---
+
+## 1. Eklenti Nedir?
+
+LunarUAV eklenti sistemi, ana yer kontrol istasyonu çekirdeğine dokunmadan yeni özellikler, özel telemetri analizleri, harici donanım entegrasyonları ve otonom görev yetenekleri eklemeyi sağlar.
+
+*(Not: Aşağıda açıklanan ayrı süreçler ve JSON-RPC iletişimi planlanan mimari tasarımdır; mevcut sürümde henüz eklenti süreci başlatılmamakta, yalnızca bildirimler taranıp bağımlılıklar çözülmektedir.)*
+
+### Temel Çalışma İlkeleri (Planlanan Tasarım)
+- **Ayrı İşletim Sistemi Süreci (Child Process - Planlanan):** Her eklentinin LunarUAV ana uygulamasından bağımsız bir işletim sistemi süreci (child process) olarak başlatılması planlanmıştır. Eklentide meydana gelen bir çökme (crash) veya bellek sızıntısı GCS uygulamasını etkilemez.
+- **Standart Girdi/Çıktı (stdin/stdout - Planlanan):** Ana uygulama (Host) ile eklenti arasındaki iletişimin, işletim sistemi boruları (pipes) üzerinden satır satır JSON-RPC 2.0 formatında gerçekleşmesi hedeflenmektedir. Her mesaj tek bir satırdan (`\n` ile sonlanan) oluşur.
+- **Standart Hata (stderr) Log Kanalı (Planlanan):** Eklentinin `stderr` çıktısı ana uygulama tarafından yakalanıp GCS loglama sistemine aktarılacaktır (Arayüzde Eklentiler sekmesinden incelenebilir).
+- **Yüksek Hacimli Veri ve Akışlar:** Kamera görüntüleri, video akışları veya büyük ikili dosyalar JSON-RPC borusu üzerinden **aktarılmaz**. Video veya veri sağlayıcı eklentiler yerel bir akış adresi yayınlar (örneğin `rtsp://...`, `udp://...` veya paylaşılan bellek/dosya) ve istemciler doğrudan bu adrese bağlanır.
+
+### Güvenlik Sınırları ve Korumalı Parametreler (Planlanan)
+LunarUAV, uçuş güvenliğini her şeyin üstünde tutar. Eklentilerin yetkileri güvenlik mekanizmalarıyla sınırlandırılmıştır:
+- Eklentiler aracın kritik güvenlik ve yapılandırma parametrelerini **asla değiştiremez**.
+- Failsafe parametreleri (`FS_*`, `BATT_FS_*`), Coğrafi Çit (Geofence) parametreleri (`FENCE_*`), Başlatma/Arming güvenlik parametreleri (`ARMING_*`) ile sensör kalibrasyon ve firmware yazma parametreleri eklentilerin erişimine tamamen kapalıdır.
+- Eklenti `param_write` iznine sahip olsa dahi bu parametreleri yazma talepleri ana uygulama tarafından koşulsuz olarak reddedilir.
+- Araç üzerinde hareket veya durum değişikliği oluşturacak tüm komutlar (`vehicle.command`, `vehicle.goto`) yetkilendirme denetiminden geçer ve eklenti kimliğiyle denetim kaydına (audit log) yazılır.
+
+---
+
+## 2. `plugin.toml` Bildirim (Manifest) Referansı
+
+Her eklenti klasörünün kök dizininde bir `plugin.toml` dosyası bulunmak zorundadır. LunarUAV başlangıçta ve tarama sırasında bu dosyaları okuyarak eklentiyi kaydeder ve doğrular.
+
+### Eklenti Konumları
+Ana uygulama eklentileri şu arama yollarında otomatik olarak arar:
+1. Proje/uygulama çalışma dizinindeki `plugins/` klasörü (örn. `<repo>/plugins/<eklenti-id>/plugin.toml`)
+2. Kullanıcı ev dizini altındaki `.lunaruav/plugins/` klasörü:
+   - Windows: `%USERPROFILE%\.lunaruav\plugins\<eklenti-id>\plugin.toml`
+   - Linux/macOS: `~/.lunaruav/plugins/<eklenti-id>/plugin.toml`
+
+### Alan Referansı
+
+Bir `plugin.toml` dosyası aşağıdaki tabloları ve alanları içerebilir:
+
+#### `[plugin]` Tablosu (Zorunlu)
+Eklentinin kimlik ve meta verilerini tanımlar.
+
+| Alan | Tip | Zorunlu mu? | Açıklama ve Kısıtlamalar |
+|---|---|---|---|
+| `id` | String | **Zorunlu** | Eklentinin benzersiz kimliği. Yalnızca küçük harfler (`a-z`), rakamlar (`0-9`), nokta (`.`), tire (`-`) ve alt çizgi (`_`) içerebilir. Boş bırakılamaz. Örn: `"ornek-a"`, `"lunar.kamera-takip"` |
+| `name` | String | **Zorunlu** | Kullanıcı arayüzünde görüntülenecek anlaşılır eklenti adı. Örn: `"Örnek Eklenti A"` |
+| `version` | String | **Zorunlu** | SemVer 2.0 formatında sürüm numarası (`MAJOR.MINOR.PATCH`). Örn: `"1.0.0"`, `"0.2.1"` |
+| `description` | String | Opsiyonel | Eklentinin amacını anlatan kısa açıklama metni. Varsayılan: `""` |
+| `authors` | Array of String | Opsiyonel | Eklenti yazar ve geliştiricilerinin listesi. Varsayılan: `[]` |
+| `capabilities` | Array of String | Opsiyonel | Bu eklentinin sisteme sunduğu yetenekler (capabilities). Diğer eklentiler bu yetenek adlarıyla bağımlılık kurabilir. Varsayılan: `[]`. Örn: `["demo-source", "video-stream"]` |
+| `permissions` | Array of String | Opsiyonel | Eklentinin talep ettiği izin adları listesi. Varsayılan: `[]` |
+
+#### `[dependencies]` Tablosu (Opsiyonel)
+Bu eklentinin çalışabilmesi için gereken diğer eklentileri ve yetenekleri tanımlar. İki farklı biçimde yazılabilir:
+
+1. **Basit Sürüm Kuralı (Zorunlu Bağımlılık):**
+   ```toml
+   [dependencies]
+   diger-eklenti = ">=1.0.0"
+   temel-kaynak = "^0.2.0"
+   ```
+   - Anahtar, bağımlı olunan eklentinin `plugin.id` değeridir.
+   - Değer, standart SemVer aralık ifadesidir (`>=`, `^`, `~`, `*`). Bu bağımlılık zorunludur (`optional = false`).
+
+2. **Ayrıntılı Yapılandırma (Opsiyonel veya Yetenek Tabanlı):**
+   ```toml
+   [dependencies]
+   gelismis-modul = { version = "^2.0.0", optional = true }
+   kamera-kaynagi = { capability = "video-stream", optional = false }
+   ```
+   - `version` (String, Opsiyonel): Hedef eklentinin sağlaması gereken SemVer kuralı.
+   - `capability` (String, Opsiyonel): Belirli bir eklenti adı yerine, bu yeteneği sunan herhangi bir eklentiye bağımlılık kurulmasını sağlar.
+   - `optional` (Boolean, Opsiyonel): `true` ise bağımlılık bulunamadığında eklentinin çalışması engellenmez. Varsayılan: `false`.
+
+#### `[requires]` Tablosu (Opsiyonel)
+Sistem ve ortam düzeyindeki gereksinimleri belirtir.
+
+| Alan | Tip | Varsayılan | Açıklama |
+|---|---|---|---|
+| `companion` | Boolean | `false` | `true` ise bu eklenti yalnızca drone üzerindeki Companion bilgisayarında (Lunar Agent) çalışır. GCS üzerinde yalnızca arayüz paneli yüklenir. |
+| `capabilities` | Array of String | `[]` | Eklentinin ihtiyaç duyduğu genel yetenek adları. Listedeki her yetenek için sistemde aktif bir sağlayıcı eklenti bulunmalıdır. |
+
+#### Üst Düzey `permissions` Alanı (Opsiyonel)
+İzinler istenirse doğrudan dosyanın en üst seviyesinde de dizi olarak verilebilir:
+```toml
+permissions = ["telemetry_read", "vehicle_command"]
+```
+*Not:* Manifest ayrıştırıcı, hem `[plugin.permissions]` hem de üst düzey `permissions` alanlarını okur ve ikisini birleştirerek tek bir liste oluşturur (yinelenenler elenir).
+
+#### `[entrypoint]` Tablosu (Opsiyonel)
+Eklentinin çalıştırılma yöntemi ve giriş noktaları.
+
+| Alan | Tip | Varsayılan | Açıklama |
+|---|---|---|---|
+| `bin` | String | `None` | Derlenmiş ikili (binary) dosya yolu. Eklenti klasörüne göre görelidir. Örn: `"bin/eklenti"` veya `"target/release/eklenti"` |
+| `main_py` | String | `None` | Python giriş dosyası yolu. Örn: `"main.py"` |
+| `ui` | String | `None` | GCS arayüzünde görüntülenecek arayüz paneli JavaScript modülü yolu. Örn: `"ui/panel.js"` |
+
+### Örnek `plugin.toml`
+
+```toml
+[plugin]
+id = "lunar.hedef-tespit"
+name = "Hedef Tespit Modülü"
+version = "1.1.0"
+description = "Görüntü işleme akışından hedef tespiti yapar ve araca güdümlü uçuş komutları iletir."
+authors = ["LunarUAV Yazılım Takımı <dev@lunaruav.org>"]
+capabilities = ["target-tracking"]
+permissions = ["telemetry_read", "vehicle_command"]
+
+[dependencies]
+kamera-eklentisi = { capability = "video-stream", optional = false }
+analiz-araci = { version = ">=0.5.0", optional = true }
+
+[requires]
+companion = false
+capabilities = ["demo-source"]
+
+[entrypoint]
+bin = "target/release/lunar-hedef-tespit"
+ui = "ui/panel.js"
+```
+
+---
+
+## 3. Bağımlılıklar (Dependencies)
+
+LunarUAV Plugin Host (`lunar-plugin-host`), sistemdeki tüm eklentilerin manifestlerini tarar ve bağımlılık grafını çözer.
+
+### Bağımlılık Çözüm Kuralları
+1. **İsim ve SemVer ile Çözüm:**
+   - Eklenti adı (`id`) sistemde yüklü eklentiler arasında aranır.
+   - Eklenti kurulu değilse: Bağımlılık zorunluysa eklenti `MissingDeps(["<id> (kurulu değil)"])` durumuna geçer.
+   - Eklenti kurulu ancak kullanıcı tarafından kapatılmışsa: `MissingDeps(["<id> (devre dışı)"])` durumuna geçer.
+   - Eklenti kurulu ancak sürümü `version` kuralını sağlamıyorsa: `MissingDeps(["<id> (sürüm uyumsuz: <mevcut> uymuyor <istenen>)"])` durumuna geçer.
+2. **Yetenek (Capability) ile Çözüm:**
+   - Bir eklenti `capability = "yetenek-adi"` veya `requires.capabilities = ["yetenek-adi"]` bildirdiğinde, host sistemde `plugin.capabilities` listesinde bu yeteneği sunan eklentileri arar.
+   - Yeteneği sağlayan ve aktif olan ilk eklenti eşleştirilir.
+   - Aktif bir sağlayıcı bulunamazsa ve bağımlılık zorunluysa: `MissingDeps(["yetenek: <ad> (sağlayıcı yok)"])` durumu atanır.
+3. **Opsiyonel Bağımlılıklar:**
+   - `optional = true` olarak işaretlenen bağımlılıklar sistemde yoksa, devre dışıysa veya sürümü uymuyorsa eklentinin durumunu bozmaz; eklenti `Ready` kalmaya devam eder.
+
+### Döngüsel Bağımlılık Tespiti (Cycle Detection)
+Eklentiler birbirine döngüsel bağımlılık içeriyorsa (örneğin A → B, B → C, C → A):
+- Bağımlılık grafında Derinlik Öncelikli Arama (DFS) algoritması çalıştırılır.
+- Ziyaret durumları (0 = ziyaret edilmedi, 1 = incelenen yolda, 2 = tamamlandı) takip edilerek çevrim yakalanır.
+- Döngüye giren **tüm eklentiler** derhal `PluginState::Error("Döngüsel bağımlılık tespit edildi")` durumuna alınır. Döngüdeki hiçbir eklentinin çalışmasına izin verilmez.
+
+### Başlangıç Sıralaması (Topological Sort)
+Eklentilerin doğru sırada ayağa kaldırılması için Kahn algoritması kullanılır:
+- Eğer A eklentisi B eklentisine bağımlıysa, sistem önce B'yi başlatmalıdır.
+- Yalnızca `Ready` veya `Running` durumunda olan eklentiler sıralamaya dahil edilir.
+- Giriş derecesi (in-degree) sıfır olan (başka bir eklentiye bağımlı olmayan) eklentilerden başlanarak doğrusal ve güvenli bir `start_order` dizisi üretilir.
+
+### Yaşam Döngüsü ve Zincirleme Etkiler (Cascading)
+Host kodunda bağımlılık durumlarının yönetimi şu kurallarla işletilir:
+- Eğer bir eklenti kullanıcı tarafından kapatılırsa (`Disabled`), eksik bağımlılığa sahip olursa (`MissingDeps`) veya hata verirse (`Error`):
+- Ona bağımlı olan tüm eklentiler otomatik olarak `PluginState::Waiting(...)` durumuna alınır ve bekletilir.
+- `Waiting` durumundaki eklentinin detayında hangi bağımlılık yüzünden bekletildiği açıkça belirtilir (örneğin `"ornek-a (devre dışı)"`).
+- **Kullanıcı Onayı:** Kullanıcı arayüzde bir eklentiyi kapatmak istediğinde, `active_dependents_of(plugin_id)` çağrılarak bu eklentiye bağımlı olan ve şu an aktif çalışan diğer eklentiler listelenir; kullanıcıya bağımlı eklentilerin de etkileneceğini bildiren onay penceresi sunulur.
+- *(Planlanan):* Süreç yürütme aşaması eklendiğinde, eklenti sürecinin çökmesi durumunda da (`Crashed`) bağımlı eklentilerin zincirleme olarak `Waiting` durumuna geçmesi ve kalp atışı (heartbeat / ping) denetimleri devreye alınacaktır. Mevcut kodda `Crashed` enum tipi tanımlıdır ancak henüz eklenti süreçleri başlatılmadığı için çalışma zamanında bu duruma geçiş yapılmamaktadır.
+
+### Eklenti Durumları (`PluginState`)
+Host tarafından yönetilen durumlar şunlardır:
+
+| Durum | JSON Tipi (`type`) | Açıklama |
+|---|---|---|
+| `Disabled` | `"disabled"` | Kullanıcı tarafından arayüzden devre dışı bırakılmış. |
+| `MissingDeps` | `"missingDeps"` | Zorunlu bağımlılıklar eksik, sürümü uyumsuz veya devre dışı. |
+| `Error` | `"error"` | Bozuk manifest veya döngüsel bağımlılık hatası. |
+| `Ready` | `"ready"` | Tüm bağımlılıklar sağlandı, çalışmaya hazır. |
+| `Running` | `"running"` | Süreç başlatıldı ve arka planda aktif çalışıyor *(Planlanan — süreç başlatma henüz uygulanmadı)*. |
+| `Waiting` | `"waiting"` | Bağımlı olduğu bir eklenti devre dışı bırakıldığı veya eksik olduğu için bekletiliyor. |
+| `Crashed` | `"crashed"` | Eklenti süreci beklenmedik bir şekilde sonlandı veya çöktü *(Planlanan — enum türü mevcuttur ancak henüz süreç takibi veya çökme tespiti yapılmamaktadır)*. |
+
+---
+
+## 4. İzinler (Permissions)
+
+Eklentiler sistem kaynaklarına doğrudan erişemez. İhtiyaç duydukları yetkileri `plugin.toml` içinde bildirmelidirler. Ana uygulama, gelen her JSON-RPC isteğinde çağıran eklentinin ilgili izne sahip olup olmadığını denetler.
+
+### Tanımlı İzinler
+
+| İzin Adı | Kapsam ve Açıklama | Açtığı Metotlar |
+|---|---|---|
+| `telemetry_read` | Araç telemetrisini ve olay yolu (bus) mesajlarını okuma, konulara abone olma izni. | `bus.subscribe` |
+| `vehicle_command` | Araca uçuş komutları gönderme, mod değiştirme ve yönlendirme izni. | `vehicle.command`, `vehicle.goto` |
+| `param_read` | Aracın mevcut parametre değerlerini sorgulama ve okuma izni. | `param.get` |
+| `param_write` | Aracın parametre değerlerini güncelleme izni. *(Korumalı parametreler hariç)* | `param.set` |
+
+### İzin Gerektirmeyen Güvenli Metotlar
+Aşağıdaki işlemler genel güvenlik sınırları içinde kaldığı için özel bir izin gerektirmez:
+- `bus.publish`: Yalnızca eklentinin kendi ad alanına (`Plugin("<id>/...")`) yayın yapması koşuluyla izin gerektirmez.
+- `service.call`: Yalnızca bağımlılık bildiriminde yer alan diğer eklentilerin servislerini çağırmak için kullanılır.
+- `ui.notify`: Kullanıcı arayüzünde bilgi/uyarı mesajı göstermek için kullanılır.
+- `storage.get` / `storage.set`: Eklentinin kendine ait izole anahtar-değer yapılandırma deposuna erişim sağlar.
+
+---
+
+## 5. JSON-RPC API (planlanan — henüz uygulanmadı)
+
+Bu bölümdeki şemalar ve metot tanımları docs/SPEC.md bölüm 4'ten alınmıştır ve geliştirme sürecinde değişebilir.
+
+Host ile eklenti arasındaki iletişim **JSON-RPC 2.0** spesifikasyonuna dayanır.
+- Tüm mesajlar `UTF-8` kodlamasında ve tek satırda gönderilir.
+- İstekler (`id` alanı içeren), Yanıtlar (`result` veya `error` içeren) ve Bildirimler (`id` alanı içermeyen) olmak üzere 3 mesaj tipi bulunur.
+
+### A. Host → Eklenti (Host Tarafından Çağrılan Metotlar)
+
+#### 1. `initialize` (İstek)
+Eklenti süreci başlatıldığında host'un gönderdiği ilk mesajdır. Eklentinin yapılandırma bilgilerini, verilen izinleri ve çözümlenmiş bağımlılık sürümlerini iletir.
+
+- **Host İsteği:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "initialize",
+  "params": {
+    "core_api": "1.0",
+    "plugin_config": {},
+    "granted_permissions": ["telemetry_read", "vehicle_command"],
+    "dependencies": {
+      "ornek-a": "0.1.0"
+    }
+  }
+}
+```
+- **Eklenti Yanıtı:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "provides": ["target-tracking"],
+    "topics": ["detections", "status"]
+  }
+}
+```
+
+#### 2. `start` (Bildirim)
+Tüm bağımlılıklar hazır olduğunda eklentinin ana işlevini başlatmasını bildirir.
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "start",
+  "params": {}
+}
+```
+
+#### 3. `ping` (İstek / Canlılık Denetimi)
+Host her 2 saniyede bir eklentiye `ping` göndererek sürecin kilitlenmediğini doğrular. Üst üste 3 kez yanıt vermeyen eklentiler yanıt vermiyor (unresponsive) kabul edilir.
+- **Host İsteği:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "ping",
+  "params": {}
+}
+```
+- **Eklenti Yanıtı:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": "pong"
+}
+```
+
+#### 4. `shutdown` (İstek)
+Eklentinin güvenli bir şekilde kapatılması için gönderilir. Eklentinin kaynaklarını serbest bırakması ve 5 saniye içinde sonlanması beklenir. 5 saniye içinde çıkmayan süreçler işletim sistemi düzeyinde sonlandırılır.
+- **Host İsteği:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "shutdown",
+  "params": {
+    "reason": "user_requested"
+  }
+}
+```
+- **Eklenti Yanıtı:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "clean": true
+  }
+}
+```
+
+#### 5. `bus.event` (Bildirim)
+Eklentinin abone olduğu konularda yeni veri geldiğinde host tarafından iletilen bildirimdir.
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "bus.event",
+  "params": {
+    "topic": "VehicleState",
+    "data": {
+      "sysid": 1,
+      "connected": true,
+      "armed": true,
+      "mode": "GUIDED",
+      "alt_rel_m": 15.4,
+      "heading_deg": 182.0,
+      "groundspeed": 4.2
+    }
+  }
+}
+```
+
+---
+
+### B. Eklenti → Host (Eklenti Tarafından Çağrılan Metotlar)
+
+#### 1. `bus.subscribe`
+Olay yolu (bus) üzerindeki telemetri ve durum verilerine abone olur.
+- **Gerekli İzin:** `telemetry_read`
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 101,
+  "method": "bus.subscribe",
+  "params": {
+    "topic": "VehicleState",
+    "max_hz": 10
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 101,
+  "result": {
+    "subscribed": true,
+    "topic": "VehicleState"
+  }
+}
+```
+
+#### 2. `bus.publish`
+Eklentinin kendi konusuna veri yayınlamasını sağlar. Eklentiler yalnızca kendi kimlikleriyle başlayan konulara (`Plugin("<id>/...")`) yayın yapabilir.
+- **Gerekli İzin:** Yok (Konu denetimi uygulanır)
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 102,
+  "method": "bus.publish",
+  "params": {
+    "topic": "lunar.hedef-tespit/detections",
+    "data": {
+      "target_found": true,
+      "confidence": 0.94,
+      "bbox": [100, 150, 200, 250]
+    }
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 102,
+  "result": {
+    "published": true
+  }
+}
+```
+
+#### 3. `service.call`
+Bağımlı olunan başka bir eklentinin sunduğu servisi çağırmak için kullanılır. Host bu çağrıya aracılık eder.
+- **Gerekli İzin:** Yok (Hedef eklenti manifest bağımlılıklarında yer almalıdır)
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 103,
+  "method": "service.call",
+  "params": {
+    "plugin": "kamera-eklentisi",
+    "method": "get_stream_url",
+    "params": {}
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 103,
+  "result": {
+    "url": "rtsp://192.168.1.100:8554/live"
+  }
+}
+```
+
+#### 4. `vehicle.command`
+Araca MAVLink `COMMAND_LONG` komutu gönderir. Gönderilen her komut eklenti adıyla birlikte denetim kütüğüne yazılır.
+- **Gerekli İzin:** `vehicle_command`
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 104,
+  "method": "vehicle.command",
+  "params": {
+    "cmd": 22,
+    "params": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 15.0]
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 104,
+  "result": {
+    "result": "MAV_RESULT_ACCEPTED"
+  }
+}
+```
+
+#### 5. `vehicle.goto`
+Aracı belirlenen konuma yönlendirir (`SET_POSITION_TARGET_GLOBAL_INT`). Araç mutlaka `GUIDED` modunda olmalıdır.
+- **Gerekli İzin:** `vehicle_command`
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 105,
+  "method": "vehicle.goto",
+  "params": {
+    "lat": 41.015137,
+    "lon": 28.979530,
+    "alt": 25.0
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 105,
+  "result": {
+    "accepted": true
+  }
+}
+```
+
+#### 6. `param.get`
+Araçtan belirli bir parametrenin anlık değerini okur.
+- **Gerekli İzin:** `param_read`
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 106,
+  "method": "param.get",
+  "params": {
+    "name": "WPNAV_SPEED"
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 106,
+  "result": {
+    "name": "WPNAV_SPEED",
+    "value": 500.0
+  }
+}
+```
+
+#### 7. `param.set`
+Araç üzerindeki bir parametrenin değerini günceller.
+- **Gerekli İzin:** `param_write`
+- **Güvenlik Reddi:** Değiştirilmek istenen parametre korumalı listede (`FS_*`, `FENCE_*`, `ARMING_*`, `BATT_FS_*`, vb.) yer alıyorsa çağrı `-32001` hata koduyla derhal reddedilir.
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 107,
+  "method": "param.set",
+  "params": {
+    "name": "WPNAV_SPEED",
+    "value": 600.0
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 107,
+  "result": {
+    "name": "WPNAV_SPEED",
+    "value": 600.0,
+    "status": "ACCEPTED"
+  }
+}
+```
+
+#### 8. `ui.notify`
+GCS arayüzünde kullanıcıya bilgi, uyarı veya hata bildirimi gösterir.
+- **Gerekli İzin:** Yok
+- **İstek:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 108,
+  "method": "ui.notify",
+  "params": {
+    "level": "info",
+    "text": "Hedefe kilitlendi, takip başlatılıyor."
+  }
+}
+```
+- **Başarılı Yanıt:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 108,
+  "result": {
+    "displayed": true
+  }
+}
+```
+
+#### 9. `storage.get` ve `storage.set`
+Eklentinin kalıcı ayarlarını host üzerinden saklamasını ve okumasını sağlar. Veriler eklenti kimliğine göre izole edilmiş bir alanda depolanır.
+- **Gerekli İzin:** Yok
+- **Kaydetme İsteği (`storage.set`):**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 109,
+  "method": "storage.set",
+  "params": {
+    "key": "confidence_threshold",
+    "value": 0.85
+  }
+}
+```
+- **Okuma İsteği (`storage.get`):**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 110,
+  "method": "storage.get",
+  "params": {
+    "key": "confidence_threshold"
+  }
+}
+```
+- **Okuma Yanıtı:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 110,
+  "result": {
+    "key": "confidence_threshold",
+    "value": 0.85
+  }
+}
+```
+
+---
+
+### Hata Kodları (Error Codes)
+
+Başarısız JSON-RPC yanıtlarında `error` nesnesi döner:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 107,
+  "error": {
+    "code": -32001,
+    "message": "Korumalı parametre: Eklentiler failsafe parametrelerini değiştiremez.",
+    "data": { "param": "FS_THR_ENABLE" }
+  }
+}
+```
+
+Sistemde kullanılan hata kodları tablosu:
+
+| Kod | Tanım | Açıklama |
+|---|---|---|
+| `-32700` | Parse Error | JSON ayrıştırma hatası. Geçersiz JSON sözdizimi gönderildi. |
+| `-32600` | Invalid Request | Gönderilen JSON geçerli bir JSON-RPC 2.0 nesnesi değil. |
+| `-32601` | Method Not Found | İstenen metot host tarafından tanınmıyor veya desteklenmiyor. |
+| `-32602` | Invalid Params | Metot parametreleri eksik, yanlış tipte veya geçersiz. |
+| `-32603` | Internal Error | Host tarafında beklenmeyen bir iç hata oluştu. |
+| `-32000` | Permission Denied | Eklenti bu metodu çağırmak için gerekli izne (`telemetry_read`, `vehicle_command`, vb.) sahip değil. |
+| `-32001` | Security Violation / Protected Param | Güvenlik ihlali: Korumalı parametre (`FS_*`, `FENCE_*`, `ARMING_*`, `BATT_FS_*`, kalibrasyon) değiştirilmeye çalışıldı. |
+| `-32002` | Vehicle Not Guided | `vehicle.goto` çağrıldı ancak araç `GUIDED` uçuş modunda değil. |
+| `-32003` | Service Unavailable | `service.call` ile çağrılmak istenen eklenti çalışmıyor veya bağımlılıklarda tanımlı değil. |
+| `-32004` | Topic Restricted | `bus.publish` ile eklentinin kendi ad alanı dışındaki bir konuya yayın yapma girişimi engellendi. |
+
+---
+
+## 6. Bugün Bir Eklenti Nasıl Eklenir?
+
+Bugün sisteme yeni bir eklenti eklemek ve bağımlılık çözümünü test etmek için şu adımları izleyebilirsiniz:
+
+1. Proje kök dizinindeki `plugins/` klasörü altında (veya kullanıcı ev dizinindeki `~/.lunaruav/plugins/` altında) eklentinizin kimliğiyle bir klasör oluşturun: `plugins/<id>/`
+2. Klasörün içine bir `plugin.toml` dosyası ekleyerek eklenti meta verilerini, yeteneklerini ve bağımlılıklarını tanımlayın.
+
+Depoda yer alan `plugins/ornek-a` ve `plugins/ornek-b` eklentileri gerçek ve çalışan manifest örnekleridir:
+
+**`plugins/ornek-a/plugin.toml`:**
+```toml
+[plugin]
+id = "ornek-a"
+name = "Örnek Eklenti A"
+version = "0.1.0"
+description = "demo-source yeteneği sunan örnek eklenti"
+authors = ["LUNAR UAV"]
+capabilities = ["demo-source"]
+permissions = ["telemetry_read"]
+```
+
+**`plugins/ornek-b/plugin.toml`:**
+```toml
+[plugin]
+id = "ornek-b"
+name = "Örnek Eklenti B"
+version = "0.1.0"
+description = "demo-source yeteneğine bağımlı örnek eklenti"
+authors = ["LUNAR UAV"]
+capabilities = []
+permissions = ["telemetry_read", "vehicle_command"]
+
+[requires]
+capabilities = ["demo-source"]
+```
+
+Uygulama başlatıldığında `PluginHost` bu dizinleri otomatik olarak tarar, manifestleri ayrıştırır ve bağımlılık grafını çözer. Eklentiler masaüstü arayüzündeki **Eklentiler** sayfasında bağımlılık durumlarıyla birlikte listelenir (`Ready`, `MissingDeps`, `Disabled` vb.).
+
+> **Açık Not:** Eklentinin kodu (ikili dosya veya betik) henüz **çalıştırılmaz**. Bugün eklenti sistemi yalnızca `plugin.toml` bildirimlerini tarar, ayrıştırır, doğrular ve bağımlılık ilişkilerini çözer.
+
+---
+
+## 7. SDK
+
+`lunar-plugin-sdk` kasası (`crates/lunar-plugin-sdk`) şu anda bir yer tutucudur (placeholder crate). İçerisinde henüz dışa aktarılan bir tip, trait veya fonksiyon bulunmamaktadır. Dolayısıyla eklenti geliştirmek için içe aktarılabilecek hazır bir SDK henüz mevcut değildir; ilerleyen aşamalarda eklenti süreçleri ve IPC katmanı tamamlandığında SDK bu protokollere uygun tipler ve yardımcı araçlarla sunulacaktır.
+
+---
+
+## 8. Henüz Uygulanmadı
+
+Mevcut sistemde yalnızca klasör tarama, manifest ayrıştırma, semver/yetenek tabanlı bağımlılık çözümü ve temel durum takibi çalışmaktadır. Aşağıdaki özellikler henüz uygulanmamıştır:
+
+- **Eklenti Süreçlerini Başlatma / Durdurma:** `PluginHost` içindeki `start_plugin` ve `stop_plugin` işlevleri henüz boştur; işletim sistemi düzeyinde hiçbir eklenti süreci başlatılmaz.
+- **JSON-RPC İletişimi:** `stdin` ve `stdout` üzerinden satır tabanlı JSON-RPC 2.0 mesajlaşma boru hattı ve istek/yanıt yönetimi henüz kurulmamıştır.
+- **Canlılık Denetimi (Heartbeat) ve Çökme Tespiti (Crash Detection):** Eklentilere yönelik 2 saniyelik ping döngüsü ve çalışma zamanı çökme tespiti (`Crashed` durumuna geçiş) henüz uygulanmamıştır.
+- **Eklenti SDK'sı (`lunar-plugin-sdk`):** Eklenti geliştiricilerinin kullanabileceği Rust kütüphanesi henüz boştur.
+- **Arayüz Panelleri:** Yerel masaüstü uygulamasında eklentilere ait özel arayüz (UI) panellerinin dinamik yüklenmesi henüz desteklenmemektedir.
+- **Drone Tarafı Eklentiler (Lunar Agent):** Companion bilgisayarda (Lunar Agent) çalışacak eklentiler ve ajan köprüsü henüz geliştirilmemiştir.
+- **Çalışma Zamanı İzin Denetimi (Runtime Permission Enforcement):** IPC trafiği henüz akmadığı için komut ve parametre filtreleme gibi güvenlik denetimleri henüz çalışma zamanında işletilmemektedir.
