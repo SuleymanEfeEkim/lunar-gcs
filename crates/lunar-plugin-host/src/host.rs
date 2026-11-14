@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::{DiscoveredPlugin, PluginManifest};
 use crate::resolver::{ResolutionResult, resolve_plugins};
+use crate::runtime::PluginRuntime;
 use crate::state::PluginState;
 
 /// Full information about a plugin for the GCS UI.
@@ -36,6 +37,7 @@ pub struct PluginHost {
     enabled_map: HashMap<String, bool>,
     runtime_overrides: HashMap<String, PluginState>,
     last_resolution: ResolutionResult,
+    runtime: Option<PluginRuntime>,
 }
 
 impl PluginHost {
@@ -68,6 +70,7 @@ impl PluginHost {
                 direct_dependencies: HashMap::new(),
                 dependents: HashMap::new(),
             },
+            runtime: None,
         };
 
         host.load_persisted_state();
@@ -147,30 +150,38 @@ impl PluginHost {
 
     /// Returns a list of plugin details for all discovered plugins.
     pub fn list_plugins(&self) -> Vec<PluginDetail> {
+        let resolution = if let Some(ref rt) = self.runtime {
+            let mut overrides = self.runtime_overrides.clone();
+            for (id, state) in rt.states() {
+                overrides.insert(id, state);
+            }
+            let manifests: HashMap<String, PluginManifest> = self
+                .discovered
+                .iter()
+                .map(|(k, v)| (k.clone(), v.manifest.clone()))
+                .collect();
+            resolve_plugins(&manifests, &self.enabled_map, &overrides)
+        } else {
+            self.last_resolution.clone()
+        };
+
         let mut list = Vec::new();
 
         for (id, disc) in &self.discovered {
             let m = &disc.manifest;
             let enabled = self.enabled_map.get(id).copied().unwrap_or(true);
-            let state = self
-                .last_resolution
+            let state = resolution
                 .states
                 .get(id)
                 .cloned()
                 .unwrap_or(PluginState::Disabled);
 
-            let deps = self
-                .last_resolution
+            let deps = resolution
                 .direct_dependencies
                 .get(id)
                 .cloned()
                 .unwrap_or_default();
-            let dependents = self
-                .last_resolution
-                .dependents
-                .get(id)
-                .cloned()
-                .unwrap_or_default();
+            let dependents = resolution.dependents.get(id).cloned().unwrap_or_default();
 
             list.push(PluginDetail {
                 id: id.clone(),
@@ -231,16 +242,42 @@ impl PluginHost {
         affected
     }
 
+    /// Attach a plugin runtime to manage child processes.
+    pub fn attach_runtime(&mut self, rt: PluginRuntime) {
+        self.runtime = Some(rt);
+    }
+
+    /// Returns the attached plugin runtime, if any.
+    pub fn runtime(&self) -> Option<&PluginRuntime> {
+        self.runtime.as_ref()
+    }
+
+    /// Returns the map of discovered plugins.
+    pub fn discovered(&self) -> &HashMap<String, DiscoveredPlugin> {
+        &self.discovered
+    }
+
+    /// Returns the last computed resolution result.
+    pub fn last_resolution(&self) -> &ResolutionResult {
+        &self.last_resolution
+    }
+
     /// Start a plugin process.
-    /// (Stub for Stage 8b as per task specification).
-    pub fn start_plugin(&self, _plugin_id: &str) -> Result<(), String> {
-        Err("Plugin çalıştırma Aşama 8b'de eklenecektir".to_string())
+    pub fn start_plugin(&self, plugin_id: &str) -> Result<(), String> {
+        if let Some(ref rt) = self.runtime {
+            rt.start(plugin_id, self)
+        } else {
+            Err("Plugin çalıştırma Aşama 8b'de eklenecektir".to_string())
+        }
     }
 
     /// Stop a plugin process.
-    /// (Stub for Stage 8b as per task specification).
-    pub fn stop_plugin(&self, _plugin_id: &str) -> Result<(), String> {
-        Err("Plugin durdurma Aşama 8b'de eklenecektir".to_string())
+    pub fn stop_plugin(&self, plugin_id: &str) -> Result<(), String> {
+        if let Some(ref rt) = self.runtime {
+            rt.stop(plugin_id)
+        } else {
+            Err("Plugin durdurma Aşama 8b'de eklenecektir".to_string())
+        }
     }
 }
 

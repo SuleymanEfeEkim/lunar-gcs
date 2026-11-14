@@ -1,6 +1,6 @@
 # LunarUAV Eklenti (Plugin) Geliştirici Kılavuzu
 
-> Durum: manifest okuma ve bağımlılık çözümü çalışıyor. Eklenti süreci başlatma, JSON-RPC iletişimi ve SDK henüz yazılmadı; 5. bölüm planlanan protokoldür (SPEC 4).
+> Durum: manifest okuma, bağımlılık çözümü, süreç başlatma (process start), JSON-RPC yaşam döngüsü (lifecycle), canlılık denetimi (heartbeat) ve lunar-plugin-sdk mevcuttur ve çalışmaktadır. Yaşam döngüsü dışındaki host→eklenti API çağrıları (041e) ve arayüz (UI) panelleri henüz uygulanmamıştır.
 
 Bu belge, LunarUAV Yer Kontrol İstasyonu (GCS) için eklenti geliştirmek isteyen yazılımcılar için temel referans kılavuzudur. Eklenti mimarisi, bildirim dosyası (`plugin.toml`), bağımlılık çözücü, güvenlik izinleri ve JSON-RPC 2.0 protokolü bu belgede ayrıntılı olarak açıklanmıştır.
 
@@ -202,9 +202,9 @@ Aşağıdaki işlemler genel güvenlik sınırları içinde kaldığı için öz
 
 ---
 
-## 5. JSON-RPC API (planlanan — henüz uygulanmadı)
+## 5. JSON-RPC API (041e ile salt-okunur API ve izin denetimi uygulandı)
 
-Bu bölümdeki şemalar ve metot tanımları docs/SPEC.md bölüm 4'ten alınmıştır ve geliştirme sürecinde değişebilir.
+Bu bölümdeki şemalar ve metot tanımları docs/SPEC.md bölüm 4'ten alınmıştır. 041e aşamasıyla birlikte salt-okunur metotlar (`ui.notify`, `storage.get`/`set`, `param.get`, `bus.subscribe`) ve `check_permission` denetimi çalışma zamanında aktif olarak işletilmektedir. Araç komutları (`vehicle.command`, `vehicle.goto`, `param.set`) henüz desteklenmemektedir ve `PERMISSION_DENIED` döner.
 
 Host ile eklenti arasındaki iletişim **JSON-RPC 2.0** spesifikasyonuna dayanır.
 - Tüm mesajlar `UTF-8` kodlamasında ve tek satırda gönderilir.
@@ -614,10 +614,10 @@ Sistemde kullanılan hata kodları tablosu:
 
 ## 6. Bugün Bir Eklenti Nasıl Eklenir?
 
-Bugün sisteme yeni bir eklenti eklemek ve bağımlılık çözümünü test etmek için şu adımları izleyebilirsiniz:
+Bugün sisteme yeni bir eklenti eklemek ve çalıştırmak için şu adımları izleyebilirsiniz:
 
 1. Proje kök dizinindeki `plugins/` klasörü altında (veya kullanıcı ev dizinindeki `~/.lunaruav/plugins/` altında) eklentinizin kimliğiyle bir klasör oluşturun: `plugins/<id>/`
-2. Klasörün içine bir `plugin.toml` dosyası ekleyerek eklenti meta verilerini, yeteneklerini ve bağımlılıklarını tanımlayın.
+2. Klasörün içine bir `plugin.toml` dosyası ekleyerek eklenti meta verilerini, yeteneklerini, bağımlılıklarını ve giriş noktasını (`[entrypoint] bin`) tanımlayın.
 
 Depoda yer alan `plugins/ornek-a` ve `plugins/ornek-b` eklentileri gerçek ve çalışan manifest örnekleridir:
 
@@ -631,6 +631,9 @@ description = "demo-source yeteneği sunan örnek eklenti"
 authors = ["LUNAR UAV"]
 capabilities = ["demo-source"]
 permissions = ["telemetry_read"]
+
+[entrypoint]
+bin = "bin/ornek-a"
 ```
 
 **`plugins/ornek-b/plugin.toml`:**
@@ -648,26 +651,93 @@ permissions = ["telemetry_read", "vehicle_command"]
 capabilities = ["demo-source"]
 ```
 
-Uygulama başlatıldığında `PluginHost` bu dizinleri otomatik olarak tarar, manifestleri ayrıştırır ve bağımlılık grafını çözer. Eklentiler masaüstü arayüzündeki **Eklentiler** sayfasında bağımlılık durumlarıyla birlikte listelenir (`Ready`, `MissingDeps`, `Disabled` vb.).
+### `ornek-a` İkilisinin Derlenmesi ve Yerleştirilmesi
 
-> **Açık Not:** Eklentinin kodu (ikili dosya veya betik) henüz **çalıştırılmaz**. Bugün eklenti sistemi yalnızca `plugin.toml` bildirimlerini tarar, ayrıştırır, doğrular ve bağımlılık ilişkilerini çözer.
+`ornek-a` eklentisi `crates/lunar-plugin-sdk` içinde tanımlı bir ikili hedeftir (`examples/ornek_a.rs`). Derlemek ve eklenti klasörüne yerleştirmek için:
+
+1. **Eklentiyi derleyin:**
+   ```bash
+   cargo build -p lunar-plugin-sdk --bin ornek-a --release
+   ```
+2. **Çalıştırılabilir dosyayı yerleştirin:**
+   - **Linux / macOS:**
+     ```bash
+     mkdir -p plugins/ornek-a/bin
+     cp target/release/ornek-a plugins/ornek-a/bin/ornek-a
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     New-Item -ItemType Directory -Force -Path plugins/ornek-a/bin
+     Copy-Item target/release/ornek-a.exe plugins/ornek-a/bin/ornek-a.exe
+     ```
+
+### `ornek-a` Davranışları
+- **Başlangıç:** Host'tan `start` bildirimi geldiğinde kullanıcı arayüzüne `ui.notify` ile `{ level: "info", text: "Örnek eklenti A çalışıyor" }` bildirimi gönderir.
+- **İstek Yanıtlama:** `demo.hello` JSON-RPC isteği aldığında `{ "mesaj": "merhaba" }` yanıtını üretir.
 
 ---
 
-## 7. SDK
+## 7. SDK (`lunar-plugin-sdk`)
 
-`lunar-plugin-sdk` kasası (`crates/lunar-plugin-sdk`) şu anda bir yer tutucudur (placeholder crate). İçerisinde henüz dışa aktarılan bir tip, trait veya fonksiyon bulunmamaktadır. Dolayısıyla eklenti geliştirmek için içe aktarılabilecek hazır bir SDK henüz mevcut değildir; ilerleyen aşamalarda eklenti süreçleri ve IPC katmanı tamamlandığında SDK bu protokollere uygun tipler ve yardımcı araçlarla sunulacaktır.
+`crates/lunar-plugin-sdk` kasası, Rust ile senkron, hafif ve hızlı bir şekilde eklenti geliştirmek için tasarlanmıştır. Yalnızca `std` ve `serde_json` bağımlılıklarını kullanır.
+
+### Temel Bileşenler
+
+1. **`Plugin` Trait'i:**
+   ```rust
+   pub trait Plugin {
+       fn initialize(&mut self, ctx: &InitContext) -> Result<InitResult, String>;
+       fn start(&mut self, host: &HostHandle) {}
+       fn on_event(&mut self, topic: &str, data: &Value, host: &HostHandle) {}
+       fn on_request(&mut self, method: &str, params: &Value, host: &HostHandle) -> Result<Value, (i64, String)> {
+           Err((METHOD_NOT_FOUND, "method not found".to_string()))
+       }
+       fn shutdown(&mut self) {}
+   }
+   ```
+
+2. **`HostHandle`:**
+   - `notify_ui(level, text)`: Kullanıcı arayüzünde bildirim gösterir (`ui.notify`).
+   - `publish(topic, data)`: Eklentinin bus konusuna veri yayınlar (`bus.publish`).
+   - `call(method, params) -> Result<Value, (i64, String)>`: Host'a istek gönderir ve yanıt gelene kadar bloklar (stdin üzerinden gelen yanıtlarla korelasyon kurulur).
+   - `log(text)`: Eklenti loglarını `stderr` kanalına aktarır.
+
+3. **`run(plugin)` Döngüsü:**
+   - `stdin` üzerinden satır satır JSON-RPC mesajlarını okur.
+   - `initialize`, `ping` ("pong"), `shutdown` isteklerini otomatik yanıtlar ve yaşam döngüsünü yönetir.
+   - `start` ve `bus.event` bildirimlerini ilgili trait metotlarına yönlendirir.
+   - Bozuk veya geçersiz satırlarda (id biliniyorsa) `PARSE_ERROR` döner; asla paniklemez.
+
+### 15 Satırlık Örnek Eklenti
+
+```rust
+use lunar_plugin_sdk::{run, HostHandle, InitContext, InitResult, Plugin};
+use serde_json::Value;
+
+struct MyPlugin;
+
+impl Plugin for MyPlugin {
+    fn initialize(&mut self, _ctx: &InitContext) -> Result<InitResult, String> {
+        Ok(InitResult::default())
+    }
+    fn start(&mut self, host: &HostHandle) {
+        host.notify_ui("info", "My plugin started");
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    run(MyPlugin)
+}
+```
 
 ---
 
 ## 8. Henüz Uygulanmadı
 
-Mevcut sistemde yalnızca klasör tarama, manifest ayrıştırma, semver/yetenek tabanlı bağımlılık çözümü ve temel durum takibi çalışmaktadır. Aşağıdaki özellikler henüz uygulanmamıştır:
+Mevcut sistemde klasör tarama, manifest ayrıştırma, semver/yetenek tabanlı bağımlılık çözümü, eklenti süreçlerinin başlatılması (process start), JSON-RPC yaşam döngüsü (`initialize`, `start`, `shutdown`), canlılık denetimi (`ping` / heartbeat) ve Rust SDK (`lunar-plugin-sdk`) tamamlanmıştır.
 
-- **Eklenti Süreçlerini Başlatma / Durdurma:** `PluginHost` içindeki `start_plugin` ve `stop_plugin` işlevleri henüz boştur; işletim sistemi düzeyinde hiçbir eklenti süreci başlatılmaz.
-- **JSON-RPC İletişimi:** `stdin` ve `stdout` üzerinden satır tabanlı JSON-RPC 2.0 mesajlaşma boru hattı ve istek/yanıt yönetimi henüz kurulmamıştır.
-- **Canlılık Denetimi (Heartbeat) ve Çökme Tespiti (Crash Detection):** Eklentilere yönelik 2 saniyelik ping döngüsü ve çalışma zamanı çökme tespiti (`Crashed` durumuna geçiş) henüz uygulanmamıştır.
-- **Eklenti SDK'sı (`lunar-plugin-sdk`):** Eklenti geliştiricilerinin kullanabileceği Rust kütüphanesi henüz boştur.
+Aşağıdaki özellikler ise henüz uygulanmamıştır:
+
+- **Host → Eklenti API Salt-Okunur Çağrıları ve İzin Denetimi (041e):** `ui.notify`, `storage.get/set`, `param.get`, `bus.subscribe` (telemetri) ve `check_permission` filtrelemesi 041e ile tamamlanmıştır. Araç komutları ve parametre yazma (`vehicle.command`, `vehicle.goto`, `param.set`) eklentinin hangi aktör rolüyle işlem yapacağı kararlaştırılana kadar `PERMISSION_DENIED` "Eklentiden araç komutu henüz desteklenmiyor" ile reddedilir.
 - **Arayüz Panelleri:** Yerel masaüstü uygulamasında eklentilere ait özel arayüz (UI) panellerinin dinamik yüklenmesi henüz desteklenmemektedir.
 - **Drone Tarafı Eklentiler (Lunar Agent):** Companion bilgisayarda (Lunar Agent) çalışacak eklentiler ve ajan köprüsü henüz geliştirilmemiştir.
-- **Çalışma Zamanı İzin Denetimi (Runtime Permission Enforcement):** IPC trafiği henüz akmadığı için komut ve parametre filtreleme gibi güvenlik denetimleri henüz çalışma zamanında işletilmemektedir.

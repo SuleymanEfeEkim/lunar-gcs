@@ -6,8 +6,16 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 publish.workspace = true
+autoexamples = false
 
 [dependencies]
+lunar-plugin-host = { path = "../lunar-plugin-host" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "ornek-a"
+path = "examples/ornek_a.rs"
 
 [lints]
 workspace = true

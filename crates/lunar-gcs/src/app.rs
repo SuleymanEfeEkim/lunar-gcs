@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use eframe::{App, CreationContext, Frame};
 use egui::{CentralPanel, Context, SidePanel, TopBottomPanel};
 use lunar_app::auth::{Role, UserStore};
+use lunar_app::plugins::PluginManager;
 use lunar_app::session::Session;
 use lunar_app::settings::{AppSettings, ThemeSetting};
 
@@ -150,8 +151,10 @@ where
 
 pub struct LunarGcsApp {
     session: Session,
+    plugin_manager: PluginManager,
     user_store: UserStore,
     login_state: LoginScreenState,
+    pre_login_zoom: Option<f32>,
     pending_connect: Option<String>,
     map_state: MapState,
     fly_page_state: FlyPageState,
@@ -246,10 +249,19 @@ impl LunarGcsApp {
 
         let start_page = cli.page.unwrap_or(Page::Fly);
 
+        let plugin_manager = if let Some(handle) = session.runtime_handle() {
+            PluginManager::with_handle(handle)
+        } else {
+            PluginManager::new()
+        };
+        plugin_manager.start_all();
+
         Self {
             session,
+            plugin_manager,
             user_store,
             login_state: LoginScreenState::default(),
+            pre_login_zoom: None,
             pending_connect,
             map_state,
             fly_page_state: FlyPageState::default(),
@@ -277,6 +289,9 @@ impl LunarGcsApp {
 
 impl App for LunarGcsApp {
     fn update(&mut self, ctx: &Context, _frame: &mut Frame) {
+        // Drain pending host calls from running plugins each frame
+        self.plugin_manager.drain_host_calls(&self.session);
+
         // Handle incoming screenshot event from egui viewport
         let mut screenshot_image = None;
         if self.cli.screenshot.is_some() {
@@ -391,6 +406,17 @@ impl App for LunarGcsApp {
         if (self.session.auth_required() && self.session.current_user().is_none())
             || (self.settings.auth_required && !self.user_store.has_admin())
         {
+            #[allow(deprecated)]
+            let base = ctx.screen_rect().size() * ctx.zoom_factor();
+            let target = (base.x / 1024.0).min(base.y / 600.0).clamp(1.0, 1.75);
+            if self.pre_login_zoom.is_none() {
+                self.pre_login_zoom = Some(ctx.zoom_factor());
+            }
+            if (ctx.zoom_factor() - target).abs() > 0.01 {
+                ctx.set_zoom_factor(target);
+                ctx.request_repaint();
+            }
+
             let mut logged_in_now = false;
             CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(colors.bg))
@@ -415,6 +441,10 @@ impl App for LunarGcsApp {
             }
 
             return;
+        }
+
+        if let Some(z) = self.pre_login_zoom.take() {
+            ctx.set_zoom_factor(z);
         }
 
         let snapshot = self.session.snapshot();
@@ -551,6 +581,16 @@ impl App for LunarGcsApp {
             &mut self.show_messages,
             colors,
         );
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.plugin_manager.stop_all();
+    }
+}
+
+impl Drop for LunarGcsApp {
+    fn drop(&mut self) {
+        self.plugin_manager.stop_all();
     }
 }
 

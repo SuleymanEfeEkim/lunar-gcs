@@ -6,3 +6,6 @@ description = "demo-source yeteneği sunan örnek eklenti"
 authors = ["LUNAR UAV"]
 capabilities = ["demo-source"]
 permissions = ["telemetry_read"]
+
+[entrypoint]
+bin = "bin/ornek-a"

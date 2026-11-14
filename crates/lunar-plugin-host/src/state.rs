@@ -14,6 +14,8 @@ pub enum PluginState {
     Error(String),
     /// All dependencies satisfied and ready to start.
     Ready,
+    /// Process spawned, completing initialization handshake.
+    Starting,
     /// Actively running.
     Running,
     /// A required dependency has stopped or crashed; plugin is paused.
@@ -24,7 +26,10 @@ pub enum PluginState {
 
 impl PluginState {
     pub fn is_active(&self) -> bool {
-        matches!(self, Self::Ready | Self::Running | Self::Waiting(_))
+        matches!(
+            self,
+            Self::Ready | Self::Starting | Self::Running | Self::Waiting(_)
+        )
     }
 
     pub fn is_running(&self) -> bool {
