@@ -2025,7 +2025,7 @@ async fn sitl_plugin_commands_limited() {
     let mut found = None;
     for name in ["RTL_ALT_M", "RTL_ALT"] {
         if let Some(pv) = pc.get(name).await {
-            found = Some((name, f64::from(pv.value)));
+            found = Some((name, pv.value));
             break;
         }
     }
