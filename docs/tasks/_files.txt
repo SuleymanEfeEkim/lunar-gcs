@@ -129,6 +129,7 @@ crates/lunar-video/src/udp.rs
 crates/lunar-video/tests/ffmpeg_udp.rs
 docs/NATIVE-UI.md
 docs/PLUGINS.md
+docs/REMOTE.md
 docs/ROADMAP.md
 docs/SECURITY.md
 docs/SITL.md
@@ -253,6 +254,7 @@ docs/tasks/041g-plugins-page-truth.md
 docs/tasks/041h-single-plugin-manager.md
 docs/tasks/041i-plugin-vehicle-commands.md
 docs/tasks/041j-sitl-plugin-commands.md
+docs/tasks/042a-session-authorize-as.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
