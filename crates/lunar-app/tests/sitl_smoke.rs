@@ -1794,3 +1794,250 @@ async fn sitl_auth_roles_enforced() {
     let _ = std::fs::remove_file(&auth_path);
     cleanup_and_disarm(&session).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs running ArduCopter SITL"]
+async fn sitl_plugin_commands_limited() {
+    use lunar_app::plugins::{HostCall, PluginManager};
+    use lunar_plugin_host::rpc;
+
+    let session = create_sitl_session();
+    let _guard = CleanupGuard(&session);
+    let link = sitl_link();
+    session.connect_with_options(&link, sitl_connection_options(), None);
+    wait_for_connection(&session, Duration::from_secs(15)).await;
+
+    let fix_deadline = Instant::now() + Duration::from_secs(30);
+    let mut got_3d_fix = false;
+    while Instant::now() < fix_deadline {
+        let snap = session.snapshot();
+        if gps_fix_3d(snap.telemetry.gps_fix.as_deref()) == Some(true) {
+            got_3d_fix = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(got_3d_fix, "3D GPS fix alinamadi");
+
+    let manager = PluginManager::new();
+
+    async fn call_cmd(
+        manager: &PluginManager,
+        session: &Session,
+        cmd: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, (i64, String)> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let call = HostCall::VehicleCommand {
+            plugin_id: "test.sitl".to_string(),
+            cmd: cmd.to_string(),
+            params,
+            reply: tx,
+        };
+        manager.handle_host_call(session, call);
+        tokio::time::timeout(Duration::from_secs(10), rx)
+            .await
+            .expect("host call timed out after 10 s")
+            .expect("reply channel dropped")
+    }
+
+    async fn call_param(
+        manager: &PluginManager,
+        session: &Session,
+        name: &str,
+        value: f64,
+    ) -> Result<serde_json::Value, (i64, String)> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let call = HostCall::ParamSet {
+            plugin_id: "test.sitl".to_string(),
+            name: name.to_string(),
+            value,
+            reply: tx,
+        };
+        manager.handle_host_call(session, call);
+        tokio::time::timeout(Duration::from_secs(10), rx)
+            .await
+            .expect("host call timed out after 10 s")
+            .expect("reply channel dropped")
+    }
+
+    // 1. VehicleCommand { cmd: "arm" } -> Err code PERMISSION_DENIED; after 3 s the vehicle is NOT armed.
+    let arm_res = call_cmd(&manager, &session, "arm", serde_json::Value::Null).await;
+    match arm_res {
+        Err((code, _msg)) => {
+            assert_eq!(
+                code,
+                rpc::PERMISSION_DENIED,
+                "arm komutu PERMISSION_DENIED dondurmeli"
+            );
+        }
+        Ok(_) => panic!("arm komutuna izin verilmemeli"),
+    }
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_ne!(
+        session.snapshot().telemetry.armed,
+        Some(true),
+        "Eklenti arm komutu sonrasi arac arm olmamali"
+    );
+
+    // 2. VehicleCommand { cmd: "set_mode", params: {"mode": 1} } (ACRO) -> Err (mode not allowed); mode is not 1 after 2 s.
+    let acro_res = call_cmd(
+        &manager,
+        &session,
+        "set_mode",
+        serde_json::json!({ "mode": 1 }),
+    )
+    .await;
+    assert!(
+        acro_res.is_err(),
+        "set_mode(1/ACRO) eklentiler icin reddedilmeli"
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_ne!(
+        session.snapshot().telemetry.custom_mode,
+        Some(1),
+        "Arac ACRO (1) moduna gecmemeli"
+    );
+
+    // 3. VehicleCommand { cmd: "set_mode", params: {"mode": 4} } -> Ok; within 10 s telemetry.custom_mode == Some(4).
+    let guided_res = call_cmd(
+        &manager,
+        &session,
+        "set_mode",
+        serde_json::json!({ "mode": 4 }),
+    )
+    .await;
+    assert!(
+        guided_res.is_ok(),
+        "set_mode(4) basarili olmali: {:?}",
+        guided_res
+    );
+
+    let mode_deadline = Instant::now() + Duration::from_secs(10);
+    let mut mode_is_4 = false;
+    while Instant::now() < mode_deadline {
+        let t = &session.snapshot().telemetry;
+        if t.custom_mode == Some(4)
+            && t.mode_name
+                .map(|m| m.eq_ignore_ascii_case("GUIDED"))
+                .unwrap_or(false)
+        {
+            mode_is_4 = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        mode_is_4,
+        "10 s icinde telemetry.custom_mode == Some(4) ve GUIDED mod adi olmadi"
+    );
+
+    // 4. VehicleCommand { cmd: "goto", params: {lat, lon, alt: 10} } using current position -> Ok or vehicle refusal, but NOT PERMISSION_DENIED.
+    let snap = session.snapshot();
+    let lat = snap
+        .telemetry
+        .lat
+        .expect("telemetry lat mevcut olmali (3D fix alindi)");
+    let lon = snap
+        .telemetry
+        .lon
+        .expect("telemetry lon mevcut olmali (3D fix alindi)");
+
+    let goto_res = call_cmd(
+        &manager,
+        &session,
+        "goto",
+        serde_json::json!({
+            "lat": lat,
+            "lon": lon,
+            "alt": 10.0,
+        }),
+    )
+    .await;
+
+    if let Err((code, ref msg)) = goto_res {
+        assert_ne!(
+            code,
+            rpc::PERMISSION_DENIED,
+            "goto komutu PERMISSION_DENIED donmemeli, alinan hata: ({code}, {msg})"
+        );
+    }
+
+    // 5. ParamSet { name: "FS_THR_ENABLE", value: 0.0 } -> Err code PROTECTED_PARAM;
+    // read FS_THR_ENABLE back through the session parameter cache and assert it did not change.
+    let param_deadline = Instant::now() + Duration::from_secs(15);
+    let initial_fs_thr = loop {
+        let snap = session.snapshot();
+        if let Some(p) = snap
+            .params
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case("FS_THR_ENABLE"))
+        {
+            break p.value;
+        }
+        assert!(
+            Instant::now() < param_deadline,
+            "FS_THR_ENABLE parametresi 15 s icinde parametre onbelleginde bulunamadi"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+
+    let fs_res = call_param(&manager, &session, "FS_THR_ENABLE", 0.0).await;
+    match fs_res {
+        Err((code, _msg)) => {
+            assert_eq!(
+                code,
+                rpc::PROTECTED_PARAM,
+                "FS_THR_ENABLE yazma denemesi PROTECTED_PARAM donmeli"
+            );
+        }
+        Ok(_) => panic!("FS_THR_ENABLE parametresinin degistirilmesine izin verilmemeli"),
+    }
+
+    let snap_after = session.snapshot();
+    let current_fs_thr = snap_after
+        .params
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case("FS_THR_ENABLE"))
+        .map(|p| p.value);
+    assert_eq!(
+        current_fs_thr,
+        Some(initial_fs_thr),
+        "FS_THR_ENABLE parametresi degismemis olmali"
+    );
+
+    // 6. ParamSet { name: "RTL_ALT", value: <current value> } -> Ok.
+    // Pull the full parameter list first (same pattern as sitl_param_write_readback).
+    let pull_deadline = Instant::now() + Duration::from_secs(90);
+    while Instant::now() < pull_deadline
+        && !matches!(
+            session.snapshot().param_pull_status,
+            lunar_core::params::ParamPullStatus::Complete { .. }
+        )
+    {
+        if session.snapshot().param_pull_status == lunar_core::params::ParamPullStatus::Idle {
+            session.pull_params();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    // ArduCopter 4.7+ renamed RTL_ALT (cm) to RTL_ALT_M (m); accept either.
+    let pc = session.param_client().expect("ParamClient mevcut olmali");
+    let mut found = None;
+    for name in ["RTL_ALT_M", "RTL_ALT"] {
+        if let Some(pv) = pc.get(name).await {
+            found = Some((name, f64::from(pv.value)));
+            break;
+        }
+    }
+    let (rtl_name, current_rtl_alt) = found.expect("RTL_ALT_M / RTL_ALT bulunamadi");
+
+    let rtl_alt_res = call_param(&manager, &session, rtl_name, current_rtl_alt).await;
+    assert!(
+        rtl_alt_res.is_ok(),
+        "RTL_ALT ayni degerle yazilabilmeli: {:?}",
+        rtl_alt_res
+    );
+
+    // 7. cleanup_and_disarm
+    cleanup_and_disarm(&session).await;
+}

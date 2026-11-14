@@ -25,6 +25,20 @@ pub enum HostCall {
         plugin_id: String,
         reply: oneshot::Sender<Result<Value, (i64, String)>>,
     },
+    /// A vehicle command request from a plugin.
+    VehicleCommand {
+        plugin_id: String,
+        cmd: String,
+        params: Value,
+        reply: oneshot::Sender<Result<Value, (i64, String)>>,
+    },
+    /// A parameter write request from a plugin.
+    ParamSet {
+        plugin_id: String,
+        name: String,
+        value: f64,
+        reply: oneshot::Sender<Result<Value, (i64, String)>>,
+    },
 }
 
 /// Checks whether the granted permissions satisfy the required permission for `method`.
@@ -33,7 +47,8 @@ pub enum HostCall {
 /// - `ui.notify`, `storage.get`, `storage.set`, `bus.publish` -> no permission required (always Ok)
 /// - `bus.subscribe`, telemetry topics -> requires `telemetry_read`
 /// - `param.get` -> requires `param_read`
-/// - `vehicle.command`, `vehicle.goto`, `param.set` -> always PERMISSION_DENIED "Eklentiden araç komutu henüz desteklenmiyor"
+/// - `vehicle.command`, `vehicle.goto` -> requires `vehicle_command`
+/// - `param.set` -> requires `param_write`
 /// - unknown methods -> METHOD_NOT_FOUND
 pub fn check_permission(granted: &[String], method: &str) -> Result<(), (i64, String)> {
     match method {
@@ -58,12 +73,35 @@ pub fn check_permission(granted: &[String], method: &str) -> Result<(), (i64, St
                 ))
             }
         }
-        "vehicle.command" | "vehicle.goto" | "param.set" => Err((
-            rpc::PERMISSION_DENIED,
-            "Eklentiden araç komutu henüz desteklenmiyor".to_string(),
-        )),
+        "vehicle.command" | "vehicle.goto" => {
+            if granted.iter().any(|p| p == "vehicle_command") {
+                Ok(())
+            } else {
+                Err((
+                    rpc::PERMISSION_DENIED,
+                    "Bu eklentinin vehicle_command izni yok".to_string(),
+                ))
+            }
+        }
+        "param.set" => {
+            if granted.iter().any(|p| p == "param_write") {
+                Ok(())
+            } else {
+                Err((
+                    rpc::PERMISSION_DENIED,
+                    "Bu eklentinin param_write izni yok".to_string(),
+                ))
+            }
+        }
         _ => Err((rpc::METHOD_NOT_FOUND, format!("Bilinmeyen metot: {method}"))),
     }
+}
+
+/// Returns whether a vehicle command name is allowed for plugins.
+///
+/// Only `"set_mode"`, `"rtl"`, `"land"`, `"pause"`, and `"goto"` are allowed.
+pub fn plugin_command_allowed(cmd: &str) -> bool {
+    matches!(cmd, "set_mode" | "rtl" | "land" | "pause" | "goto")
 }
 
 #[cfg(test)]
@@ -123,25 +161,55 @@ mod tests {
     }
 
     #[test]
-    fn test_permission_table_vehicle_and_param_set_always_denied() {
-        let all_perms = vec![
-            "vehicle_command".to_string(),
-            "telemetry_read".to_string(),
-            "param_read".to_string(),
-            "param_write".to_string(),
-        ];
+    fn test_permission_table_vehicle_and_param_set() {
+        let no_perms: Vec<String> = Vec::new();
+        let with_vehicle = vec!["vehicle_command".to_string()];
+        let with_param_write = vec!["param_write".to_string()];
 
-        let methods = ["vehicle.command", "vehicle.goto", "param.set"];
-        for m in methods {
-            let res = check_permission(&all_perms, m);
-            assert_eq!(
-                res,
-                Err((
-                    rpc::PERMISSION_DENIED,
-                    "Eklentiden araç komutu henüz desteklenmiyor".to_string()
-                ))
-            );
-        }
+        assert_eq!(
+            check_permission(&no_perms, "vehicle.command"),
+            Err((
+                rpc::PERMISSION_DENIED,
+                "Bu eklentinin vehicle_command izni yok".to_string()
+            ))
+        );
+        assert!(check_permission(&with_vehicle, "vehicle.command").is_ok());
+
+        assert_eq!(
+            check_permission(&no_perms, "vehicle.goto"),
+            Err((
+                rpc::PERMISSION_DENIED,
+                "Bu eklentinin vehicle_command izni yok".to_string()
+            ))
+        );
+        assert!(check_permission(&with_vehicle, "vehicle.goto").is_ok());
+
+        assert_eq!(
+            check_permission(&no_perms, "param.set"),
+            Err((
+                rpc::PERMISSION_DENIED,
+                "Bu eklentinin param_write izni yok".to_string()
+            ))
+        );
+        assert!(check_permission(&with_param_write, "param.set").is_ok());
+    }
+
+    #[test]
+    fn test_plugin_command_allow_list() {
+        assert!(plugin_command_allowed("set_mode"));
+        assert!(plugin_command_allowed("rtl"));
+        assert!(plugin_command_allowed("land"));
+        assert!(plugin_command_allowed("pause"));
+        assert!(plugin_command_allowed("goto"));
+
+        assert!(!plugin_command_allowed("arm"));
+        assert!(!plugin_command_allowed("disarm"));
+        assert!(!plugin_command_allowed("takeoff"));
+        assert!(!plugin_command_allowed("motor_test"));
+        assert!(!plugin_command_allowed("esc_cal"));
+        assert!(!plugin_command_allowed("reboot"));
+        assert!(!plugin_command_allowed("firmware"));
+        assert!(!plugin_command_allowed("unknown_command"));
     }
 
     #[test]

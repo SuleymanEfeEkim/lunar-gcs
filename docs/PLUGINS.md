@@ -188,8 +188,8 @@ Eklentiler sistem kaynaklarına doğrudan erişemez. İhtiyaç duydukları yetki
 
 | İzin Adı | Kapsam ve Açıklama | Açtığı Metotlar |
 |---|---|---|
-| `telemetry_read` | Araç telemetrisini ve olay yolu (bus) mesajlarını okuma, konulara abone olma izni. | `bus.subscribe` |
-| `vehicle_command` | Araca uçuş komutları gönderme, mod değiştirme ve yönlendirme izni. | `vehicle.command`, `vehicle.goto` |
+| `telemetry_read` | Araç telemetrisini ve olay yolu (bus) mesajlarını okuma, konulara abone olma izni. | `bus.subscribe`, `telemetry` |
+| `vehicle_command` | Araca sınırlı uçuş komutları gönderme ve yönlendirme izni (`set_mode`, `rtl`, `land`, `pause`, `vehicle.goto`). Kritik komutlar (`arm`, `disarm`, `takeoff`, `reboot`, motor test vb.) engellenir. | `vehicle.command`, `vehicle.goto` |
 | `param_read` | Aracın mevcut parametre değerlerini sorgulama ve okuma izni. | `param.get` |
 | `param_write` | Aracın parametre değerlerini güncelleme izni. *(Korumalı parametreler hariç)* | `param.set` |
 
@@ -202,9 +202,9 @@ Aşağıdaki işlemler genel güvenlik sınırları içinde kaldığı için öz
 
 ---
 
-## 5. JSON-RPC API (041e ile salt-okunur API ve izin denetimi uygulandı)
+## 5. JSON-RPC API (041i ile sınırlı araç komutları ve parametre yazma uygulandı)
 
-Bu bölümdeki şemalar ve metot tanımları docs/SPEC.md bölüm 4'ten alınmıştır. 041e aşamasıyla birlikte salt-okunur metotlar (`ui.notify`, `storage.get`/`set`, `param.get`, `bus.subscribe`) ve `check_permission` denetimi çalışma zamanında aktif olarak işletilmektedir. Araç komutları (`vehicle.command`, `vehicle.goto`, `param.set`) henüz desteklenmemektedir ve `PERMISSION_DENIED` döner.
+Bu bölümdeki şemalar ve metot tanımları docs/SPEC.md bölüm 4'ten alınmıştır. 041i aşamasıyla birlikte eklentiler kendi manifest izinleriyle (`vehicle_command`, `param_write`) sınırlı araç komutları (`set_mode`, `rtl`, `land`, `pause` / BRAKE, GUIDED modunda `vehicle.goto`) gönderebilir ve korumasız parametreleri (`param.set`) güncelleyebilir. Pilot onayı gerektiren arm/takeoff gibi komutlar ve korumalı parametreler (`FS_*`, `FENCE_*`, `ARMING_*`, vb.) engellenir; tüm işlemler "eklenti:<id>" kullanıcısıyla denetim kütüğüne (audit log) işlenir.
 
 Host ile eklenti arasındaki iletişim **JSON-RPC 2.0** spesifikasyonuna dayanır.
 - Tüm mesajlar `UTF-8` kodlamasında ve tek satırda gönderilir.
@@ -407,17 +407,30 @@ Bağımlı olunan başka bir eklentinin sunduğu servisi çağırmak için kulla
 ```
 
 #### 4. `vehicle.command`
-Araca MAVLink `COMMAND_LONG` komutu gönderir. Gönderilen her komut eklenti adıyla birlikte denetim kütüğüne yazılır.
+Araca izin verilen sınırlı MAVLink komutlarını gönderir. Yalnızca `"set_mode"` (parametre `{ "mode": u32 }`; sadece AUTO 3, GUIDED 4, LOITER 5, RTL 6, LAND 9, POSHOLD 16, BRAKE 17 — pilot gerektiren STABILIZE/ACRO/FLIP gibi modlar reddedilir), `"rtl"`, `"land"` ve `"pause"` (BRAKE mod 17, GCS Duraklat ile aynı) komutlarına izin verilir. Diğer tüm komutlar (`arm`, `disarm`, `takeoff`, motor test, ESC, kalibrasyon, reboot, firmware, görev yükleme/başlatma vb.) `-32001` (`PERMISSION_DENIED`) kodu ve `"Eklentiler bu komutu gönderemez: <cmd>"` mesajıyla derhal reddedilir. Gönderilen her komut `eklenti:<id>` kullanıcısıyla denetim kütüğüne (audit log) ve GCS olay akışına yazılır.
 - **Gerekli İzin:** `vehicle_command`
-- **İstek:**
+- **İstek (RTL Örneği):**
 ```json
 {
   "jsonrpc": "2.0",
   "id": 104,
   "method": "vehicle.command",
   "params": {
-    "cmd": 22,
-    "params": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 15.0]
+    "cmd": "rtl"
+  }
+}
+```
+- **İstek (set_mode Örneği):**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 104,
+  "method": "vehicle.command",
+  "params": {
+    "cmd": "set_mode",
+    "params": {
+      "mode": 4
+    }
   }
 }
 ```
@@ -426,14 +439,12 @@ Araca MAVLink `COMMAND_LONG` komutu gönderir. Gönderilen her komut eklenti ad�
 {
   "jsonrpc": "2.0",
   "id": 104,
-  "result": {
-    "result": "MAV_RESULT_ACCEPTED"
-  }
+  "result": null
 }
 ```
 
 #### 5. `vehicle.goto`
-Aracı belirlenen konuma yönlendirir (`SET_POSITION_TARGET_GLOBAL_INT`). Araç mutlaka `GUIDED` modunda olmalıdır.
+Aracı belirlenen konuma yönlendirir (`SET_POSITION_TARGET_GLOBAL_INT`). Araç mutlaka `GUIDED` modunda olmalıdır; aksi halde `"Buraya git sadece GUIDED modda"` hatası döner. Gönderilen yönlendirme `eklenti:<id>` kullanıcısıyla denetim kütüğüne yazılır.
 - **Gerekli İzin:** `vehicle_command`
 - **İstek:**
 ```json
@@ -453,9 +464,7 @@ Aracı belirlenen konuma yönlendirir (`SET_POSITION_TARGET_GLOBAL_INT`). Araç 
 {
   "jsonrpc": "2.0",
   "id": 105,
-  "result": {
-    "accepted": true
-  }
+  "result": null
 }
 ```
 
@@ -486,9 +495,9 @@ Araçtan belirli bir parametrenin anlık değerini okur.
 ```
 
 #### 7. `param.set`
-Araç üzerindeki bir parametrenin değerini günceller.
+Araç üzerindeki korumasız bir parametrenin değerini günceller (`confirm_critical = false`). Değiştirilen parametre `eklenti:<id>` kullanıcısıyla denetim kütüğüne yazılır.
 - **Gerekli İzin:** `param_write`
-- **Güvenlik Reddi:** Değiştirilmek istenen parametre korumalı listede (`FS_*`, `FENCE_*`, `ARMING_*`, `BATT_FS_*`, vb.) yer alıyorsa çağrı `-32001` hata koduyla derhal reddedilir.
+- **Güvenlik Reddi:** Değiştirilmek istenen parametre korumalı listede (`FS_*`, `FENCE_*`, `ARMING_*`, `BATT_FS_*`, `BATT_LOW`, `BATT_CRT`, `INS_*`, `COMPASS_*`, `AHRS_*`, `EK3_*`, `SYSID_*`, `SERIAL*`, `BRD_*`, `SR*`, `MOT_*`, `ESC_*`, `RC*`, `FLTMODE*`) yer alıyorsa çağrı `-32002` (`PROTECTED_PARAM`) hata kodu ve `"Korunan parametre eklentiden yazılamaz: <name>"` mesajıyla derhal reddedilir.
 - **İstek:**
 ```json
 {
@@ -600,15 +609,14 @@ Sistemde kullanılan hata kodları tablosu:
 | Kod | Tanım | Açıklama |
 |---|---|---|
 | `-32700` | Parse Error | JSON ayrıştırma hatası. Geçersiz JSON sözdizimi gönderildi. |
-| `-32600` | Invalid Request | Gönderilen JSON geçerli bir JSON-RPC 2.0 nesnesi değil. |
+| `-32600` | Invalid Request | Gönderilen JSON geçerli bir JSON-RPC 2.0 nesnesi değil veya geçersiz istek durumu (ör. GUIDED olmayan modda `vehicle.goto`). |
 | `-32601` | Method Not Found | İstenen metot host tarafından tanınmıyor veya desteklenmiyor. |
 | `-32602` | Invalid Params | Metot parametreleri eksik, yanlış tipte veya geçersiz. |
 | `-32603` | Internal Error | Host tarafında beklenmeyen bir iç hata oluştu. |
-| `-32000` | Permission Denied | Eklenti bu metodu çağırmak için gerekli izne (`telemetry_read`, `vehicle_command`, vb.) sahip değil. |
-| `-32001` | Security Violation / Protected Param | Güvenlik ihlali: Korumalı parametre (`FS_*`, `FENCE_*`, `ARMING_*`, `BATT_FS_*`, kalibrasyon) değiştirilmeye çalışıldı. |
-| `-32002` | Vehicle Not Guided | `vehicle.goto` çağrıldı ancak araç `GUIDED` uçuş modunda değil. |
-| `-32003` | Service Unavailable | `service.call` ile çağrılmak istenen eklenti çalışmıyor veya bağımlılıklarda tanımlı değil. |
-| `-32004` | Topic Restricted | `bus.publish` ile eklentinin kendi ad alanı dışındaki bir konuya yayın yapma girişimi engellendi. |
+| `-32001` | Permission Denied | Eklenti bu metodu çağırmak için gerekli izne (`vehicle_command`, `param_write`, vb.) sahip değil veya eklentilere izin verilmeyen bir komut (`arm`, `takeoff`, vb.) gönderildi. |
+| `-32002` | Protected Param | Güvenlik ihlali: Korumalı parametre (`FS_*`, `FENCE_*`, `ARMING_*`, `BATT_FS_*`, kalibrasyon) değiştirilmeye çalışıldı. |
+| `-32003` | Not Connected | Bağlı araç yokken araç komutu veya parametre işlemi çağrıldı. |
+| `-32004` | Timeout | Host yanıt zaman aşımı. |
 
 ---
 
@@ -734,10 +742,9 @@ fn main() -> std::process::ExitCode {
 
 ## 8. Henüz Uygulanmadı
 
-Mevcut sistemde klasör tarama, manifest ayrıştırma, semver/yetenek tabanlı bağımlılık çözümü, eklenti süreçlerinin başlatılması (process start), JSON-RPC yaşam döngüsü (`initialize`, `start`, `shutdown`), canlılık denetimi (`ping` / heartbeat) ve Rust SDK (`lunar-plugin-sdk`) tamamlanmıştır.
+Mevcut sistemde klasör tarama, manifest ayrıştırma, semver/yetenek tabanlı bağımlılık çözümü, eklenti süreçlerinin başlatılması (process start), JSON-RPC yaşam döngüsü (`initialize`, `start`, `shutdown`), canlılık denetimi (`ping` / heartbeat), salt-okunur host API'leri (`ui.notify`, `storage.get/set`, `param.get`, `bus.subscribe`), sınırlı araç komutları (`set_mode`, `rtl`, `land`, `pause`, GUIDED modunda `vehicle.goto`), korumasız parametre yazma (`param.set`), "eklenti:<id>" denetim kaydı ve Rust SDK (`lunar-plugin-sdk`) tamamlanmıştır (041i). Pilot onayı ve pervane uyarısı gerektiren arm/takeoff gibi kritik işlemler eklentilere tamamen kapalıdır.
 
 Aşağıdaki özellikler ise henüz uygulanmamıştır:
 
-- **Host → Eklenti API Salt-Okunur Çağrıları ve İzin Denetimi (041e):** `ui.notify`, `storage.get/set`, `param.get`, `bus.subscribe` (telemetri) ve `check_permission` filtrelemesi 041e ile tamamlanmıştır. Araç komutları ve parametre yazma (`vehicle.command`, `vehicle.goto`, `param.set`) eklentinin hangi aktör rolüyle işlem yapacağı kararlaştırılana kadar `PERMISSION_DENIED` "Eklentiden araç komutu henüz desteklenmiyor" ile reddedilir.
 - **Arayüz Panelleri:** Yerel masaüstü uygulamasında eklentilere ait özel arayüz (UI) panellerinin dinamik yüklenmesi henüz desteklenmemektedir.
 - **Drone Tarafı Eklentiler (Lunar Agent):** Companion bilgisayarda (Lunar Agent) çalışacak eklentiler ve ajan köprüsü henüz geliştirilmemiştir.

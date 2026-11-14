@@ -251,6 +251,8 @@ docs/tasks/041e-plugin-host-api-readonly.md
 docs/tasks/041f-plugins-page-runtime.md
 docs/tasks/041g-plugins-page-truth.md
 docs/tasks/041h-single-plugin-manager.md
+docs/tasks/041i-plugin-vehicle-commands.md
+docs/tasks/041j-sitl-plugin-commands.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md

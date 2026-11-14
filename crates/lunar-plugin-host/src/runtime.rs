@@ -522,6 +522,48 @@ impl PluginRuntimeInner {
                                                     }
                                                 }
                                             }
+                                            "param.set" => {
+                                                match handle_param_set(
+                                                    &host_tx,
+                                                    &id_str,
+                                                    &req.params,
+                                                )
+                                                .await
+                                                {
+                                                    Ok(val) => Response::ok(req.id, val),
+                                                    Err((code, msg)) => {
+                                                        Response::err(req.id, code, msg)
+                                                    }
+                                                }
+                                            }
+                                            "vehicle.command" => {
+                                                match handle_vehicle_command(
+                                                    &host_tx,
+                                                    &id_str,
+                                                    &req.params,
+                                                )
+                                                .await
+                                                {
+                                                    Ok(val) => Response::ok(req.id, val),
+                                                    Err((code, msg)) => {
+                                                        Response::err(req.id, code, msg)
+                                                    }
+                                                }
+                                            }
+                                            "vehicle.goto" => {
+                                                match handle_vehicle_goto(
+                                                    &host_tx,
+                                                    &id_str,
+                                                    &req.params,
+                                                )
+                                                .await
+                                                {
+                                                    Ok(val) => Response::ok(req.id, val),
+                                                    Err((code, msg)) => {
+                                                        Response::err(req.id, code, msg)
+                                                    }
+                                                }
+                                            }
                                             "bus.subscribe" => {
                                                 match handle_bus_subscribe(
                                                     host_tx.clone(),
@@ -1016,6 +1058,119 @@ async fn handle_param_get(
         Ok(Ok(result)) => result,
         Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
         Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (2 sn)".to_string())),
+    }
+}
+
+async fn handle_vehicle_command(
+    host_call_tx: &tokio::sync::mpsc::UnboundedSender<HostCall>,
+    plugin_id: &str,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    let cmd = params.get("cmd").and_then(Value::as_str).ok_or_else(|| {
+        (
+            rpc::INVALID_PARAMS,
+            "Eksik veya geçersiz 'cmd' parametresi".to_string(),
+        )
+    })?;
+
+    if !crate::api::plugin_command_allowed(cmd) {
+        return Err((
+            rpc::PERMISSION_DENIED,
+            format!("Eklentiler bu komutu gönderemez: {cmd}"),
+        ));
+    }
+
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    if host_call_tx
+        .send(HostCall::VehicleCommand {
+            plugin_id: plugin_id.to_string(),
+            cmd: cmd.to_string(),
+            params: params.clone(),
+            reply: reply_tx,
+        })
+        .is_err()
+    {
+        return Err((rpc::INTERNAL_ERROR, "Host çağrı kanalı kapandı".to_string()));
+    }
+
+    match tokio::time::timeout(Duration::from_secs(10), reply_rx).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
+        Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (10 sn)".to_string())),
+    }
+}
+
+async fn handle_vehicle_goto(
+    host_call_tx: &tokio::sync::mpsc::UnboundedSender<HostCall>,
+    plugin_id: &str,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    if !crate::api::plugin_command_allowed("goto") {
+        return Err((
+            rpc::PERMISSION_DENIED,
+            "Eklentiler bu komutu gönderemez: goto".to_string(),
+        ));
+    }
+
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    if host_call_tx
+        .send(HostCall::VehicleCommand {
+            plugin_id: plugin_id.to_string(),
+            cmd: "goto".to_string(),
+            params: params.clone(),
+            reply: reply_tx,
+        })
+        .is_err()
+    {
+        return Err((rpc::INTERNAL_ERROR, "Host çağrı kanalı kapandı".to_string()));
+    }
+
+    match tokio::time::timeout(Duration::from_secs(10), reply_rx).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
+        Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (10 sn)".to_string())),
+    }
+}
+
+async fn handle_param_set(
+    host_call_tx: &tokio::sync::mpsc::UnboundedSender<HostCall>,
+    plugin_id: &str,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    let name = params.get("name").and_then(Value::as_str).ok_or_else(|| {
+        (
+            rpc::INVALID_PARAMS,
+            "Eksik veya geçersiz 'name' parametresi".to_string(),
+        )
+    })?;
+
+    let value = params
+        .get("value")
+        .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+        .ok_or_else(|| {
+            (
+                rpc::INVALID_PARAMS,
+                "Eksik veya geçersiz 'value' parametresi".to_string(),
+            )
+        })?;
+
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    if host_call_tx
+        .send(HostCall::ParamSet {
+            plugin_id: plugin_id.to_string(),
+            name: name.to_string(),
+            value,
+            reply: reply_tx,
+        })
+        .is_err()
+    {
+        return Err((rpc::INTERNAL_ERROR, "Host çağrı kanalı kapandı".to_string()));
+    }
+
+    match tokio::time::timeout(Duration::from_secs(10), reply_rx).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
+        Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (10 sn)".to_string())),
     }
 }
 

@@ -6,11 +6,17 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use lunar_plugin_host::api::plugin_command_allowed;
+
+/// ArduCopter modes a plugin may switch to: AUTO, GUIDED, LOITER, RTL, LAND,
+/// POSHOLD, BRAKE.
+const PLUGIN_ALLOWED_MODES: [u32; 7] = [3, 4, 5, 6, 9, 16, 17];
 use lunar_plugin_host::rpc;
 pub use lunar_plugin_host::{
     DiscoveredPlugin, HostCall, PluginDetail, PluginHost, PluginRuntime, PluginState,
     RuntimeConfig, check_permission,
 };
+use serde_json::Value;
 
 use crate::auth::Permission;
 use crate::session::{EventSeverity, Session, SessionStatus};
@@ -171,77 +177,266 @@ impl PluginManager {
 
     /// Drains pending host calls from running plugins and handles them against the active Session.
     pub fn drain_host_calls(&self, session: &Session) {
-        let mut rx_guard = self
-            .host_calls_rx
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(rx) = rx_guard.as_mut() else {
-            return;
+        let calls: Vec<HostCall> = {
+            let mut rx_guard = self
+                .host_calls_rx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(rx) = rx_guard.as_mut() else {
+                return;
+            };
+            let mut calls = Vec::new();
+            while let Ok(call) = rx.try_recv() {
+                calls.push(call);
+            }
+            calls
         };
 
-        while let Ok(call) = rx.try_recv() {
-            match call {
-                HostCall::Notify {
-                    plugin_id,
-                    level,
-                    text,
-                } => {
-                    let severity = match level.as_str() {
-                        "error" => EventSeverity::Error,
-                        "warning" => EventSeverity::Warning,
-                        _ => EventSeverity::Info,
-                    };
-                    let event_text = format!("{plugin_id}: {text}");
-                    tracing::info!(
-                        plugin = %plugin_id,
-                        level = %level,
-                        severity = ?severity,
-                        text = %text,
-                        "GCS Plugin Event: {event_text}"
-                    );
+        for call in calls {
+            self.handle_host_call(session, call);
+        }
+    }
+
+    /// Handles a single host call against the active Session.
+    pub fn handle_host_call(&self, session: &Session, call: HostCall) {
+        match call {
+            HostCall::Notify {
+                plugin_id,
+                level,
+                text,
+            } => {
+                let severity = match level.as_str() {
+                    "error" => EventSeverity::Error,
+                    "warning" => EventSeverity::Warning,
+                    _ => EventSeverity::Info,
+                };
+                let event_text = format!("{plugin_id}: {text}");
+                tracing::info!(
+                    plugin = %plugin_id,
+                    level = %level,
+                    severity = ?severity,
+                    text = %text,
+                    "GCS Plugin Event: {event_text}"
+                );
+            }
+            HostCall::ParamGet {
+                plugin_id: _,
+                name,
+                reply,
+            } => {
+                let snapshot = session.snapshot();
+                if snapshot.status != SessionStatus::Connected {
+                    let _ = reply.send(Err((rpc::NOT_CONNECTED, "Araç bağlı değil".to_string())));
+                } else if let Some(p) = snapshot
+                    .params
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(&name))
+                {
+                    let _ = reply.send(Ok(serde_json::json!({
+                        "name": p.name,
+                        "value": p.value,
+                    })));
+                } else {
+                    let _ = reply.send(Err((
+                        rpc::INVALID_PARAMS,
+                        "Parametre bulunamadı".to_string(),
+                    )));
                 }
-                HostCall::ParamGet {
-                    plugin_id: _,
-                    name,
-                    reply,
-                } => {
-                    let snapshot = session.snapshot();
-                    if snapshot.status != SessionStatus::Connected {
-                        let _ =
-                            reply.send(Err((rpc::NOT_CONNECTED, "Araç bağlı değil".to_string())));
-                    } else if let Some(p) = snapshot
-                        .params
-                        .iter()
-                        .find(|p| p.name.eq_ignore_ascii_case(&name))
-                    {
-                        let _ = reply.send(Ok(serde_json::json!({
-                            "name": p.name,
-                            "value": p.value,
-                        })));
-                    } else {
+            }
+            HostCall::Telemetry {
+                plugin_id: _,
+                reply,
+            } => {
+                let snapshot = session.snapshot();
+                let t = &snapshot.telemetry;
+                let telemetry_obj = serde_json::json!({
+                    "armed": t.armed,
+                    "mode": t.mode_name,
+                    "lat": t.lat,
+                    "lon": t.lon,
+                    "alt": t.alt_rel_m,
+                    "battery_voltage": t.battery_voltage_v,
+                    "battery_percent": t.battery_remaining_pct,
+                    "gps_fix": t.gps_fix,
+                });
+                let _ = reply.send(Ok(telemetry_obj));
+            }
+            HostCall::VehicleCommand {
+                plugin_id,
+                cmd,
+                params,
+                reply,
+            } => {
+                if !plugin_command_allowed(&cmd) {
+                    session.audit_plugin(&plugin_id, &cmd, false);
+                    let _ = reply.send(Err((
+                        rpc::PERMISSION_DENIED,
+                        format!("Eklentiler bu komutu gönderemez: {cmd}"),
+                    )));
+                    return;
+                }
+
+                session.audit_plugin(&plugin_id, &cmd, true);
+
+                if cmd == "goto" {
+                    let is_guided = session
+                        .snapshot()
+                        .telemetry
+                        .mode_name
+                        .map(|m| m.eq_ignore_ascii_case("GUIDED"))
+                        .unwrap_or(false);
+                    if !is_guided {
                         let _ = reply.send(Err((
-                            rpc::INVALID_PARAMS,
-                            "Parametre bulunamadı".to_string(),
+                            rpc::INVALID_REQUEST,
+                            "Buraya git sadece GUIDED modda".to_string(),
                         )));
+                        return;
                     }
                 }
-                HostCall::Telemetry {
-                    plugin_id: _,
-                    reply,
-                } => {
-                    let snapshot = session.snapshot();
-                    let t = &snapshot.telemetry;
-                    let telemetry_obj = serde_json::json!({
-                        "armed": t.armed,
-                        "mode": t.mode_name,
-                        "lat": t.lat,
-                        "lon": t.lon,
-                        "alt": t.alt_rel_m,
-                        "battery_voltage": t.battery_voltage_v,
-                        "battery_percent": t.battery_remaining_pct,
-                        "gps_fix": t.gps_fix,
+
+                let client = session.raw_command_client();
+                if client.is_none() {
+                    let _ = reply.send(Err((rpc::NOT_CONNECTED, "Bağlı araç yok".to_string())));
+                    return;
+                }
+
+                let handle_opt = session
+                    .runtime_handle()
+                    .or_else(|| tokio::runtime::Handle::try_current().ok());
+                if let Some(handle) = handle_opt {
+                    handle.spawn(async move {
+                        let res = match cmd.as_str() {
+                            "rtl" => crate::commands::rtl(client.as_ref()).await,
+                            "land" => crate::commands::land(client.as_ref()).await,
+                            "pause" => crate::commands::set_mode(client.as_ref(), 17).await,
+                            "set_mode" => {
+                                let mode = params
+                                    .get("mode")
+                                    .and_then(|v| v.as_u64())
+                                    .or_else(|| {
+                                        params
+                                            .get("params")
+                                            .and_then(|p| p.get("mode"))
+                                            .and_then(|v| v.as_u64())
+                                    })
+                                    .and_then(|v| u32::try_from(v).ok());
+                                match mode {
+                                    // Plugins may only select autonomous / safe modes;
+                                    // pilot-flown modes (STABILIZE, ACRO, FLIP...) need a human.
+                                    Some(m) if PLUGIN_ALLOWED_MODES.contains(&m) => {
+                                        crate::commands::set_mode(client.as_ref(), m).await
+                                    }
+                                    Some(m) => Err(crate::commands::UiError::new(
+                                        format!("Eklentiler bu moda geçemez: {m}"),
+                                        "mode not allowed for plugins",
+                                    )),
+                                    None => Err(crate::commands::UiError::new(
+                                        "Eksik mod parametresi",
+                                        "missing mode param",
+                                    )),
+                                }
+                            }
+                            "goto" => {
+                                let lat = params.get("lat").and_then(Value::as_f64).or_else(|| {
+                                    params
+                                        .get("params")
+                                        .and_then(|p| p.get("lat"))
+                                        .and_then(Value::as_f64)
+                                });
+                                let lon = params.get("lon").and_then(Value::as_f64).or_else(|| {
+                                    params
+                                        .get("params")
+                                        .and_then(|p| p.get("lon"))
+                                        .and_then(Value::as_f64)
+                                });
+                                let alt = params
+                                    .get("alt")
+                                    .and_then(Value::as_f64)
+                                    .or_else(|| {
+                                        params
+                                            .get("params")
+                                            .and_then(|p| p.get("alt"))
+                                            .and_then(Value::as_f64)
+                                    })
+                                    .map(|a| a as f32);
+                                match (lat, lon, alt) {
+                                    (Some(lat), Some(lon), Some(alt)) => {
+                                        crate::commands::goto(client.as_ref(), lat, lon, alt).await
+                                    }
+                                    _ => Err(crate::commands::UiError::new(
+                                        "Eksik lat, lon veya alt parametresi",
+                                        "missing goto coordinate params",
+                                    )),
+                                }
+                            }
+                            _ => Err(crate::commands::UiError::new(
+                                "Desteklenmeyen komut",
+                                "unsupported command",
+                            )),
+                        };
+
+                        match res {
+                            Ok(()) => {
+                                let _ = reply.send(Ok(Value::Null));
+                            }
+                            Err(e) => {
+                                let _ = reply.send(Err((rpc::INTERNAL_ERROR, e.message_tr)));
+                            }
+                        }
                     });
-                    let _ = reply.send(Ok(telemetry_obj));
+                } else {
+                    let _ = reply.send(Err((
+                        rpc::INTERNAL_ERROR,
+                        "Runtime mevcut değil".to_string(),
+                    )));
+                }
+            }
+            HostCall::ParamSet {
+                plugin_id,
+                name,
+                value,
+                reply,
+            } => {
+                if lunar_core::params::protocol::is_protected(&name) {
+                    session.audit_plugin(&plugin_id, &format!("param.set:{name}"), false);
+                    let _ = reply.send(Err((
+                        rpc::PROTECTED_PARAM,
+                        format!("Korunan parametre eklentiden yazılamaz: {name}"),
+                    )));
+                    return;
+                }
+
+                session.audit_plugin(&plugin_id, &format!("param.set:{name}"), true);
+
+                let client = session.raw_param_client();
+                let Some(pc) = client else {
+                    let _ = reply.send(Err((rpc::NOT_CONNECTED, "Araç bağlı değil".to_string())));
+                    return;
+                };
+
+                let handle_opt = session
+                    .runtime_handle()
+                    .or_else(|| tokio::runtime::Handle::try_current().ok());
+                if let Some(handle) = handle_opt {
+                    handle.spawn(async move {
+                        match pc.set(&name, value, false).await {
+                            Ok(confirmed) => {
+                                let _ = reply.send(Ok(serde_json::json!({
+                                    "name": name,
+                                    "value": confirmed,
+                                    "status": "ACCEPTED",
+                                })));
+                            }
+                            Err(e) => {
+                                let _ = reply.send(Err((rpc::INTERNAL_ERROR, e.to_string())));
+                            }
+                        }
+                    });
+                } else {
+                    let _ = reply.send(Err((
+                        rpc::INTERNAL_ERROR,
+                        "Runtime mevcut değil".to_string(),
+                    )));
                 }
             }
         }
@@ -321,5 +516,269 @@ mod tests {
         let _ = manager.toggle_enable(&session, "dummy", true);
         let _ = manager.start(&session, "dummy");
         let _ = manager.stop(&session, "dummy");
+    }
+
+    #[test]
+    fn test_protected_param_refused_without_vehicle() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        let call = HostCall::ParamSet {
+            plugin_id: "test.plugin".to_string(),
+            name: "FS_THR_ENABLE".to_string(),
+            value: 1.0,
+            reply: reply_tx,
+        };
+
+        manager.handle_host_call(&session, call);
+        let res = reply_rx.blocking_recv().expect("recv reply");
+        assert_eq!(
+            res,
+            Err((
+                rpc::PROTECTED_PARAM,
+                "Korunan parametre eklentiden yazılamaz: FS_THR_ENABLE".to_string()
+            ))
+        );
+
+        // Test another protected prefix: FENCE_
+        let (reply_tx2, reply_rx2) = tokio::sync::oneshot::channel();
+        let call2 = HostCall::ParamSet {
+            plugin_id: "test.plugin".to_string(),
+            name: "FENCE_ACTION".to_string(),
+            value: 0.0,
+            reply: reply_tx2,
+        };
+
+        manager.handle_host_call(&session, call2);
+        let res2 = reply_rx2.blocking_recv().expect("recv reply2");
+        assert_eq!(
+            res2,
+            Err((
+                rpc::PROTECTED_PARAM,
+                "Korunan parametre eklentiden yazılamaz: FENCE_ACTION".to_string()
+            ))
+        );
+
+        // Test ARMING_ prefix
+        let (reply_tx3, reply_rx3) = tokio::sync::oneshot::channel();
+        let call3 = HostCall::ParamSet {
+            plugin_id: "test.plugin".to_string(),
+            name: "ARMING_CHECK".to_string(),
+            value: 0.0,
+            reply: reply_tx3,
+        };
+
+        manager.handle_host_call(&session, call3);
+        let res3 = reply_rx3.blocking_recv().expect("recv reply3");
+        assert_eq!(
+            res3,
+            Err((
+                rpc::PROTECTED_PARAM,
+                "Korunan parametre eklentiden yazılamaz: ARMING_CHECK".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_unprotected_param_without_vehicle_not_connected() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        let call = HostCall::ParamSet {
+            plugin_id: "test.plugin".to_string(),
+            name: "WPNAV_SPEED".to_string(),
+            value: 500.0,
+            reply: reply_tx,
+        };
+
+        manager.handle_host_call(&session, call);
+        let res = reply_rx.blocking_recv().expect("recv reply");
+        assert_eq!(
+            res,
+            Err((rpc::NOT_CONNECTED, "Araç bağlı değil".to_string()))
+        );
+    }
+
+    #[test]
+    fn test_vehicle_command_arm_refused() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        let call = HostCall::VehicleCommand {
+            plugin_id: "test.plugin".to_string(),
+            cmd: "arm".to_string(),
+            params: serde_json::Value::Null,
+            reply: reply_tx,
+        };
+
+        manager.handle_host_call(&session, call);
+        let res = reply_rx.blocking_recv().expect("recv reply");
+        assert_eq!(
+            res,
+            Err((
+                rpc::PERMISSION_DENIED,
+                "Eklentiler bu komutu gönderemez: arm".to_string()
+            ))
+        );
+
+        for cmd in ["takeoff", "disarm", "reboot", "motor_test"] {
+            let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+            let call = HostCall::VehicleCommand {
+                plugin_id: "test.plugin".to_string(),
+                cmd: cmd.to_string(),
+                params: serde_json::Value::Null,
+                reply: reply_tx,
+            };
+            manager.handle_host_call(&session, call);
+            let res = reply_rx.blocking_recv().expect("recv reply");
+            assert_eq!(
+                res,
+                Err((
+                    rpc::PERMISSION_DENIED,
+                    format!("Eklentiler bu komutu gönderemez: {cmd}")
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn test_vehicle_command_rtl_without_vehicle_not_connected() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        let call = HostCall::VehicleCommand {
+            plugin_id: "test.plugin".to_string(),
+            cmd: "rtl".to_string(),
+            params: serde_json::Value::Null,
+            reply: reply_tx,
+        };
+
+        manager.handle_host_call(&session, call);
+        let res = reply_rx.blocking_recv().expect("recv reply");
+        assert_eq!(res, Err((rpc::NOT_CONNECTED, "Bağlı araç yok".to_string())));
+
+        for cmd in ["land", "pause"] {
+            let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+            let call = HostCall::VehicleCommand {
+                plugin_id: "test.plugin".to_string(),
+                cmd: cmd.to_string(),
+                params: serde_json::Value::Null,
+                reply: reply_tx,
+            };
+            manager.handle_host_call(&session, call);
+            let res = reply_rx.blocking_recv().expect("recv reply");
+            assert_eq!(res, Err((rpc::NOT_CONNECTED, "Bağlı araç yok".to_string())));
+        }
+    }
+
+    #[test]
+    fn test_plugin_without_vehicle_command_permission_denied() {
+        let no_perms: Vec<String> = Vec::new();
+
+        let res_cmd = check_permission(&no_perms, "vehicle.command");
+        assert_eq!(
+            res_cmd,
+            Err((
+                rpc::PERMISSION_DENIED,
+                "Bu eklentinin vehicle_command izni yok".to_string()
+            ))
+        );
+
+        let res_goto = check_permission(&no_perms, "vehicle.goto");
+        assert_eq!(
+            res_goto,
+            Err((
+                rpc::PERMISSION_DENIED,
+                "Bu eklentinin vehicle_command izni yok".to_string()
+            ))
+        );
+
+        let res_param = check_permission(&no_perms, "param.set");
+        assert_eq!(
+            res_param,
+            Err((
+                rpc::PERMISSION_DENIED,
+                "Bu eklentinin param_write izni yok".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_vehicle_goto_not_guided_error() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        let call = HostCall::VehicleCommand {
+            plugin_id: "test.plugin".to_string(),
+            cmd: "goto".to_string(),
+            params: serde_json::json!({
+                "lat": 41.0,
+                "lon": 29.0,
+                "alt": 20.0,
+            }),
+            reply: reply_tx,
+        };
+
+        manager.handle_host_call(&session, call);
+        let res = reply_rx.blocking_recv().expect("recv reply");
+        assert_eq!(
+            res,
+            Err((
+                rpc::INVALID_REQUEST,
+                "Buraya git sadece GUIDED modda".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_plugin_audit_logging() {
+        let session = Session::new(|| ());
+        let audit_file = std::env::temp_dir().join(format!(
+            "lunar_audit_test_{}.jsonl",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        session.set_audit_path(Some(audit_file.clone()));
+
+        session.audit_plugin("test.plugin", "rtl", true);
+        session.audit_plugin("test.plugin", "param.set:FS_THR_ENABLE", false);
+
+        let content = std::fs::read_to_string(&audit_file).expect("read audit file");
+        let _ = std::fs::remove_file(&audit_file);
+        let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(lines.len(), 2);
+
+        let entry1: serde_json::Value = serde_json::from_str(lines[0]).expect("parse json 1");
+        assert_eq!(entry1["user"], "eklenti:test.plugin");
+        assert_eq!(entry1["role"], serde_json::Value::Null);
+        assert_eq!(entry1["action"], "rtl");
+        assert_eq!(entry1["allowed"], true);
+
+        let entry2: serde_json::Value = serde_json::from_str(lines[1]).expect("parse json 2");
+        assert_eq!(entry2["user"], "eklenti:test.plugin");
+        assert_eq!(entry2["role"], serde_json::Value::Null);
+        assert_eq!(entry2["action"], "param.set:FS_THR_ENABLE");
+        assert_eq!(entry2["allowed"], false);
+
+        // Also verify GCS events were pushed
+        let snapshot = session.snapshot();
+        let event_texts: Vec<String> = snapshot.events.iter().map(|e| e.text.clone()).collect();
+        assert!(
+            event_texts
+                .iter()
+                .any(|t| t == "test.plugin eklentisi: rtl")
+        );
+        assert!(
+            event_texts
+                .iter()
+                .any(|t| t == "test.plugin eklentisi: param.set:FS_THR_ENABLE")
+        );
     }
 }

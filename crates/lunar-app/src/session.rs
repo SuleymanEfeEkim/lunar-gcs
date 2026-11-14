@@ -337,7 +337,7 @@ impl Session {
     }
 
     /// Returns the currently active `CommandClient`, if any (raw access).
-    fn raw_command_client(&self) -> Option<CommandClient> {
+    pub(crate) fn raw_command_client(&self) -> Option<CommandClient> {
         self.commands
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -345,11 +345,28 @@ impl Session {
     }
 
     /// Returns the currently active `ParamClient`, if any (raw access).
-    fn raw_param_client(&self) -> Option<lunar_core::params::ParamClient> {
+    pub(crate) fn raw_param_client(&self) -> Option<lunar_core::params::ParamClient> {
         self.params
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Records an audit line and pushes a GCS event for an action performed by a plugin.
+    pub(crate) fn audit_plugin(&self, plugin_id: &str, action: &str, allowed: bool) {
+        let user = format!("eklenti:{plugin_id}");
+        self.record_audit(Some(&user), None, action, allowed);
+        let severity = if allowed {
+            EventSeverity::Info
+        } else {
+            EventSeverity::Warning
+        };
+        let text = format!("{plugin_id} eklentisi: {action}");
+        self.shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_event(severity, text, EventSource::Gcs);
+        (self.repaint)();
     }
 
     /// Returns the currently active `MissionClient`, if any (raw access).
