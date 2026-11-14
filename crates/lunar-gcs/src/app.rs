@@ -1,6 +1,7 @@
 //! Top-level application state, navigation routing, and layout rendering.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::{App, CreationContext, Frame};
@@ -24,6 +25,7 @@ use crate::widgets::login_screen::{LoginScreenState, render_login_screen};
 use crate::widgets::map_view::MapState;
 use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
 use crate::widgets::nav_rail::render_nav_rail;
+use crate::widgets::remote_access::RemoteAccess;
 use crate::widgets::top_bar::{TopBarPopup, render_top_bar};
 
 /// Parsed command-line arguments for `lunaruav-gcs-native`.
@@ -150,9 +152,10 @@ where
 }
 
 pub struct LunarGcsApp {
-    session: Session,
+    session: Arc<Session>,
     plugin_manager: PluginManager,
-    user_store: UserStore,
+    user_store: Arc<std::sync::Mutex<UserStore>>,
+    remote: RemoteAccess,
     login_state: LoginScreenState,
     pre_login_zoom: Option<f32>,
     pending_connect: Option<String>,
@@ -188,9 +191,9 @@ impl LunarGcsApp {
         theme::apply(&cc.egui_ctx, theme);
 
         let ctx = cc.egui_ctx.clone();
-        let session = Session::new(move || {
+        let session = Arc::new(Session::new(move || {
             ctx.request_repaint();
-        });
+        }));
         session.sound().set_volume(settings.alert_volume);
 
         let default_user_path = UserStore::default_path();
@@ -256,10 +259,14 @@ impl LunarGcsApp {
         };
         plugin_manager.start_all();
 
+        let user_store = Arc::new(std::sync::Mutex::new(user_store));
+        let remote = RemoteAccess::new();
+
         Self {
             session,
             plugin_manager,
             user_store,
+            remote,
             login_state: LoginScreenState::default(),
             pre_login_zoom: None,
             pending_connect,
@@ -289,6 +296,13 @@ impl LunarGcsApp {
 
 impl App for LunarGcsApp {
     fn update(&mut self, ctx: &Context, _frame: &mut Frame) {
+        self.remote.poll(&self.session);
+        if self.remote.is_starting() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        } else if self.remote.is_running() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+
         // Drain pending host calls from running plugins each frame
         self.plugin_manager.drain_host_calls(&self.session);
 
@@ -403,8 +417,13 @@ impl App for LunarGcsApp {
 
         let colors = self.theme.colors();
 
+        let has_admin = self
+            .user_store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .has_admin();
         if (self.session.auth_required() && self.session.current_user().is_none())
-            || (self.settings.auth_required && !self.user_store.has_admin())
+            || (self.settings.auth_required && !has_admin)
         {
             #[allow(deprecated)]
             let base = ctx.screen_rect().size() * ctx.zoom_factor();
@@ -421,11 +440,15 @@ impl App for LunarGcsApp {
             CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(colors.bg))
                 .show(ctx, |ui| {
+                    let mut store = self
+                        .user_store
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     logged_in_now = render_login_screen(
                         ui,
                         &mut self.login_state,
                         &self.session,
-                        &mut self.user_store,
+                        &mut store,
                         &self.settings,
                         colors,
                     );
@@ -563,16 +586,22 @@ impl App for LunarGcsApp {
                         &mut self.plugins_page_state,
                         &self.plugin_manager,
                         &self.session,
+                        &mut self.remote,
+                        &self.user_store,
                         colors,
                     );
                 }
                 Page::Settings => {
+                    let mut store = self
+                        .user_store
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     render_settings_page(
                         ui,
                         &mut self.settings_page_state,
                         &mut self.settings,
                         &self.session,
-                        &mut self.user_store,
+                        &mut store,
                         colors,
                     );
                 }
@@ -590,12 +619,14 @@ impl App for LunarGcsApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
     }
 }
 
 impl Drop for LunarGcsApp {
     fn drop(&mut self) {
+        self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
     }
 }

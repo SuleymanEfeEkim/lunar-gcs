@@ -2,6 +2,7 @@
 //! manifests, permissions, dependency tree, and enable/disable with confirmation.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
@@ -11,6 +12,7 @@ use lunar_app::session::Session;
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::remote_access::{RemoteAccess, can_toggle};
 use crate::widgets::shared::non_neg;
 
 #[derive(Default)]
@@ -209,11 +211,220 @@ fn render_plugin_log_section(
         });
 }
 
+fn render_remote_access_card(
+    ui: &mut Ui,
+    remote: &mut RemoteAccess,
+    session: &Arc<Session>,
+    user_store: &Arc<std::sync::Mutex<lunar_app::UserStore>>,
+    colors: &ThemeColors,
+) {
+    let frame = Frame::NONE
+        .fill(colors.surface)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(10));
+
+    frame.show(ui, |ui| {
+        ui.set_width(non_neg(ui.available_width()));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+
+            let is_admin = can_toggle(session.actor().as_ref());
+            let is_starting = remote.is_starting();
+            let is_running = remote.is_running();
+
+            // Row 1: Title + badges on left, Action toggle button on right
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(
+                    RichText::new("Uzaktan erişim")
+                        .size(13.0)
+                        .strong()
+                        .color(colors.fg),
+                );
+                // Badge: "Yerleşik"
+                Frame::NONE
+                    .fill(colors.surface2)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::symmetric(6, 2))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Yerleşik").size(10.0).color(colors.info));
+                    });
+                // Status badge: "Açık" (green), "Kapalı" (muted), or "Başlatılıyor…" (warn)
+                let (status_text, status_fg, status_bg) = if is_starting {
+                    ("Başlatılıyor…", colors.warn, colors.warn_bg)
+                } else if is_running {
+                    ("Açık", colors.ok, colors.ok_bg)
+                } else {
+                    ("Kapalı", colors.fg_muted, colors.surface2)
+                };
+                Frame::NONE
+                    .fill(status_bg)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::symmetric(6, 2))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(status_text)
+                                .size(10.0)
+                                .strong()
+                                .color(status_fg),
+                        );
+                    });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (btn_label, btn_col) = if is_starting {
+                        ("Başlatılıyor…", colors.warn)
+                    } else if is_running {
+                        ("Kapat", colors.danger)
+                    } else {
+                        ("Aç", colors.ok)
+                    };
+
+                    let btn = egui::Button::new(
+                        RichText::new(btn_label)
+                            .size(11.0)
+                            .strong()
+                            .color(btn_col),
+                    )
+                    .min_size(vec2(64.0, 24.0))
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border));
+
+                    let enabled = is_admin && !is_starting;
+                    let resp = ui.add_enabled(enabled, btn);
+                    if !is_admin {
+                        resp.clone().on_hover_text("Yalnız Yönetici");
+                    }
+
+                    if resp.clicked() {
+                        if is_running {
+                            remote.stop(session);
+                        } else if !is_starting {
+                            let _ = remote.start(session, user_store);
+                        }
+                    }
+
+                });
+            });
+
+            // Description
+            ui.label(
+                RichText::new(
+                    "Hotspot ve aynı yerel ağdaki cihazlar kullanıcı adı ve şifreyle bağlanır.",
+                )
+                .size(12.0)
+                .color(colors.fg_muted),
+            );
+
+            // If running: addresses + clients
+            if is_running {
+                ui.add_space(2.0);
+                let addrs = remote.addresses();
+                if !addrs.is_empty() {
+                    for addr in addrs {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("{}:", addr.label))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&addr.url).size(11.0).color(colors.info),
+                                )
+                                .selectable(true),
+                            );
+                        });
+                    }
+                }
+
+                ui.add_space(2.0);
+                let clients = remote.clients();
+                ui.label(
+                    RichText::new(format!("Bağlı kullanıcılar ({}/8)", clients.len()))
+                        .size(11.0)
+                        .strong()
+                        .color(colors.fg),
+                );
+
+                if clients.is_empty() {
+                    ui.label(
+                        RichText::new("Bağlı kullanıcı yok")
+                            .size(11.0)
+                            .color(colors.fg_muted),
+                    );
+                } else {
+                    for client in &clients {
+                        let role_label = client.role.label();
+                        let peer_ip = client.peer.ip().to_string();
+                        let secs = std::time::SystemTime::now()
+                            .duration_since(client.connected_at)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        let time_str = if secs < 60 {
+                            format!("{secs} sn'dir bağlı")
+                        } else if secs < 3600 {
+                            format!("{} dk'dır bağlı", secs / 60)
+                        } else {
+                            format!("{} sa {} dk'dır bağlı", secs / 3600, (secs / 60) % 60)
+                        };
+
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(&client.username)
+                                    .size(11.0)
+                                    .strong()
+                                    .color(colors.fg),
+                            );
+                            ui.label(
+                                RichText::new(format!("({role_label})"))
+                                    .size(11.0)
+                                    .color(colors.info),
+                            );
+                            ui.label(
+                                RichText::new(peer_ip)
+                                    .size(11.0)
+                                    .color(colors.fg_muted),
+                            );
+                            ui.label(
+                                RichText::new(time_str)
+                                    .size(11.0)
+                                    .color(colors.fg_muted),
+                            );
+                        });
+                    }
+                }
+            }
+
+            // If off: show last_error if set
+            if !is_running && !is_starting
+                && let Some(err) = remote.last_error()
+            {
+                ui.label(RichText::new(err).size(11.0).color(colors.warn));
+            }
+
+            // Small muted note
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(
+                    "Açılınca kullanıcı girişi zorunlu olur. Windows güvenlik duvarı izin sorabilir.",
+                )
+                .size(10.0)
+                .color(colors.fg_muted),
+            );
+        });
+    });
+}
+
 pub fn render_plugins_page(
     ui: &mut Ui,
     state: &mut PluginsPageState,
     manager: &PluginManager,
-    session: &Session,
+    session: &Arc<Session>,
+    remote: &mut RemoteAccess,
+    user_store: &Arc<std::sync::Mutex<lunar_app::UserStore>>,
     colors: &ThemeColors,
 ) {
     if !state.initialized {
@@ -305,6 +516,9 @@ pub fn render_plugins_page(
                                 .show(ui, |ui| {
                                     ui.set_width(non_neg(ui.available_width()));
                                     ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+
+                                    // Built-in remote access card (always at the top of plugin list)
+                                    render_remote_access_card(ui, remote, session, user_store, colors);
 
                                     let q = state.search.trim().to_lowercase();
                                     let filtered_plugins: Vec<PluginDetail> = state

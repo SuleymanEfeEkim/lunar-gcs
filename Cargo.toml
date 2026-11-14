@@ -20,6 +20,7 @@ lunar-plugin-host = { path = "crates/lunar-plugin-host" }
 lunar-plugin-sdk = { path = "crates/lunar-plugin-sdk" }
 lunar-app = { path = "crates/lunar-app" }
 lunar-remote = { path = "crates/lunar-remote" }
+if-addrs = "0.13"
 egui = "0.33"
 eframe = "0.33"
 egui_extras = "0.33"
