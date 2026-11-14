@@ -197,6 +197,51 @@ pub fn map_link_error(err: &LinkError) -> String {
     }
 }
 
+/// A command received from a remote client to be executed on behalf of a remote user.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RemoteCommand {
+    Arm,
+    Disarm,
+    SetMode(u32),
+    Takeoff(f32),
+    Land,
+    Rtl,
+    Pause,
+    Goto { lat: f64, lon: f64, alt: f32 },
+    StartMission,
+}
+
+impl RemoteCommand {
+    /// Returns the permission required for this command.
+    pub fn permission(&self) -> Permission {
+        match self {
+            Self::Arm | Self::Disarm | Self::SetMode(_) | Self::Takeoff(_) | Self::Goto { .. } => {
+                Permission::FlightControl
+            }
+            Self::Land | Self::Rtl | Self::Pause => Permission::SafetyCommand,
+            Self::StartMission => Permission::StartMission,
+        }
+    }
+
+    /// Returns the Turkish label for this command (matching the local GCS action names).
+    pub fn label(&self) -> String {
+        match self {
+            Self::Arm => "Arm".to_string(),
+            Self::Disarm => "Disarm".to_string(),
+            Self::SetMode(mode) => {
+                let mode_name = lunar_core::vehicle::copter_mode_name(*mode).unwrap_or("Mod");
+                format!("Mod ({mode_name})")
+            }
+            Self::Takeoff(_) => "Kalkış".to_string(),
+            Self::Land => "İniş".to_string(),
+            Self::Rtl => "RTL".to_string(),
+            Self::Pause => "Duraklat".to_string(),
+            Self::Goto { .. } => "Buraya git".to_string(),
+            Self::StartMission => "Görev başlat".to_string(),
+        }
+    }
+}
+
 enum SessionCmd {
     Connect {
         link: String,
@@ -729,6 +774,33 @@ impl Session {
             let _ = self.outcome_tx.send(outcome);
             (self.repaint)();
         }
+
+        allowed
+    }
+
+    /// Authorizes an action against a permission for an explicit remote user,
+    /// recording an audit line and pushing GCS events.
+    pub(crate) fn authorize_as(&self, actor: &User, perm: Permission, action: &str) -> bool {
+        let allowed = allows(actor.role, perm);
+
+        let audit_user = format!("uzak:{}", actor.username);
+        let role_label = actor.role.label();
+        self.record_audit(Some(&audit_user), Some(role_label), action, allowed);
+
+        let user_display = format!("{audit_user} ({role_label})");
+        let (severity, text) = if allowed {
+            (EventSeverity::Info, format!("{user_display}: {action}"))
+        } else {
+            (
+                EventSeverity::Warning,
+                format!("{user_display}: {action} — yetki yok"),
+            )
+        };
+        self.shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_event(severity, text, EventSource::Gcs);
+        (self.repaint)();
 
         allowed
     }
@@ -1927,6 +1999,34 @@ impl Session {
         self.execute_command("Buraya git", async move {
             crate::commands::goto(client.as_ref(), lat, lon, alt).await
         });
+    }
+
+    /// Executes a command on behalf of an authenticated remote user.
+    pub async fn remote_command(&self, actor: &User, cmd: RemoteCommand) -> Result<(), String> {
+        let label = cmd.label();
+        if !self.authorize_as(actor, cmd.permission(), &label) {
+            return Err(format!(
+                "Bu işlem için yetkiniz yok ({})",
+                actor.role.label()
+            ));
+        }
+
+        let client = self.raw_command_client();
+        let res = match cmd {
+            RemoteCommand::Arm => crate::commands::arm(client.as_ref(), false).await,
+            RemoteCommand::Disarm => crate::commands::disarm(client.as_ref(), false).await,
+            RemoteCommand::SetMode(mode) => crate::commands::set_mode(client.as_ref(), mode).await,
+            RemoteCommand::Takeoff(alt) => crate::commands::takeoff(client.as_ref(), alt).await,
+            RemoteCommand::Land => crate::commands::land(client.as_ref()).await,
+            RemoteCommand::Rtl => crate::commands::rtl(client.as_ref()).await,
+            RemoteCommand::Pause => crate::commands::set_mode(client.as_ref(), 17).await,
+            RemoteCommand::Goto { lat, lon, alt } => {
+                crate::commands::goto(client.as_ref(), lat, lon, alt).await
+            }
+            RemoteCommand::StartMission => crate::commands::start_mission(client.as_ref()).await,
+        };
+
+        res.map_err(|e| e.message_tr)
     }
 
     /// Returns active arm blockers if connected.
@@ -3479,6 +3579,157 @@ mod session_auth_tests {
         // Logged out
         assert!(session.current_user().is_none());
         assert!(session.actor().is_none());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_remote_command_authorization_and_audit() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!("lunar_session_remote_cmd_{nanos}"));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let audit_file = temp_dir.join("audit.log");
+
+        let session = Session::new(|| {});
+        session.set_audit_path(Some(audit_file.clone()));
+
+        let viewer = User {
+            username: "seyirci_user".to_string(),
+            role: Role::Viewer,
+            password_hash: "hash".to_string(),
+            created_at: 0,
+        };
+
+        let moderator = User {
+            username: "mod_user".to_string(),
+            role: Role::Moderator,
+            password_hash: "hash".to_string(),
+            created_at: 0,
+        };
+
+        let admin = User {
+            username: "admin_user".to_string(),
+            role: Role::Admin,
+            password_hash: "hash".to_string(),
+            created_at: 0,
+        };
+
+        // Permission and label unit checks
+        assert_eq!(RemoteCommand::Arm.permission(), Permission::FlightControl);
+        assert_eq!(
+            RemoteCommand::Disarm.permission(),
+            Permission::FlightControl
+        );
+        assert_eq!(
+            RemoteCommand::SetMode(0).permission(),
+            Permission::FlightControl
+        );
+        assert_eq!(
+            RemoteCommand::Takeoff(5.0).permission(),
+            Permission::FlightControl
+        );
+        assert_eq!(
+            RemoteCommand::Goto {
+                lat: 0.0,
+                lon: 0.0,
+                alt: 0.0
+            }
+            .permission(),
+            Permission::FlightControl
+        );
+        assert_eq!(RemoteCommand::Land.permission(), Permission::SafetyCommand);
+        assert_eq!(RemoteCommand::Rtl.permission(), Permission::SafetyCommand);
+        assert_eq!(RemoteCommand::Pause.permission(), Permission::SafetyCommand);
+        assert_eq!(
+            RemoteCommand::StartMission.permission(),
+            Permission::StartMission
+        );
+
+        assert_eq!(RemoteCommand::Arm.label(), "Arm");
+        assert_eq!(RemoteCommand::Disarm.label(), "Disarm");
+        assert_eq!(RemoteCommand::SetMode(0).label(), "Mod (STABILIZE)");
+        assert_eq!(RemoteCommand::Takeoff(5.0).label(), "Kalkış");
+        assert_eq!(RemoteCommand::Land.label(), "İniş");
+        assert_eq!(RemoteCommand::Rtl.label(), "RTL");
+        assert_eq!(RemoteCommand::Pause.label(), "Duraklat");
+        assert_eq!(
+            RemoteCommand::Goto {
+                lat: 0.0,
+                lon: 0.0,
+                alt: 0.0
+            }
+            .label(),
+            "Buraya git"
+        );
+        assert_eq!(RemoteCommand::StartMission.label(), "Görev başlat");
+
+        // 1. Viewer -> every RemoteCommand refused
+        let all_commands = vec![
+            RemoteCommand::Arm,
+            RemoteCommand::Disarm,
+            RemoteCommand::SetMode(0),
+            RemoteCommand::Takeoff(10.0),
+            RemoteCommand::Land,
+            RemoteCommand::Rtl,
+            RemoteCommand::Pause,
+            RemoteCommand::Goto {
+                lat: 41.0,
+                lon: 29.0,
+                alt: 50.0,
+            },
+            RemoteCommand::StartMission,
+        ];
+
+        for cmd in all_commands {
+            let res = session.remote_command(&viewer, cmd).await;
+            assert_eq!(
+                res.unwrap_err(),
+                "Bu işlem için yetkiniz yok (Seyirci)",
+                "Viewer should be refused for this command"
+            );
+        }
+
+        // 2. Moderator -> Rtl/Pause/Land/StartMission pass authorization (then fail with "Bağlı araç yok"), Arm refused
+        let res_rtl = session.remote_command(&moderator, RemoteCommand::Rtl).await;
+        assert_eq!(res_rtl.unwrap_err(), "Bağlı araç yok");
+
+        let res_pause = session
+            .remote_command(&moderator, RemoteCommand::Pause)
+            .await;
+        assert_eq!(res_pause.unwrap_err(), "Bağlı araç yok");
+
+        let res_land = session
+            .remote_command(&moderator, RemoteCommand::Land)
+            .await;
+        assert_eq!(res_land.unwrap_err(), "Bağlı araç yok");
+
+        let res_start = session
+            .remote_command(&moderator, RemoteCommand::StartMission)
+            .await;
+        assert_eq!(res_start.unwrap_err(), "Bağlı araç yok");
+
+        let res_arm_mod = session.remote_command(&moderator, RemoteCommand::Arm).await;
+        assert_eq!(
+            res_arm_mod.unwrap_err(),
+            "Bu işlem için yetkiniz yok (Moderatör)"
+        );
+
+        // 3. Admin -> Arm passes authorization (fails with "Bağlı araç yok" because no vehicle)
+        let res_arm_admin = session.remote_command(&admin, RemoteCommand::Arm).await;
+        assert_eq!(res_arm_admin.unwrap_err(), "Bağlı araç yok");
+
+        // 4. Audit file lines contain "uzak:"
+        let content = std::fs::read_to_string(&audit_file).unwrap();
+        assert!(content.contains("\"user\":\"uzak:"));
+        assert!(content.contains("uzak:seyirci_user"));
+        assert!(content.contains("uzak:mod_user"));
+        assert!(content.contains("uzak:admin_user"));
+
+        // Refusal must not send CommandOutcome
+        assert!(session.poll_outcomes().is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
