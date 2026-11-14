@@ -1,4 +1,4 @@
-//! Vehicle health levels from live telemetry — ported exactly from `ui/src/lib/thresholds.ts`.
+//! Vehicle health levels from live telemetry.
 
 use crate::session::SessionStatus;
 

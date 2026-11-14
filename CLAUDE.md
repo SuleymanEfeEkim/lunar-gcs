@@ -8,7 +8,7 @@ Bu repo, Süleyman Efe Ekim'in (LUNAR UAV) yer kontrol istasyonu (GCS) projesidi
 3. `lunaruav-drone-framework.zip` — eski Google AI Studio arayüz prototipi. **Sadece görsel referans.** Tüm verisi sahte; kod tabanı olarak KULLANMA, kopyalama.
 
 ## Sabit kararlar (değiştirmeden önce kullanıcıya sor)
-- **Saf Rust, web motoru yok** (karar 11 Kasım 2026: Edge/WebView2 istenmiyor): Rust (tokio, `mavlink` crate, ardupilotmega dialect, MAVLink v2) + **egui/eframe + walkers** arayüz. Geçiş planı: `docs/NATIVE-UI.md`. Eski Tauri + React uygulaması (`src-tauri/`, `ui/`) eşitlik sağlanana kadar durur, sonra silinir; ona yeni özellik eklenmez.
+- **Saf Rust, web motoru yok** (karar 11 Kasım 2026: Edge/WebView2 istenmiyor): Rust (tokio, `mavlink` crate, ardupilotmega dialect, MAVLink v2) + **egui/eframe + walkers** arayüz. Geçiş planı: `docs/NATIVE-UI.md`. Eski Tauri + React uygulaması 14 Kasım 2026'da kullanıcı isteğiyle repodan silindi (git geçmişinde duruyor).
 - İlk hedef: **sadece ArduCopter**. PX4 sonra.
 - Öncelik: **TEKNOFEST MVP** (bkz. ROADMAP 8.1). Mobil ve firmware yükleme sonra.
 - Test: **ArduPilot SITL**. Kendi fizik simülatörü yazılmaz; `lunar-sim` sadece SITL'i senaryolu başlatır.
@@ -41,7 +41,7 @@ Kullanıcının çok sayıda Gemini Pro hesabı var; Claude kotası derslere laz
 2. Başlatmadan önce `git commit` ile kayıt noktası al (çalışma ağacı temiz olsun).
 3. Antigravity CLI'yi (`agy`, `%LOCALAPPDATA%\agy\bin\agy.exe`) güncel PATH ile çalıştır (karar 11 Kasım 2026):
    `agy -p "<görev>" --model gemini-3.8-flash-high --mode accept-edits --settings .agents/agy-settings.json --print-timeout 3000s` (izin kuralları sadece Gemini modellerinde çalışıyor; Sonnet'te her komut reddediliyor — ölçüldü 11 Kasım 2026). Görevden önce `docs/tasks/_files.txt` dosya listesini yenile (agy'nin klasör listeleme aracı yok).
-   - `.agents/agy-settings.json` sadece **tam eşleşen** doğrulama komutlarına izin verir (`cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `npm --workspace ui run typecheck|lint|test|build` …). agy joker karakter (`*`) desteklemez. Prompt'ta bu komutları birebir kullanmasını, başka komut çalıştırmamasını söyle; izin dışı komut oturumu kapatır.
+   - `.agents/agy-settings.json` sadece **tam eşleşen** doğrulama komutlarına izin verir (`cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` …). agy joker karakter (`*`) desteklemez. Prompt'ta bu komutları birebir kullanmasını, başka komut çalıştırmamasını söyle; izin dışı komut oturumu kapatır.
    - `--dangerously-skip-permissions` **kullanılmaz** (Claude Code güvenlik sistemi de engelliyor).
    - Basit arayüz işleri için `--model gemini-3.8-flash-high` da olur. Bu CLI'de Gemini Pro yok.
    - agy proje dışına yazamaz (headless mod reddeder ve oturum kapanır): prompt'ta "sadece repo içine, göreli yollarla yaz" de.

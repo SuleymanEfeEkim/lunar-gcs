@@ -1,4 +1,4 @@
-//! Connection and signing state contract — ported from `ui/src/lib/connectionState.ts`.
+//! Connection and signing state contract.
 
 use crate::session::SessionStatus;
 

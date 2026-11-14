@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "src-tauri"]
-default-members = ["crates/*"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -47,7 +46,7 @@ futures-util = "0.3"
 tokio-tungstenite = "0.26"
 
 [workspace.lints.rust]
-unsafe_code = "deny" # allowed only with a SAFETY comment (WebView2 COM calls)
+unsafe_code = "deny" # allowed only with a SAFETY comment
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

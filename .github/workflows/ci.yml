@@ -25,34 +25,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Linux system deps (Tauri / WebKitGTK)
+      - name: Linux system deps (egui / file dialog / serial)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev libudev-dev pkg-config build-essential
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: lts/*
-          cache: npm
+            libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev libasound2-dev \
+            libssl-dev libudev-dev pkg-config build-essential
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: npm ci
-        run: npm ci
-
-      - name: UI typecheck / lint / test / build
-        run: |
-          npm --workspace ui run typecheck
-          npm --workspace ui run lint
-          npm --workspace ui run test
-          npm --workspace ui run build
 
       - name: cargo fmt
         run: cargo fmt --all --check
@@ -63,5 +49,5 @@ jobs:
       - name: cargo test
         run: cargo test --workspace --locked
 
-      - name: Build desktop app (no installer)
-        run: npx tauri build --no-bundle --ci
+      - name: Build desktop app (release)
+        run: cargo build -p lunar-gcs --release --locked

@@ -3,23 +3,8 @@
 **/target/
 *.pdb
 
-# Node / Vite
-node_modules/
-dist/
-dist-ssr/
-*.local
-.vite/
-coverage/
-
-# Tauri
-src-tauri/gen/schemas/
-src-tauri/WixTools/
-
 # Logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-pnpm-debug.log*
 
 # Telemetry logs and SITL artifacts (large / personal)
 *.tlog

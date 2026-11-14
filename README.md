@@ -1,6 +1,6 @@
 # LunarUAV GCS
 
-ArduCopter için güvenlik öncelikli, modern bir yer kontrol istasyonu (GCS). QGroundControl'ün uçuş ekranı düzenini temel alır, Mission Planner seviyesinde kurulum ve parametre araçları sunar. Windows ve Linux'ta çalışır; Android sonra gelecek.
+ArduCopter için güvenlik öncelikli, modern bir yer kontrol istasyonu (GCS). QGroundControl'ün uçuş ekranı düzenini temel alır, Mission Planner seviyesinde kurulum ve parametre araçları sunar. Saf Rust ile yazılır (web motoru yok); Windows ve Linux'ta çalışır, Android sonra gelecek.
 
 > Durum: geliştirme aşamasında (v0.1). İlk hedef TEKNOFEST. Gerçek uçuştan önce her özellik ArduPilot SITL'de test edilir.
 
@@ -9,12 +9,9 @@ ArduCopter için güvenlik öncelikli, modern bir yer kontrol istasyonu (GCS). Q
 **Uçuş ekranı (QGC düzeni)**
 - Tam ekran harita (uydu / sokak). Araç, home, görev rotası, yön okları ve waypoint irtifa etiketleri haritada görünür.
 - Solda eylem şeridi: Arm / Disarm, Kalkış, İniş, RTL, Görev başlat, Duraklat (BRAKE) ve açıklamalı mod menüsü.
-- Sağ altta gösterge paneli: yapay ufuk, pusula, büyük değerler (irtifa, hız, home mesafesi, uçuş süresi) ve isteğe bağlı kamera görüntüsü.
+- Sağ altta gösterge paneli: yapay ufuk, pusula, büyük değerler (irtifa, hız, home mesafesi, uçuş süresi).
 - Üst durum çubuğu: batarya, GPS, EKF ve link göstergeleri. Tıklayınca sade dilde durum ve ayrıntılar açılır. Mesajlar zil ikonunda toplanır.
-- Düzen profilleri:
-  - **Varsayılan:** sade.
-  - **TEKNOFEST:** büyük kamera.
-  - **Test uçuşu:** ayrıntılı telemetri ve filtrelenebilir log.
+- Düzen profilleri: Varsayılan, TEKNOFEST, Test uçuşu.
 - Haritada sağ tık → "Buraya git" (GUIDED).
 
 **Güvenlik**
@@ -24,6 +21,7 @@ ArduCopter için güvenlik öncelikli, modern bir yer kontrol istasyonu (GCS). Q
 - Eşik tabanlı uyarılar (batarya, link, GPS, EKF). Kritik durumda kırmızı vurgu, sesli uyarı ve konuşma. Eşik tablosu SPEC §6.1'de.
 - Kritik eylemler (arm, motor testi, firmware, görev başlatma) kaydırarak onay ister.
 - Uzak waypoint (>2 km) ve home'u kapsamayan geofence çekirdekte engellenir.
+- Kullanıcı girişi ve roller (Seyirci / Moderatör / Yönetici). Her komut çekirdekte rol kontrolünden geçer ve denetim kaydına yazılır.
 - Arayüz sahte veri ya da sahte onay göstermez. Gösterilen her "kabul edildi" araçtan gelen gerçek bir mesaja (COMMAND_ACK, MISSION_ACK, PARAM_VALUE…) dayanır.
 
 **Diğer ekranlar**
@@ -34,53 +32,40 @@ ArduCopter için güvenlik öncelikli, modern bir yer kontrol istasyonu (GCS). Q
   - Uçuş modları, batarya, failsafe, motor testi, ESC.
 - **Parametreler:** tüm parametreler (SITL'de 1434), açıklamalarıyla birlikte. Arama, değişenler, korumalı parametreler, `.param` dosyasına kaydetme / karşılaştırma.
 - **Analiz:** MAVLink mesaj izleyici, canlı grafik, DataFlash log indirme.
-- **Eklentiler:** ayrı süreçte çalışan eklentiler. Bağımlılık çözücü (isim, yetenek, semver).
-- **Kamera:** RTSP, UDP RTP H.264 (port 5600) ve HTTP MJPEG.
+- **Eklentiler:** ayrı süreçte çalışan eklentiler (JSON-RPC, izin sistemi, bağımlılık çözücü). Eklentiler failsafe / geofence / arming / kalibrasyon parametrelerine dokunamaz.
+- **Uzaktan erişim:** hotspot'a ya da aynı yerel ağa bağlı cihazlar kendi kullanıcı adıyla girip rolüne göre izler ve komut gönderir (Eklentiler ekranından açılır; tarayıcı istemcisi yapım aşamasında).
 
 ## Teknoloji
 
 | Katman | Kullanılan |
 |---|---|
-| Masaüstü | Tauri 2 |
 | Çekirdek | Rust (tokio, `mavlink` crate, ardupilotmega dialect, MAVLink v2) |
-| Arayüz | React 19, TypeScript, Vite, Tailwind v4, Zustand, MapLibre GL |
-| Test | Vitest, `cargo test`, ArduPilot SITL |
+| Arayüz | egui / eframe, walkers (harita) |
+| Uzaktan erişim | axum (WebSocket) |
+| Test | `cargo test`, ArduPilot SITL |
 
 ```
 crates/
   lunar-core         MAVLink bağlantısı, imzalama, güvenlik izleme, komutlar, parametre, görev
+  lunar-app          oturum, kullanıcılar ve roller, eklenti yönetimi, ses uyarıları
+  lunar-gcs          masaüstü uygulaması (egui arayüzü)
+  lunar-remote       yerel ağ uzaktan erişim sunucusu
   lunar-firmware     ArduPilot firmware listesi, .apj, bootloader protokolü
-  lunar-video        RTSP / RTP H.264 video alma
-  lunar-plugin-host  eklenti yöneticisi ve bağımlılık çözücü
+  lunar-video        RTSP / RTP H.264 video alma (arayüze bağlanması bekliyor)
+  lunar-plugin-host  eklenti süreçleri, JSON-RPC, bağımlılık çözücü
   lunar-plugin-sdk   eklenti geliştirme kiti
   lunar-cli          komut satırı test aracı
-  lunar-sim          SITL senaryo başlatıcı
-  lunar-agent        drone tarafı yardımcı
-src-tauri/           masaüstü uygulaması ve Rust ↔ arayüz köprüsü
-ui/                  React arayüzü
-docs/                ROADMAP, SPEC, tasarım sistemi (docs/design/DESIGN.md), SITL ve güvenlik notları
+plugins/             örnek eklentiler
+docs/                ROADMAP, SPEC, tasarım ve güvenlik notları, görev dosyaları
 ```
-
-## Kurulum (kullanıcı)
-
-Windows için `LunarUAV GCS_x.y.z_x64-setup.exe` dosyasını çalıştırın. Kurulumun sonunda USB cihazları yeniden taranır.
-
-USB sürücüsü gerekirse:
-- **Pixhawk / Cube:** Windows 10/11'de ek sürücü gerekmez.
-- **FTDI / CP210x / CH340 telemetri radyoları:** sürücüler genelde Windows Update'ten gelir.
 
 ## Geliştirme
 
-Gereksinimler:
-- Rust 1.90+ (MSVC)
-- Node.js 20+
-- Tauri 2 önkoşulları (Windows'ta WebView2)
+Gereksinimler: Rust 1.90+ (Windows'ta MSVC). Linux'ta ek paketler için `.github/workflows/ci.yml` dosyasına bakın.
 
 ```bash
-npm install
-npm run tauri dev -- --no-watch     # uygulamayı geliştirme modunda aç
-npm run check                       # fmt + clippy + Rust testleri + typecheck + lint + UI testleri + build
-npm run tauri build                 # kurulum paketi (Windows: NSIS setup.exe)
+cargo run -p lunar-gcs --release                      # uygulamayı aç
+cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
 
 Komut satırı aracı:
@@ -97,19 +82,15 @@ ArduCopter SITL'i başlatın; Mission Planner'ın Simulation sekmesinden de olur
 - **TCP 5762:** test / CLI
 - **UDP 14550:** LunarUAV
 
-Uygulamada sağ üstten **UDP (dinle) — 0.0.0.0:14550** seçip **Bağlan**'a basın.
-
 SITL entegrasyon testleri SITL çalışırken elle çalıştırılır:
 
 ```bash
-LUNAR_SITL_LINK=tcp:127.0.0.1:5762 cargo test -p lunar-core --test sitl_mission -- --ignored --nocapture
+cargo test -p lunar-app --test sitl_smoke -- --ignored --test-threads=1 --nocapture
 ```
 
 ## Eklenti geliştirme
 
-LunarUAV, harici yetenekler ve telemetri analizleri için modüler bir eklenti sistemi içerir. Mevcut durumda yalnızca manifest okuma ve bağımlılık çözümü çalışmaktadır; eklenti süreci başlatma, JSON-RPC iletişimi ve SDK henüz yazılmamıştır.
-
-Ayrıntılı geliştirici kılavuzu, manifest formatı ve planlanan JSON-RPC protokolü için [docs/PLUGINS.md](docs/PLUGINS.md) belgesini inceleyin.
+Eklentiler ayrı süreçte çalışır ve GCS ile stdin/stdout üzerinden JSON-RPC konuşur. Her eklenti manifestinde istediği izinleri (telemetri okuma, araç komutu, parametre yazma…) bildirir; GCS yalnız bu izinlere ve güvenli komut listesine izin verir. Kılavuz, manifest formatı ve protokol: [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## Kurallar (katkı)
 
@@ -120,7 +101,7 @@ Ayrıntılı geliştirici kılavuzu, manifest formatı ve planlanan JSON-RPC pro
 - Her yeni bağımlılığın lisansı kontrol edilir.
 - Her özellik önce SITL'de test edilir.
 
-Ayrıntılı kurallar: `AGENTS.md`, `docs/SPEC.md`, `docs/design/DESIGN.md`.
+Ayrıntılı kurallar: `AGENTS.md`, `docs/SPEC.md`.
 
 ## Lisans
 
@@ -128,8 +109,7 @@ Tescilli (proprietary). © LUNAR UAV. Tüm hakları saklıdır.
 
 Üçüncü parti bileşenler kendi lisanslarıyla gelir:
 - ArduPilot parametre tanımları
-- MapLibre GL (BSD-3)
-- Inter yazı tipi (OFL-1.1)
 - `mavlink` crate (MIT/Apache-2.0)
+- egui / eframe / walkers (MIT/Apache-2.0)
 
 Harita karoları: Esri World Imagery ve © OpenStreetMap katkıcıları.
