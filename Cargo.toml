@@ -19,6 +19,7 @@ lunar-video = { path = "crates/lunar-video" }
 lunar-plugin-host = { path = "crates/lunar-plugin-host" }
 lunar-plugin-sdk = { path = "crates/lunar-plugin-sdk" }
 lunar-app = { path = "crates/lunar-app" }
+lunar-remote = { path = "crates/lunar-remote" }
 egui = "0.33"
 eframe = "0.33"
 egui_extras = "0.33"
@@ -40,6 +41,9 @@ rodio = { version = "0.20", default-features = false }
 tts = "0.26"
 rfd = "0.15"
 argon2 = { version = "0.5", features = ["std"] }
+axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
+tokio-tungstenite = "0.26"
 
 [workspace.lints.rust]
 unsafe_code = "deny" # allowed only with a SAFETY comment (WebView2 COM calls)

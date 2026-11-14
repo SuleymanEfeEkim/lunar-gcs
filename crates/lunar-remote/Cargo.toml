@@ -1,0 +1,24 @@
+[package]
+name = "lunar-remote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+lunar-app = { workspace = true }
+axum = { workspace = true }
+futures-util = { workspace = true }
+tokio = { version = "1.54.1", features = ["net", "sync", "time", "rt", "macros"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util", "macros"] }
+tokio-tungstenite = { workspace = true }
+
+[lints]
+workspace = true

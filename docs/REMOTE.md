@@ -3,11 +3,11 @@
 Karar tarihi: 14 Kasım 2026. Kararları Claude verdi (kullanıcı: "soru sorma, kendin yap"); değiştirmek istenirse bu belge güncellenir.
 
 ## Amaç
-GCS bilgisayarının açtığı hotspot'a (veya aynı yerel ağa) bağlanan başka cihazlar, kendi kullanıcı adı/şifresiyle girip rolüne göre (Seyirci / Moderatör / Yönetici) uçuşu izler ve izin verilen komutları gönderir. İnternet üzerinden erişim sonra (aynı protokol, araya sunucu).
+GCS bilgisayarının açtığı hotspot'a **ve** bilgisayarın bağlı olduğu yerel ağa (aynı Wi-Fi/modem) bağlanan başka cihazlar, kendi kullanıcı adı/şifresiyle girip rolüne göre (Seyirci / Moderatör / Yönetici) uçuşu izler ve izin verilen komutları gönderir. İnternet üzerinden erişim sonra (aynı protokol, araya sunucu).
 
 ## Kararlar
-1. **Yerleşik özellik, eklenti değil.** Uzak kullanıcıların her komutu çekirdekteki rol kontrolünden kendi kimliğiyle geçmeli ve düşük gecikmeli telemetri gerekiyor; JSON-RPC eklenti API'si (041) bunu taşımıyor. Ayarlar → Uzaktan erişim'den (yalnız Yönetici) açılır. Açılınca kullanıcı girişi zorunlu olur (`set_auth_required(true)`).
-2. **Yeni crate `lunar-remote`:** tokio + axum (MIT) HTTP sunucusu, varsayılan port 8640, yalnız yerel ağ arayüzlerinde dinler. Uç noktalar: `GET /` (istemci dosyaları, 042c'ye kadar basit bir "istemci henüz yok" sayfası), `GET /ws` (WebSocket).
+1. **Yerleşik özellik, eklenti değil.** Uzak kullanıcıların her komutu çekirdekteki rol kontrolünden kendi kimliğiyle geçmeli ve düşük gecikmeli telemetri gerekiyor; JSON-RPC eklenti API'si (041) bunu taşımıyor. **Eklentiler ekranında** yerleşik "Uzaktan erişim" satırından (yalnız Yönetici) açılıp kapatılır (kullanıcı kararı, 14 Kasım 2026). Açılınca kullanıcı girişi zorunlu olur (`set_auth_required(true)`).
+2. **Yeni crate `lunar-remote`:** tokio + axum (MIT) HTTP sunucusu, varsayılan port 8640, tüm arayüzlerde (`0.0.0.0`) dinler: hotspot ve bilgisayarın bağlı olduğu yerel ağ birlikte. Kapatılınca bağlı istemciler hemen düşürülür. Windows güvenlik duvarı ilk açılışta izin sorabilir. Uç noktalar: `GET /` (istemci dosyaları, 042c'ye kadar basit bir "istemci henüz yok" sayfası), `GET /ws` (WebSocket).
 3. **Protokol (WebSocket, JSON metin mesajları):**
    - İstemci → `{"t":"login","user","pass"}` → `{"t":"login_ok","role"}` | `{"t":"login_err","msg"}` (aynı 5 deneme / 60 sn kilidi, `UserStore::verify`).
    - Sunucu → giriş sonrası 5 Hz `{"t":"telemetry", ...}` (yalnız gerçek değerler, yoksa null) ve her yeni olayda `{"t":"event", ...}`.
@@ -20,4 +20,4 @@ GCS bilgisayarının açtığı hotspot'a (veya aynı yerel ağa) bağlanan baş
 - 042a — `Session::authorize_as` + `remote_command` + testler.
 - 042b — `lunar-remote` sunucu: WebSocket giriş, telemetri yayını, komutlar, sınırlar; testler gerçek WebSocket istemcisiyle.
 - 042c — WASM istemci (sonra).
-- 042d — Ayarlar → Uzaktan erişim (aç/kapat, adres ve QR kodu, bağlı kullanıcılar listesi).
+- 042d — Eklentiler ekranında yerleşik "Uzaktan erişim" satırı (aç/kapat, hotspot ve yerel ağ adresleri, bağlı kullanıcılar listesi).
