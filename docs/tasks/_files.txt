@@ -117,6 +117,9 @@ crates/lunar-plugin-host/src/state.rs
 crates/lunar-plugin-sdk/Cargo.toml
 crates/lunar-plugin-sdk/examples/ornek_a.rs
 crates/lunar-plugin-sdk/src/lib.rs
+crates/lunar-remote/Cargo.toml
+crates/lunar-remote/src/lib.rs
+crates/lunar-remote/tests/remote_tests.rs
 crates/lunar-sim/Cargo.toml
 crates/lunar-sim/src/main.rs
 crates/lunar-video/Cargo.toml
@@ -256,6 +259,7 @@ docs/tasks/041i-plugin-vehicle-commands.md
 docs/tasks/041j-sitl-plugin-commands.md
 docs/tasks/042a-session-authorize-as.md
 docs/tasks/042b-remote-server.md
+docs/tasks/042d-remote-toggle-plugins-page.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
