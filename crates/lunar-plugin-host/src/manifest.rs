@@ -134,6 +134,11 @@ impl PluginManifest {
         perms
     }
 
+    /// Effective permissions for the plugin: union of top-level and [plugin] permissions (deduplicated).
+    pub fn effective_permissions(&self) -> Vec<String> {
+        self.all_permissions()
+    }
+
     /// Validate manifest fields (ID syntax, semver, dependency requirements).
     pub fn validate(&self) -> Result<(), ManifestError> {
         // ID check
@@ -200,6 +205,33 @@ mod tests {
         assert_eq!(
             m.all_permissions(),
             vec!["telemetry_read", "vehicle_command"]
+        );
+        assert_eq!(
+            m.effective_permissions(),
+            vec!["telemetry_read", "vehicle_command"]
+        );
+    }
+
+    #[test]
+    fn test_effective_permissions_union_and_deduplication() {
+        let toml = r#"
+            permissions = ["telemetry_read", "vehicle_command", "param_write"]
+
+            [plugin]
+            id = "test-perms"
+            name = "Test Perms"
+            version = "1.0.0"
+            permissions = ["telemetry_read", "param_read"]
+        "#;
+        let m = PluginManifest::from_toml(toml).expect("parse manifest");
+        assert_eq!(
+            m.effective_permissions(),
+            vec![
+                "telemetry_read".to_string(),
+                "param_read".to_string(),
+                "vehicle_command".to_string(),
+                "param_write".to_string(),
+            ]
         );
     }
 

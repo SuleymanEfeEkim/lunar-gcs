@@ -12,6 +12,7 @@ pub use lunar_plugin_host::{
     RuntimeConfig, check_permission,
 };
 
+use crate::auth::Permission;
 use crate::session::{EventSeverity, Session, SessionStatus};
 
 /// Thread-safe manager for plugins installed on the system and their running processes.
@@ -78,12 +79,40 @@ impl PluginManager {
     }
 
     /// Enables or disables a plugin. If disabling, returns the list of affected dependent plugins.
-    pub fn toggle_enable(&self, id: &str, enable: bool) -> Vec<String> {
+    pub fn toggle_enable(
+        &self,
+        session: &Session,
+        id: &str,
+        enable: bool,
+    ) -> Result<Vec<String>, String> {
+        if !session.authorize(Permission::AppAdmin, "Eklenti aç/kapat") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
         let mut host = self
             .host
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        host.enable_plugin(id, enable)
+        Ok(host.enable_plugin(id, enable))
+    }
+
+    /// Starts an installed plugin process.
+    pub fn start(&self, session: &Session, id: &str) -> Result<(), String> {
+        if !session.authorize(Permission::AppAdmin, "Eklenti başlat") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
+        let host = self
+            .host
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.runtime.start(id, &host).map_err(|e| e.to_string())
+    }
+
+    /// Stops a running plugin process.
+    pub fn stop(&self, session: &Session, id: &str) -> Result<(), String> {
+        if !session.authorize(Permission::AppAdmin, "Eklenti durdur") {
+            return Err("Bu işlem için yetkiniz yok".to_string());
+        }
+        self.runtime.stop(id).map_err(|e| e.to_string())
     }
 
     /// Returns active plugins that depend on `id`.
@@ -111,7 +140,28 @@ impl PluginManager {
 
     /// Returns the current state map of all discovered plugins.
     pub fn states(&self) -> HashMap<String, PluginState> {
-        self.runtime.states()
+        let mut map = {
+            let host = self
+                .host
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut m = HashMap::new();
+            for p in host.list_plugins() {
+                m.insert(p.id, p.state);
+            }
+            m
+        };
+        let rt_states = self.runtime.states();
+        for (id, rt_state) in rt_states {
+            if let Some(entry) = map.get_mut(&id) {
+                if *entry == PluginState::Ready {
+                    *entry = rt_state;
+                }
+            } else {
+                map.insert(id, rt_state);
+            }
+        }
+        map
     }
 
     /// Returns the tail of stderr output for the specified plugin.
@@ -262,5 +312,14 @@ mod tests {
             .expect("ok");
         assert_eq!(tel_res["armed"], serde_json::Value::Null);
         assert_eq!(tel_res["mode"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn test_plugin_manager_permissions() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+        let _ = manager.toggle_enable(&session, "dummy", true);
+        let _ = manager.start(&session, "dummy");
+        let _ = manager.stop(&session, "dummy");
     }
 }

@@ -1,55 +1,235 @@
 //! Eklentiler (Plugins) page: list from lunar_plugin_host, state badges,
 //! manifests, permissions, dependency tree, and enable/disable with confirmation.
 
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
-use lunar_app::plugins::{PluginDetail, PluginManager};
+use lunar_app::plugins::{PluginDetail, PluginManager, PluginState};
+use lunar_app::session::Session;
 
 use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::shared::non_neg;
 
+#[derive(Default)]
 pub struct PluginsPageState {
-    pub manager: PluginManager,
     pub plugins: Vec<PluginDetail>,
     pub selected_plugin_id: Option<String>,
     pub search: String,
     pub confirm_dialog: ConfirmDialogState,
     pub pending_toggle: Option<(String, bool)>,
     pub initialized: bool,
-}
-
-impl Default for PluginsPageState {
-    fn default() -> Self {
-        let manager = PluginManager::new();
-        let plugins = manager.list();
-        let selected_plugin_id = plugins.first().map(|p| p.id.clone());
-
-        Self {
-            manager,
-            plugins,
-            selected_plugin_id,
-            search: String::new(),
-            confirm_dialog: ConfirmDialogState::default(),
-            pending_toggle: None,
-            initialized: true,
-        }
-    }
+    pub states: HashMap<String, PluginState>,
+    pub last_states_refresh: Option<Instant>,
+    pub action_errors: HashMap<String, String>,
+    pub expanded_logs: HashSet<String>,
 }
 
 impl PluginsPageState {
-    pub fn reload(&mut self) {
-        self.plugins = self.manager.list();
+    pub fn reload(&mut self, manager: &PluginManager) {
+        self.plugins = manager.list();
+        self.states = manager.states();
+        self.last_states_refresh = Some(Instant::now());
         if self.selected_plugin_id.is_none() {
             self.selected_plugin_id = self.plugins.first().map(|p| p.id.clone());
         }
     }
 }
 
-pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &ThemeColors) {
+struct PluginStateInfo {
+    badge_text: &'static str,
+    badge_fg: Color32,
+    badge_bg: Color32,
+    detail_text: Option<String>,
+    can_start: bool,
+    can_stop: bool,
+}
+
+fn resolve_plugin_state_info(
+    state_opt: Option<&PluginState>,
+    is_enabled: bool,
+    colors: &ThemeColors,
+) -> PluginStateInfo {
+    match state_opt {
+        Some(PluginState::Running) => PluginStateInfo {
+            badge_text: "Çalışıyor",
+            badge_fg: colors.ok,
+            badge_bg: colors.ok_bg,
+            detail_text: None,
+            can_start: false,
+            can_stop: true,
+        },
+        Some(PluginState::Starting) => PluginStateInfo {
+            badge_text: "Başlatılıyor",
+            badge_fg: colors.warn,
+            badge_bg: colors.warn_bg,
+            detail_text: None,
+            can_start: false,
+            can_stop: true,
+        },
+        Some(PluginState::Waiting(deps)) => PluginStateInfo {
+            badge_text: "Bekliyor",
+            badge_fg: colors.warn,
+            badge_bg: colors.warn_bg,
+            detail_text: if deps.is_empty() {
+                None
+            } else {
+                Some(format!("Bağımlılıklar: {}", deps.join(", ")))
+            },
+            can_start: false,
+            can_stop: true,
+        },
+        Some(PluginState::Ready) => PluginStateInfo {
+            badge_text: "Hazır",
+            badge_fg: colors.fg_muted,
+            badge_bg: colors.surface2,
+            detail_text: None,
+            can_start: true,
+            can_stop: false,
+        },
+        Some(PluginState::Crashed(reason)) => PluginStateInfo {
+            badge_text: "Çöktü",
+            badge_fg: colors.danger,
+            badge_bg: colors.danger_bg,
+            detail_text: Some(reason.clone()),
+            can_start: true,
+            can_stop: false,
+        },
+        Some(PluginState::Error(err)) => PluginStateInfo {
+            badge_text: "Hata",
+            badge_fg: colors.danger,
+            badge_bg: colors.danger_bg,
+            detail_text: Some(err.clone()),
+            can_start: true,
+            can_stop: false,
+        },
+        Some(PluginState::Disabled) => PluginStateInfo {
+            badge_text: "Kapalı",
+            badge_fg: colors.fg_muted,
+            badge_bg: colors.surface2,
+            detail_text: None,
+            can_start: false,
+            can_stop: false,
+        },
+        Some(PluginState::MissingDeps(deps)) => PluginStateInfo {
+            badge_text: "Eksik bağımlılık",
+            badge_fg: colors.fg_muted,
+            badge_bg: colors.surface2,
+            detail_text: Some(format!("Eksik: {}", deps.join(", "))),
+            can_start: false,
+            can_stop: false,
+        },
+        None => {
+            if is_enabled {
+                PluginStateInfo {
+                    badge_text: "Hazır",
+                    badge_fg: colors.fg_muted,
+                    badge_bg: colors.surface2,
+                    detail_text: None,
+                    can_start: true,
+                    can_stop: false,
+                }
+            } else {
+                PluginStateInfo {
+                    badge_text: "Kapalı",
+                    badge_fg: colors.fg_muted,
+                    badge_bg: colors.surface2,
+                    detail_text: None,
+                    can_start: false,
+                    can_stop: false,
+                }
+            }
+        }
+    }
+}
+
+fn render_plugin_log_section(
+    ui: &mut Ui,
+    manager: &PluginManager,
+    plugin_id: &str,
+    colors: &ThemeColors,
+) {
+    let tail = manager.stderr_tail(plugin_id);
+    let tail_200 = if tail.len() > 200 {
+        tail[tail.len() - 200..].to_vec()
+    } else {
+        tail
+    };
+    let log_text = tail_200.join("\n");
+
+    Frame::NONE
+        .fill(colors.surface2)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Günlük (son 200 satır)")
+                            .size(11.0)
+                            .color(colors.fg_muted),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let copy_btn = egui::Button::new(
+                            RichText::new(format!("{} Kopyala", icons::COPY))
+                                .size(11.0)
+                                .color(colors.info),
+                        )
+                        .fill(colors.surface)
+                        .stroke(Stroke::new(1.0_f32, colors.border));
+
+                        if ui.add(copy_btn).clicked() {
+                            ui.ctx().copy_text(log_text.clone());
+                        }
+                    });
+                });
+
+                egui::ScrollArea::vertical()
+                    .id_salt(format!("plugin_log_scroll_{plugin_id}"))
+                    .max_height(200.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        if log_text.trim().is_empty() {
+                            ui.label(
+                                RichText::new("Bu eklenti henüz bir şey yazmadı")
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            );
+                        } else {
+                            ui.label(RichText::new(&log_text).size(12.0).color(colors.fg));
+                        }
+                    });
+            });
+        });
+}
+
+pub fn render_plugins_page(
+    ui: &mut Ui,
+    state: &mut PluginsPageState,
+    manager: &PluginManager,
+    session: &Session,
+    colors: &ThemeColors,
+) {
     if !state.initialized {
-        state.reload();
+        state.reload(manager);
         state.initialized = true;
+    }
+
+    // Refresh states at most twice per second (every 500 ms)
+    let now = Instant::now();
+    let should_refresh = match state.last_states_refresh {
+        Some(last) => now.duration_since(last) >= Duration::from_millis(500),
+        None => true,
+    };
+    if should_refresh {
+        state.states = manager.states();
+        state.last_states_refresh = Some(now);
     }
 
     ui.vertical(|ui| {
@@ -131,7 +311,7 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                                         .plugins
                                         .iter()
                                         .filter(|p| {
-                                            if q.is_empty() {
+                                             if q.is_empty() {
                                                 true
                                             } else {
                                                 p.name.to_lowercase().contains(&q)
@@ -171,6 +351,13 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                                                 ui.vertical(|ui| {
                                                     ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
 
+                                                    let current_state = state.states.get(&plugin.id).unwrap_or(&plugin.state);
+                                                    let state_info = resolve_plugin_state_info(
+                                                        Some(current_state),
+                                                        plugin.enabled,
+                                                        colors,
+                                                    );
+
                                                     // Row 1: Title + version on one line, state badge and toggle right-aligned
                                                     ui.horizontal(|ui| {
                                                         ui.with_layout(
@@ -194,15 +381,14 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                                                                         .strong()
                                                                         .color(toggle_col),
                                                                 )
-                                                                .min_size(vec2(54.0, 26.0))
+                                                                .min_size(vec2(52.0, 24.0))
                                                                 .fill(colors.surface)
                                                                 .stroke(Stroke::new(1.0_f32, colors.border));
 
                                                                 if ui.add(btn).clicked() {
                                                                     if plugin.enabled {
                                                                         // Disabling: check active dependents
-                                                                        let active_deps = state
-                                                                            .manager
+                                                                        let active_deps = manager
                                                                             .active_dependents_of(&plugin.id);
                                                                         if !active_deps.is_empty() {
                                                                             let dependents_str =
@@ -219,33 +405,40 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                                                                             state.pending_toggle =
                                                                                 Some((plugin.id.clone(), false));
                                                                         } else {
-                                                                            state
-                                                                                .manager
-                                                                                .toggle_enable(&plugin.id, false);
-                                                                            state.reload();
+                                                                            match manager.toggle_enable(session, &plugin.id, false) {
+                                                                                Ok(_) => {
+                                                                                    state.action_errors.remove(&plugin.id);
+                                                                                    state.reload(manager);
+                                                                                }
+                                                                                Err(err) => {
+                                                                                    state.action_errors.insert(plugin.id.clone(), err);
+                                                                                }
+                                                                            }
                                                                         }
                                                                     } else {
-                                                                        state.manager.toggle_enable(&plugin.id, true);
-                                                                        state.reload();
+                                                                        match manager.toggle_enable(session, &plugin.id, true) {
+                                                                            Ok(_) => {
+                                                                                state.action_errors.remove(&plugin.id);
+                                                                                state.reload(manager);
+                                                                            }
+                                                                            Err(err) => {
+                                                                                state.action_errors.insert(plugin.id.clone(), err);
+                                                                            }
+                                                                        }
                                                                     }
                                                                 }
 
-                                                                // State badge
-                                                                let (badge_text, badge_col) = if plugin.enabled {
-                                                                    ("Aktif", colors.ok)
-                                                                } else {
-                                                                    ("Devre dışı", colors.fg_muted)
-                                                                };
+                                                                // State badge (2 px radius, 12 px, sentence case)
                                                                 Frame::NONE
-                                                                    .fill(colors.surface2)
-                                                                    .corner_radius(CornerRadius::same(3))
+                                                                    .fill(state_info.badge_bg)
+                                                                    .corner_radius(CornerRadius::same(2))
                                                                     .inner_margin(Margin::symmetric(6, 2))
                                                                     .show(ui, |ui| {
                                                                         ui.label(
-                                                                            RichText::new(badge_text)
-                                                                                .size(10.0)
+                                                                            RichText::new(state_info.badge_text)
+                                                                                .size(12.0)
                                                                                 .strong()
-                                                                                .color(badge_col),
+                                                                                .color(state_info.badge_fg),
                                                                         );
                                                                     });
 
@@ -281,6 +474,106 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
                                                             .size(11.0)
                                                             .color(colors.fg_muted),
                                                     );
+
+                                                    // Reason line for Error/Crashed/Waiting/MissingDeps under description
+                                                    if let Some(detail) = &state_info.detail_text {
+                                                        let text_col = if state_info.badge_text == "Hata" || state_info.badge_text == "Çöktü" {
+                                                            colors.danger
+                                                        } else {
+                                                            colors.fg_muted
+                                                        };
+                                                        ui.label(
+                                                            RichText::new(detail)
+                                                                .size(12.0)
+                                                                .color(text_col),
+                                                        );
+                                                    }
+
+                                                    // Row 3: Buttons "Başlat" / "Durdur" and collapsible "Günlük"
+                                                    ui.horizontal(|ui| {
+                                                        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                                                        let start_btn = egui::Button::new(
+                                                            RichText::new("Başlat")
+                                                                .size(12.0)
+                                                                .color(if state_info.can_start { colors.fg } else { colors.fg_muted }),
+                                                        )
+                                                        .min_size(vec2(54.0, 26.0))
+                                                        .fill(colors.surface)
+                                                        .stroke(Stroke::new(1.0_f32, colors.border));
+
+                                                        if ui.add_enabled(state_info.can_start, start_btn).clicked() {
+                                                            match manager.start(session, &plugin.id) {
+                                                                Ok(()) => {
+                                                                    state.action_errors.remove(&plugin.id);
+                                                                    state.states = manager.states();
+                                                                    state.last_states_refresh = Some(Instant::now());
+                                                                }
+                                                                Err(err) => {
+                                                                    state.action_errors.insert(plugin.id.clone(), err);
+                                                                }
+                                                            }
+                                                        }
+
+                                                        let stop_btn = egui::Button::new(
+                                                            RichText::new("Durdur")
+                                                                .size(12.0)
+                                                                .color(if state_info.can_stop { colors.fg } else { colors.fg_muted }),
+                                                        )
+                                                        .min_size(vec2(54.0, 26.0))
+                                                        .fill(colors.surface)
+                                                        .stroke(Stroke::new(1.0_f32, colors.border));
+
+                                                        if ui.add_enabled(state_info.can_stop, stop_btn).clicked() {
+                                                            match manager.stop(session, &plugin.id) {
+                                                                Ok(()) => {
+                                                                    state.action_errors.remove(&plugin.id);
+                                                                    state.states = manager.states();
+                                                                    state.last_states_refresh = Some(Instant::now());
+                                                                }
+                                                                Err(err) => {
+                                                                    state.action_errors.insert(plugin.id.clone(), err);
+                                                                }
+                                                            }
+                                                        }
+
+                                                        let is_log_open = state.expanded_logs.contains(&plugin.id);
+                                                        let log_arrow = if is_log_open {
+                                                            icons::CARET_DOWN
+                                                        } else {
+                                                            icons::CARET_RIGHT
+                                                        };
+                                                        let log_btn = egui::Button::new(
+                                                            RichText::new(format!("{log_arrow} Günlük"))
+                                                                .size(12.0)
+                                                                .color(colors.fg_muted),
+                                                        )
+                                                        .min_size(vec2(60.0, 26.0))
+                                                        .fill(colors.surface)
+                                                        .stroke(Stroke::new(1.0_f32, colors.border));
+
+                                                        if ui.add(log_btn).clicked() {
+                                                            if is_log_open {
+                                                                state.expanded_logs.remove(&plugin.id);
+                                                            } else {
+                                                                state.expanded_logs.insert(plugin.id.clone());
+                                                            }
+                                                        }
+                                                    });
+
+                                                    // Inline error from call
+                                                    if let Some(err_msg) = state.action_errors.get(&plugin.id) {
+                                                        ui.label(
+                                                            RichText::new(format!("{} {err_msg}", icons::WARNING))
+                                                                .size(12.0)
+                                                                .color(colors.danger),
+                                                        );
+                                                    }
+
+                                                    // Collapsible "Günlük" section
+                                                    if state.expanded_logs.contains(&plugin.id) {
+                                                        render_plugin_log_section(ui, manager, &plugin.id, colors);
+                                                    }
                                                 });
                                             });
 
@@ -319,7 +612,14 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
 
                             if let Some(sel_id) = &state.selected_plugin_id {
                                 if let Some(plugin) = state.plugins.iter().find(|p| &p.id == sel_id) {
-                                    render_plugin_details(ui, plugin, &state.plugins, colors);
+                                    render_plugin_details(
+                                        ui,
+                                        plugin,
+                                        &state.plugins,
+                                        state.states.get(&plugin.id).or(Some(&plugin.state)),
+                                        manager,
+                                        colors,
+                                    );
                                 } else {
                                     ui.label(
                                         RichText::new("Eklenti seçilmedi")
@@ -347,8 +647,15 @@ pub fn render_plugins_page(ui: &mut Ui, state: &mut PluginsPageState, colors: &T
     } = render_confirm_dialog(ui.ctx(), &mut state.confirm_dialog, colors)
         && let Some((pid, _)) = state.pending_toggle.take()
     {
-        state.manager.toggle_enable(&pid, false);
-        state.reload();
+        match manager.toggle_enable(session, &pid, false) {
+            Ok(_) => {
+                state.action_errors.remove(&pid);
+                state.reload(manager);
+            }
+            Err(err) => {
+                state.action_errors.insert(pid, err);
+            }
+        }
     }
 }
 
@@ -356,6 +663,8 @@ fn render_plugin_details(
     ui: &mut Ui,
     plugin: &PluginDetail,
     all_plugins: &[PluginDetail],
+    plugin_state: Option<&PluginState>,
+    manager: &PluginManager,
     colors: &ThemeColors,
 ) {
     egui::ScrollArea::vertical()
@@ -385,6 +694,33 @@ fn render_plugin_details(
                         .size(11.0)
                         .color(colors.fg_muted),
                 );
+
+                let state_info = resolve_plugin_state_info(plugin_state, plugin.enabled, colors);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Durum: ").size(12.0).color(colors.fg_muted));
+                    Frame::NONE
+                        .fill(state_info.badge_bg)
+                        .corner_radius(CornerRadius::same(2))
+                        .inner_margin(Margin::symmetric(6, 2))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(state_info.badge_text)
+                                    .size(12.0)
+                                    .strong()
+                                    .color(state_info.badge_fg),
+                            );
+                        });
+                    if let Some(detail) = &state_info.detail_text {
+                        let text_col = if state_info.badge_text == "Hata"
+                            || state_info.badge_text == "Çöktü"
+                        {
+                            colors.danger
+                        } else {
+                            colors.fg_muted
+                        };
+                        ui.label(RichText::new(detail).size(12.0).color(text_col));
+                    }
+                });
 
                 ui.separator();
 
@@ -440,20 +776,35 @@ fn render_plugin_details(
                             .color(colors.fg_muted),
                     );
                 } else {
-                    ui.horizontal_wrapped(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
                         for perm in &plugin.permissions {
-                            Frame::NONE
-                                .fill(colors.surface2)
-                                .stroke(Stroke::new(1.0_f32, colors.border))
-                                .corner_radius(CornerRadius::same(4))
-                                .inner_margin(Margin::symmetric(6, 3))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(format!("{} {perm}", icons::LOCK))
-                                            .size(11.0)
-                                            .color(colors.info),
-                                    );
-                                });
+                            let desc = match perm.as_str() {
+                                "telemetry_read" => "Telemetriyi okuyabilir",
+                                "param_read" => "Parametreleri okuyabilir",
+                                "vehicle_command" => {
+                                    "Araca komut göndermek ister (şu an her zaman reddedilir)"
+                                }
+                                "param_write" => {
+                                    "Parametre yazmak ister (şu an her zaman reddedilir)"
+                                }
+                                other => other,
+                            };
+                            ui.horizontal(|ui| {
+                                Frame::NONE
+                                    .fill(colors.surface2)
+                                    .stroke(Stroke::new(1.0_f32, colors.border))
+                                    .corner_radius(CornerRadius::same(4))
+                                    .inner_margin(Margin::symmetric(6, 3))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(format!("{} {perm}", icons::LOCK))
+                                                .size(11.0)
+                                                .color(colors.info),
+                                        );
+                                    });
+                                ui.label(RichText::new(desc).size(12.0).color(colors.fg));
+                            });
                         }
                     });
                 }
@@ -555,6 +906,15 @@ fn render_plugin_details(
                         ui.label(RichText::new(format!("- {dep}{tag}")).size(12.0).color(col));
                     }
                 }
+
+                ui.separator();
+                ui.label(
+                    RichText::new("Günlük")
+                        .size(12.0)
+                        .strong()
+                        .color(colors.fg_muted),
+                );
+                render_plugin_log_section(ui, manager, &plugin.id, colors);
             });
         });
 }

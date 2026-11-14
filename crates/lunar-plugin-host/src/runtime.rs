@@ -276,28 +276,26 @@ impl PluginRuntimeInner {
                 .registrations
                 .write()
                 .unwrap_or_else(|e| e.into_inner());
-            for id in &resolution.start_order {
-                if let Some(disc) = discovered.get(id) {
-                    let mut dep_map = HashMap::new();
-                    if let Some(deps) = resolution.direct_dependencies.get(id) {
-                        for dep_id in deps {
-                            let ver = discovered
-                                .get(dep_id)
-                                .map(|p| p.manifest.plugin.version.clone())
-                                .unwrap_or_else(|| "1.0.0".to_string());
-                            dep_map.insert(dep_id.clone(), ver);
-                        }
+            for (id, disc) in discovered {
+                let mut dep_map = HashMap::new();
+                if let Some(deps) = resolution.direct_dependencies.get(id) {
+                    for dep_id in deps {
+                        let ver = discovered
+                            .get(dep_id)
+                            .map(|p| p.manifest.plugin.version.clone())
+                            .unwrap_or_else(|| "1.0.0".to_string());
+                        dep_map.insert(dep_id.clone(), ver);
                     }
-                    let dependents = resolution.dependents.get(id).cloned().unwrap_or_default();
-                    regs_guard.insert(
-                        id.clone(),
-                        PluginRegistration {
-                            discovered: disc.clone(),
-                            dependencies: dep_map,
-                            dependents,
-                        },
-                    );
                 }
+                let dependents = resolution.dependents.get(id).cloned().unwrap_or_default();
+                regs_guard.insert(
+                    id.clone(),
+                    PluginRegistration {
+                        discovered: disc.clone(),
+                        dependencies: dep_map,
+                        dependents,
+                    },
+                );
             }
         }
     }
@@ -334,10 +332,45 @@ impl PluginRuntimeInner {
                 states.insert(id.to_string(), PluginState::Starting);
             }
 
+            let (rel_path_opt, has_entrypoint) = match &reg.discovered.manifest.entrypoint {
+                Some(ep) => {
+                    let rel = ep.bin.as_deref().or(ep.main_py.as_deref());
+                    (rel.map(str::to_string), rel.is_some())
+                }
+                None => (None, false),
+            };
+
+            if !has_entrypoint {
+                let err_msg = "Bu eklentinin çalıştırılabilir dosyası tanımlı değil".to_string();
+                let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
+                states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
+                return Err(err_msg);
+            }
+
+            if let Some(ref rel) = rel_path_opt {
+                let file_path = reg.discovered.path.join(rel);
+                #[cfg(windows)]
+                let exe_path = reg.discovered.path.join(format!("{rel}.exe"));
+                #[cfg(not(windows))]
+                let exe_path = file_path.clone();
+
+                if !file_path.is_file() && !exe_path.is_file() {
+                    let err_msg = format!("Çalıştırılabilir dosya bulunamadı: {rel}");
+                    let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
+                    states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
+                    return Err(err_msg);
+                }
+            }
+
             let (cmd, args) = match process::resolve_command(&reg.discovered) {
                 Ok(pair) => pair,
                 Err(e) => {
-                    let err_msg = format!("Çalıştırma komutu çözülemedi: {e}");
+                    let err_str = e.to_string();
+                    let err_msg = if err_str.to_lowercase().contains("entrypoint") {
+                        "Bu eklentinin çalıştırılabilir dosyası tanımlı değil".to_string()
+                    } else {
+                        format!("Çalıştırma komutu çözülemedi: {e}")
+                    };
                     let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
                     states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
                     return Err(err_msg);
@@ -348,7 +381,18 @@ impl PluginRuntimeInner {
             let mut proc = match PluginProcess::spawn(&cmd, &args, cwd).await {
                 Ok(p) => p,
                 Err(e) => {
-                    let err_msg = format!("Süreç başlatılamadı: {e}");
+                    let cmd_str = cmd.to_string_lossy();
+                    let rel = rel_path_opt.as_deref().unwrap_or(&cmd_str);
+                    let s = e.to_string();
+                    let is_not_found = s.contains("NotFound")
+                        || s.contains("os error 2")
+                        || s.contains("bulamıyor")
+                        || s.to_lowercase().contains("not found");
+                    let err_msg = if is_not_found {
+                        format!("Çalıştırılabilir dosya bulunamadı: {rel}")
+                    } else {
+                        format!("Süreç başlatılamadı: {e}")
+                    };
                     let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
                     states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
                     return Err(err_msg);
@@ -358,7 +402,7 @@ impl PluginRuntimeInner {
             let init_params = serde_json::json!({
                 "core_api": "1",
                 "plugin_id": id,
-                "granted_permissions": reg.discovered.manifest.permissions,
+                "granted_permissions": reg.discovered.manifest.all_permissions(),
                 "dependencies": reg.dependencies,
             });
 
@@ -368,7 +412,16 @@ impl PluginRuntimeInner {
             {
                 Ok(_) => {}
                 Err(e) => {
-                    let err_msg = format!("Başlatma el sıkışması başarısız: {e}");
+                    let err_str = e.to_string();
+                    let is_timeout = err_str.to_lowercase().contains("time")
+                        || err_str.to_lowercase().contains("zaman")
+                        || err_str.to_lowercase().contains("elapsed")
+                        || err_str.to_lowercase().contains("deadline");
+                    let err_msg = if is_timeout {
+                        "Eklenti başlangıçta yanıt vermedi".to_string()
+                    } else {
+                        format!("Eklenti başlangıçta yanıt vermedi: {e}")
+                    };
                     proc.shutdown(Duration::from_millis(100)).await;
                     let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
                     states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
@@ -1516,5 +1569,92 @@ bin = "bin/lunar-echo-plugin"
         assert!(target_file.exists());
         let content = std::fs::read_to_string(target_file).expect("read");
         assert!(content.contains("saved_key"));
+    }
+
+    #[tokio::test]
+    async fn test_plugin_missing_entrypoint_file_error() {
+        let temp = tempdir().expect("tempdir");
+        let plugin_dir = temp.path().join("missing-bin");
+        fs::create_dir_all(&plugin_dir).expect("create dir");
+
+        let manifest = r#"
+[plugin]
+id = "missing-bin"
+name = "Missing Bin Plugin"
+version = "1.0.0"
+
+[entrypoint]
+bin = "bin/nonexistent-binary"
+"#;
+        fs::write(plugin_dir.join("plugin.toml"), manifest).expect("write manifest");
+
+        let mut host = PluginHost::new();
+        host.add_search_path(temp.path());
+
+        let handle = tokio::runtime::Handle::current();
+        let rt = PluginRuntime::new(handle);
+        host.attach_runtime(rt.clone());
+
+        let res = rt.start_async("missing-bin", &host).await;
+        assert_eq!(
+            res,
+            Err("Çalıştırılabilir dosya bulunamadı: bin/nonexistent-binary".to_string())
+        );
+
+        let states = rt.states();
+        assert_eq!(
+            states.get("missing-bin"),
+            Some(&PluginState::Error(
+                "Çalıştırılabilir dosya bulunamadı: bin/nonexistent-binary".to_string()
+            ))
+        );
+
+        let details = host.list_plugins();
+        let detail = details
+            .iter()
+            .find(|p| p.id == "missing-bin")
+            .expect("detail");
+        assert_eq!(
+            detail.state,
+            PluginState::Error(
+                "Çalıştırılabilir dosya bulunamadı: bin/nonexistent-binary".to_string()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn test_plugin_no_entrypoint_error() {
+        let temp = tempdir().expect("tempdir");
+        let plugin_dir = temp.path().join("no-ep");
+        fs::create_dir_all(&plugin_dir).expect("create dir");
+
+        let manifest = r#"
+[plugin]
+id = "no-ep"
+name = "No Entrypoint Plugin"
+version = "1.0.0"
+"#;
+        fs::write(plugin_dir.join("plugin.toml"), manifest).expect("write manifest");
+
+        let mut host = PluginHost::new();
+        host.add_search_path(temp.path());
+
+        let handle = tokio::runtime::Handle::current();
+        let rt = PluginRuntime::new(handle);
+        host.attach_runtime(rt.clone());
+
+        let res = rt.start_async("no-ep", &host).await;
+        assert_eq!(
+            res,
+            Err("Bu eklentinin çalıştırılabilir dosyası tanımlı değil".to_string())
+        );
+
+        let states = rt.states();
+        assert_eq!(
+            states.get("no-ep"),
+            Some(&PluginState::Error(
+                "Bu eklentinin çalıştırılabilir dosyası tanımlı değil".to_string()
+            ))
+        );
     }
 }

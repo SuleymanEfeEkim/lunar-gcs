@@ -20,6 +20,7 @@ pub const LAND: &str = ph::AIRPLANE_LANDING;
 pub const HOME: &str = ph::HOUSE;
 pub const PLAY: &str = ph::PLAY;
 pub const PAUSE: &str = ph::PAUSE;
+pub const STOP: &str = ph::STOP;
 pub const MODE: &str = ph::COMPASS;
 
 // Status indicators

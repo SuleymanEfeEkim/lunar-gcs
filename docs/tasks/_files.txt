@@ -104,6 +104,7 @@ crates/lunar-gcs/src/widgets/slide_to_confirm.rs
 crates/lunar-gcs/src/widgets/tools_strip.rs
 crates/lunar-gcs/src/widgets/top_bar.rs
 crates/lunar-plugin-host/Cargo.toml
+crates/lunar-plugin-host/src/api.rs
 crates/lunar-plugin-host/src/bin/lunar-echo-plugin.rs
 crates/lunar-plugin-host/src/host.rs
 crates/lunar-plugin-host/src/lib.rs
@@ -247,6 +248,9 @@ docs/tasks/041c-plugin-lifecycle.md
 docs/tasks/041d-plugin-sdk.md
 docs/tasks/041d2-sdk-call-deadlock.md
 docs/tasks/041e-plugin-host-api-readonly.md
+docs/tasks/041f-plugins-page-runtime.md
+docs/tasks/041g-plugins-page-truth.md
+docs/tasks/041h-single-plugin-manager.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md

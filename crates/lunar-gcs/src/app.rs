@@ -558,7 +558,13 @@ impl App for LunarGcsApp {
                     );
                 }
                 Page::Plugins => {
-                    render_plugins_page(ui, &mut self.plugins_page_state, colors);
+                    render_plugins_page(
+                        ui,
+                        &mut self.plugins_page_state,
+                        &self.plugin_manager,
+                        &self.session,
+                        colors,
+                    );
                 }
                 Page::Settings => {
                     render_settings_page(

@@ -150,10 +150,16 @@ impl PluginHost {
 
     /// Returns a list of plugin details for all discovered plugins.
     pub fn list_plugins(&self) -> Vec<PluginDetail> {
-        let resolution = if let Some(ref rt) = self.runtime {
+        let rt_states = self
+            .runtime
+            .as_ref()
+            .map(|rt| rt.states())
+            .unwrap_or_default();
+
+        let resolution = if self.runtime.is_some() {
             let mut overrides = self.runtime_overrides.clone();
-            for (id, state) in rt.states() {
-                overrides.insert(id, state);
+            for (id, state) in &rt_states {
+                overrides.insert(id.clone(), state.clone());
             }
             let manifests: HashMap<String, PluginManifest> = self
                 .discovered
@@ -170,11 +176,18 @@ impl PluginHost {
         for (id, disc) in &self.discovered {
             let m = &disc.manifest;
             let enabled = self.enabled_map.get(id).copied().unwrap_or(true);
-            let state = resolution
+            let mut state = resolution
                 .states
                 .get(id)
                 .cloned()
                 .unwrap_or(PluginState::Disabled);
+
+            // Runtime state wins over resolver's Ready
+            if state == PluginState::Ready
+                && let Some(rt_state) = rt_states.get(id)
+            {
+                state = rt_state.clone();
+            }
 
             let deps = resolution
                 .direct_dependencies
@@ -192,7 +205,7 @@ impl PluginHost {
                 capabilities: m.plugin.capabilities.clone(),
                 dependencies: deps,
                 dependents,
-                permissions: m.permissions.clone(),
+                permissions: m.all_permissions(),
                 state,
                 enabled,
                 path: disc.path.to_string_lossy().to_string(),
