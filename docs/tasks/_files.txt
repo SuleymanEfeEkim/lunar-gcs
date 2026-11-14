@@ -255,6 +255,7 @@ docs/tasks/041h-single-plugin-manager.md
 docs/tasks/041i-plugin-vehicle-commands.md
 docs/tasks/041j-sitl-plugin-commands.md
 docs/tasks/042a-session-authorize-as.md
+docs/tasks/042b-remote-server.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
