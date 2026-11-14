@@ -81,6 +81,7 @@ pub fn resolve_command(plugin: &DiscoveredPlugin) -> Result<(PathBuf, Vec<String
 
     if let Some(ref bin_rel) = entrypoint.bin {
         validate_relative_path(bin_rel)?;
+        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut target_path = plugin.path.join(bin_rel);
 
         #[cfg(windows)]
@@ -582,6 +583,20 @@ mod tests {
             "lunar-echo-plugin"
         };
         let target = p.join(bin_name);
+        if target.exists() {
+            return target;
+        }
+        // Newer cargo may keep test binaries in a separate build dir, so also
+        // look in the workspace's final artifact dir (target/debug).
+        let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target")
+            });
+        let target = target_dir.join("debug").join(bin_name);
         if target.exists() {
             return target;
         }

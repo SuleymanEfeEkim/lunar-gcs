@@ -1346,6 +1346,20 @@ mod tests {
         if target.exists() {
             return target;
         }
+        // Newer cargo may keep test binaries in a separate build dir, so also
+        // look in the workspace's final artifact dir (target/debug).
+        let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target")
+            });
+        let target = target_dir.join("debug").join(bin_name);
+        if target.exists() {
+            return target;
+        }
 
         let status = std::process::Command::new("cargo")
             .args([

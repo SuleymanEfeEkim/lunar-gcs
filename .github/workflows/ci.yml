@@ -46,6 +46,9 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: build echo plugin (used by plugin-host tests)
+        run: cargo build -p lunar-plugin-host --bin lunar-echo-plugin --locked
+
       - name: cargo test
         run: cargo test --workspace --locked
 
