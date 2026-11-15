@@ -162,28 +162,13 @@ pub fn render_confirm_dialog(
             // Propeller Warning for Arm
             if state.propeller_warning {
                 ui.add_space(8.0);
-                Frame::NONE
-                    .fill(colors.danger_bg)
-                    .stroke(Stroke::new(1.0_f32, colors.danger))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(icons::WARNING)
-                                    .size(16.0)
-                                    .color(colors.danger),
-                            );
-                            ui.label(
-                                RichText::new(
-                                    "Pervanelerin çevresinde kimse olmadığından emin olun",
-                                )
-                                .size(14.0)
-                                .strong()
-                                .color(colors.danger),
-                            );
-                        });
-                    });
+                crate::widgets::shared::callout(
+                    ui,
+                    colors,
+                    crate::widgets::shared::BadgeTone::Danger,
+                    icons::WARNING,
+                    "Pervanelerin çevresinde kimse olmadığından emin olun",
+                );
             }
 
             // Altitude input field if applicable
@@ -214,60 +199,88 @@ pub fn render_confirm_dialog(
             let is_blocked = !state.blockers.is_empty();
             if is_blocked {
                 ui.add_space(8.0);
-                Frame::NONE
+                let frame = Frame::NONE
                     .fill(colors.danger_bg)
-                    .stroke(Stroke::new(1.0_f32, colors.danger))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(2))
+                    .inner_margin(Margin::symmetric(12, 8));
+                let resp = frame.show(ui, |ui| {
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new("Arm engelleri:")
+                                RichText::new(icons::WARNING)
                                     .size(14.0)
-                                    .strong()
                                     .color(colors.danger),
                             );
-                            for b in &state.blockers {
-                                ui.label(
-                                    RichText::new(format!("- {b}"))
-                                        .size(12.0)
-                                        .color(colors.danger),
-                                );
-                            }
                             ui.label(
-                                RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
-                                    .size(12.0)
-                                    .color(colors.fg_muted),
+                                RichText::new("Arm engelleri:")
+                                    .font(crate::theme::font_body_semibold())
+                                    .color(colors.fg),
                             );
                         });
+                        for b in &state.blockers {
+                            ui.label(
+                                RichText::new(format!("- {b}"))
+                                    .font(crate::theme::font_meta())
+                                    .color(colors.fg),
+                            );
+                        }
+                        ui.label(
+                            RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
+                                .font(crate::theme::font_meta())
+                                .color(colors.fg_muted),
+                        );
                     });
+                });
+                let rect = resp.response.rect;
+                let bar_rect = egui::Rect::from_min_max(
+                    rect.left_top(),
+                    egui::Pos2::new(rect.left() + 3.0, rect.bottom()),
+                );
+                ui.painter()
+                    .rect_filled(bar_rect, CornerRadius::same(2), colors.danger);
             }
 
             // Vehicle rejection reasons (Pre-Arm failed)
             if !state.rejection_reasons.is_empty() {
                 ui.add_space(8.0);
-                Frame::NONE
+                let frame = Frame::NONE
                     .fill(colors.danger_bg)
-                    .stroke(Stroke::new(1.0_f32, colors.danger))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(2))
+                    .inner_margin(Margin::symmetric(12, 8));
+                let resp = frame.show(ui, |ui| {
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new("Araç reddetti (Pre-arm kontrolleri):")
+                                RichText::new(icons::WARNING)
                                     .size(14.0)
-                                    .strong()
                                     .color(colors.danger),
                             );
-                            for r in &state.rejection_reasons {
-                                ui.label(
-                                    RichText::new(format!("- {r}"))
-                                        .size(12.0)
-                                        .color(colors.danger),
-                                );
-                            }
+                            ui.label(
+                                RichText::new("Araç reddetti (Pre-arm kontrolleri):")
+                                    .font(crate::theme::font_body_semibold())
+                                    .color(colors.fg),
+                            );
                         });
+                        for r in &state.rejection_reasons {
+                            ui.label(
+                                RichText::new(format!("- {r}"))
+                                    .font(crate::theme::font_meta())
+                                    .color(colors.fg),
+                            );
+                        }
                     });
+                });
+                let rect = resp.response.rect;
+                let bar_rect = egui::Rect::from_min_max(
+                    rect.left_top(),
+                    egui::Pos2::new(rect.left() + 3.0, rect.bottom()),
+                );
+                ui.painter()
+                    .rect_filled(bar_rect, CornerRadius::same(2), colors.danger);
             }
 
             ui.add_space(14.0);

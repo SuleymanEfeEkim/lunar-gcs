@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::{
-    Align, Align2, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, ProgressBar, RichText,
-    Sense, Stroke, Ui, vec2,
+    Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, ProgressBar,
+    Rect, RichText, Sense, Stroke, Ui, vec2,
 };
 use egui_extras::{Column, TableBuilder};
 use lunar_app::params::{
@@ -15,7 +15,8 @@ use lunar_app::params::{
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
+use crate::widgets::shared::{self, BadgeTone};
 
 /// State for the diff comparison dialog.
 pub struct DiffDialogState {
@@ -108,21 +109,12 @@ pub fn render_parameters_page(
             // Status toast notification banner in top right
             if let Some((msg, is_err, _)) = &state.status_toast {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let bg = if *is_err {
-                        colors.danger_bg
+                    let tone = if *is_err {
+                        BadgeTone::Danger
                     } else {
-                        colors.ok_bg
+                        BadgeTone::Ok
                     };
-                    let stroke = if *is_err { colors.danger } else { colors.ok };
-                    let text_color = if *is_err { colors.danger } else { colors.ok };
-                    Frame::NONE
-                        .fill(bg)
-                        .stroke(Stroke::new(1.0_f32, stroke))
-                        .corner_radius(CornerRadius::same(4))
-                        .inner_margin(Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(msg).size(12.0).strong().color(text_color));
-                        });
+                    shared::status_badge(ui, colors, tone, msg);
                 });
             }
         });
@@ -155,21 +147,13 @@ fn render_failsafe_panel(
     colors: &ThemeColors,
 ) {
     if snapshot.status != SessionStatus::Connected {
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(icons::INFO).size(14.0).color(colors.fg_muted));
-                    ui.label(
-                        RichText::new("Failsafe durumu bilinmiyor — araç bağlı değil.")
-                            .size(13.0)
-                            .color(colors.fg_muted),
-                    );
-                });
-            });
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Muted,
+            icons::INFO,
+            "Failsafe durumu bilinmiyor — araç bağlı değil.",
+        );
         return;
     }
 
@@ -183,48 +167,24 @@ fn render_failsafe_panel(
         );
 
     if pull_incomplete {
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(icons::INFO).size(14.0).color(colors.info));
-                    ui.label(
-                        RichText::new(
-                            "Failsafe durumu bilinmiyor — parametreler araçtan tam indirilince kontrol edilir.",
-                        )
-                        .size(13.0)
-                        .color(colors.fg_muted),
-                    );
-                });
-            });
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Info,
+            icons::INFO,
+            "Failsafe durumu bilinmiyor — parametreler araçtan tam indirilince kontrol edilir.",
+        );
         return;
     }
 
     if snapshot.failsafe_issues.is_empty() {
-        Frame::NONE
-            .fill(colors.ok_bg)
-            .stroke(Stroke::new(1.0_f32, colors.ok))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(icons::CHECK)
-                            .size(14.0)
-                            .strong()
-                            .color(colors.ok),
-                    );
-                    ui.label(
-                        RichText::new("Tüm kritik failsafe parametreleri doğru yapılandırılmış.")
-                            .size(13.0)
-                            .strong()
-                            .color(colors.ok),
-                    );
-                });
-            });
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Ok,
+            icons::CHECK,
+            "Tüm kritik failsafe parametreleri doğru yapılandırılmış.",
+        );
         return;
     }
 
@@ -244,21 +204,16 @@ fn render_failsafe_panel(
     } else {
         colors.warn_bg
     };
-    let stroke = if danger_count > 0 {
-        colors.danger
-    } else {
-        colors.warn
-    };
-    let text_col = if danger_count > 0 {
+    let tone_col = if danger_count > 0 {
         colors.danger
     } else {
         colors.warn
     };
 
-    Frame::NONE
+    let frame_resp = Frame::NONE
         .fill(bg)
-        .stroke(Stroke::new(1.0_f32, stroke))
-        .corner_radius(CornerRadius::same(4))
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(2))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.vertical(|ui| {
@@ -275,18 +230,18 @@ fn render_failsafe_panel(
                 let header_resp = ui
                     .horizontal(|ui| {
                         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                        ui.label(RichText::new(arrow).size(12.0).color(text_col));
+                        ui.label(RichText::new(arrow).size(12.0).color(tone_col));
                         ui.label(
                             RichText::new(icons::WARNING)
                                 .size(14.0)
                                 .strong()
-                                .color(text_col),
+                                .color(tone_col),
                         );
                         ui.label(
                             RichText::new(header_text)
                                 .size(13.0)
                                 .strong()
-                                .color(text_col),
+                                .color(colors.fg),
                         );
                     })
                     .response;
@@ -334,6 +289,11 @@ fn render_failsafe_panel(
                 }
             });
         });
+
+    let rect = frame_resp.response.rect;
+    let bar_rect = Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
+    ui.painter()
+        .rect_filled(bar_rect, CornerRadius::same(2), tone_col);
 }
 
 fn render_toolbar(
@@ -346,171 +306,178 @@ fn render_toolbar(
     let dirty_count = state.draft_values.len();
     let total_params = snapshot.params.len();
 
-    Frame::NONE
-        .fill(colors.surface)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(4))
-        .inner_margin(Margin::symmetric(10, 8))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-                // "Yeniden indir" button
-                let is_pulling =
-                    matches!(snapshot.param_pull_status, ParamPullStatus::Pulling { .. });
-                if ui
-                    .add_enabled(
-                        !is_pulling,
-                        egui::Button::new(format!("{} Yeniden indir", icons::DOWNLOAD)),
-                    )
-                    .on_hover_text("Tüm parametreleri araçtan tekrar çek")
-                    .clicked()
+            // "Yeniden indir" button
+            let is_pulling = matches!(snapshot.param_pull_status, ParamPullStatus::Pulling { .. });
+            let download_btn = egui::Button::new(
+                RichText::new(format!("{} Yeniden indir", icons::DOWNLOAD))
+                    .color(colors.fg)
+                    .font(theme::font_body()),
+            )
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(3))
+            .min_size(vec2(0.0, 32.0));
+
+            if ui
+                .add_enabled(!is_pulling, download_btn)
+                .on_hover_text("Tüm parametreleri araçtan tekrar çek")
+                .clicked()
+            {
+                session.pull_params();
+            }
+
+            // "Kaydet (.param)" button
+            if shared::secondary_button(ui, colors, format!("{} Kaydet (.param)", icons::SAVE))
+                .on_hover_text("Mevcut parametreleri .param dosyası olarak dışa aktar")
+                .clicked()
+            {
+                let floats: HashMap<String, f64> = snapshot
+                    .params
+                    .iter()
+                    .map(|p| (p.name.clone(), p.value))
+                    .collect();
+                if floats.is_empty() {
+                    state.set_toast("Dışa aktarılacak parametre bulunamadı", true);
+                } else if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Parametre Dosyası", &["param"])
+                    .set_file_name("parameters.param")
+                    .save_file()
                 {
-                    session.pull_params();
+                    let content = format_param_file(&floats);
+                    match std::fs::write(&path, content) {
+                        Ok(()) => {
+                            state.set_toast(
+                                format!("Parametreler kaydedildi: {}", path.display()),
+                                false,
+                            );
+                        }
+                        Err(e) => {
+                            state.set_toast(format!("Kaydetme hatası: {e}"), true);
+                        }
+                    }
                 }
+            }
 
-                // "Kaydet (.param)" button
-                if ui
-                    .button(format!("{} Kaydet (.param)", icons::SAVE))
-                    .on_hover_text("Mevcut parametreleri .param dosyası olarak dışa aktar")
-                    .clicked()
+            // "Karşılaştır (.param)" button
+            if shared::secondary_button(
+                ui,
+                colors,
+                format!("{} Karşılaştır (.param)", icons::COMPARE),
+            )
+            .on_hover_text("Aracı bir .param dosyası ile karşılaştır")
+            .clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Parametre Dosyası", &["param"])
+                    .pick_file()
+            {
+                match std::fs::read_to_string(&path) {
+                    Ok(content) => match parse_param_file(&content) {
+                        Ok(file_params) => {
+                            let current_floats: HashMap<String, f64> = snapshot
+                                .params
+                                .iter()
+                                .map(|p| (p.name.clone(), p.value))
+                                .collect();
+                            let diffs = diff_params(&current_floats, &file_params);
+                            let selected_names: HashSet<String> =
+                                diffs.iter().map(|d| d.name.clone()).collect();
+                            state.diff_dialog = Some(DiffDialogState {
+                                title: format!("Karşılaştırma: {}", path.display()),
+                                diffs,
+                                selected_names,
+                                confirm_critical: false,
+                            });
+                        }
+                        Err(e) => {
+                            state.set_toast(format!("Ayrıştırma hatası: {e}"), true);
+                        }
+                    },
+                    Err(e) => {
+                        state.set_toast(format!("Dosya okunamadı: {e}"), true);
+                    }
+                }
+            }
+
+            ui.separator();
+
+            // Search box
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                ui.label(RichText::new(icons::SEARCH).color(colors.fg_muted));
+                ui.add_sized(
+                    vec2(180.0, 32.0),
+                    egui::TextEdit::singleline(&mut state.search_query)
+                        .hint_text(RichText::new("Parametre ara…").color(colors.fg_muted))
+                        .vertical_align(egui::Align::Center),
+                );
+                if !state.search_query.is_empty()
+                    && ui
+                        .button(icons::CLOSE)
+                        .on_hover_text("Aramayı temizle")
+                        .clicked()
                 {
-                    let floats: HashMap<String, f64> = snapshot
+                    state.search_query.clear();
+                }
+            });
+
+            // Right aligned primary write button
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let has_protected_dirty = state.draft_values.keys().any(|name| {
+                    snapshot
                         .params
                         .iter()
-                        .map(|p| (p.name.clone(), p.value))
-                        .collect();
-                    if floats.is_empty() {
-                        state.set_toast("Dışa aktarılacak parametre bulunamadı", true);
-                    } else if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Parametre Dosyası", &["param"])
-                        .set_file_name("parameters.param")
-                        .save_file()
-                    {
-                        let content = format_param_file(&floats);
-                        match std::fs::write(&path, content) {
-                            Ok(()) => {
-                                state.set_toast(
-                                    format!("Parametreler kaydedildi: {}", path.display()),
-                                    false,
-                                );
-                            }
-                            Err(e) => {
-                                state.set_toast(format!("Kaydetme hatası: {e}"), true);
-                            }
-                        }
-                    }
-                }
-
-                // "Karşılaştır (.param)" button
-                if ui
-                    .button(format!("{} Karşılaştır (.param)", icons::COMPARE))
-                    .on_hover_text("Aracı bir .param dosyası ile karşılaştır")
-                    .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Parametre Dosyası", &["param"])
-                        .pick_file()
-                {
-                    match std::fs::read_to_string(&path) {
-                        Ok(content) => match parse_param_file(&content) {
-                            Ok(file_params) => {
-                                let current_floats: HashMap<String, f64> = snapshot
-                                    .params
-                                    .iter()
-                                    .map(|p| (p.name.clone(), p.value))
-                                    .collect();
-                                let diffs = diff_params(&current_floats, &file_params);
-                                let selected_names: HashSet<String> =
-                                    diffs.iter().map(|d| d.name.clone()).collect();
-                                state.diff_dialog = Some(DiffDialogState {
-                                    title: format!("Karşılaştırma: {}", path.display()),
-                                    diffs,
-                                    selected_names,
-                                    confirm_critical: false,
-                                });
-                            }
-                            Err(e) => {
-                                state.set_toast(format!("Ayrıştırma hatası: {e}"), true);
-                            }
-                        },
-                        Err(e) => {
-                            state.set_toast(format!("Dosya okunamadı: {e}"), true);
-                        }
-                    }
-                }
-
-                ui.separator();
-
-                // Search box
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-                    ui.label(RichText::new(icons::SEARCH).color(colors.fg_muted));
-                    ui.add_sized(
-                        vec2(180.0, 36.0),
-                        egui::TextEdit::singleline(&mut state.search_query)
-                            .hint_text(RichText::new("Parametre ara…").color(colors.fg_muted))
-                            .vertical_align(egui::Align::Center),
-                    );
-                    if !state.search_query.is_empty()
-                        && ui
-                            .button(icons::CLOSE)
-                            .on_hover_text("Aramayı temizle")
-                            .clicked()
-                    {
-                        state.search_query.clear();
-                    }
+                        .find(|p| &p.name == name)
+                        .is_some_and(|p| p.is_protected)
                 });
 
-                // Right aligned primary write button
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let has_protected_dirty = state.draft_values.keys().any(|name| {
-                        snapshot
-                            .params
-                            .iter()
-                            .find(|p| &p.name == name)
-                            .is_some_and(|p| p.is_protected)
-                    });
-
-                    let write_btn_text = format!("Yaz ({dirty_count})");
-                    let can_write = dirty_count > 0 && !state.is_writing;
-                    let write_btn = egui::Button::new(
-                        RichText::new(&write_btn_text)
-                            .size(13.0)
-                            .strong()
-                            .color(if can_write {
-                                colors.info
-                            } else {
-                                colors.fg_muted
-                            }),
-                    )
-                    .min_size(vec2(80.0, 30.0));
-
-                    if ui.add_enabled(can_write, write_btn).clicked() {
+                let write_btn_text = format!("Yaz ({dirty_count})");
+                let can_write = dirty_count > 0 && !state.is_writing;
+                if can_write {
+                    if shared::primary_button(ui, colors, &write_btn_text).clicked() {
                         if has_protected_dirty {
                             state.show_confirm_critical = true;
                         } else {
                             write_drafts_to_vehicle(state, session, false);
                         }
                     }
-                });
-            });
-
-            ui.add_space(6.0);
-
-            // Row 2: Counter text before chips, chips in horizontal_wrapped
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                let count_info = format!("{total_params} parametre · {dirty_count} değişen");
-                ui.label(
-                    RichText::new(count_info)
-                        .size(12.0)
-                        .strong()
-                        .color(colors.fg_muted),
-                );
-                ui.separator();
-                render_filter_chips(ui, state, snapshot, dirty_count, colors);
+                } else {
+                    let disabled_btn = egui::Button::new(
+                        RichText::new(&write_btn_text)
+                            .color(colors.fg_muted)
+                            .font(theme::font_body_semibold()),
+                    )
+                    .fill(colors.surface2)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(3))
+                    .min_size(vec2(80.0, 32.0));
+                    ui.add_enabled(false, disabled_btn);
+                }
             });
         });
+
+        ui.add_space(6.0);
+
+        // Row 2: Counter text before chips, chips in horizontal_wrapped
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+            let count_info = format!("{total_params} parametre · {dirty_count} değişen");
+            ui.label(
+                RichText::new(count_info)
+                    .size(12.0)
+                    .strong()
+                    .color(colors.fg_muted),
+            );
+            ui.separator();
+            render_filter_chips(ui, state, snapshot, dirty_count, colors);
+        });
+    });
+    ui.add_space(4.0);
+    ui.separator();
+    ui.add_space(4.0);
 }
 
 fn render_filter_chips(
@@ -535,30 +502,38 @@ fn render_filter_chips(
     for (filter, label, count) in chips {
         let is_selected = state.active_filter == filter;
         let chip_text = format!("{label} ({count})");
-
-        let bg = if is_selected {
-            colors.info_bg
+        let font = if is_selected {
+            theme::font_body_semibold()
         } else {
-            colors.surface2
+            theme::font_body()
         };
         let text_col = if is_selected {
-            colors.info
+            colors.fg
         } else {
             colors.fg_muted
         };
-        let stroke = if is_selected {
-            Stroke::new(1.0_f32, colors.info)
-        } else {
-            Stroke::new(0.5_f32, colors.border)
-        };
-
-        let btn = egui::Button::new(RichText::new(chip_text).size(12.0).color(text_col))
-            .fill(bg)
-            .stroke(stroke)
-            .corner_radius(CornerRadius::same(3));
-
-        if ui.add(btn).clicked() {
+        let galley = ui.painter().layout_no_wrap(chip_text, font, text_col);
+        let (rect, resp) =
+            ui.allocate_exact_size(vec2(galley.size().x + 12.0, 28.0), Sense::click());
+        if resp.clicked() {
             state.active_filter = filter;
+        }
+        if ui.is_rect_visible(rect) {
+            let text_pos = Pos2::new(
+                rect.center().x - galley.size().x * 0.5,
+                rect.center().y - galley.size().y * 0.5,
+            );
+            ui.painter().galley(text_pos, galley, text_col);
+            if is_selected {
+                let line_y = rect.max.y - 1.0;
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.min.x + 2.0, line_y),
+                        Pos2::new(rect.max.x - 2.0, line_y),
+                    ],
+                    Stroke::new(2.0_f32, colors.accent),
+                );
+            }
         }
     }
 }
@@ -814,7 +789,9 @@ fn render_table_area(
                         let combo_id = Id::new(format!("enum_combo_{}", param.name));
                         egui::ComboBox::from_id_salt(combo_id)
                             .width(170.0)
-                            .selected_text(RichText::new(current_label).size(12.0))
+                            .selected_text(
+                                RichText::new(current_label).font(theme::font_value_small()),
+                            )
                             .show_ui(ui, |ui| {
                                 for (code, desc) in enum_opts {
                                     let selected = (*code - effective_val).abs() < 1e-6;
@@ -847,6 +824,7 @@ fn render_table_area(
 
                         let resp = ui.add(
                             egui::TextEdit::singleline(&mut text)
+                                .font(theme::font_value_small())
                                 .desired_width(170.0)
                                 .horizontal_align(Align::RIGHT),
                         );
@@ -1066,15 +1044,12 @@ fn render_confirm_critical_dialog(
 
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
-                            if ui
-                                .button(RichText::new("Onaylıyorum ve Yaz").strong().color(colors.danger))
-                                .clicked()
-                            {
+                            if shared::danger_button(ui, colors, "Onaylıyorum ve Yaz").clicked() {
                                 confirmed = true;
                                 close = true;
                             }
 
-                            if ui.button("İptal").clicked() {
+                            if shared::secondary_button(ui, colors, "İptal").clicked() {
                                 close = true;
                             }
                         });
@@ -1168,15 +1143,23 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                                                 .current_value
                                                 .map(lunar_app::params::format_param_val)
                                                 .unwrap_or_else(|| "Yok".to_string());
+                                            let file_str = lunar_app::params::format_param_val(
+                                                diff.file_value,
+                                            );
                                             ui.label(
-                                                RichText::new(format!(
-                                                    "{cur_str} -> {}",
-                                                    lunar_app::params::format_param_val(
-                                                        diff.file_value
-                                                    )
-                                                ))
-                                                .size(12.0)
-                                                .color(colors.info),
+                                                RichText::new(cur_str)
+                                                    .font(theme::font_value_small())
+                                                    .color(colors.fg_muted),
+                                            );
+                                            ui.label(
+                                                RichText::new("->")
+                                                    .font(theme::font_meta())
+                                                    .color(colors.fg_muted),
+                                            );
+                                            ui.label(
+                                                RichText::new(file_str)
+                                                    .font(theme::font_value_small())
+                                                    .color(colors.info),
                                             );
                                         });
                                     }
@@ -1205,14 +1188,24 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                                 let can_apply =
                                     n > 0 && (!has_protected || diff_state.confirm_critical);
 
-                                if ui
-                                    .add_enabled(can_apply, egui::Button::new(btn_label))
-                                    .clicked()
-                                {
-                                    apply = true;
+                                if can_apply {
+                                    if shared::primary_button(ui, colors, &btn_label).clicked() {
+                                        apply = true;
+                                    }
+                                } else {
+                                    let disabled_btn = egui::Button::new(
+                                        RichText::new(&btn_label)
+                                            .color(colors.fg_muted)
+                                            .font(theme::font_body_semibold()),
+                                    )
+                                    .fill(colors.surface2)
+                                    .stroke(Stroke::NONE)
+                                    .corner_radius(CornerRadius::same(3))
+                                    .min_size(vec2(0.0, 32.0));
+                                    ui.add_enabled(false, disabled_btn);
                                 }
 
-                                if ui.button("Kapat").clicked() {
+                                if shared::secondary_button(ui, colors, "Kapat").clicked() {
                                     close = true;
                                 }
                             });

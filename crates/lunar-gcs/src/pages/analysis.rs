@@ -4,7 +4,9 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Stroke, Ui, vec2};
+use egui::{
+    Align, Color32, CornerRadius, Frame, Layout, Margin, Pos2, RichText, Sense, Stroke, Ui, vec2,
+};
 use egui_extras::{Column, TableBuilder};
 use egui_plot::{Legend, Line, Plot, PlotPoints};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
@@ -12,8 +14,8 @@ use lunar_app::settings::AppSettings;
 use lunar_core::logs::LogEntry;
 
 use crate::icons;
-use crate::theme::ThemeColors;
-use crate::widgets::shared::non_neg;
+use crate::theme::{self, ThemeColors};
+use crate::widgets::shared::{self, BadgeTone, non_neg};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AnalysisTab {
@@ -235,57 +237,53 @@ pub fn render_analysis_page(
 
         ui.add_space(6.0);
 
-        // Tab bar: left-aligned under page title
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::same(2))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+        // Tab bar: segmented text with 2px accent underline, no outer box (Item 4)
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(16.0, 0.0);
 
-                    let tabs = [
-                        (
-                            AnalysisTab::Inspector,
-                            "MAVLink denetleyici",
-                            icons::ACTIVITY,
-                        ),
-                        (AnalysisTab::Plot, "Canlı grafik", icons::CHART_BAR),
-                        (
-                            AnalysisTab::Logs,
-                            "Uçuş kayıtları (DataFlash)",
-                            icons::FOLDER,
-                        ),
-                    ];
+            let tabs = [
+                (
+                    AnalysisTab::Inspector,
+                    "MAVLink denetleyici",
+                    icons::ACTIVITY,
+                ),
+                (AnalysisTab::Plot, "Canlı grafik", icons::CHART_BAR),
+                (
+                    AnalysisTab::Logs,
+                    "Uçuş kayıtları (DataFlash)",
+                    icons::FOLDER,
+                ),
+            ];
 
-                    for (tab, label, icon) in tabs {
-                        let is_active = state.active_tab == tab;
-                        let (bg, fg) = if is_active {
-                            (colors.surface, colors.info)
+            for (tab, label, icon) in tabs {
+                let is_active = state.active_tab == tab;
+                let text =
+                    RichText::new(format!("{icon} {label}"))
+                        .size(12.0)
+                        .color(if is_active {
+                            colors.fg
                         } else {
-                            (Color32::TRANSPARENT, colors.fg_muted)
-                        };
-
-                        let btn = egui::Button::new(
-                            RichText::new(format!("{icon} {label}"))
-                                .size(12.0)
-                                .strong()
-                                .color(fg),
-                        )
-                        .fill(bg)
-                        .stroke(if is_active {
-                            Stroke::new(1.0_f32, colors.border)
-                        } else {
-                            Stroke::NONE
+                            colors.fg_muted
                         });
+                let text = if is_active { text.strong() } else { text };
 
-                        if ui.add(btn).clicked() {
-                            state.active_tab = tab;
-                        }
-                    }
-                });
-            });
+                let resp = ui.add(egui::Label::new(text).sense(Sense::click()));
+                if resp.clicked() {
+                    state.active_tab = tab;
+                }
+                if is_active {
+                    let rect = resp.rect;
+                    let stroke = Stroke::new(2.0_f32, colors.accent);
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(rect.min.x, rect.max.y + 2.0),
+                            Pos2::new(rect.max.x, rect.max.y + 2.0),
+                        ],
+                        stroke,
+                    );
+                }
+            }
+        });
 
         ui.separator();
 
@@ -348,7 +346,7 @@ fn render_inspector_tab(
 
         if let Some((msg, _)) = &state.copy_toast {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(msg).size(12.0).strong().color(colors.ok));
+                shared::status_badge(ui, colors, BadgeTone::Ok, msg);
             });
         }
     });
@@ -493,7 +491,7 @@ fn render_inspector_tab(
                                         }
                                         ui.label(
                                             RichText::new(s.message_id.to_string())
-                                                .size(12.0)
+                                                .font(theme::font_value_small())
                                                 .color(if is_selected {
                                                     colors.info
                                                 } else {
@@ -536,13 +534,15 @@ fn render_inspector_tab(
                                             Layout::right_to_left(Align::Center),
                                             |ui| {
                                                 let rate_str = format!("{:.1}", s.rate_hz);
-                                                ui.label(RichText::new(rate_str).size(12.0).color(
-                                                    if s.rate_hz > 0.0 {
-                                                        colors.info
-                                                    } else {
-                                                        colors.fg_muted
-                                                    },
-                                                ));
+                                                ui.label(
+                                                    RichText::new(rate_str)
+                                                        .font(theme::font_value_small())
+                                                        .color(if s.rate_hz > 0.0 {
+                                                            colors.info
+                                                        } else {
+                                                            colors.fg_muted
+                                                        }),
+                                                );
                                             },
                                         );
                                     });
@@ -553,7 +553,7 @@ fn render_inspector_tab(
                                             |ui| {
                                                 ui.label(
                                                     RichText::new(s.count.to_string())
-                                                        .size(12.0)
+                                                        .font(theme::font_value_small())
                                                         .color(colors.fg),
                                                 );
                                             },
@@ -567,7 +567,7 @@ fn render_inspector_tab(
                                                 let age_str = format_age(s.last_received_ms_ago);
                                                 ui.label(
                                                     RichText::new(age_str)
-                                                        .size(12.0)
+                                                        .font(theme::font_value_small())
                                                         .color(colors.fg_muted),
                                                 );
                                             },
@@ -638,16 +638,12 @@ fn render_inspector_tab(
                                                 state.selected_msg_id = None;
                                             }
 
-                                            if ui
-                                                .button(
-                                                    RichText::new(format!(
-                                                        "{} Kopyala",
-                                                        icons::COPY
-                                                    ))
-                                                    .size(12.0)
-                                                    .color(colors.fg),
-                                                )
-                                                .clicked()
+                                            if shared::secondary_button(
+                                                ui,
+                                                colors,
+                                                format!("{} Kopyala", icons::COPY),
+                                            )
+                                            .clicked()
                                             {
                                                 ui.ctx().copy_text(pretty_json.clone());
                                                 state.copy_toast = Some((
@@ -780,10 +776,7 @@ fn render_plot_tab(
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Clear button
-            if ui
-                .button(RichText::new("Temizle").size(12.0).color(colors.fg_muted))
-                .clicked()
-            {
+            if shared::secondary_button(ui, colors, "Temizle").clicked() {
                 state.plot_samples.clear();
             }
 
@@ -793,15 +786,7 @@ fn render_plot_tab(
             } else {
                 format!("{} Duraklat", icons::PAUSE)
             };
-            let pause_color = if state.plot_paused {
-                colors.ok
-            } else {
-                colors.warn
-            };
-            if ui
-                .button(RichText::new(pause_label).size(12.0).color(pause_color))
-                .clicked()
-            {
+            if shared::secondary_button(ui, colors, pause_label).clicked() {
                 state.plot_paused = !state.plot_paused;
             }
         });
@@ -885,30 +870,23 @@ fn render_logs_tab(
 
         // Fetch logs list button
         let is_connected = snapshot.status == SessionStatus::Connected;
-        let btn_fetch = egui::Button::new(
-            RichText::new(if state.logs_fetching {
-                "Listeleniyor..."
-            } else {
-                "Log listesini al"
-            })
-            .size(12.0)
-            .strong()
-            .color(if is_connected {
-                colors.fg_on_solid
-            } else {
-                colors.fg_muted
-            }),
-        )
-        .fill(if is_connected {
-            colors.info
+        let btn_label = if state.logs_fetching {
+            "Listeleniyor..."
         } else {
-            colors.surface2
-        });
-
-        if ui
-            .add_enabled(is_connected && !state.logs_fetching, btn_fetch)
+            "Log listesini al"
+        };
+        let fetch_clicked = if is_connected && !state.logs_fetching {
+            shared::primary_button(ui, colors, btn_label).clicked()
+        } else {
+            ui.add_enabled(
+                false,
+                egui::Button::new(RichText::new(btn_label).size(12.0).color(colors.fg_muted))
+                    .fill(colors.surface2),
+            )
             .clicked()
-        {
+        };
+
+        if fetch_clicked {
             state.logs_fetching = true;
             state.logs_error = None;
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -945,30 +923,29 @@ fn render_logs_tab(
                 .interactive(false),
         );
 
-        if ui
-            .button(RichText::new("Klasör Seç...").size(12.0))
-            .clicked()
+        if shared::secondary_button(ui, colors, "Klasör Seç...").clicked()
             && let Some(folder) = rfd::FileDialog::new()
                 .set_directory(&state.dest_folder)
                 .pick_folder()
         {
             state.dest_folder = folder;
         }
-
-        if let Some(err) = &state.logs_error {
-            ui.label(RichText::new(err).size(12.0).color(colors.danger));
-        }
     });
+
+    if let Some(err) = &state.logs_error {
+        ui.add_space(4.0);
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+    }
 
     ui.add_space(8.0);
 
     // Active download progress bar if downloading
     let progress_opt = session.logs_progress();
     if let Some(prog) = progress_opt {
-        Frame::NONE
+        let resp = Frame::NONE
             .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.info))
-            .corner_radius(CornerRadius::same(6))
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(2))
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -988,9 +965,7 @@ fn render_logs_tab(
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button(RichText::new("İptal Et").size(12.0).color(colors.danger))
-                            .clicked()
+                        if shared::danger_button(ui, colors, "İptal Et").clicked()
                             && let Some(rt) = session.rt_handle()
                         {
                             let log_client = session.log_client();
@@ -1006,11 +981,19 @@ fn render_logs_tab(
                 ui.add_space(4.0);
                 ui.add(egui::ProgressBar::new(prog.pct / 100.0).show_percentage());
             });
+
+        // 3px left indicator bar in colors.info (Item 1 callout style)
+        let rect = resp.response.rect;
+        ui.painter().line_segment(
+            [rect.left_top(), rect.left_bottom()],
+            Stroke::new(3.0_f32, colors.info),
+        );
+
         ui.add_space(8.0);
     }
 
     if let Some(err) = &state.download_error {
-        ui.label(RichText::new(err).size(12.0).color(colors.danger));
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
         ui.add_space(4.0);
     }
 
@@ -1057,13 +1040,17 @@ fn render_logs_tab(
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(format!("#{}", log.id))
-                                    .size(12.0)
+                                    .font(theme::font_value_small())
                                     .color(colors.fg),
                             );
                             ui.add_space(30.0);
 
                             let size_str = format_bytes(log.size);
-                            ui.label(RichText::new(size_str).size(12.0).color(colors.fg));
+                            ui.label(
+                                RichText::new(size_str)
+                                    .font(theme::font_value_small())
+                                    .color(colors.fg),
+                            );
                             ui.add_space(30.0);
 
                             let time_str = if log.time_utc > 0 {
@@ -1071,17 +1058,27 @@ fn render_logs_tab(
                             } else {
                                 "—".to_string()
                             };
-                            ui.label(RichText::new(time_str).size(12.0).color(colors.fg_muted));
+                            ui.label(
+                                RichText::new(time_str)
+                                    .font(theme::font_value_small())
+                                    .color(colors.fg_muted),
+                            );
 
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let btn_text = if is_downloading { "İndiriliyor..." } else { "İndir" };
-                                let btn = egui::Button::new(
-                                    RichText::new(btn_text)
-                                        .size(11.0)
-                                        .color(if is_downloading { colors.fg_muted } else { colors.info }),
-                                );
+                                let btn_clicked = if is_downloading {
+                                    ui.add_enabled(
+                                        false,
+                                        egui::Button::new(
+                                            RichText::new(btn_text).size(11.0).color(colors.fg_muted),
+                                        ),
+                                    )
+                                    .clicked()
+                                } else {
+                                    shared::secondary_button(ui, colors, btn_text).clicked()
+                                };
 
-                                if ui.add_enabled(!is_downloading, btn).clicked() {
+                                if btn_clicked {
                                     state.active_download_id = Some(log.id);
                                     state.download_error = None;
                                     let log_id = log.id;

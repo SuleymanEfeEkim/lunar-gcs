@@ -3,7 +3,10 @@
 use std::collections::VecDeque;
 use std::time::{Instant, SystemTime};
 
-use egui::{Align2, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, Ui, Window, vec2};
+use egui::{
+    Align2, CornerRadius, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui, Window, pos2,
+    vec2,
+};
 use lunar_app::alerts::{AlertSeverity, SecurityAlertItem};
 use lunar_app::session::{EventItem, EventSeverity, EventSource, Session, SessionSnapshot};
 
@@ -167,30 +170,34 @@ fn render_alert_row(
     session: &Session,
     colors: &ThemeColors,
 ) {
-    let (bar_color, title_color) = match alert.severity {
-        AlertSeverity::Danger => (colors.danger_solid, colors.danger),
-        AlertSeverity::Warn => (colors.warn, colors.warn),
-        AlertSeverity::Info => (colors.info, colors.info),
+    let (bar_color, title_color, bg_color) = match alert.severity {
+        AlertSeverity::Danger => (colors.danger, colors.danger, colors.danger_bg),
+        AlertSeverity::Warn => (colors.warn, colors.warn, colors.warn_bg),
+        AlertSeverity::Info => (colors.info, colors.info, colors.info_bg),
     };
 
     let time_str = format_system_time(alert.last_at);
 
     Frame::NONE
-        .fill(colors.surface2)
-        .corner_radius(CornerRadius::same(4))
+        .fill(bg_color)
+        .corner_radius(CornerRadius::same(2))
         .inner_margin(Margin::symmetric(8, 6))
-        .stroke(Stroke::new(0.5_f32, colors.border))
+        .stroke(Stroke::NONE)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-                // Indicator strip on the left
-                let (rect, _) = ui.allocate_exact_size(vec2(4.0, 22.0), egui::Sense::hover());
+                // Indicator strip on the left (3 px)
+                let (rect, _) = ui.allocate_exact_size(vec2(3.0, 22.0), Sense::hover());
                 ui.painter()
-                    .rect_filled(rect, CornerRadius::same(2), bar_color);
+                    .rect_filled(rect, CornerRadius::same(1), bar_color);
 
-                // Time
-                ui.label(RichText::new(&time_str).size(12.0).color(colors.fg_muted));
+                // Time (mono font)
+                ui.label(
+                    RichText::new(&time_str)
+                        .font(crate::theme::font_value_small())
+                        .color(colors.fg_muted),
+                );
 
                 // Title
                 ui.label(
@@ -252,7 +259,7 @@ fn render_log_toolbar(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
 
-        // Filter chips
+        // Filter chips -> segmented text
         let filters = [
             (EventFilter::All, "Tümü"),
             (EventFilter::Crit, "Kritik"),
@@ -263,22 +270,38 @@ fn render_log_toolbar(
 
         for (flt, label) in filters {
             let active = state.filter == flt;
-            let (bg, text_color) = if active {
-                (colors.info_bg, colors.info)
+            let text_color = if active { colors.fg } else { colors.fg_muted };
+            let font = if active {
+                crate::theme::font_body_semibold()
             } else {
-                (colors.surface2, colors.fg_muted)
+                crate::theme::font_body()
             };
-
-            let btn = egui::Button::new(RichText::new(label).size(12.0).strong().color(text_color))
-                .fill(bg)
-                .stroke(if active {
-                    Stroke::new(1.0_f32, colors.info)
-                } else {
-                    Stroke::new(0.5_f32, colors.border)
-                });
-
-            if ui.add(btn).clicked() {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(label.to_string(), font, text_color);
+            let width = galley.size().x + 12.0;
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+            if resp.clicked() {
                 state.filter = flt;
+            }
+            let draw_color = if active || resp.hovered() {
+                colors.fg
+            } else {
+                colors.fg_muted
+            };
+            let text_pos = pos2(
+                rect.center().x - galley.size().x / 2.0,
+                rect.center().y - galley.size().y / 2.0,
+            );
+            ui.painter().galley(text_pos, galley, draw_color);
+            if active {
+                ui.painter().line_segment(
+                    [
+                        pos2(rect.left() + 2.0, rect.bottom() - 1.0),
+                        pos2(rect.right() - 2.0, rect.bottom() - 1.0),
+                    ],
+                    Stroke::new(2.0_f32, colors.accent),
+                );
             }
         }
 
@@ -449,15 +472,19 @@ fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
 
     Frame::NONE
         .fill(colors.surface2)
-        .corner_radius(CornerRadius::same(4))
+        .corner_radius(CornerRadius::same(2))
         .inner_margin(Margin::symmetric(8, 6))
-        .stroke(Stroke::new(0.5_f32, colors.border))
+        .stroke(Stroke::NONE)
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
-                // Timestamp
-                ui.label(RichText::new(&time_str).size(12.0).color(colors.fg_muted));
+                // Timestamp (mono font)
+                ui.label(
+                    RichText::new(&time_str)
+                        .font(crate::theme::font_value_small())
+                        .color(colors.fg_muted),
+                );
 
                 // Source tag
                 ui.label(RichText::new(source_str).size(12.0).color(colors.fg_muted));

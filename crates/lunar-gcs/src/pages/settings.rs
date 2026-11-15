@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
+use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Rect, RichText, Stroke, Ui, vec2};
 use lunar_app::auth::{Role, UserStore};
 use lunar_app::keys::{KeyInfo, create_signing_key, delete_signing_key, list_signing_keys};
 use lunar_app::session::Session;
@@ -15,10 +15,10 @@ use lunar_app::settings::{
 };
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
 use crate::video::{VideoStatus, VideoView};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
-use crate::widgets::shared::non_neg;
+use crate::widgets::shared::{self, BadgeTone, non_neg};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsTab {
@@ -238,12 +238,10 @@ pub fn render_settings_page(
 
         // 2. Main Content Area
         let right_width = (ui.available_width() - 34.0).max(0.0);
-        Frame::NONE
-            .fill(colors.surface)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::same(16))
-            .show(ui, |ui| {
+        ui.allocate_ui_with_layout(
+            vec2(non_neg(right_width), non_neg(avail_h)),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
                 ui.set_width(non_neg(right_width));
                 ui.set_height(non_neg(avail_h));
 
@@ -290,7 +288,8 @@ pub fn render_settings_page(
                             }
                         });
                     });
-            });
+            },
+        );
     });
 
     // Handle Confirm Dialogs for deleting profile, key, or user
@@ -339,25 +338,35 @@ fn segmented_option(
     text: &str,
     colors: &ThemeColors,
 ) -> egui::Response {
-    let (bg, stroke, text_color) = if selected {
-        (
-            colors.info_bg,
-            Stroke::new(1.0_f32, colors.info),
-            colors.info,
-        )
+    let font = if selected {
+        theme::font_body_semibold()
     } else {
-        (
-            colors.surface2,
-            Stroke::new(1.0_f32, colors.border),
-            colors.fg_muted,
-        )
+        theme::font_body()
     };
-    let btn = egui::Button::new(RichText::new(text).size(12.0).strong().color(text_color))
-        .fill(bg)
-        .stroke(stroke)
-        .corner_radius(CornerRadius::same(4))
-        .min_size(vec2(0.0, 32.0));
-    ui.add(btn)
+    let text_color = if selected { colors.fg } else { colors.fg_muted };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font, text_color);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + 16.0, 32.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let text_pos = Pos2::new(
+            rect.center().x - galley.size().x * 0.5,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter().galley(text_pos, galley, text_color);
+        if selected {
+            let line_y = rect.max.y - 1.0;
+            ui.painter().line_segment(
+                [
+                    Pos2::new(rect.min.x + 2.0, line_y),
+                    Pos2::new(rect.max.x - 2.0, line_y),
+                ],
+                Stroke::new(2.0_f32, colors.accent),
+            );
+        }
+    }
+    response
 }
 
 fn render_general_tab(
@@ -564,10 +573,10 @@ fn render_profiles_tab(
 
     // Add / Edit Profile Form Modal/Inline
     if state.profile_form_open {
-        Frame::NONE
+        let frame_resp = Frame::NONE
             .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.info))
-            .corner_radius(CornerRadius::same(6))
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(2))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -580,7 +589,7 @@ fn render_profiles_tab(
                         RichText::new(form_title)
                             .size(14.0)
                             .strong()
-                            .color(colors.info),
+                            .color(colors.accent),
                     );
                     ui.add_space(6.0);
 
@@ -653,16 +662,7 @@ fn render_profiles_tab(
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        let save_btn = egui::Button::new(
-                            RichText::new("Kaydet")
-                                .size(12.0)
-                                .strong()
-                                .color(colors.fg_on_solid),
-                        )
-                        .fill(colors.info)
-                        .min_size(vec2(80.0, 36.0));
-
-                        if ui.add(save_btn).clicked() {
+                        if shared::primary_button(ui, colors, "Kaydet").clicked() {
                             let name = state.form_profile_name.trim();
                             let addr = state.form_profile_address.trim();
                             if !name.is_empty() && !addr.is_empty() {
@@ -700,17 +700,17 @@ fn render_profiles_tab(
                             }
                         }
 
-                        let cancel_btn = egui::Button::new(
-                            RichText::new("İptal").size(12.0).color(colors.fg_muted),
-                        )
-                        .min_size(vec2(60.0, 36.0));
-
-                        if ui.add(cancel_btn).clicked() {
+                        if shared::secondary_button(ui, colors, "İptal").clicked() {
                             state.profile_form_open = false;
                         }
                     });
                 });
             });
+        let rect = frame_resp.response.rect;
+        let bar_rect =
+            Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
+        ui.painter()
+            .rect_filled(bar_rect, CornerRadius::same(2), colors.accent);
         ui.add_space(8.0);
     }
 
@@ -823,30 +823,22 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
     ui.separator();
 
     // Security Notice Banner
-    Frame::NONE
-        .fill(colors.surface2)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::same(10))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(icons::LOCK).size(14.0).color(colors.fg_muted));
-                ui.label(
-                    RichText::new("Güvenlik ilkesi: Anahtarlar SHA-256 parmak izi ile listelenir. Gizli anahtar içeriği arayüzde asla gösterilmez ve loglara yazılmaz.")
-                        .size(11.0)
-                        .color(colors.fg_muted),
-                );
-            });
-        });
+    shared::callout(
+        ui,
+        colors,
+        BadgeTone::Info,
+        icons::LOCK,
+        "Güvenlik ilkesi: Anahtarlar SHA-256 parmak izi ile listelenir. Gizli anahtar içeriği arayüzde asla gösterilmez ve loglara yazılmaz.",
+    );
 
     ui.add_space(4.0);
 
     // Create Key Form
     if state.key_form_open {
-        Frame::NONE
+        let frame_resp = Frame::NONE
             .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.info))
-            .corner_radius(CornerRadius::same(6))
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(2))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -854,7 +846,7 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
                         RichText::new("Yeni imza anahtarı oluştur")
                             .size(14.0)
                             .strong()
-                            .color(colors.info),
+                            .color(colors.accent),
                     );
                     ui.add_space(6.0);
 
@@ -891,16 +883,7 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        let create_btn = egui::Button::new(
-                            RichText::new("Oluştur ve kaydet")
-                                .size(12.0)
-                                .strong()
-                                .color(colors.fg_on_solid),
-                        )
-                        .fill(colors.info)
-                        .min_size(vec2(120.0, 36.0));
-
-                        if ui.add(create_btn).clicked() {
+                        if shared::primary_button(ui, colors, "Oluştur ve kaydet").clicked() {
                             let name = state.new_key_name.trim();
                             if name.is_empty() {
                                 state.key_error = Some("Anahtar adı boş olamaz".to_string());
@@ -923,17 +906,17 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
                             }
                         }
 
-                        let cancel_btn = egui::Button::new(
-                            RichText::new("İptal").size(12.0).color(colors.fg_muted),
-                        )
-                        .min_size(vec2(60.0, 36.0));
-
-                        if ui.add(cancel_btn).clicked() {
+                        if shared::secondary_button(ui, colors, "İptal").clicked() {
                             state.key_form_open = false;
                         }
                     });
                 });
             });
+        let rect = frame_resp.response.rect;
+        let bar_rect =
+            Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
+        ui.painter()
+            .rect_filled(bar_rect, CornerRadius::same(2), colors.accent);
         ui.add_space(8.0);
     }
 
@@ -1076,8 +1059,18 @@ fn render_map_tab(
     ui.horizontal(|ui| {
         let size_mb = state.cache_size_bytes as f64 / (1024.0 * 1024.0);
         ui.label(
-            RichText::new(format!("Kayıtlı önbellek boyutu: {:.2} MB", size_mb))
+            RichText::new("Kayıtlı önbellek boyutu:")
                 .size(12.0)
+                .color(colors.fg_muted),
+        );
+        ui.label(
+            RichText::new(format!("{size_mb:.2}"))
+                .font(theme::font_value_small())
+                .color(colors.fg),
+        );
+        ui.label(
+            RichText::new("MB")
+                .font(theme::font_meta())
                 .color(colors.fg_muted),
         );
 
@@ -1398,10 +1391,10 @@ fn render_users_tab(
 
     // Form "Kullanıcı ekle"
     if state.user_form_open {
-        Frame::NONE
+        let frame_resp = Frame::NONE
             .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.info))
-            .corner_radius(CornerRadius::same(6))
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(2))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -1409,7 +1402,7 @@ fn render_users_tab(
                         RichText::new("Yeni kullanıcı ekle")
                             .size(14.0)
                             .strong()
-                            .color(colors.info),
+                            .color(colors.accent),
                     );
                     ui.add_space(6.0);
 
@@ -1460,16 +1453,7 @@ fn render_users_tab(
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        let add_save_btn = egui::Button::new(
-                            RichText::new("Kaydet")
-                                .size(12.0)
-                                .strong()
-                                .color(colors.fg_on_solid),
-                        )
-                        .fill(colors.info)
-                        .min_size(vec2(80.0, 36.0));
-
-                        if ui.add(add_save_btn).clicked() {
+                        if shared::primary_button(ui, colors, "Kaydet").clicked() {
                             if state.new_user_password != state.new_user_password2 {
                                 state.user_action_error = Some("Şifreler aynı değil".to_string());
                             } else {
@@ -1493,12 +1477,7 @@ fn render_users_tab(
                             }
                         }
 
-                        let cancel_btn = egui::Button::new(
-                            RichText::new("İptal").size(12.0).color(colors.fg_muted),
-                        )
-                        .min_size(vec2(60.0, 36.0));
-
-                        if ui.add(cancel_btn).clicked() {
+                        if shared::secondary_button(ui, colors, "İptal").clicked() {
                             state.user_form_open = false;
                             state.new_user_name.clear();
                             state.new_user_password.clear();
@@ -1507,6 +1486,11 @@ fn render_users_tab(
                     });
                 });
             });
+        let rect = frame_resp.response.rect;
+        let bar_rect =
+            Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
+        ui.painter()
+            .rect_filled(bar_rect, CornerRadius::same(2), colors.accent);
         ui.add_space(8.0);
     }
 

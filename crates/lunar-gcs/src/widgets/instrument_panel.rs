@@ -230,7 +230,7 @@ fn metric(
                 baseline,
                 Align2::LEFT_BOTTOM,
                 v,
-                FontId::new(28.0, theme::semibold()),
+                theme::font_instrument(),
                 colors.fg,
             );
             if !unit.is_empty() {
@@ -248,7 +248,7 @@ fn metric(
                 baseline,
                 Align2::LEFT_BOTTOM,
                 DASH,
-                FontId::new(28.0, theme::semibold()),
+                theme::font_instrument(),
                 colors.fg_muted,
             );
         }
@@ -270,7 +270,7 @@ fn small_pair(
     } else {
         colors.fg_muted
     };
-    let font_value = theme::font_body_semibold();
+    let font_value = theme::font_value_small();
     let font_label = theme::font_meta();
     if anchor == Align2::RIGHT_CENTER {
         let v = painter.text(

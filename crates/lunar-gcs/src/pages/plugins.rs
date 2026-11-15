@@ -13,7 +13,7 @@ use crate::icons;
 use crate::theme::ThemeColors;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::remote_access::{RemoteAccess, can_toggle};
-use crate::widgets::shared::non_neg;
+use crate::widgets::shared::{self, BadgeTone, non_neg};
 
 #[derive(Default)]
 pub struct PluginsPageState {
@@ -42,7 +42,9 @@ impl PluginsPageState {
 
 struct PluginStateInfo {
     badge_text: &'static str,
+    #[allow(dead_code)]
     badge_fg: Color32,
+    #[allow(dead_code)]
     badge_bg: Color32,
     detail_text: Option<String>,
     can_start: bool,
@@ -243,34 +245,16 @@ fn render_remote_access_card(
                         .color(colors.fg),
                 );
                 // Badge: "Yerleşik"
-                Frame::NONE
-                    .fill(colors.surface2)
-                    .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(Margin::symmetric(6, 2))
-                    .show(ui, |ui| {
-                        ui.label(RichText::new("Yerleşik").size(10.0).color(colors.info));
-                    });
+                shared::status_badge(ui, colors, BadgeTone::Info, "Yerleşik");
                 // Status badge: "Açık" (green), "Kapalı" (muted), or "Başlatılıyor…" (warn)
-                let (status_text, status_fg, status_bg) = if is_starting {
-                    ("Başlatılıyor…", colors.warn, colors.warn_bg)
+                let (status_text, status_tone) = if is_starting {
+                    ("Başlatılıyor…", BadgeTone::Warn)
                 } else if is_running {
-                    ("Açık", colors.ok, colors.ok_bg)
+                    ("Açık", BadgeTone::Ok)
                 } else {
-                    ("Kapalı", colors.fg_muted, colors.surface2)
+                    ("Kapalı", BadgeTone::Muted)
                 };
-                Frame::NONE
-                    .fill(status_bg)
-                    .corner_radius(CornerRadius::same(2))
-                    .inner_margin(Margin::symmetric(6, 2))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(status_text)
-                                .size(12.0)
-                                .strong()
-                                .color(status_fg),
-                        );
-                    });
+                shared::status_badge(ui, colors, status_tone, status_text);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (btn_label, btn_col) = if is_starting {
                         ("Başlatılıyor…", colors.warn)
@@ -403,19 +387,19 @@ fn render_remote_access_card(
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .has_admin();
             if !is_running && !is_starting && !has_admin {
-                ui.label(
-                    RichText::new(
-                        "Önce Ayarlar > Kullanıcılar'dan bir Yönetici hesabı oluşturun. \
-                         Uzaktan erişim açılınca bu hesapla giriş yapılır.",
-                    )
-                    .size(11.0)
-                    .color(colors.warn),
+                shared::callout(
+                    ui,
+                    colors,
+                    BadgeTone::Warn,
+                    icons::WARNING,
+                    "Önce Ayarlar > Kullanıcılar'dan bir Yönetici hesabı oluşturun. \
+                     Uzaktan erişim açılınca bu hesapla giriş yapılır.",
                 );
             } else if !is_running
                 && !is_starting
                 && let Some(err) = remote.last_error()
             {
-                ui.label(RichText::new(err).size(11.0).color(colors.warn));
+                shared::callout(ui, colors, BadgeTone::Warn, icons::WARNING, err);
             }
 
             // Small muted note
@@ -516,21 +500,12 @@ pub fn render_plugins_page(
                     ui.set_width(list_width);
                     ui.set_height(avail_h);
 
-                    Frame::NONE
-                        .fill(colors.surface)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(CornerRadius::same(6))
-                        .inner_margin(Margin::same(8))
+                    egui::ScrollArea::vertical()
+                        .id_salt("plugins_list_scroll")
+                        .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.set_width(non_neg(ui.available_width()));
-                            ui.set_height(non_neg(ui.available_height()));
-
-                            egui::ScrollArea::vertical()
-                                .id_salt("plugins_list_scroll")
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    ui.set_width(non_neg(ui.available_width()));
-                                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+                            ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
 
                                     // Built-in remote access card (always at the top of plugin list)
                                     render_remote_access_card(ui, remote, session, user_store, colors);
@@ -593,18 +568,13 @@ pub fn render_plugins_page(
                                                             egui::Layout::right_to_left(egui::Align::Center),
                                                             |ui| {
                                                                 // State badge (2 px radius, 12 px, sentence case)
-                                                                Frame::NONE
-                                                                    .fill(state_info.badge_bg)
-                                                                    .corner_radius(CornerRadius::same(2))
-                                                                    .inner_margin(Margin::symmetric(6, 2))
-                                                                    .show(ui, |ui| {
-                                                                        ui.label(
-                                                                            RichText::new(state_info.badge_text)
-                                                                                .size(12.0)
-                                                                                .strong()
-                                                                                .color(state_info.badge_fg),
-                                                                        );
-                                                                    });
+                                                                let tone = match state_info.badge_text {
+                                                                    "Çalışıyor" => BadgeTone::Ok,
+                                                                    "Başlatılıyor" | "Bekliyor" => BadgeTone::Warn,
+                                                                    "Çöktü" | "Hata" => BadgeTone::Danger,
+                                                                    _ => BadgeTone::Muted,
+                                                                };
+                                                                shared::status_badge(ui, colors, tone, state_info.badge_text);
 
                                                                 // Left side: Name and Version
                                                                 ui.with_layout(
@@ -727,10 +697,12 @@ pub fn render_plugins_page(
 
                                                     // Inline error from call
                                                     if let Some(err_msg) = state.action_errors.get(&plugin.id) {
-                                                        ui.label(
-                                                            RichText::new(format!("{} {err_msg}", icons::WARNING))
-                                                                .size(12.0)
-                                                                .color(colors.danger),
+                                                        shared::callout(
+                                                            ui,
+                                                            colors,
+                                                            BadgeTone::Danger,
+                                                            icons::WARNING,
+                                                            err_msg,
                                                         );
                                                     }
 
@@ -752,7 +724,6 @@ pub fn render_plugins_page(
                                         }
                                     }
                                 });
-                        });
                 },
             );
 
@@ -862,18 +833,13 @@ fn render_plugin_details(
                 let state_info = resolve_plugin_state_info(plugin_state, plugin.enabled, colors);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Durum: ").size(12.0).color(colors.fg_muted));
-                    Frame::NONE
-                        .fill(state_info.badge_bg)
-                        .corner_radius(CornerRadius::same(2))
-                        .inner_margin(Margin::symmetric(6, 2))
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(state_info.badge_text)
-                                    .size(12.0)
-                                    .strong()
-                                    .color(state_info.badge_fg),
-                            );
-                        });
+                    let tone = match state_info.badge_text {
+                        "Çalışıyor" => BadgeTone::Ok,
+                        "Başlatılıyor" | "Bekliyor" => BadgeTone::Warn,
+                        "Çöktü" | "Hata" => BadgeTone::Danger,
+                        _ => BadgeTone::Muted,
+                    };
+                    shared::status_badge(ui, colors, tone, state_info.badge_text);
                     if let Some(detail) = &state_info.detail_text {
                         let text_col = if state_info.badge_text == "Hata"
                             || state_info.badge_text == "Çöktü"

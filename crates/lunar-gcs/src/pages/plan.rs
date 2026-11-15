@@ -16,9 +16,9 @@ use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
 use crate::widgets::map_view::MapState;
-use crate::widgets::shared::{non_neg, non_neg_vec2};
+use crate::widgets::shared::{self, non_neg, non_neg_vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PlanTab {
@@ -113,6 +113,7 @@ fn haversine(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     6_371_000.0 * c
 }
 
+#[allow(dead_code)]
 fn format_distance(dist_m: f64) -> String {
     if dist_m < 1000.0 {
         format!("{:.0} m", dist_m)
@@ -498,319 +499,344 @@ pub fn render_plan_page(
     let is_connected = snapshot.status == SessionStatus::Connected;
 
     // --- 1. TOP TOOLBAR ---
-    Frame::NONE
-        .fill(colors.surface)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .inner_margin(Margin::symmetric(12, 8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+    ui.vertical(|ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-                // Mode Tabs
-                let mission_btn = Button::new(RichText::new("Görev").size(13.0).strong().color(
-                    if state.active_tab == PlanTab::Mission {
-                        colors.info
-                    } else {
-                        colors.fg_muted
-                    },
-                ))
-                .fill(if state.active_tab == PlanTab::Mission {
-                    colors.info_bg
+            // Mode Tabs (segmented text with 2 px accent underline, no boxes)
+            let tabs = [
+                (PlanTab::Mission, "Görev"),
+                (PlanTab::Fence, "Geofence"),
+                (PlanTab::Rally, "Rally"),
+            ];
+            for (tab, label) in tabs {
+                let is_selected = state.active_tab == tab;
+                let font = if is_selected {
+                    theme::font_body_semibold()
                 } else {
-                    colors.surface2
-                });
-                if ui.add(mission_btn).clicked() {
-                    state.active_tab = PlanTab::Mission;
-                }
-
-                let fence_btn = Button::new(RichText::new("Geofence").size(13.0).strong().color(
-                    if state.active_tab == PlanTab::Fence {
-                        colors.info
-                    } else {
-                        colors.fg_muted
-                    },
-                ))
-                .fill(if state.active_tab == PlanTab::Fence {
-                    colors.info_bg
+                    theme::font_body()
+                };
+                let text_col = if is_selected {
+                    colors.fg
                 } else {
-                    colors.surface2
-                });
-                if ui.add(fence_btn).clicked() {
-                    state.active_tab = PlanTab::Fence;
+                    colors.fg_muted
+                };
+                let galley = ui
+                    .painter()
+                    .layout_no_wrap(label.to_string(), font, text_col);
+                let (rect, resp) = ui
+                    .allocate_exact_size(vec2(galley.size().x + 16.0, 32.0), egui::Sense::click());
+                if resp.clicked() {
+                    state.active_tab = tab;
                 }
+                if ui.is_rect_visible(rect) {
+                    let text_pos = Pos2::new(
+                        rect.center().x - galley.size().x * 0.5,
+                        rect.center().y - galley.size().y * 0.5,
+                    );
+                    ui.painter().galley(text_pos, galley, text_col);
+                    if is_selected {
+                        let line_y = rect.max.y - 1.0;
+                        ui.painter().line_segment(
+                            [
+                                Pos2::new(rect.min.x + 2.0, line_y),
+                                Pos2::new(rect.max.x - 2.0, line_y),
+                            ],
+                            Stroke::new(2.0_f32, colors.accent),
+                        );
+                    }
+                }
+            }
 
-                let rally_btn = Button::new(RichText::new("Rally").size(13.0).strong().color(
-                    if state.active_tab == PlanTab::Rally {
-                        colors.info
-                    } else {
-                        colors.fg_muted
+            ui.separator();
+
+            // Default altitude
+            ui.label(
+                RichText::new("Varsayılan irtifa:")
+                    .size(12.0)
+                    .color(colors.fg_muted),
+            );
+            ui.add(
+                egui::DragValue::new(&mut state.default_altitude)
+                    .range(1.0..=120.0)
+                    .speed(1.0)
+                    .suffix(" m"),
+            );
+
+            ui.separator();
+
+            // File Open (.plan)
+            if shared::secondary_button(ui, colors, "Aç (.plan)").clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Plan File", &["plan", "json"])
+                    .pick_file()
+            {
+                match std::fs::read_to_string(&path) {
+                    Ok(content) => match parse_plan_json(&content) {
+                        Ok(draft) => {
+                            session.set_mission_draft(draft);
+                            state.add_toast(false, "Görev dosyası yüklendi");
+                        }
+                        Err(e) => {
+                            state.add_toast(true, format!("Görev dosyası okunamadı: {e}"));
+                        }
                     },
-                ))
-                .fill(if state.active_tab == PlanTab::Rally {
-                    colors.info_bg
-                } else {
-                    colors.surface2
-                });
-                if ui.add(rally_btn).clicked() {
-                    state.active_tab = PlanTab::Rally;
+                    Err(e) => {
+                        state.add_toast(true, format!("Dosya açılamadı: {e}"));
+                    }
                 }
+            }
 
-                ui.separator();
+            let has_draft_items = !snapshot.mission_draft.items.is_empty();
 
-                // Default altitude
+            // File Save (.plan)
+            let btn_save = egui::Button::new(
+                RichText::new("Kaydet (.plan)")
+                    .color(colors.fg)
+                    .font(theme::font_body()),
+            )
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(3))
+            .min_size(vec2(0.0, 32.0));
+
+            if ui.add_enabled(has_draft_items, btn_save).clicked() {
+                let draft = snapshot.mission_draft.clone();
+                match build_plan_json(&draft) {
+                    Ok(json) => {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Plan File", &["plan"])
+                            .set_file_name("mission.plan")
+                            .save_file()
+                        {
+                            if let Err(e) = std::fs::write(&path, json) {
+                                state.add_toast(true, format!("Kayıt başarısız: {e}"));
+                            } else {
+                                state.add_toast(false, "Görev dosyası kaydedildi");
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        state.add_toast(true, format!("Plan oluşturulamadı: {e}"));
+                    }
+                }
+            }
+
+            ui.separator();
+
+            // Download from Vehicle
+            let is_reading = snapshot.mission_is_reading;
+            let btn_download = egui::Button::new(
+                RichText::new("İndir")
+                    .color(colors.fg)
+                    .font(theme::font_body()),
+            )
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(3))
+            .min_size(vec2(0.0, 32.0));
+
+            if ui
+                .add_enabled(is_connected && !is_reading, btn_download)
+                .clicked()
+            {
+                session.read_vehicle_mission();
+                state.add_toast(false, "Araçtan görev okunuyor…");
+            }
+
+            // Upload to Vehicle: Primary Action
+            let can_upload = is_connected && has_draft_items;
+            let btn_upload_clicked = if can_upload {
+                shared::primary_button(ui, colors, "Yükle").clicked()
+            } else {
+                let disabled_upload = egui::Button::new(
+                    RichText::new("Yükle")
+                        .color(colors.fg_muted)
+                        .font(theme::font_body_semibold()),
+                )
+                .fill(colors.surface2)
+                .stroke(Stroke::NONE)
+                .corner_radius(CornerRadius::same(3))
+                .min_size(vec2(0.0, 32.0));
+                ui.add_enabled(false, disabled_upload);
+                false
+            };
+
+            if btn_upload_clicked {
+                let on_ground = snapshot.telemetry.armed != Some(true);
+                let issues = validate_draft(&snapshot.mission_draft, on_ground);
+                let dangers: Vec<String> = issues
+                    .iter()
+                    .filter(|i| i.severity == lunar_core::mission::ValidationSeverity::Danger)
+                    .map(|i| i.message_tr.clone())
+                    .collect();
+                let warns: Vec<String> = issues
+                    .iter()
+                    .filter(|i| i.severity == lunar_core::mission::ValidationSeverity::Warn)
+                    .map(|i| i.message_tr.clone())
+                    .collect();
+
+                if !dangers.is_empty() {
+                    state.danger_issues = dangers;
+                    state.danger_dialog_open = true;
+                } else if !warns.is_empty() {
+                    state.warn_issues = warns;
+                    state.warn_dialog_open = true;
+                } else {
+                    session.upload_mission(false);
+                    state.add_toast(false, "Görev araca yükleniyor…");
+                }
+            }
+
+            // Clear Vehicle Mission
+            let btn_clear = egui::Button::new(
+                RichText::new("Temizle")
+                    .color(colors.fg_muted)
+                    .font(theme::font_body()),
+            )
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(3))
+            .min_size(vec2(0.0, 32.0));
+
+            if ui.add_enabled(is_connected, btn_clear).clicked() {
+                state.clear_dialog_open = true;
+            }
+        });
+
+        ui.add_space(6.0);
+
+        // Status Line & Transfer Progress
+        ui.horizontal(|ui| {
+            if snapshot.mission_is_reading {
                 ui.label(
-                    RichText::new("Varsayılan irtifa:")
+                    RichText::new("Araçtaki görev okunuyor…")
                         .size(12.0)
-                        .color(colors.fg_muted),
+                        .color(colors.info),
                 );
-                ui.add(
-                    egui::DragValue::new(&mut state.default_altitude)
-                        .range(1.0..=120.0)
-                        .speed(1.0)
-                        .suffix(" m"),
+            } else if let Some(err) = &snapshot.mission_read_error {
+                ui.label(
+                    RichText::new(format!("Araçtaki görev okunamadı: {err}"))
+                        .size(12.0)
+                        .color(colors.danger),
                 );
-
-                ui.separator();
-
-                // File Open (.plan)
-                if ui.button(RichText::new("Aç (.plan)").size(13.0)).clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Plan File", &["plan", "json"])
-                        .pick_file()
-                {
-                    match std::fs::read_to_string(&path) {
-                        Ok(content) => match parse_plan_json(&content) {
-                            Ok(draft) => {
-                                session.set_mission_draft(draft);
-                                state.add_toast(false, "Görev dosyası yüklendi");
-                            }
-                            Err(e) => {
-                                state.add_toast(true, format!("Görev dosyası okunamadı: {e}"));
-                            }
-                        },
-                        Err(e) => {
-                            state.add_toast(true, format!("Dosya açılamadı: {e}"));
-                        }
-                    }
-                }
-
-                let has_draft_items = !snapshot.mission_draft.items.is_empty();
-
-                // File Save (.plan)
-                let btn_save = Button::new(RichText::new("Kaydet (.plan)").size(13.0));
-                if ui.add_enabled(has_draft_items, btn_save).clicked() {
-                    let draft = snapshot.mission_draft.clone();
-                    match build_plan_json(&draft) {
-                        Ok(json) => {
-                            if let Some(path) = rfd::FileDialog::new()
-                                .add_filter("Plan File", &["plan"])
-                                .set_file_name("mission.plan")
-                                .save_file()
-                            {
-                                if let Err(e) = std::fs::write(&path, json) {
-                                    state.add_toast(true, format!("Kayıt başarısız: {e}"));
-                                } else {
-                                    state.add_toast(false, "Görev dosyası kaydedildi");
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            state.add_toast(true, format!("Plan oluşturulamadı: {e}"));
-                        }
-                    }
-                }
-
-                ui.separator();
-
-                // Download from Vehicle
-                let is_reading = snapshot.mission_is_reading;
-                let btn_download = Button::new(RichText::new("İndir").size(13.0));
-                if ui
-                    .add_enabled(is_connected && !is_reading, btn_download)
-                    .clicked()
-                {
+                if ui.button(RichText::new("Tekrar oku").size(11.0)).clicked() {
                     session.read_vehicle_mission();
-                    state.add_toast(false, "Araçtan görev okunuyor…");
                 }
-
-                // Upload to Vehicle: Primary Action
-                let can_upload = is_connected && has_draft_items;
-                let btn_upload = Button::new(RichText::new("Yükle").size(13.0).strong().color(
-                    if can_upload {
-                        colors.fg_on_solid
+            } else {
+                let vehicle_count_str = match &snapshot.mission_on_vehicle {
+                    None => if !is_connected {
+                        "Bağlı değil"
                     } else {
-                        colors.fg_muted
-                    },
-                ))
-                .fill(if can_upload {
-                    colors.info
-                } else {
-                    colors.surface2
-                });
-                if ui.add_enabled(can_upload, btn_upload).clicked() {
-                    let on_ground = snapshot.telemetry.armed != Some(true);
-                    let issues = validate_draft(&snapshot.mission_draft, on_ground);
-                    let dangers: Vec<String> = issues
-                        .iter()
-                        .filter(|i| i.severity == lunar_core::mission::ValidationSeverity::Danger)
-                        .map(|i| i.message_tr.clone())
-                        .collect();
-                    let warns: Vec<String> = issues
-                        .iter()
-                        .filter(|i| i.severity == lunar_core::mission::ValidationSeverity::Warn)
-                        .map(|i| i.message_tr.clone())
-                        .collect();
-
-                    if !dangers.is_empty() {
-                        state.danger_issues = dangers;
-                        state.danger_dialog_open = true;
-                    } else if !warns.is_empty() {
-                        state.warn_issues = warns;
-                        state.warn_dialog_open = true;
-                    } else {
-                        session.upload_mission(false);
-                        state.add_toast(false, "Görev araca yükleniyor…");
+                        "Bilinmiyor"
                     }
-                }
+                    .to_string(),
+                    Some(v) => format!("{} nokta", v.iter().filter(|it| it.seq != 0).count()),
+                };
 
-                // Clear Vehicle Mission
-                let btn_clear =
-                    Button::new(RichText::new("Temizle").size(13.0).color(colors.fg_muted));
-                if ui.add_enabled(is_connected, btn_clear).clicked() {
-                    state.clear_dialog_open = true;
-                }
-            });
+                ui.label(RichText::new("Araçta:").size(12.0).color(colors.fg_muted));
+                ui.label(
+                    RichText::new(vehicle_count_str)
+                        .size(12.0)
+                        .strong()
+                        .color(colors.fg),
+                );
 
-            ui.add_space(6.0);
+                ui.label(RichText::new("/").size(12.0).color(colors.border));
 
-            // Status Line & Transfer Progress
-            ui.horizontal(|ui| {
-                if snapshot.mission_is_reading {
+                let draft_count = snapshot
+                    .mission_draft
+                    .items
+                    .iter()
+                    .filter(|it| it.seq != 0)
+                    .count();
+
+                ui.label(RichText::new("Taslak:").size(12.0).color(colors.fg_muted));
+                ui.label(
+                    RichText::new(format!("{draft_count} nokta"))
+                        .size(12.0)
+                        .strong()
+                        .color(colors.fg),
+                );
+                ui.label(RichText::new("—").size(12.0).color(colors.fg_muted));
+
+                if draft_count == 0 {
                     ui.label(
-                        RichText::new("Araçtaki görev okunuyor…")
-                            .size(12.0)
-                            .color(colors.info),
-                    );
-                } else if let Some(err) = &snapshot.mission_read_error {
-                    ui.label(
-                        RichText::new(format!("Araçtaki görev okunamadı: {err}"))
-                            .size(12.0)
-                            .color(colors.danger),
-                    );
-                    if ui.button(RichText::new("Tekrar oku").size(11.0)).clicked() {
-                        session.read_vehicle_mission();
-                    }
-                } else {
-                    let vehicle_count_str = match &snapshot.mission_on_vehicle {
-                        None => if !is_connected {
-                            "Bağlı değil"
-                        } else {
-                            "Bilinmiyor"
-                        }
-                        .to_string(),
-                        Some(v) => format!("{} nokta", v.iter().filter(|it| it.seq != 0).count()),
-                    };
-
-                    ui.label(RichText::new("Araçta:").size(12.0).color(colors.fg_muted));
-                    ui.label(
-                        RichText::new(vehicle_count_str)
-                            .size(12.0)
-                            .strong()
-                            .color(colors.fg),
-                    );
-
-                    ui.label(RichText::new("/").size(12.0).color(colors.border));
-
-                    let draft_count = snapshot
-                        .mission_draft
-                        .items
-                        .iter()
-                        .filter(|it| it.seq != 0)
-                        .count();
-
-                    ui.label(RichText::new("Taslak:").size(12.0).color(colors.fg_muted));
-                    ui.label(
-                        RichText::new(format!("{draft_count} nokta"))
-                            .size(12.0)
-                            .strong()
-                            .color(colors.fg),
-                    );
-                    ui.label(RichText::new("—").size(12.0).color(colors.fg_muted));
-
-                    if draft_count == 0 {
-                        ui.label(
-                            RichText::new("taslak boş")
-                                .size(12.0)
-                                .color(colors.fg_muted),
-                        );
-                    } else if snapshot.mission_on_vehicle.is_some()
-                        && missions_equal(
-                            Some(&snapshot.mission_draft.items),
-                            snapshot.mission_on_vehicle.as_deref(),
-                        )
-                    {
-                        ui.label(
-                            RichText::new(format!("{} araçtakiyle aynı", icons::CHECK))
-                                .size(12.0)
-                                .strong()
-                                .color(colors.ok),
-                        );
-                    } else {
-                        ui.label(
-                            RichText::new(format!("{} yüklenmedi", icons::WARNING))
-                                .size(12.0)
-                                .strong()
-                                .color(colors.warn),
-                        );
-                    }
-
-                    if draft_count == 0
-                        && snapshot
-                            .mission_on_vehicle
-                            .as_ref()
-                            .is_some_and(|v| v.iter().any(|it| it.seq != 0))
-                        && ui
-                            .button(
-                                RichText::new("Araçtaki görevi düzenlemek için aç")
-                                    .size(11.0)
-                                    .color(colors.info),
-                            )
-                            .clicked()
-                    {
-                        session.copy_vehicle_to_draft();
-                    }
-                }
-
-                // Transfer progress if any (hide once finished)
-                if let Some(prog) = snapshot.mission_progress
-                    && prog.done < prog.total
-                {
-                    ui.separator();
-                    let act = if prog.is_upload {
-                        "Yükleniyor"
-                    } else {
-                        "İndiriliyor"
-                    };
-                    let frac = (prog.done as f32 / prog.total.max(1) as f32).clamp(0.0, 1.0);
-                    ui.label(
-                        RichText::new(format!("{act} ({} / {})", prog.done, prog.total))
-                            .size(12.0)
-                            .color(colors.info),
-                    );
-                    ui.add(
-                        egui::ProgressBar::new(frac)
-                            .desired_width(120.0)
-                            .animate(true),
-                    );
-                    ui.label(
-                        RichText::new(format!("{:.0}%", frac * 100.0))
+                        RichText::new("taslak boş")
                             .size(12.0)
                             .color(colors.fg_muted),
                     );
+                } else if snapshot.mission_on_vehicle.is_some()
+                    && missions_equal(
+                        Some(&snapshot.mission_draft.items),
+                        snapshot.mission_on_vehicle.as_deref(),
+                    )
+                {
+                    ui.label(
+                        RichText::new(format!("{} araçtakiyle aynı", icons::CHECK))
+                            .size(12.0)
+                            .strong()
+                            .color(colors.ok),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new(format!("{} yüklenmedi", icons::WARNING))
+                            .size(12.0)
+                            .strong()
+                            .color(colors.warn),
+                    );
                 }
-            });
+
+                if draft_count == 0
+                    && snapshot
+                        .mission_on_vehicle
+                        .as_ref()
+                        .is_some_and(|v| v.iter().any(|it| it.seq != 0))
+                    && ui
+                        .button(
+                            RichText::new("Araçtaki görevi düzenlemek için aç")
+                                .size(11.0)
+                                .color(colors.info),
+                        )
+                        .clicked()
+                {
+                    session.copy_vehicle_to_draft();
+                }
+            }
+
+            // Transfer progress if any (hide once finished)
+            if let Some(prog) = snapshot.mission_progress
+                && prog.done < prog.total
+            {
+                ui.separator();
+                let act = if prog.is_upload {
+                    "Yükleniyor"
+                } else {
+                    "İndiriliyor"
+                };
+                let frac = (prog.done as f32 / prog.total.max(1) as f32).clamp(0.0, 1.0);
+                ui.label(
+                    RichText::new(format!("{act} ({} / {})", prog.done, prog.total))
+                        .size(12.0)
+                        .color(colors.info),
+                );
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_width(120.0)
+                        .animate(true),
+                );
+                ui.label(
+                    RichText::new(format!("{:.0}%", frac * 100.0))
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+            }
         });
+    });
+    ui.add_space(4.0);
+    ui.separator();
+    ui.add_space(4.0);
 
     // --- 2. MAIN SPLIT: LEFT PANEL + RIGHT MAP ---
     ui.add_space(6.0);
@@ -840,82 +866,86 @@ pub fn render_plan_page(
 
                         match state.active_tab {
                             PlanTab::Mission => {
-                                // Summary card
-                                Frame::NONE
-                                    .fill(colors.surface2)
-                                    .stroke(Stroke::new(1.0_f32, colors.border))
-                                    .corner_radius(CornerRadius::same(4))
-                                    .inner_margin(Margin::same(10))
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
+                                // Summary section: no nested box, group with divider and spacing
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Görev özeti")
+                                            .size(13.0)
+                                            .strong()
+                                            .color(colors.fg),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
                                             ui.label(
-                                                RichText::new("Görev özeti")
-                                                    .size(13.0)
-                                                    .strong()
+                                                RichText::new(format!(
+                                                    "{} öğe",
+                                                    snapshot.mission_draft.items.len()
+                                                ))
+                                                .size(12.0)
+                                                .color(colors.fg_muted),
+                                            );
+                                        },
+                                    );
+                                });
+
+                                ui.add_space(4.0);
+                                ui.separator();
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.allocate_ui_with_layout(
+                                        vec2(120.0, 36.0),
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |ui| {
+                                            ui.label(
+                                                RichText::new("Mesafe")
+                                                    .size(11.0)
+                                                    .color(colors.fg_muted),
+                                            );
+                                            let dist_m = snapshot.mission_draft.total_distance();
+                                            let (num_str, unit_str) = if dist_m < 1000.0 {
+                                                (format!("{:.0}", dist_m), " m")
+                                            } else {
+                                                (format!("{:.2}", dist_m / 1000.0), " km")
+                                            };
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+                                                ui.label(
+                                                    RichText::new(num_str)
+                                                        .font(theme::font_value())
+                                                        .color(colors.fg),
+                                                );
+                                                ui.label(
+                                                    RichText::new(unit_str)
+                                                        .font(theme::font_meta())
+                                                        .color(colors.fg_muted),
+                                                );
+                                            });
+                                        },
+                                    );
+                                    ui.add_space(16.0);
+                                    ui.allocate_ui_with_layout(
+                                        vec2(140.0, 36.0),
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |ui| {
+                                            ui.label(
+                                                RichText::new("Tahmini süre")
+                                                    .size(11.0)
+                                                    .color(colors.fg_muted),
+                                            );
+                                            let time_s = snapshot.mission_draft.estimated_time(5.0);
+                                            ui.label(
+                                                RichText::new(format_flight_time(time_s))
+                                                    .font(theme::font_value())
                                                     .color(colors.fg),
                                             );
-                                            ui.with_layout(
-                                                egui::Layout::right_to_left(egui::Align::Center),
-                                                |ui| {
-                                                    ui.label(
-                                                        RichText::new(format!(
-                                                            "{} öğe",
-                                                            snapshot.mission_draft.items.len()
-                                                        ))
-                                                        .size(12.0)
-                                                        .color(colors.fg_muted),
-                                                    );
-                                                },
-                                            );
-                                        });
-
-                                        ui.add_space(6.0);
-                                        ui.horizontal(|ui| {
-                                            ui.allocate_ui_with_layout(
-                                                vec2(120.0, 36.0),
-                                                egui::Layout::top_down(egui::Align::Min),
-                                                |ui| {
-                                                    ui.label(
-                                                        RichText::new("Mesafe")
-                                                            .size(11.0)
-                                                            .color(colors.fg_muted),
-                                                    );
-                                                    ui.label(
-                                                        RichText::new(format_distance(
-                                                            snapshot.mission_draft.total_distance(),
-                                                        ))
-                                                        .size(15.0)
-                                                        .strong()
-                                                        .color(colors.fg),
-                                                    );
-                                                },
-                                            );
-                                            ui.add_space(16.0);
-                                            ui.allocate_ui_with_layout(
-                                                vec2(140.0, 36.0),
-                                                egui::Layout::top_down(egui::Align::Min),
-                                                |ui| {
-                                                    ui.label(
-                                                        RichText::new("Tahmini süre")
-                                                            .size(11.0)
-                                                            .color(colors.fg_muted),
-                                                    );
-                                                    ui.label(
-                                                        RichText::new(format_flight_time(
-                                                            snapshot
-                                                                .mission_draft
-                                                                .estimated_time(5.0),
-                                                        ))
-                                                        .size(15.0)
-                                                        .strong()
-                                                        .color(colors.fg),
-                                                    );
-                                                },
-                                            );
-                                        });
-                                    });
+                                        },
+                                    );
+                                });
 
                                 ui.add_space(10.0);
+                                ui.separator();
+                                ui.add_space(6.0);
                                 ui.label(
                                     RichText::new("Waypoint listesi")
                                         .size(12.0)
@@ -930,13 +960,8 @@ pub fn render_plan_page(
                                     .show(ui, |ui| {
                                         ui.set_width(non_neg(ui.available_width()));
                                         if snapshot.mission_draft.items.is_empty() {
-                                    Frame::NONE
-                                        .fill(colors.surface2)
-                                        .stroke(Stroke::new(1.0_f32, colors.border))
-                                        .corner_radius(CornerRadius::same(4))
-                                        .inner_margin(Margin::same(16))
-                                        .show(ui, |ui| {
                                             ui.vertical_centered(|ui| {
+                                                ui.add_space(20.0);
                                                 ui.label(
                                                     RichText::new("Henüz waypoint eklenmedi.")
                                                         .size(13.0)
@@ -951,8 +976,8 @@ pub fn render_plan_page(
                                                     .size(11.0)
                                                     .color(colors.fg_muted),
                                                 );
+                                                ui.add_space(20.0);
                                             });
-                                        });
                                 } else {
                                     let mut move_up_idx = None;
                                     let mut move_down_idx = None;
@@ -1182,62 +1207,58 @@ pub fn render_plan_page(
                             });
                     }
                     PlanTab::Fence => {
-                        Frame::NONE
-                            .fill(colors.surface2)
-                            .stroke(Stroke::new(1.0_f32, colors.border))
-                            .corner_radius(CornerRadius::same(4))
-                            .inner_margin(Margin::same(10))
-                            .show(ui, |ui| {
-                                ui.set_width(non_neg(ui.available_width()));
-                                ui.label(
-                                    RichText::new("Geofence sınır araçları")
-                                        .size(13.0)
-                                        .strong()
-                                        .color(colors.fg),
-                                );
-                                ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Geofence sınır araçları")
+                                .size(13.0)
+                                .strong()
+                                .color(colors.fg),
+                        );
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(6.0);
 
-                                // Draw mode
-                                ui.horizontal(|ui| {
-                                    ui.selectable_value(
-                                        &mut state.fence_draw_mode,
-                                        FenceDrawMode::Polygon,
-                                        "Çokgen (Polygon)",
-                                    );
-                                    ui.selectable_value(
-                                        &mut state.fence_draw_mode,
-                                        FenceDrawMode::Circle,
-                                        "Çember (Circle)",
-                                    );
-                                });
+                        // Draw mode
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(
+                                &mut state.fence_draw_mode,
+                                FenceDrawMode::Polygon,
+                                "Çokgen (Polygon)",
+                            );
+                            ui.selectable_value(
+                                &mut state.fence_draw_mode,
+                                FenceDrawMode::Circle,
+                                "Çember (Circle)",
+                            );
+                        });
 
-                                ui.add_space(4.0);
-                                // Inclusion / Exclusion
-                                ui.horizontal(|ui| {
-                                    ui.selectable_value(
-                                        &mut state.fence_inclusion,
-                                        true,
-                                        "Dahil et (içeride kal)",
-                                    );
-                                    ui.selectable_value(
-                                        &mut state.fence_inclusion,
-                                        false,
-                                        "Hariç tut (uzak dur)",
-                                    );
-                                });
+                        ui.add_space(4.0);
+                        // Inclusion / Exclusion
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(
+                                &mut state.fence_inclusion,
+                                true,
+                                "Dahil et (içeride kal)",
+                            );
+                            ui.selectable_value(
+                                &mut state.fence_inclusion,
+                                false,
+                                "Hariç tut (uzak dur)",
+                            );
+                        });
 
-                                ui.add_space(6.0);
-                                let hint = if state.fence_draw_mode == FenceDrawMode::Polygon {
-                                    "Çokgen için: Haritaya tıklayarak köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın."
-                                } else {
-                                    "Çember için: Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın."
-                                };
-                                ui.label(
-                                    RichText::new(hint).size(11.0).color(colors.fg_muted),
-                                );
-                            });
+                        ui.add_space(6.0);
+                        let hint = if state.fence_draw_mode == FenceDrawMode::Polygon {
+                            "Çokgen için: Haritaya tıklayarak köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın."
+                        } else {
+                            "Çember için: Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın."
+                        };
+                        ui.label(
+                            RichText::new(hint).size(11.0).color(colors.fg_muted),
+                        );
 
                         ui.add_space(10.0);
+                        ui.separator();
+                        ui.add_space(6.0);
                         ui.label(
                             RichText::new("Tanımlı sınırlar")
                                 .size(12.0)
@@ -1365,30 +1386,26 @@ pub fn render_plan_page(
                             });
                     }
                     PlanTab::Rally => {
-                        Frame::NONE
-                            .fill(colors.surface2)
-                            .stroke(Stroke::new(1.0_f32, colors.border))
-                            .corner_radius(CornerRadius::same(4))
-                            .inner_margin(Margin::same(10))
-                            .show(ui, |ui| {
-                                ui.set_width(non_neg(ui.available_width()));
-                                ui.label(
-                                    RichText::new("Acil iniş / rally noktaları")
-                                        .size(13.0)
-                                        .strong()
-                                        .color(colors.fg),
-                                );
-                                ui.add_space(4.0);
-                                ui.label(
-                                    RichText::new(
-                                        "Haritaya tıklayarak acil durum toplanma veya iniş noktaları belirleyin.",
-                                    )
-                                    .size(11.0)
-                                    .color(colors.fg_muted),
-                                );
-                            });
+                        ui.label(
+                            RichText::new("Acil iniş / rally noktaları")
+                                .size(13.0)
+                                .strong()
+                                .color(colors.fg),
+                        );
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(
+                                "Haritaya tıklayarak acil durum toplanma veya iniş noktaları belirleyin.",
+                            )
+                            .size(11.0)
+                            .color(colors.fg_muted),
+                        );
 
                         ui.add_space(10.0);
+                        ui.separator();
+                        ui.add_space(6.0);
                         ui.label(
                             RichText::new("Tanımlı rally noktaları")
                                 .size(12.0)
@@ -1728,24 +1745,31 @@ pub fn render_plan_page(
                 );
 
                 ui.add_space(8.0);
-                Frame::NONE
+                let frame_resp = Frame::NONE
                     .fill(colors.danger_bg)
-                    .stroke(Stroke::new(1.0_f32, colors.danger))
-                    .corner_radius(CornerRadius::same(4))
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(2))
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         for err in &state.danger_issues {
                             ui.label(
                                 RichText::new(format!("- {err}"))
                                     .size(12.0)
-                                    .color(colors.danger),
+                                    .color(colors.fg),
                             );
                         }
                     });
+                let rect = frame_resp.response.rect;
+                let bar_rect = Rect::from_min_max(
+                    rect.left_top(),
+                    Pos2::new(rect.left() + 3.0, rect.bottom()),
+                );
+                ui.painter()
+                    .rect_filled(bar_rect, CornerRadius::same(2), colors.danger);
 
                 ui.add_space(14.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Kapat").clicked() {
+                    if shared::secondary_button(ui, colors, "Kapat").clicked() {
                         state.danger_dialog_open = false;
                     }
                 });
@@ -1812,37 +1836,37 @@ pub fn render_plan_page(
                 );
 
                 ui.add_space(8.0);
-                Frame::NONE
+                let frame_resp = Frame::NONE
                     .fill(colors.warn_bg)
-                    .stroke(Stroke::new(1.0_f32, colors.warn))
-                    .corner_radius(CornerRadius::same(4))
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(2))
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         for warn in &state.warn_issues {
                             ui.label(
                                 RichText::new(format!("- {warn}"))
                                     .size(12.0)
-                                    .color(colors.warn),
+                                    .color(colors.fg),
                             );
                         }
                     });
+                let rect = frame_resp.response.rect;
+                let bar_rect = Rect::from_min_max(
+                    rect.left_top(),
+                    Pos2::new(rect.left() + 3.0, rect.bottom()),
+                );
+                ui.painter()
+                    .rect_filled(bar_rect, CornerRadius::same(2), colors.warn);
 
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    let btn_confirm = Button::new(
-                        RichText::new("Yükle")
-                            .size(13.0)
-                            .strong()
-                            .color(colors.fg_on_solid),
-                    )
-                    .fill(colors.info);
-                    if ui.add(btn_confirm).clicked() {
+                    if shared::primary_button(ui, colors, "Yükle").clicked() {
                         state.warn_dialog_open = false;
                         session.upload_mission(true);
                         state.add_toast(false, "Görev araca yükleniyor…");
                     }
 
-                    if ui.button("İptal").clicked() {
+                    if shared::secondary_button(ui, colors, "İptal").clicked() {
                         state.warn_dialog_open = false;
                     }
                 });
@@ -1893,20 +1917,13 @@ pub fn render_plan_page(
 
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    let btn_del = Button::new(
-                        RichText::new("Görevi Temizle")
-                            .size(13.0)
-                            .strong()
-                            .color(colors.fg_on_solid),
-                    )
-                    .fill(colors.danger);
-                    if ui.add(btn_del).clicked() {
+                    if shared::danger_button(ui, colors, "Görevi Temizle").clicked() {
                         state.clear_dialog_open = false;
                         session.clear_mission();
                         state.add_toast(false, "Araçtaki görev temizleniyor…");
                     }
 
-                    if ui.button("İptal").clicked() {
+                    if shared::secondary_button(ui, colors, "İptal").clicked() {
                         state.clear_dialog_open = false;
                     }
                 });

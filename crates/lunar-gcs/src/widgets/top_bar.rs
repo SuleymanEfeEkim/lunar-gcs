@@ -246,14 +246,12 @@ pub fn render_top_bar(
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
                 ui.set_clip_rect(left_rect);
-                ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                ui.spacing_mut().item_spacing = vec2(16.0, 0.0);
 
                 // 1. Connection status badge
                 render_connection_badge(ui, snapshot, colors);
 
-                ui.separator();
-
-                // 2. Telemetry indicators
+                // 2. Telemetry indicators with 16 px gaps
                 render_indicators(
                     ui,
                     snapshot,
@@ -304,8 +302,8 @@ fn render_connection_badge(ui: &mut Ui, snapshot: &SessionSnapshot, colors: &The
 
     Frame::NONE
         .fill(bg)
-        .stroke(Stroke::new(1.0_f32, fg))
-        .corner_radius(CornerRadius::same(4))
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(2))
         .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.label(
@@ -329,22 +327,31 @@ fn render_indicators(
 ) {
     let t = &snapshot.telemetry;
 
-    // Mod (icon + value)
+    // 1. Mod (icon + value)
     let mode_val = t.mode_name.unwrap_or("—");
-    render_indicator_item(
+    let ok = render_slot(
         ui,
         icons::AIRCRAFT,
-        mode_val,
         "Uçuş modu",
         HealthLevel::Ok,
         None,
         clicked_popup,
         popup_rect,
-        64.0,
+        80.0,
         colors,
+        |ui, fg| {
+            ui.label(
+                RichText::new(mode_val)
+                    .font(crate::theme::font_body_semibold())
+                    .color(fg),
+            );
+        },
     );
+    if !ok {
+        return;
+    }
 
-    // Arm (icon + value)
+    // 2. Arm (icon + value)
     let (arm_val, arm_level, arm_hint) = match t.armed {
         Some(true) => (
             "Arm edildi",
@@ -354,83 +361,169 @@ fn render_indicators(
         Some(false) => ("Arm değil", HealthLevel::Ok, "Arm durumu"),
         None => ("—", HealthLevel::Unknown, "Arm durumu"),
     };
-    render_indicator_item(
+    let ok = render_slot(
         ui,
         icons::POWER,
-        arm_val,
         arm_hint,
         arm_level,
         None,
         clicked_popup,
         popup_rect,
-        76.0,
+        85.0,
         colors,
+        |ui, fg| {
+            ui.label(
+                RichText::new(arm_val)
+                    .font(crate::theme::font_body_semibold())
+                    .color(fg),
+            );
+        },
     );
+    if !ok {
+        return;
+    }
 
-    // Batarya (icon + large value)
-    let batt_val = match (t.battery_remaining_pct, t.battery_voltage_v) {
-        (Some(pct), Some(v)) => {
-            let v_str = crate::widgets::shared::format_1dec(v);
-            format!("{pct}% · {v_str}V")
-        }
-        (Some(pct), None) => format!("{pct}%"),
-        (None, Some(v)) => {
-            let v_str = crate::widgets::shared::format_1dec(v);
-            format!("{v_str}V")
-        }
-        (None, None) => "—".to_string(),
-    };
+    // 3. Batarya (icon + large value)
     let raw_batt_level = health::battery_level(
         t.battery_voltage_v,
         t.battery_remaining_pct,
         &BatteryParams::default(),
     );
     let batt_level = health::fresh(raw_batt_level, age_ms);
-    render_indicator_item(
+    let ok = render_slot(
         ui,
         icons::BATTERY,
-        &batt_val,
         "Batarya",
         batt_level,
         Some(TopBarPopup::Battery),
         clicked_popup,
         popup_rect,
-        84.0,
+        110.0,
         colors,
+        |ui, fg| {
+            let unit_col = if batt_level == HealthLevel::Crit {
+                colors.fg_on_solid
+            } else {
+                colors.fg_muted
+            };
+            match (t.battery_remaining_pct, t.battery_voltage_v) {
+                (Some(pct), Some(v)) => {
+                    ui.label(
+                        RichText::new(pct.to_string())
+                            .font(crate::theme::font_value())
+                            .color(fg),
+                    );
+                    ui.label(
+                        RichText::new("%")
+                            .font(crate::theme::font_meta())
+                            .color(unit_col),
+                    );
+                    ui.label(
+                        RichText::new(" · ")
+                            .font(crate::theme::font_meta())
+                            .color(unit_col),
+                    );
+                    let v_str = crate::widgets::shared::format_1dec(v);
+                    ui.label(
+                        RichText::new(v_str)
+                            .font(crate::theme::font_value())
+                            .color(fg),
+                    );
+                    ui.label(
+                        RichText::new("V")
+                            .font(crate::theme::font_meta())
+                            .color(unit_col),
+                    );
+                }
+                (Some(pct), None) => {
+                    ui.label(
+                        RichText::new(pct.to_string())
+                            .font(crate::theme::font_value())
+                            .color(fg),
+                    );
+                    ui.label(
+                        RichText::new("%")
+                            .font(crate::theme::font_meta())
+                            .color(unit_col),
+                    );
+                }
+                (None, Some(v)) => {
+                    let v_str = crate::widgets::shared::format_1dec(v);
+                    ui.label(
+                        RichText::new(v_str)
+                            .font(crate::theme::font_value())
+                            .color(fg),
+                    );
+                    ui.label(
+                        RichText::new("V")
+                            .font(crate::theme::font_meta())
+                            .color(unit_col),
+                    );
+                }
+                (None, None) => {
+                    ui.label(
+                        RichText::new("—")
+                            .font(crate::theme::font_value())
+                            .color(fg),
+                    );
+                }
+            }
+        },
     );
+    if !ok {
+        return;
+    }
 
-    // GPS (icon + large value)
+    // 4. GPS (icon + large value)
     let fix_short = format_gps_fix_short(t.gps_fix.as_deref());
-    let gps_val = match t.satellites {
-        Some(sats) => format!("{sats} · {fix_short}"),
-        None => fix_short.to_string(),
-    };
     let raw_gps_level = health::gps_level(t.gps_fix.as_deref(), t.satellites, t.hdop);
     let gps_level = health::fresh(raw_gps_level, age_ms);
-    render_indicator_item(
+    let ok = render_slot(
         ui,
         icons::GPS,
-        &gps_val,
         "GPS",
         gps_level,
         Some(TopBarPopup::Gps),
         clicked_popup,
         popup_rect,
-        80.0,
+        85.0,
         colors,
+        |ui, fg| {
+            let unit_col = if gps_level == HealthLevel::Crit {
+                colors.fg_on_solid
+            } else {
+                colors.fg_muted
+            };
+            if let Some(sats) = t.satellites {
+                ui.label(
+                    RichText::new(sats.to_string())
+                        .font(crate::theme::font_value())
+                        .color(fg),
+                );
+                ui.label(
+                    RichText::new(format!(" · {fix_short}"))
+                        .font(crate::theme::font_meta())
+                        .color(unit_col),
+                );
+            } else {
+                ui.label(
+                    RichText::new(fix_short)
+                        .font(crate::theme::font_body_semibold())
+                        .color(fg),
+                );
+            }
+        },
     );
+    if !ok {
+        return;
+    }
 
-    // EKF (icon + large value)
-    let ekf_val = match t.ekf_variance_max {
-        Some(var) => format!("{var:.2}"),
-        None => "—".to_string(),
-    };
+    // 5. EKF (icon + large value)
     let raw_ekf_level = health::ekf_level(t.ekf_variance_max, t.ekf_flags);
     let ekf_level = health::fresh(raw_ekf_level, age_ms);
-    render_indicator_item(
+    let ok = render_slot(
         ui,
         icons::EKF,
-        &ekf_val,
         "EKF (konum kestirimi)",
         ekf_level,
         Some(TopBarPopup::Ekf),
@@ -438,55 +531,107 @@ fn render_indicators(
         popup_rect,
         56.0,
         colors,
+        |ui, fg| {
+            let val = match t.ekf_variance_max {
+                Some(var) => format!("{var:.2}"),
+                None => "—".to_string(),
+            };
+            ui.label(
+                RichText::new(val)
+                    .font(crate::theme::font_value())
+                    .color(fg),
+            );
+        },
     );
+    if !ok {
+        return;
+    }
 
-    // Link (icon + large value)
+    // 6. Link (icon + large value)
     let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
-    let link_val = match (snapshot.status, loss_pct) {
-        (SessionStatus::Lost, _) => "Kayıp".to_string(),
-        (SessionStatus::Connected, Some(loss)) => {
-            if density == BarDensity::Tight {
-                let q = (100.0 - loss).clamp(0.0, 100.0);
-                format!("%{q:.0}")
-            } else {
-                format!("{loss:.0}% kayıp")
-            }
-        }
-        _ => "—".to_string(),
-    };
     let link_level = health::link_level(snapshot.status, loss_pct, age_ms);
-    let link_min_width = if density == BarDensity::Tight {
-        48.0
-    } else {
-        76.0
-    };
-    render_indicator_item(
+    let _ = render_slot(
         ui,
         icons::LINK,
-        &link_val,
         "Telemetri bağlantısı",
         link_level,
         Some(TopBarPopup::Link),
         clicked_popup,
         popup_rect,
-        link_min_width,
+        80.0,
         colors,
+        |ui, fg| {
+            let unit_col = if link_level == HealthLevel::Crit {
+                colors.fg_on_solid
+            } else {
+                colors.fg_muted
+            };
+            match (snapshot.status, loss_pct) {
+                (SessionStatus::Lost, _) => {
+                    ui.label(
+                        RichText::new("Kayıp")
+                            .font(crate::theme::font_body_semibold())
+                            .color(fg),
+                    );
+                }
+                (SessionStatus::Connected, Some(loss)) => {
+                    if density == BarDensity::Tight {
+                        let q = (100.0 - loss).clamp(0.0, 100.0);
+                        ui.label(
+                            RichText::new("%")
+                                .font(crate::theme::font_meta())
+                                .color(unit_col),
+                        );
+                        ui.label(
+                            RichText::new(format!("{q:.0}"))
+                                .font(crate::theme::font_value())
+                                .color(fg),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(format!("{loss:.0}"))
+                                .font(crate::theme::font_value())
+                                .color(fg),
+                        );
+                        ui.label(
+                            RichText::new("% kayıp")
+                                .font(crate::theme::font_meta())
+                                .color(unit_col),
+                        );
+                    }
+                }
+                _ => {
+                    ui.label(
+                        RichText::new("—")
+                            .font(crate::theme::font_value())
+                            .color(fg),
+                    );
+                }
+            }
+        },
     );
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_indicator_item(
+fn render_slot<F>(
     ui: &mut Ui,
     icon: &str,
-    value: &str,
     tooltip: &str,
     level: HealthLevel,
     popup_kind: Option<TopBarPopup>,
     clicked_popup: &mut Option<TopBarPopup>,
     popup_rect: &mut Rect,
-    min_width: f32,
+    slot_width: f32,
     colors: &ThemeColors,
-) {
+    draw_value: F,
+) -> bool
+where
+    F: FnOnce(&mut Ui, Color32),
+{
+    if ui.available_width() < slot_width {
+        return false;
+    }
+
     let (bg_color, fg_color, icon_color) = match level {
         HealthLevel::Crit => (colors.danger_solid, colors.fg_on_solid, colors.fg_on_solid),
         HealthLevel::Warn => (Color32::TRANSPARENT, colors.warn, colors.warn),
@@ -496,19 +641,15 @@ fn render_indicator_item(
 
     let frame = Frame::NONE
         .fill(bg_color)
-        .corner_radius(CornerRadius::same(4))
+        .corner_radius(CornerRadius::same(2))
         .inner_margin(Margin::symmetric(6, 4));
 
     let response = frame.show(ui, |ui| {
-        ui.set_min_width(min_width.max(0.0));
+        ui.set_width(slot_width);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
             ui.label(RichText::new(icon).size(14.0).color(icon_color));
-            ui.label(
-                RichText::new(value)
-                    .font(crate::theme::font_body_semibold())
-                    .color(fg_color),
-            );
+            draw_value(ui, fg_color);
         });
     });
 
@@ -524,6 +665,7 @@ fn render_indicator_item(
             *popup_rect = r.rect;
         }
     }
+    true
 }
 
 fn render_topbar_popup_contents(

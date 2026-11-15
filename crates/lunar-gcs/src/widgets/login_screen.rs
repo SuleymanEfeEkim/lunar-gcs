@@ -1,14 +1,14 @@
 //! Login and initial admin account creation screen.
 
 use egui::{
-    Color32, CornerRadius, Frame, Margin, Rect, RichText, Stroke, StrokeKind, TextEdit, Ui,
-    UiBuilder, pos2, vec2,
+    Color32, CornerRadius, Rect, RichText, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use lunar_app::auth::{Role, UserStore};
 use lunar_app::session::Session;
 use lunar_app::settings::AppSettings;
 
 use crate::theme::ThemeColors;
+use crate::widgets::shared::{self, BadgeTone};
 
 /// Form state for login and admin creation screen.
 /// No `Debug`: the struct holds typed passwords and must never be logged.
@@ -430,29 +430,7 @@ pub fn render_login_screen(
         // Error strip (only after a submit)
         if let Some(err) = &state.error {
             ui.add_space(14.0_f32);
-            Frame::NONE
-                .fill(colors.danger_bg)
-                .corner_radius(CornerRadius::same(4))
-                .inner_margin(Margin::same(8))
-                .show(ui, |ui| {
-                    ui.set_width(form_width);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0_f32;
-                        ui.label(
-                            RichText::new(crate::icons::WARNING)
-                                .size(13.0_f32)
-                                .color(colors.danger),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(err)
-                                    .size(13.0_f32)
-                                    .color(colors.danger),
-                            )
-                            .wrap(),
-                        );
-                    });
-                });
+            shared::callout(ui, colors, BadgeTone::Danger, crate::icons::WARNING, err);
         }
 
         // Primary button
