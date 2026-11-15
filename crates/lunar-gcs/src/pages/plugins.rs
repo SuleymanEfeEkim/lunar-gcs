@@ -398,8 +398,22 @@ fn render_remote_access_card(
                 }
             }
 
-            // If off: show last_error if set
-            if !is_running && !is_starting
+            // If off: explain the missing admin account first, then last_error
+            let has_admin = user_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .has_admin();
+            if !is_running && !is_starting && !has_admin {
+                ui.label(
+                    RichText::new(
+                        "Önce Ayarlar > Kullanıcılar'dan bir Yönetici hesabı oluşturun. \
+                         Uzaktan erişim açılınca bu hesapla giriş yapılır.",
+                    )
+                    .size(11.0)
+                    .color(colors.warn),
+                );
+            } else if !is_running
+                && !is_starting
                 && let Some(err) = remote.last_error()
             {
                 ui.label(RichText::new(err).size(11.0).color(colors.warn));
