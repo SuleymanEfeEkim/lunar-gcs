@@ -330,14 +330,14 @@ fn render_wizard_sidebar(
                     Stroke::NONE
                 };
 
-                Frame::NONE
+                let row = Frame::NONE
                     .fill(bg_color)
                     .stroke(stroke)
                     .corner_radius(CornerRadius::same(4))
                     .inner_margin(Margin::symmetric(8, 6))
                     .show(ui, |ui| {
                         ui.set_width(non_neg(ui.available_width()));
-                        let resp = ui.horizontal(|ui| {
+                        ui.horizontal(|ui| {
                             // Step number badge
                             let badge_bg = if is_active {
                                 colors.info
@@ -385,11 +385,16 @@ fn render_wizard_sidebar(
                                     .color(title_color),
                             );
                         });
-
-                        if resp.response.interact(Sense::click()).clicked() {
-                            state.active_step = step;
-                        }
                     });
+                // The whole row is clickable, not only the title text.
+                if row
+                    .response
+                    .interact(Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    state.active_step = step;
+                }
 
                 ui.add_space(2.0);
             }
@@ -992,10 +997,10 @@ fn render_accel_step(
 
         // 6 Position Cards in a 3-column grid
         let current_pos = snapshot.setup.accel_pos.unwrap_or(1);
-        egui::Grid::new("accel_positions_grid")
-            .spacing(vec2(12.0, 12.0))
-            .show(ui, |ui| {
-                for pos in 1..=6 {
+        for row in [1..=3_u32, 4..=6_u32] {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for pos in row {
                     let is_active = snapshot.setup.accel_status == CalibStatus::Running
                         && snapshot.setup.accel_pos == Some(pos);
                     let is_done = (snapshot
@@ -1006,12 +1011,10 @@ fn render_accel_step(
                         || snapshot.setup.accel_status == CalibStatus::Success;
 
                     render_accel_position_card(ui, pos, is_active, is_done, colors);
-
-                    if pos % 3 == 0 {
-                        ui.end_row();
-                    }
                 }
             });
+            ui.add_space(12.0);
+        }
 
         // Controls
         ui.horizontal(|ui| {
@@ -1026,7 +1029,12 @@ fn render_accel_step(
                     .fill(colors.info)
                     .min_size(vec2(180.0, 36.0));
 
-                    if ui.add(btn_start).clicked() {
+                    let connected = snapshot.status == SessionStatus::Connected;
+                    if ui
+                        .add_enabled(connected, btn_start)
+                        .on_disabled_hover_text("Önce araca bağlanın")
+                        .clicked()
+                    {
                         session.setup_start_accel();
                     }
                 }
