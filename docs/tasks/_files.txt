@@ -75,6 +75,10 @@ crates/lunar-firmware/src/protocol.rs
 crates/lunar-firmware/src/tests.rs
 crates/lunar-firmware/tests/real_manifest.rs
 crates/lunar-gcs/Cargo.toml
+crates/lunar-gcs/assets/fonts/IBMPlexMono-Medium.ttf
+crates/lunar-gcs/assets/fonts/IBMPlexSans-Regular.ttf
+crates/lunar-gcs/assets/fonts/IBMPlexSans-SemiBold.ttf
+crates/lunar-gcs/assets/fonts/LICENSE.txt
 crates/lunar-gcs/src/app.rs
 crates/lunar-gcs/src/icons.rs
 crates/lunar-gcs/src/main.rs
@@ -87,6 +91,7 @@ crates/lunar-gcs/src/pages/plugins.rs
 crates/lunar-gcs/src/pages/settings.rs
 crates/lunar-gcs/src/pages/setup.rs
 crates/lunar-gcs/src/theme.rs
+crates/lunar-gcs/src/video.rs
 crates/lunar-gcs/src/widgets/confirm_dialog.rs
 crates/lunar-gcs/src/widgets/connection_bar.rs
 crates/lunar-gcs/src/widgets/fly_tools.rs
@@ -261,6 +266,8 @@ docs/tasks/042d-remote-toggle-plugins-page.md
 docs/tasks/042e-sitl-remote-rtl.md
 docs/tasks/043-ui-polish-pass.md
 docs/tasks/044-camera-video-view.md
+docs/tasks/045-design-system-v2.md
+docs/tasks/046-design-sweep.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
