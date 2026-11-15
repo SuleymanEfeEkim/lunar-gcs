@@ -1,8 +1,8 @@
 # LunarUAV GCS — Tasarım sistemi
 
-> **Karakter:** QGroundControl'ün modern hâli — harita her şeyin merkezi, değerler büyük ve bir bakışta okunur, kontroller az ve yerinde; süs yok.
+> **Karakter:** Sakin, hassas aviyonik gösterge — grafit yüzeyler, tek siyan vurgu, sabit genişlikli (mono) sayılar, gölge yerine kenarlıklar, kutusuz gruplama.
 > Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kart yığınları referans **değil**.
-> Revizyon 2 (11 Kasım 2026, kullanıcı geri bildirimi): ilk sürüm küçük gri etiketler, monospace log ve panel yığınıyla "AI yapımı" ve okunaksız bulundu.
+> Revizyon 3 (15 Kasım 2026, tasarım sistemi v2): gömülü IBM Plex yazı tipleri, grafit aviyonik paleti, kutusuz bölüm düzeni.
 
 Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileşen kurallarını kullanır. agy görev dosyaları bu belgeye ve `.claude/skills/human-made-design` kurallarına atıf yapar.
 
@@ -10,56 +10,83 @@ Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileş
 
 ## 1. Temalar
 
-- **Varsayılan: koyu (QGC gibi)** — kullanıcı kararı. Açık tema Ayarlar › Genel'den seçilir (güneş altında). Seçim saklanır.
+- **Varsayılan: koyu ("graphite")** — aviyonik grafit yüzeyler. Açık tema ("paper") Ayarlar › Genel'den seçilir (güneş altında). Seçim saklanır.
 - İki tema aynı token adlarını kullanır; bileşenlerde sabit renk (`#…`, `bg-black/60` vb.) yasak.
 
 ## 2. Renk rolleri
 
 Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli ikon yok.
 
-| Token | Rol | Açık | Koyu |
+| Token | Rol | Açık ("paper") | Koyu ("graphite") |
 |---|---|---|---|
-| `bg` | Uygulama zemini | `#F2F3F5` | `#0E1114` |
-| `surface` | Panel, bar | `#FFFFFF` | `#161A1E` |
-| `surface-2` | Seçili satır, giriş alanı | `#E9ECEF` | `#1F2429` |
-| `border` | Ayraç, kenarlık | `#BCC3CA` | `#2F363D` |
-| `fg` | Ana metin, değer | `#0A0D10` | `#E9EDF0` |
-| `fg-muted` | Etiket, birim | `#4A5461` | `#98A2AD` |
-| `ok` / `ok-bg` | Normal / hazır | `#0B7A2C` / `#E1F3E6` | `#3DCB6C` / `#12301C` |
-| `warn` / `warn-bg` | Dikkat (amber) | `#8A5300` / `#FFEFCF` | `#F2B33D` / `#3A2C0E` |
-| `danger` / `danger-bg` | Tehlike, bağlantı yok | `#B0121A` / `#FCE2E3` | `#FF5A5F` / `#3D1416` |
-| `danger-solid` | Kritik dolgu (üstünde beyaz metin) | `#B0121A` | `#D7262D` |
-| `info` / `info-bg` | Bilgi, seçili, birincil eylem | `#0055C0` / `#E1EBFA` | `#4FA3FF` / `#13253D` |
-| `map-halo` | Harita çizgisi konturu | `#FFFFFF` | `#0E1114` |
+| `bg` | Uygulama zemini | `#F1F2EF` | `#0F1211` |
+| `surface` | Panel, bar | `#FAFAF8` | `#151917` |
+| `surface2` | Seçili/hover satır, kontrol zemini | `#E7E9E5` | `#1C211F` |
+| `border` | Ayraç, kenarlık | `#C5CAC4` | `#2A302D` |
+| `fg` | Ana metin, değer | `#121513` | `#E4E7E2` |
+| `fg-muted` | Etiket, birim | `#4B534D` | `#949C96` |
+| `fg-on-solid` | Katı dolgu üstü metin | `#FFFFFF` | `#FFFFFF` |
+| `accent` | Ana vurgu (siyan) | `#00707D` | `#57C7D4` |
+| `accent-fg` | Vurgu dolgu üstü metin | `#FFFFFF` | `#07191C` |
+| `ok` / `ok-bg` | Normal / hazır | `#0B7A3A` / `#E0F2E6` | `#45CC7E` / `#112A1C` |
+| `warn` / `warn-bg` | Dikkat (amber) | `#8A5300` / `#FBEFD2` | `#F0B43C` / `#33270E` |
+| `danger` / `danger-bg` | Tehlike, bağlantı yok | `#B0121A` / `#FBE3E2` | `#FF5B57` / `#361615` |
+| `danger-solid` | Kritik dolgu (üstünde beyaz metin) | `#B0121A` | `#C42F2B` |
+| `info` / `info-bg` | Bilgi rozeti, seçim (= accent) | `#00707D` / `#DDEFF1` | `#57C7D4` / `#11272A` |
+| `map-halo` | Harita çizgisi konturu | `#FFFFFF` | `#0F1211` |
+| `attitude-sky` | Yapay ufuk gökyüzü | `#2B6CB0` | `#2A5F86` |
+| `attitude-ground` | Yapay ufuk yeryüzü | `#7B582F` | `#6B4A26` |
+| `attitude-symbol` | Uçak ve yön simgesi | `#8A5300` | `#F0B43C` |
+| `plot-alt` | Grafik: irtifa | `#00707D` | `#57C7D4` |
+| `plot-speed` | Grafik: yer hızı | `#0B7A3A` | `#45CC7E` |
+| `plot-climb` | Grafik: tırmanma | `#6D28D9` | `#C9A0FF` |
+| `plot-roll` | Grafik: roll açısı | `#4B534D` | `#A3ACA5` |
+| `plot-pitch` | Grafik: pitch açısı | `#9333EA` | `#E879F9` |
+| `plot-battery` | Grafik: batarya | `#8A5300` | `#F0B43C` |
+| `plot-loss` | Grafik: paket kaybı | `#B0121A` | `#FF5B57` |
 
 - Tüm metin/zemin çiftleri WCAG AA (≥ 4.5:1; büyük değerler ≥ 3:1). Amber açık temada koyu (`#8A5300`) — sarı metin güneşte okunmaz.
 - `danger` (kırmızı) **yalnızca** tehlike ve bağlantı yok için. Yıkıcı ama güvenli eylemler (ör. "Temizle") kırmızı değildir.
-- Mavi = bilgi/seçili/birincil eylem. Ekranda tek birincil eylem.
+- Vurgu rengi (`accent`) tek birincil siyan renktir; `info` aynı tonu kullanır.
 
 ## 3. Yazı
 
-- **Tek aile: Inter** (gömülü). Monospace **hiçbir yerde** yok (log, mesaj, değer dahil) — sayılar `tabular-nums` ile hizalanır. Ham MAVLink/JSON görünümü tek istisna.
+- **Gömülü yazı tipleri: IBM Plex ailesi** (`IBMPlexSans-Regular.ttf`, `IBMPlexSans-SemiBold.ttf`, `IBMPlexMono-Medium.ttf`). Sistem yazı tipi bağımlılığı kaldırılmıştır.
+- Canlı telemetri, gösterge sayıları ve tablo sayıları sabit genişlikli **IBM Plex Mono** ile çizilir; böylece değişen sayılar titreme yapmaz (jitter yok).
 - Okunabilirlik önce gelir: en küçük metin 12 px; uçuşta okunan değerler en az 18 px.
 
-| Ad | Boyut | Kullanım |
+| Ad | Boyut / Aile | Kullanım |
 |---|---|---|
-| `meta` | 12 / 16 | Birim, zaman damgası, ikincil açıklama |
-| `body` | 14 / 20 | Genel metin, mesaj listesi, tablo |
-| `control` | 14 / 18 / 500 | Buton, giriş |
-| `label` | 12 / 16 / 500 | Değer etiketi (normal yazım, büyük harf değil) |
-| `value` | 18 / 24 / 600 tnum | Liste/araç çubuğu değeri |
-| `title` | 18 / 24 / 600 | Sayfa başlığı |
-| `instrument` | 28 / 32 / 600 tnum | Gösterge panelindeki ana değerler (irtifa, hız, mesafe) |
+| `meta` | 12 Proportional | Birim, zaman damgası, ikincil açıklama, rozetler |
+| `body` | 14 Proportional | Genel metin, mesaj listesi, açıklamalar |
+| `control` / `button` | 14 Proportional | Butonlar, giriş alanları |
+| `label` | 12 Proportional | Değer etiketi (normal yazım, büyük harf değil) |
+| `heading` | 18 semibold | Bölüm başlıkları |
+| `value` | 18 Monospace (Plex Mono) | Liste/araç çubuğu telemetri değerleri |
+| `value-small` | 14 Monospace (Plex Mono) | Tablo içi sayısal veriler |
+| `title` | 20 semibold | Sayfa başlığı |
+| `instrument` | 28 Monospace (Plex Mono) | Gösterge panelindeki ana değerler (irtifa, hız, mesafe) |
 
 - Büyük harf: yalnızca uçuş modu adı (ArduPilot adı) ve gösterge birimleri; etiketlerde yok.
-## 4. Boşluk, köşe, derinlik
 
-- **Boşluk adımları:** 4 · 8 · 12 · 16 · 24 · 32 px. Grup içi 4–8, gruplar arası 16–24.
-- **Gruplama:** kart yerine 1 px `border` ayraç + boşluk. Paneller kenarlıklı düz yüzeydir; panel içinde iç içe kutu yok.
-- **Köşe:** tek strateji — kontroller ve yüzen paneller `4px`, rozet/çip `2px`. Hap (pill) biçimi yalnız durum rozetinde değil, hiçbir yerde yok. 12–16 px yuvarlak köşe yasak.
-- **Derinlik:** tek strateji — 1 px kenarlık. Harita üstünde yüzen öğeler (araç çubuğu, harita kontrolleri, açılır menü, diyalog) ek olarak tek gölge token'ı `shadow-float` (`0 1px 3px rgb(0 0 0 / .25)`) kullanır. Blur / glassmorphism yok.
-- **Hareket:** yalnız geri bildirim, 120–160 ms. Kritik uyarıda 1 Hz nabız (`prefers-reduced-motion` ise yok).
-- Dokunma hedefi ≥ 44 px (görsel öğe küçük olabilir, tıklama alanı değil). Klavye odağı görünür: 2 px `info` halka.
+## 4. Boşluk, köşe, derinlik ve paylaşılan bileşenler
+
+- **Boşluk adımları:** 4 · 8 · 12 · 16 · 20 · 24 px. `item_spacing` (8, 6), `button_padding` (12, 6), `interact_size` (40, 30).
+- **Gruplama:** Kutu kartlar yerine boşluk ve 1 px `border` ayraçlar (`section_card`). Paneller kenarlıklı düz yüzeydir; iç içe kutu yığınları yok.
+- **Köşe yarıçapı:** Tek strateji — kontroller (butonlar, girişler, açılır kutular) `3px`, pencereler ve menüler `4px`, durum rozetleri ve bildirimler `2px`.
+- **Derinlik ve gölgeler:** Tek strateji — 1 px kenarlıklar (`border`). Pencerelerde gölge yok (`window_shadow` kapalı); menülerde ve açılır listelerde hafif ipucu (`popup_shadow`: offset [0, 2], blur 6, alpha 60).
+- **Paylaşılan bileşen kuralları (`shared.rs`):**
+  - `primary_button`: `accent` dolgu, `accent_fg` metin, semibold 14, 3 px köşe, min yükseklik 32 px.
+  - `secondary_button`: dolgusuz (şeffaf), 1 px `border` kenarlık, `fg` metin, 3 px köşe, min yükseklik 32 px.
+  - `danger_button`: `danger_solid` dolgu, `fg_on_solid` metin, 3 px köşe, min yükseklik 32 px.
+  - `icon_button`: şeffaf dolgu, 1 px `border` kenarlık, 32×32 px, 3 px köşe.
+  - `status_badge`: 2 px köşe, 20 px yükseklik, ton arka planı, dış kenarlık çizgisi yok.
+  - `section_card`: Kutu kart değil. İsteğe bağlı başlık (14 semibold, `fg`), 6 px boşluk, genişlik boyunca 1 px `border` ayracı, 10 px boşluk, içerik; 0 dolgu, 0 kenarlık, 0 iç kenar boşluğu ve bölüm sonrasında 20 px boşluk.
+  - `tab_bar`: Aktif sekmede 2 px `accent` alt çizgi; aktif olmayan sekmeler düz sönük (`fg_muted`) metin, dolgusuz.
+  - `callout`: Tam kullanılabilir genişlik, ton arka plan dolgusu, dış kenarlıksız, sol kenarda 3 px dikey ton çubuğu, iç kenar boşluğu (12, 8), ton renginde ikon, `fg` renginde metin (14 body, sarar), 2 px köşe.
+  - `empty_state`: Başlık fontu `font_body_semibold()` (değer fontu artık mono olduğu için).
+- **Hareket:** Yalnız geri bildirim, 120–160 ms. Kritik uyarıda 1 Hz nabız (`prefers-reduced-motion` ise yok).
+- Dokunma hedefi ≥ 40 px. Klavye odağı görünür: 2 px `accent` halka.
 
 ## 5. Durum renkleri ve eşikler
 
