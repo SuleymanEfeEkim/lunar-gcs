@@ -5,8 +5,8 @@
 use std::time::Instant;
 
 use egui::{
-    Align2, CornerRadius, FontFamily, FontId, Frame, Margin, Pos2, Rect, Shape, Stroke, StrokeKind,
-    Ui, Vec2, vec2,
+    Align2, CornerRadius, FontFamily, FontId, Frame, Margin, Pos2, Rect, Shape, Stroke, Ui, Vec2,
+    vec2,
 };
 use lunar_app::health::{self, HealthLevel};
 use lunar_app::session::SessionSnapshot;
@@ -15,7 +15,7 @@ use crate::theme::{self, ThemeColors};
 
 /// Outer width of the panel including its margins (used by the page to place it).
 pub const PANEL_WIDTH: f32 = 440.0;
-const INNER_WIDTH: f32 = PANEL_WIDTH - 2.0 * 14.0;
+const INNER_WIDTH: f32 = PANEL_WIDTH - 2.0 * 12.0;
 const INSTRUMENT_H: f32 = 150.0;
 const DASH: &str = "—";
 
@@ -54,22 +54,22 @@ pub fn render_instrument_panel(
         _ => None,
     };
 
-    Frame::NONE
+    let panel_res = Frame::NONE
         .fill(colors.surface)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(4))
-        .inner_margin(Margin::same(14))
-        .shadow(ui.visuals().window_shadow)
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::ZERO)
+        .inner_margin(Margin::same(12))
+        .shadow(egui::Shadow::NONE)
         .show(ui, |ui| {
             ui.set_width(INNER_WIDTH);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-            // 1. Attitude indicator + compass
-            let gap = 12.0;
-            let att_w = (INNER_WIDTH - gap) * 0.56;
-            let cmp_w = INNER_WIDTH - gap - att_w;
+            // 1. Attitude indicator + compass separated by a 1 px rule (no nested boxes)
+            let rule_w = 1.0;
+            let att_w = (INNER_WIDTH - rule_w) * 0.56;
+            let cmp_w = INNER_WIDTH - rule_w - att_w;
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 let (att_rect, _) =
                     ui.allocate_exact_size(vec2(att_w, INSTRUMENT_H), egui::Sense::hover());
                 let attitude = if is_fresh {
@@ -78,6 +78,11 @@ pub fn render_instrument_panel(
                     None
                 };
                 draw_attitude(ui, att_rect, attitude, colors);
+
+                let (rule_rect, _) =
+                    ui.allocate_exact_size(vec2(rule_w, INSTRUMENT_H), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(rule_rect, CornerRadius::ZERO, colors.border);
 
                 let (cmp_rect, _) =
                     ui.allocate_exact_size(vec2(cmp_w, INSTRUMENT_H), egui::Sense::hover());
@@ -88,6 +93,7 @@ pub fn render_instrument_panel(
             ui.add_space(14.0);
 
             // 2. Large values, 2×2
+            let gap = 12.0_f32;
             let col_w = (INNER_WIDTH - gap) / 2.0;
             let (alt_str, alt_unit) = if is_fresh {
                 match t.alt_rel_m {
@@ -199,6 +205,17 @@ pub fn render_instrument_panel(
                 colors,
             );
         });
+
+    // 1 px top + left border rule
+    let rect = panel_res.response.rect;
+    ui.painter().line_segment(
+        [rect.left_top(), rect.right_top()],
+        Stroke::new(1.0_f32, colors.border),
+    );
+    ui.painter().line_segment(
+        [rect.left_top(), rect.left_bottom()],
+        Stroke::new(1.0_f32, colors.border),
+    );
 }
 
 fn fresh_value(is_fresh: bool, value: Option<String>) -> Option<String> {
@@ -220,7 +237,7 @@ fn metric(
         rect.left_top(),
         Align2::LEFT_TOP,
         label,
-        FontId::new(12.0, FontFamily::Proportional),
+        FontId::new(11.0, FontFamily::Proportional),
         colors.fg_muted,
     );
     let baseline = Pos2::new(rect.left(), rect.bottom());
@@ -271,7 +288,7 @@ fn small_pair(
         colors.fg_muted
     };
     let font_value = theme::font_value_small();
-    let font_label = theme::font_meta();
+    let font_label = FontId::new(11.0, FontFamily::Proportional);
     if anchor == Align2::RIGHT_CENTER {
         let v = painter.text(
             pos,
@@ -301,13 +318,7 @@ fn small_pair(
 
 fn no_data(ui: &Ui, rect: Rect, colors: &ThemeColors) {
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(4), colors.surface2);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0_f32, colors.border),
-        StrokeKind::Inside,
-    );
+    painter.rect_filled(rect, CornerRadius::ZERO, colors.surface2);
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -412,13 +423,6 @@ fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &The
     painter.line_segment([center + vec2(14.0, 0.0), center + vec2(44.0, 0.0)], wing);
     painter.line_segment([center + vec2(14.0, 0.0), center + vec2(14.0, 6.0)], wing);
     painter.circle_filled(center, 2.5, colors.attitude_symbol);
-
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0_f32, colors.border),
-        StrokeKind::Inside,
-    );
 }
 
 fn draw_compass(
@@ -433,13 +437,7 @@ fn draw_compass(
         return;
     };
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, CornerRadius::same(4), colors.surface2);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0_f32, colors.border),
-        StrokeKind::Inside,
-    );
+    painter.rect_filled(rect, CornerRadius::ZERO, colors.surface2);
 
     let center = rect.center() + vec2(0.0, 10.0);
     let radius = (rect.height() * 0.5 - 22.0)

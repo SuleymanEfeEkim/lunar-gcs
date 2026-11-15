@@ -233,11 +233,11 @@ pub fn render_fly_page(
 
     let is_busy = state.active_command.is_some();
 
-    // 4. Floating Fly-Tools Strip (over map's left edge, not nav rail)
-    // Left edge of map is at x=64.0 (nav rail width). Strip floats at x=76.0, y=68.0.
+    // 4. Fly-Tools Strip flush to the left edge of the map (no gap, x=64.0)
+    let map_top_y = ui.max_rect().min.y;
     Area::new(Id::new("fly_tools_strip_area"))
         .order(Order::Foreground)
-        .fixed_pos(Pos2::new(76.0, 68.0))
+        .fixed_pos(Pos2::new(64.0, map_top_y))
         .show(ui.ctx(), |ui| {
             if let Some(tool_action) = render_fly_tools_strip(ui, snapshot, is_busy, colors) {
                 match tool_action {
@@ -368,7 +368,7 @@ pub fn render_fly_page(
                 Frame::NONE
                     .fill(colors.surface)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(4))
+                    .corner_radius(CornerRadius::same(2))
                     .inner_margin(Margin::same(8))
                     .show(ui, |ui| {
                         ui.set_width(220.0);
@@ -479,7 +479,7 @@ pub fn render_fly_page(
                 Frame::NONE
                     .fill(colors.surface)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(4))
+                    .corner_radius(CornerRadius::same(2))
                     .inner_margin(Margin::same(20)),
             )
             .show(ui.ctx(), |ui| {
@@ -519,7 +519,7 @@ pub fn render_fly_page(
                 Frame::NONE
                     .fill(colors.surface2)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(4))
+                    .corner_radius(CornerRadius::same(2))
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -658,12 +658,106 @@ pub fn render_fly_page(
             });
     }
 
-    // 8. Instrument Panel in Area anchored RIGHT_BOTTOM (-16, -16) with order Foreground
+    // 8. Instrument Panel docked flush to right-bottom edge (0, 0)
     Area::new(Id::new("instrument_panel_area"))
         .order(Order::Foreground)
-        .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -16.0))
+        .anchor(Align2::RIGHT_BOTTOM, vec2(0.0, 0.0))
         .show(ui.ctx(), |ui| {
             render_instrument_panel(ui, snapshot, armed_since, settings, colors);
+        });
+
+    // 8.2. Map type segmented control (flush to top-right of map area, radius 0, 1px divider)
+    Area::new(Id::new("fly_map_type_segmented_control"))
+        .order(Order::Foreground)
+        .anchor(Align2::RIGHT_TOP, vec2(0.0, map_top_y))
+        .show(ui.ctx(), |ui| {
+            Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::ZERO)
+                .inner_margin(Margin::ZERO)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                        // Segment 1: Uydu
+                        let sat_active = map_state.is_satellite;
+                        let sat_bg = if sat_active {
+                            colors.surface2
+                        } else {
+                            Color32::TRANSPARENT
+                        };
+                        let sat_fg = if sat_active {
+                            colors.fg
+                        } else {
+                            colors.fg_muted
+                        };
+                        let (sat_rect, sat_resp) =
+                            ui.allocate_exact_size(vec2(56.0, 28.0), egui::Sense::click());
+                        ui.painter()
+                            .rect_filled(sat_rect, CornerRadius::ZERO, sat_bg);
+                        if sat_active {
+                            let bar_rect = Rect::from_min_max(
+                                Pos2::new(sat_rect.min.x, sat_rect.max.y - 2.0),
+                                sat_rect.max,
+                            );
+                            ui.painter()
+                                .rect_filled(bar_rect, CornerRadius::ZERO, colors.accent);
+                        }
+                        ui.painter().text(
+                            sat_rect.center(),
+                            Align2::CENTER_CENTER,
+                            "Uydu",
+                            FontId::proportional(12.0),
+                            sat_fg,
+                        );
+                        if sat_resp.clicked() {
+                            map_state.is_satellite = true;
+                        }
+
+                        // 1px divider
+                        let div_rect = Rect::from_min_size(
+                            Pos2::new(sat_rect.max.x, sat_rect.min.y),
+                            vec2(1.0, 28.0),
+                        );
+                        ui.painter()
+                            .rect_filled(div_rect, CornerRadius::ZERO, colors.border);
+
+                        // Segment 2: Sokak
+                        let street_active = !map_state.is_satellite;
+                        let street_bg = if street_active {
+                            colors.surface2
+                        } else {
+                            Color32::TRANSPARENT
+                        };
+                        let street_fg = if street_active {
+                            colors.fg
+                        } else {
+                            colors.fg_muted
+                        };
+                        let (street_rect, street_resp) =
+                            ui.allocate_exact_size(vec2(56.0, 28.0), egui::Sense::click());
+                        ui.painter()
+                            .rect_filled(street_rect, CornerRadius::ZERO, street_bg);
+                        if street_active {
+                            let bar_rect = Rect::from_min_max(
+                                Pos2::new(street_rect.min.x, street_rect.max.y - 2.0),
+                                street_rect.max,
+                            );
+                            ui.painter()
+                                .rect_filled(bar_rect, CornerRadius::ZERO, colors.accent);
+                        }
+                        ui.painter().text(
+                            street_rect.center(),
+                            Align2::CENTER_CENTER,
+                            "Sokak",
+                            FontId::proportional(12.0),
+                            street_fg,
+                        );
+                        if street_resp.clicked() {
+                            map_state.is_satellite = false;
+                        }
+                    });
+                });
         });
 
     // 8.5. Profile-specific overlays (never overlapping instrument panel or fly tools)
@@ -677,77 +771,11 @@ pub fn render_fly_page(
         }
     }
 
-    // 9. Critical Alert Strip (top center, anchored at CENTER_TOP, vec2(0.0, 68.0))
-    let mut show_alert_strip = false;
-    let mut alert_strip_text = String::new();
-    let mut alert_strip_id = None;
-
-    if snapshot.status == SessionStatus::Lost && !state.dismissed_lost {
-        show_alert_strip = true;
-        let secs = snapshot.lost_silent_for_s.unwrap_or(3.0);
-        alert_strip_text = format!("Bağlantı koptu ({:.0} sn sessiz)", secs);
-    } else if let Some(alert) = &snapshot.newest_danger_alert {
-        show_alert_strip = true;
-        alert_strip_text = if alert.hint.is_empty() {
-            alert.title.clone()
-        } else {
-            format!("{}: {}", alert.title, alert.hint)
-        };
-        alert_strip_id = Some(alert.id);
-    }
-
-    if snapshot.status != SessionStatus::Lost {
-        state.dismissed_lost = false;
-    }
-
-    if show_alert_strip {
-        Area::new(Id::new("critical_alert_strip_area"))
-            .order(Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 68.0))
-            .show(ui.ctx(), |ui| {
-                Frame::NONE
-                    .fill(colors.danger_solid)
-                    .corner_radius(CornerRadius::same(6))
-                    .stroke(Stroke::new(1.0_f32, colors.danger))
-                    .inner_margin(Margin::symmetric(16, 10))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
-                            ui.label(
-                                RichText::new(icons::WARNING)
-                                    .size(16.0)
-                                    .strong()
-                                    .color(colors.fg_on_solid),
-                            );
-                            ui.label(
-                                RichText::new(&alert_strip_text)
-                                    .size(13.0)
-                                    .strong()
-                                    .color(colors.fg_on_solid),
-                            );
-                            if ui
-                                .button(
-                                    RichText::new(format!("{} Kapat", icons::CLOSE))
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.fg_on_solid),
-                                )
-                                .clicked()
-                            {
-                                if let Some(id) = alert_strip_id {
-                                    session.dismiss_alert(id);
-                                } else {
-                                    state.dismissed_lost = true;
-                                }
-                            }
-                        });
-                    });
-            });
-    }
-
-    // 10. Toast Notification Layer (top center under alert strip or top bar)
+    // 9. Toast Notification Layer (top center under alert banner or top bar)
     if !state.toasts.is_empty() {
-        let toast_y = if show_alert_strip { 124.0 } else { 68.0 };
+        let alert_showing = (snapshot.status == SessionStatus::Lost && !state.dismissed_lost)
+            || snapshot.newest_danger_alert.is_some();
+        let toast_y = if alert_showing { 84.0 } else { 52.0 };
         Area::new(Id::new("toast_notification_layer"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, toast_y))
@@ -765,7 +793,7 @@ pub fn render_fly_page(
 
                         Frame::NONE
                             .fill(bg)
-                            .corner_radius(CornerRadius::same(4))
+                            .corner_radius(CornerRadius::same(2))
                             .stroke(Stroke::new(1.0_f32, bg))
                             .inner_margin(Margin::symmetric(14, 8))
                             .show(ui, |ui| {
@@ -823,7 +851,7 @@ fn render_teknofest_block(
             Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(6))
+                .corner_radius(CornerRadius::same(2))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
                     ui.set_width(260.0);
@@ -931,7 +959,7 @@ fn render_test_flight_blocks(
             Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(6))
+                .corner_radius(CornerRadius::same(2))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
                     ui.set_width(280.0);
@@ -1261,13 +1289,13 @@ fn render_video_pip(
 ) {
     Area::new(Id::new("fly_video_pip_area"))
         .order(Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(162.0, -28.0))
+        .anchor(Align2::LEFT_BOTTOM, vec2(128.0, 0.0))
         .show(ctx, |ui| {
             let pip_size = vec2(300.0, 169.0);
             Frame::NONE
                 .fill(colors.bg)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(4))
+                .corner_radius(CornerRadius::ZERO)
                 .inner_margin(Margin::ZERO)
                 .show(ui, |ui| {
                     let (rect, response) = ui.allocate_exact_size(pip_size, egui::Sense::click());
@@ -1308,7 +1336,7 @@ fn render_video_pip(
                         let label_text = format!("{fps:.0} fps · {width}x{height}");
                         let label_pos = Pos2::new(rect.min.x + 8.0, rect.max.y - 20.0);
                         ui.painter().rect_filled(
-                            Rect::from_min_size(label_pos - vec2(3.0, 2.0), vec2(110.0, 16.0)),
+                            Rect::from_min_size(label_pos - vec2(3.0, 2.0), vec2(120.0, 16.0)),
                             CornerRadius::same(2),
                             Color32::from_black_alpha(180),
                         );
@@ -1316,7 +1344,7 @@ fn render_video_pip(
                             label_pos,
                             Align2::LEFT_TOP,
                             label_text,
-                            FontId::proportional(11.0),
+                            FontId::new(11.0, crate::theme::mono()),
                             Color32::WHITE,
                         );
                     } else {
@@ -1364,13 +1392,13 @@ fn render_map_pip(
 ) {
     Area::new(Id::new("fly_map_pip_area"))
         .order(Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(162.0, -28.0))
+        .anchor(Align2::LEFT_BOTTOM, vec2(128.0, 0.0))
         .show(ctx, |ui| {
             let pip_size = vec2(300.0, 169.0);
             Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(4))
+                .corner_radius(CornerRadius::ZERO)
                 .inner_margin(Margin::ZERO)
                 .show(ui, |ui| {
                     ui.set_min_size(pip_size);

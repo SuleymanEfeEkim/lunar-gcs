@@ -8,7 +8,7 @@ use eframe::{App, CreationContext, Frame};
 use egui::{CentralPanel, Context, SidePanel, TopBottomPanel};
 use lunar_app::auth::{Role, UserStore};
 use lunar_app::plugins::PluginManager;
-use lunar_app::session::Session;
+use lunar_app::session::{Session, SessionStatus};
 use lunar_app::settings::{AppSettings, ThemeSetting};
 
 use crate::pages::Page;
@@ -525,14 +525,14 @@ impl App for LunarGcsApp {
             self.armed_since = None;
         }
 
-        // 1. Top bar panel (56 px, stays on every page)
+        // 1. Top bar panel = annunciator strip (44 px, stays on every page)
         TopBottomPanel::top("top_bar")
-            .exact_height(56.0)
+            .exact_height(44.0)
             .frame(
                 egui::Frame::NONE
                     .fill(colors.surface)
                     .stroke(egui::Stroke::new(1.0_f32, colors.border))
-                    .inner_margin(egui::Margin::symmetric(12, 8)),
+                    .inner_margin(egui::Margin::ZERO),
             )
             .show(ctx, |ui| {
                 render_top_bar(
@@ -555,12 +555,86 @@ impl App for LunarGcsApp {
                 egui::Frame::NONE
                     .fill(colors.surface)
                     .stroke(egui::Stroke::new(1.0_f32, colors.border))
-                    .inner_margin(egui::Margin::symmetric(4, 8)),
+                    .inner_margin(egui::Margin::ZERO),
             )
             .show(ctx, |ui| {
                 let role = self.session.actor().map(|(_, r)| r);
                 render_nav_rail(ui, &mut self.current_page, role, colors);
             });
+
+        // 2.5. Alert banner: full-width bar directly under top bar over map/page, height 32
+        let mut show_alert_strip = false;
+        let mut alert_strip_text = String::new();
+        let mut alert_strip_id = None;
+
+        if snapshot.status == SessionStatus::Lost && !self.fly_page_state.dismissed_lost {
+            show_alert_strip = true;
+            let secs = snapshot.lost_silent_for_s.unwrap_or(3.0);
+            alert_strip_text = format!("Bağlantı koptu ({:.0} sn sessiz)", secs);
+        } else if let Some(alert) = &snapshot.newest_danger_alert {
+            show_alert_strip = true;
+            alert_strip_text = if alert.hint.is_empty() {
+                alert.title.clone()
+            } else {
+                format!("{}: {}", alert.title, alert.hint)
+            };
+            alert_strip_id = Some(alert.id);
+        }
+
+        if snapshot.status != SessionStatus::Lost {
+            self.fly_page_state.dismissed_lost = false;
+        }
+
+        if show_alert_strip {
+            TopBottomPanel::top("alert_banner")
+                .exact_height(32.0)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(colors.danger_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, colors.border))
+                        .inner_margin(egui::Margin::ZERO),
+                )
+                .show(ctx, |ui| {
+                    let rect = ui.max_rect();
+                    let painter = ui.painter();
+                    let bar = egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height()));
+                    painter.rect_filled(bar, egui::CornerRadius::ZERO, colors.danger);
+
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label(
+                            egui::RichText::new(crate::icons::WARNING)
+                                .size(14.0)
+                                .color(colors.danger),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(&alert_strip_text)
+                                .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
+                                .color(colors.fg),
+                        );
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(12.0);
+                            let close_btn = egui::Button::new(
+                                egui::RichText::new("Kapat")
+                                    .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
+                                    .color(colors.fg),
+                            )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::NONE);
+
+                            if ui.add(close_btn).clicked() {
+                                if let Some(id) = alert_strip_id {
+                                    self.session.dismiss_alert(id);
+                                } else {
+                                    self.fly_page_state.dismissed_lost = true;
+                                }
+                            }
+                        });
+                    });
+                });
+        }
 
         // 3. Central area: active page routing (16 px padding on all non-Fly pages)
         let frame = if self.current_page == Page::Fly {

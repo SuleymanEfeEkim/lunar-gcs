@@ -789,9 +789,7 @@ fn render_table_area(
                         let combo_id = Id::new(format!("enum_combo_{}", param.name));
                         egui::ComboBox::from_id_salt(combo_id)
                             .width(170.0)
-                            .selected_text(
-                                RichText::new(current_label).font(theme::font_value_small()),
-                            )
+                            .selected_text(RichText::new(current_label).font(theme::font_body()))
                             .show_ui(ui, |ui| {
                                 for (code, desc) in enum_opts {
                                     let selected = (*code - effective_val).abs() < 1e-6;
@@ -800,7 +798,13 @@ fn render_table_area(
                                         lunar_app::params::format_param_val(*code),
                                         desc
                                     );
-                                    if ui.selectable_label(selected, item_label).clicked() {
+                                    if ui
+                                        .selectable_label(
+                                            selected,
+                                            RichText::new(item_label).font(theme::font_body()),
+                                        )
+                                        .clicked()
+                                    {
                                         if (*code - param.value).abs() < 1e-6 {
                                             state.draft_values.remove(&param_name);
                                             state.draft_text.remove(&param_name);

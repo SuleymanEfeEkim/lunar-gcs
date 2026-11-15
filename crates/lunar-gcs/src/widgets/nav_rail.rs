@@ -55,8 +55,7 @@ pub fn render_nav_rail(
     ];
 
     ui.vertical_centered(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
         for (page, icon, label, hint) in pages {
             if is_hidden(page) {
@@ -68,6 +67,16 @@ pub fn render_nav_rail(
             }
         }
     });
+
+    // 1 px right border rule
+    let right_x = ui.max_rect().max.x - 1.0;
+    ui.painter().line_segment(
+        [
+            egui::pos2(right_x, ui.max_rect().min.y),
+            egui::pos2(right_x, ui.max_rect().max.y),
+        ],
+        Stroke::new(1.0_f32, colors.border),
+    );
 }
 
 fn render_rail_button(
@@ -85,43 +94,43 @@ fn render_rail_button(
         .on_hover_text(hint);
     let painter = ui.painter();
 
-    // Selected: tinted background + 3 px accent bar on the left edge (no outline box).
-    if is_selected {
-        painter.rect_filled(rect, CornerRadius::ZERO, colors.info_bg);
-        let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height().max(0.0)));
-        painter.rect_filled(bar, CornerRadius::ZERO, colors.info);
-    } else if response.hovered() {
+    // Hover: surface2 fill
+    if response.hovered() {
         painter.rect_filled(rect, CornerRadius::ZERO, colors.surface2);
     }
 
-    let (icon_color, label_color) = if is_selected {
-        (colors.info, colors.fg)
-    } else if response.hovered() {
+    // Active: 2 px accent bar on the left edge (no filled tile)
+    if is_selected {
+        let bar = egui::Rect::from_min_size(rect.min, vec2(2.0, rect.height().max(0.0)));
+        painter.rect_filled(bar, CornerRadius::ZERO, colors.accent);
+    }
+
+    let (icon_color, label_color) = if is_selected || response.hovered() {
         (colors.fg, colors.fg)
     } else {
         (colors.fg_muted, colors.fg_muted)
     };
 
     painter.text(
-        rect.center() - vec2(0.0, 9.0),
+        rect.center() - vec2(0.0, 8.0),
         egui::Align2::CENTER_CENTER,
         icon,
-        egui::FontId::new(24.0, egui::FontFamily::Proportional),
+        egui::FontId::new(20.0, egui::FontFamily::Proportional),
         icon_color,
     );
     painter.text(
-        rect.center() + vec2(0.0, 15.0),
+        rect.center() + vec2(0.0, 14.0),
         egui::Align2::CENTER_CENTER,
         label,
-        egui::FontId::new(12.0, egui::FontFamily::Proportional),
+        egui::FontId::new(11.0, egui::FontFamily::Proportional),
         label_color,
     );
 
     if response.has_focus() {
         painter.rect_stroke(
             rect.shrink(2.0),
-            CornerRadius::same(4),
-            Stroke::new(2.0_f32, colors.info),
+            CornerRadius::ZERO,
+            Stroke::new(2.0_f32, colors.accent),
             egui::StrokeKind::Inside,
         );
     }

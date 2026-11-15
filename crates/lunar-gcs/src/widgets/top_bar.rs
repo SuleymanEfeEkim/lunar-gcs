@@ -77,193 +77,208 @@ pub fn render_top_bar(
     let mut popup_rect = Rect::ZERO;
     let mut clicked_popup = None;
 
-    ui.horizontal(|ui| {
-        let full = ui.available_rect_before_wrap();
+    let (full, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), egui::Sense::hover());
 
-        // 1. Right side controls drawn first using right-to-left layout
-        let right_res = ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(full)
-                .layout(Layout::right_to_left(Align::Center)),
-            |ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+    // 1. Right side controls drawn first using right-to-left layout
+    let right_res = ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(full)
+            .layout(Layout::right_to_left(Align::Center)),
+        |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-                // User chip (only when session.auth_required())
-                if session.auth_required() {
-                    let (username, role_label) = if let Some(user) = session.current_user() {
-                        (user.username.clone(), user.role.label())
-                    } else if let Some((actor, role)) = session.actor() {
-                        (actor.to_string(), role.label())
-                    } else {
-                        ("—".to_string(), "—")
-                    };
-
-                    let chip_text = if density == BarDensity::Tight {
-                        RichText::new(icons::USER).size(14.0).color(colors.fg)
-                    } else {
-                        RichText::new(format!("{}  {} · {}", icons::USER, username, role_label))
-                            .size(12.0)
-                            .color(colors.fg)
-                    };
-
-                    let chip_res = ui.menu_button(chip_text, |ui| {
-                        ui.set_min_width(120.0);
-                        if ui
-                            .button(RichText::new("Çıkış yap").color(colors.fg))
-                            .clicked()
-                        {
-                            session.logout();
-                            ui.close();
-                        }
-                    });
-                    if density == BarDensity::Tight {
-                        chip_res
-                            .response
-                            .on_hover_text(format!("{} · {}", username, role_label));
-                    }
-                }
-
-                // Message log toggle with bell icon and count badge
-                let total_count = snapshot.events.len() + snapshot.alerts.len();
-                let has_danger = snapshot.danger_alerts_count > 0;
-                let label_text = if total_count > 0 {
-                    format!("{} {total_count}", icons::BELL)
+            // User chip (only when session.auth_required())
+            if session.auth_required() {
+                let (username, role_label) = if let Some(user) = session.current_user() {
+                    (user.username.clone(), user.role.label())
+                } else if let Some((actor, role)) = session.actor() {
+                    (actor.to_string(), role.label())
                 } else {
-                    icons::BELL.to_string()
+                    ("—".to_string(), "—")
                 };
 
-                let btn = if has_danger {
-                    egui::Button::new(RichText::new(label_text).color(colors.fg_on_solid).strong())
-                        .fill(colors.danger_solid)
-                        .stroke(Stroke::new(1.0_f32, colors.danger))
+                let chip_text = if density == BarDensity::Tight {
+                    RichText::new(icons::USER).size(14.0).color(colors.fg)
                 } else {
-                    egui::Button::new(RichText::new(label_text))
-                };
-
-                if ui
-                    .add(btn)
-                    .on_hover_text(if has_danger {
-                        format!("{} kritik güvenlik uyarısı!", snapshot.danger_alerts_count)
-                    } else {
-                        "Mesajlar ve Güvenlik Uyarıları".to_string()
-                    })
-                    .clicked()
-                {
-                    *show_messages = !*show_messages;
-                }
-
-                // Layout Profile Pencil Menu
-                let current_profile_name = match settings.fly_layout {
-                    FlyLayoutProfile::Default => "Varsayılan",
-                    FlyLayoutProfile::Teknofest => "TEKNOFEST",
-                    FlyLayoutProfile::TestFlight => "Test uçuşu",
-                };
-
-                let profile_label = if density == BarDensity::Full {
-                    RichText::new(format!("{} {}", icons::PENCIL, current_profile_name))
+                    RichText::new(format!("{}  {} · {}", icons::USER, username, role_label))
                         .size(12.0)
                         .color(colors.fg)
-                } else {
-                    RichText::new(icons::PENCIL).size(12.0).color(colors.fg)
                 };
 
-                let mut combo = egui::ComboBox::from_id_salt("top_bar_layout_profile_combo")
-                    .selected_text(profile_label);
-                if density != BarDensity::Full {
-                    combo = combo.width(40.0);
-                }
-                let profile_combo_res = combo.show_ui(ui, |ui| {
-                    ui.label(
-                        RichText::new("Uçuş Ekranı Düzeni")
-                            .size(10.0)
-                            .color(colors.fg_muted),
-                    );
+                let chip_res = ui.menu_button(chip_text, |ui| {
+                    ui.set_min_width(120.0);
                     if ui
-                        .selectable_label(
-                            settings.fly_layout == FlyLayoutProfile::Default,
-                            "Varsayılan",
-                        )
+                        .button(RichText::new("Çıkış yap").color(colors.fg))
                         .clicked()
                     {
-                        settings.fly_layout = FlyLayoutProfile::Default;
-                        let _ = settings.save();
-                    }
-                    if ui
-                        .selectable_label(
-                            settings.fly_layout == FlyLayoutProfile::Teknofest,
-                            "TEKNOFEST",
-                        )
-                        .clicked()
-                    {
-                        settings.fly_layout = FlyLayoutProfile::Teknofest;
-                        let _ = settings.save();
-                    }
-                    if ui
-                        .selectable_label(
-                            settings.fly_layout == FlyLayoutProfile::TestFlight,
-                            "Test uçuşu",
-                        )
-                        .clicked()
-                    {
-                        settings.fly_layout = FlyLayoutProfile::TestFlight;
-                        let _ = settings.save();
+                        session.logout();
+                        ui.close();
                     }
                 });
-
-                if density != BarDensity::Full {
-                    profile_combo_res
+                if density == BarDensity::Tight {
+                    chip_res
                         .response
-                        .on_hover_text(format!("Uçuş ekranı düzeni: {current_profile_name}"));
+                        .on_hover_text(format!("{} · {}", username, role_label));
                 }
+            }
 
-                // Connection Bar (lays out right-to-left with its parent)
-                render_connection_bar(
-                    ui,
-                    connection_bar_state,
-                    session,
-                    snapshot,
-                    settings,
-                    colors,
-                    density,
+            // Message log toggle with bell icon and count badge
+            let total_count = snapshot.events.len() + snapshot.alerts.len();
+            let has_danger = snapshot.danger_alerts_count > 0;
+            let label_text = if total_count > 0 {
+                format!("{} {total_count}", icons::BELL)
+            } else {
+                icons::BELL.to_string()
+            };
+
+            let btn = if has_danger {
+                egui::Button::new(RichText::new(label_text).color(colors.fg_on_solid).strong())
+                    .fill(colors.danger_solid)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(2))
+            } else {
+                egui::Button::new(
+                    RichText::new(label_text)
+                        .color(colors.fg)
+                        .font(crate::theme::font_body()),
+                )
+                .fill(Color32::TRANSPARENT)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(2))
+            };
+
+            if ui
+                .add(btn)
+                .on_hover_text(if has_danger {
+                    format!("{} kritik güvenlik uyarısı!", snapshot.danger_alerts_count)
+                } else {
+                    "Mesajlar ve Güvenlik Uyarıları".to_string()
+                })
+                .clicked()
+            {
+                *show_messages = !*show_messages;
+            }
+
+            // Layout Profile Pencil Menu
+            let current_profile_name = match settings.fly_layout {
+                FlyLayoutProfile::Default => "Varsayılan",
+                FlyLayoutProfile::Teknofest => "TEKNOFEST",
+                FlyLayoutProfile::TestFlight => "Test uçuşu",
+            };
+
+            let profile_label = if density == BarDensity::Full {
+                RichText::new(format!("{} {}", icons::PENCIL, current_profile_name))
+                    .size(12.0)
+                    .color(colors.fg)
+            } else {
+                RichText::new(icons::PENCIL).size(12.0).color(colors.fg)
+            };
+
+            let mut combo = egui::ComboBox::from_id_salt("top_bar_layout_profile_combo")
+                .selected_text(profile_label);
+            if density != BarDensity::Full {
+                combo = combo.width(40.0);
+            }
+            let profile_combo_res = combo.show_ui(ui, |ui| {
+                ui.label(
+                    RichText::new("Uçuş Ekranı Düzeni")
+                        .size(10.0)
+                        .color(colors.fg_muted),
                 );
-            },
-        );
+                if ui
+                    .selectable_label(
+                        settings.fly_layout == FlyLayoutProfile::Default,
+                        "Varsayılan",
+                    )
+                    .clicked()
+                {
+                    settings.fly_layout = FlyLayoutProfile::Default;
+                    let _ = settings.save();
+                }
+                if ui
+                    .selectable_label(
+                        settings.fly_layout == FlyLayoutProfile::Teknofest,
+                        "TEKNOFEST",
+                    )
+                    .clicked()
+                {
+                    settings.fly_layout = FlyLayoutProfile::Teknofest;
+                    let _ = settings.save();
+                }
+                if ui
+                    .selectable_label(
+                        settings.fly_layout == FlyLayoutProfile::TestFlight,
+                        "Test uçuşu",
+                    )
+                    .clicked()
+                {
+                    settings.fly_layout = FlyLayoutProfile::TestFlight;
+                    let _ = settings.save();
+                }
+            });
 
-        let right_w = if right_res.response.rect.is_positive() {
-            right_res.response.rect.width()
-        } else {
-            0.0
-        };
+            if density != BarDensity::Full {
+                profile_combo_res
+                    .response
+                    .on_hover_text(format!("Uçuş ekranı düzeni: {current_profile_name}"));
+            }
 
-        // 2. Left group drawn in child ui with clamped width and clip rect
-        let left_w = (full.width() - right_w - 12.0).max(0.0);
-        let mut left_rect = full;
-        left_rect.set_width(left_w);
+            // Connection Bar (lays out right-to-left with its parent)
+            render_connection_bar(
+                ui,
+                connection_bar_state,
+                session,
+                snapshot,
+                settings,
+                colors,
+                density,
+            );
+        },
+    );
 
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(left_rect)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                ui.set_clip_rect(left_rect);
-                ui.spacing_mut().item_spacing = vec2(16.0, 0.0);
+    let right_w = if right_res.response.rect.is_positive() {
+        right_res.response.rect.width()
+    } else {
+        0.0
+    };
 
-                // 1. Connection status badge
-                render_connection_badge(ui, snapshot, colors);
+    // 2. Left group drawn in child ui with clamped width and clip rect
+    let left_w = (full.width() - right_w - 12.0).max(0.0);
+    let mut left_rect = full;
+    left_rect.set_width(left_w);
 
-                // 2. Telemetry indicators with 16 px gaps
-                render_indicators(
-                    ui,
-                    snapshot,
-                    age_ms,
-                    &mut clicked_popup,
-                    &mut popup_rect,
-                    colors,
-                    density,
-                );
-            },
-        );
-    });
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(left_rect)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            ui.set_clip_rect(left_rect);
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+
+            // 1. Connection status at far left: 8x8 square dot in tone color + plain text
+            render_connection_status(ui, snapshot, colors);
+
+            // 2. Annunciator strip telemetry cells (MOD, ARM, BAT, GPS, EKF, LİNK)
+            render_indicators(
+                ui,
+                snapshot,
+                age_ms,
+                &mut clicked_popup,
+                &mut popup_rect,
+                colors,
+            );
+        },
+    );
+
+    // 1 px border rule at bottom edge of top bar
+    let bottom_y = full.max.y - 1.0;
+    ui.painter().line_segment(
+        [
+            Pos2::new(full.min.x, bottom_y),
+            Pos2::new(full.max.x, bottom_y),
+        ],
+        Stroke::new(1.0_f32, colors.border),
+    );
 
     if let Some(p) = clicked_popup {
         if *active_popup == Some(p) {
@@ -287,33 +302,56 @@ pub fn render_top_bar(
     }
 }
 
-fn render_connection_badge(ui: &mut Ui, snapshot: &SessionSnapshot, colors: &ThemeColors) {
+fn render_connection_status(ui: &mut Ui, snapshot: &SessionSnapshot, colors: &ThemeColors) {
     let state = connection_state(
         snapshot.status,
         snapshot.is_signing,
         snapshot.lost_silent_for_s,
     );
 
-    let (bg, fg) = match state.tone {
-        Tone::Ok => (colors.ok_bg, colors.ok),
-        Tone::Warn => (colors.warn_bg, colors.warn),
-        Tone::Critical | Tone::Danger => (colors.danger_bg, colors.danger),
+    let tone_color = match state.tone {
+        Tone::Ok => colors.ok,
+        Tone::Warn => colors.warn,
+        Tone::Critical | Tone::Danger => colors.danger,
     };
 
-    Frame::NONE
-        .fill(bg)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(2))
-        .inner_margin(Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(&state.text)
-                    .font(crate::theme::font_meta())
-                    .strong()
-                    .color(fg),
-            )
-            .on_hover_text(&state.hint);
-        });
+    let text_font = egui::FontId::new(12.0, egui::FontFamily::Proportional);
+    let text_galley = ui
+        .painter()
+        .layout_no_wrap(state.text.clone(), text_font, colors.fg);
+    let text_w = text_galley.size().x;
+
+    let cell_w = 12.0 + 8.0 + 8.0 + text_w + 12.0;
+    if ui.available_width() < cell_w {
+        return;
+    }
+
+    let (rect, resp) = ui.allocate_exact_size(vec2(cell_w, 44.0), egui::Sense::hover());
+    resp.on_hover_text(&state.hint);
+
+    let painter = ui.painter();
+    // 8x8 square dot in the tone color
+    let dot_rect = Rect::from_center_size(
+        Pos2::new(rect.min.x + 12.0 + 4.0, rect.center().y),
+        vec2(8.0, 8.0),
+    );
+    painter.rect_filled(dot_rect, CornerRadius::ZERO, tone_color);
+
+    // Plain text
+    let text_pos = Pos2::new(
+        rect.min.x + 12.0 + 8.0 + 8.0,
+        rect.center().y - text_galley.size().y * 0.5,
+    );
+    painter.galley(text_pos, text_galley, colors.fg);
+
+    // 1 px vertical border rule on the right
+    painter.line_segment(
+        [
+            Pos2::new(rect.max.x, rect.min.y),
+            Pos2::new(rect.max.x, rect.max.y),
+        ],
+        Stroke::new(1.0_f32, colors.border),
+    );
 }
 
 fn render_indicators(
@@ -323,348 +361,239 @@ fn render_indicators(
     clicked_popup: &mut Option<TopBarPopup>,
     popup_rect: &mut Rect,
     colors: &ThemeColors,
-    density: BarDensity,
 ) {
     let t = &snapshot.telemetry;
 
-    // 1. Mod (icon + value)
+    // 1. MOD cell
     let mode_val = t.mode_name.unwrap_or("—");
-    let ok = render_slot(
+    let mode_level = if snapshot.status == SessionStatus::Connected {
+        HealthLevel::Ok
+    } else {
+        HealthLevel::Unknown
+    };
+    if !render_annunciator_cell(
         ui,
-        icons::AIRCRAFT,
-        "Uçuş modu",
-        HealthLevel::Ok,
-        None,
+        AnnunciatorCell {
+            label: "MOD",
+            value: mode_val,
+            tooltip: "Uçuş modu",
+            level: mode_level,
+            popup_kind: None,
+        },
         clicked_popup,
         popup_rect,
-        80.0,
         colors,
-        |ui, fg| {
-            ui.label(
-                RichText::new(mode_val)
-                    .font(crate::theme::font_body_semibold())
-                    .color(fg),
-            );
-        },
-    );
-    if !ok {
+    ) {
         return;
     }
 
-    // 2. Arm (icon + value)
+    // 2. ARM cell
     let (arm_val, arm_level, arm_hint) = match t.armed {
         Some(true) => (
-            "Arm edildi",
+            "Arm",
             HealthLevel::Warn,
             "Motorlar arm: pervaneler dönebilir",
         ),
-        Some(false) => ("Arm değil", HealthLevel::Ok, "Arm durumu"),
+        Some(false) => ("Disarm", HealthLevel::Ok, "Arm durumu: disarm"),
         None => ("—", HealthLevel::Unknown, "Arm durumu"),
     };
-    let ok = render_slot(
+    if !render_annunciator_cell(
         ui,
-        icons::POWER,
-        arm_hint,
-        arm_level,
-        None,
+        AnnunciatorCell {
+            label: "ARM",
+            value: arm_val,
+            tooltip: arm_hint,
+            level: arm_level,
+            popup_kind: None,
+        },
         clicked_popup,
         popup_rect,
-        85.0,
         colors,
-        |ui, fg| {
-            ui.label(
-                RichText::new(arm_val)
-                    .font(crate::theme::font_body_semibold())
-                    .color(fg),
-            );
-        },
-    );
-    if !ok {
+    ) {
         return;
     }
 
-    // 3. Batarya (icon + large value)
+    // 3. BAT cell
     let raw_batt_level = health::battery_level(
         t.battery_voltage_v,
         t.battery_remaining_pct,
         &BatteryParams::default(),
     );
     let batt_level = health::fresh(raw_batt_level, age_ms);
-    let ok = render_slot(
+    let batt_val = match (t.battery_remaining_pct, t.battery_voltage_v) {
+        (Some(pct), Some(v)) => format!("{}% · {}", pct, crate::widgets::shared::format_1dec(v)),
+        (Some(pct), None) => format!("{pct}%"),
+        (None, Some(v)) => format!("{}V", crate::widgets::shared::format_1dec(v)),
+        (None, None) => "—".to_string(),
+    };
+    if !render_annunciator_cell(
         ui,
-        icons::BATTERY,
-        "Batarya",
-        batt_level,
-        Some(TopBarPopup::Battery),
+        AnnunciatorCell {
+            label: "BAT",
+            value: &batt_val,
+            tooltip: "Batarya durumu",
+            level: batt_level,
+            popup_kind: Some(TopBarPopup::Battery),
+        },
         clicked_popup,
         popup_rect,
-        110.0,
         colors,
-        |ui, fg| {
-            let unit_col = if batt_level == HealthLevel::Crit {
-                colors.fg_on_solid
-            } else {
-                colors.fg_muted
-            };
-            match (t.battery_remaining_pct, t.battery_voltage_v) {
-                (Some(pct), Some(v)) => {
-                    ui.label(
-                        RichText::new(pct.to_string())
-                            .font(crate::theme::font_value())
-                            .color(fg),
-                    );
-                    ui.label(
-                        RichText::new("%")
-                            .font(crate::theme::font_meta())
-                            .color(unit_col),
-                    );
-                    ui.label(
-                        RichText::new(" · ")
-                            .font(crate::theme::font_meta())
-                            .color(unit_col),
-                    );
-                    let v_str = crate::widgets::shared::format_1dec(v);
-                    ui.label(
-                        RichText::new(v_str)
-                            .font(crate::theme::font_value())
-                            .color(fg),
-                    );
-                    ui.label(
-                        RichText::new("V")
-                            .font(crate::theme::font_meta())
-                            .color(unit_col),
-                    );
-                }
-                (Some(pct), None) => {
-                    ui.label(
-                        RichText::new(pct.to_string())
-                            .font(crate::theme::font_value())
-                            .color(fg),
-                    );
-                    ui.label(
-                        RichText::new("%")
-                            .font(crate::theme::font_meta())
-                            .color(unit_col),
-                    );
-                }
-                (None, Some(v)) => {
-                    let v_str = crate::widgets::shared::format_1dec(v);
-                    ui.label(
-                        RichText::new(v_str)
-                            .font(crate::theme::font_value())
-                            .color(fg),
-                    );
-                    ui.label(
-                        RichText::new("V")
-                            .font(crate::theme::font_meta())
-                            .color(unit_col),
-                    );
-                }
-                (None, None) => {
-                    ui.label(
-                        RichText::new("—")
-                            .font(crate::theme::font_value())
-                            .color(fg),
-                    );
-                }
-            }
-        },
-    );
-    if !ok {
+    ) {
         return;
     }
 
-    // 4. GPS (icon + large value)
+    // 4. GPS cell
     let fix_short = format_gps_fix_short(t.gps_fix.as_deref());
     let raw_gps_level = health::gps_level(t.gps_fix.as_deref(), t.satellites, t.hdop);
     let gps_level = health::fresh(raw_gps_level, age_ms);
-    let ok = render_slot(
+    let gps_val = if let Some(sats) = t.satellites {
+        format!("{sats} · {fix_short}")
+    } else {
+        fix_short.to_string()
+    };
+    if !render_annunciator_cell(
         ui,
-        icons::GPS,
-        "GPS",
-        gps_level,
-        Some(TopBarPopup::Gps),
+        AnnunciatorCell {
+            label: "GPS",
+            value: &gps_val,
+            tooltip: "GPS konumu",
+            level: gps_level,
+            popup_kind: Some(TopBarPopup::Gps),
+        },
         clicked_popup,
         popup_rect,
-        85.0,
         colors,
-        |ui, fg| {
-            let unit_col = if gps_level == HealthLevel::Crit {
-                colors.fg_on_solid
-            } else {
-                colors.fg_muted
-            };
-            if let Some(sats) = t.satellites {
-                ui.label(
-                    RichText::new(sats.to_string())
-                        .font(crate::theme::font_value())
-                        .color(fg),
-                );
-                ui.label(
-                    RichText::new(format!(" · {fix_short}"))
-                        .font(crate::theme::font_meta())
-                        .color(unit_col),
-                );
-            } else {
-                ui.label(
-                    RichText::new(fix_short)
-                        .font(crate::theme::font_body_semibold())
-                        .color(fg),
-                );
-            }
-        },
-    );
-    if !ok {
+    ) {
         return;
     }
 
-    // 5. EKF (icon + large value)
+    // 5. EKF cell
     let raw_ekf_level = health::ekf_level(t.ekf_variance_max, t.ekf_flags);
     let ekf_level = health::fresh(raw_ekf_level, age_ms);
-    let ok = render_slot(
+    let ekf_val = match t.ekf_variance_max {
+        Some(var) => format!("{var:.2}"),
+        None => "—".to_string(),
+    };
+    if !render_annunciator_cell(
         ui,
-        icons::EKF,
-        "EKF (konum kestirimi)",
-        ekf_level,
-        Some(TopBarPopup::Ekf),
+        AnnunciatorCell {
+            label: "EKF",
+            value: &ekf_val,
+            tooltip: "EKF varyansı",
+            level: ekf_level,
+            popup_kind: Some(TopBarPopup::Ekf),
+        },
         clicked_popup,
         popup_rect,
-        56.0,
         colors,
-        |ui, fg| {
-            let val = match t.ekf_variance_max {
-                Some(var) => format!("{var:.2}"),
-                None => "—".to_string(),
-            };
-            ui.label(
-                RichText::new(val)
-                    .font(crate::theme::font_value())
-                    .color(fg),
-            );
-        },
-    );
-    if !ok {
+    ) {
         return;
     }
 
-    // 6. Link (icon + large value)
+    // 6. LİNK cell
     let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
     let link_level = health::link_level(snapshot.status, loss_pct, age_ms);
-    let _ = render_slot(
+    let link_val = match (snapshot.status, loss_pct) {
+        (SessionStatus::Lost, _) => "Kayıp".to_string(),
+        (SessionStatus::Connected, Some(loss)) => {
+            format!("{:.0}%", (100.0 - loss).clamp(0.0, 100.0))
+        }
+        _ => "—".to_string(),
+    };
+    let _ = render_annunciator_cell(
         ui,
-        icons::LINK,
-        "Telemetri bağlantısı",
-        link_level,
-        Some(TopBarPopup::Link),
+        AnnunciatorCell {
+            label: "LİNK",
+            value: &link_val,
+            tooltip: "Telemetri link kalitesi (100 - paket kaybı %)",
+            level: link_level,
+            popup_kind: Some(TopBarPopup::Link),
+        },
         clicked_popup,
         popup_rect,
-        80.0,
         colors,
-        |ui, fg| {
-            let unit_col = if link_level == HealthLevel::Crit {
-                colors.fg_on_solid
-            } else {
-                colors.fg_muted
-            };
-            match (snapshot.status, loss_pct) {
-                (SessionStatus::Lost, _) => {
-                    ui.label(
-                        RichText::new("Kayıp")
-                            .font(crate::theme::font_body_semibold())
-                            .color(fg),
-                    );
-                }
-                (SessionStatus::Connected, Some(loss)) => {
-                    if density == BarDensity::Tight {
-                        let q = (100.0 - loss).clamp(0.0, 100.0);
-                        ui.label(
-                            RichText::new("%")
-                                .font(crate::theme::font_meta())
-                                .color(unit_col),
-                        );
-                        ui.label(
-                            RichText::new(format!("{q:.0}"))
-                                .font(crate::theme::font_value())
-                                .color(fg),
-                        );
-                    } else {
-                        ui.label(
-                            RichText::new(format!("{loss:.0}"))
-                                .font(crate::theme::font_value())
-                                .color(fg),
-                        );
-                        ui.label(
-                            RichText::new("% kayıp")
-                                .font(crate::theme::font_meta())
-                                .color(unit_col),
-                        );
-                    }
-                }
-                _ => {
-                    ui.label(
-                        RichText::new("—")
-                            .font(crate::theme::font_value())
-                            .color(fg),
-                    );
-                }
-            }
-        },
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_slot<F>(
-    ui: &mut Ui,
-    icon: &str,
-    tooltip: &str,
+struct AnnunciatorCell<'a> {
+    label: &'a str,
+    value: &'a str,
+    tooltip: &'a str,
     level: HealthLevel,
     popup_kind: Option<TopBarPopup>,
+}
+
+fn render_annunciator_cell(
+    ui: &mut Ui,
+    cell: AnnunciatorCell<'_>,
     clicked_popup: &mut Option<TopBarPopup>,
     popup_rect: &mut Rect,
-    slot_width: f32,
     colors: &ThemeColors,
-    draw_value: F,
-) -> bool
-where
-    F: FnOnce(&mut Ui, Color32),
-{
-    if ui.available_width() < slot_width {
+) -> bool {
+    let label_font = egui::FontId::new(11.0, egui::FontFamily::Proportional);
+    let value_font = egui::FontId::new(15.0, crate::theme::mono());
+
+    let (bg_fill, value_color) = match cell.level {
+        HealthLevel::Crit => (colors.danger_bg, colors.danger),
+        HealthLevel::Warn => (colors.warn_bg, colors.warn),
+        HealthLevel::Ok => (Color32::TRANSPARENT, colors.fg),
+        HealthLevel::Unknown => (Color32::TRANSPARENT, colors.fg_muted),
+    };
+
+    let label_galley =
+        ui.painter()
+            .layout_no_wrap(cell.label.to_string(), label_font, colors.fg_muted);
+    let value_galley = ui
+        .painter()
+        .layout_no_wrap(cell.value.to_string(), value_font, value_color);
+
+    let content_w = label_galley.size().x.max(value_galley.size().x);
+    let cell_w = content_w + 24.0; // 12 px padding each side
+
+    if ui.available_width() < cell_w {
         return false;
     }
 
-    let (bg_color, fg_color, icon_color) = match level {
-        HealthLevel::Crit => (colors.danger_solid, colors.fg_on_solid, colors.fg_on_solid),
-        HealthLevel::Warn => (Color32::TRANSPARENT, colors.warn, colors.warn),
-        HealthLevel::Ok => (Color32::TRANSPARENT, colors.fg, colors.info),
-        HealthLevel::Unknown => (Color32::TRANSPARENT, colors.fg_muted, colors.fg_muted),
+    let sense = if cell.popup_kind.is_some() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
     };
 
-    let frame = Frame::NONE
-        .fill(bg_color)
-        .corner_radius(CornerRadius::same(2))
-        .inner_margin(Margin::symmetric(6, 4));
-
-    let response = frame.show(ui, |ui| {
-        ui.set_width(slot_width);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
-            ui.label(RichText::new(icon).size(14.0).color(icon_color));
-            draw_value(ui, fg_color);
-        });
-    });
-
-    let r = response.response.on_hover_text(tooltip);
-    if popup_kind.is_some() {
-        let interact = ui.interact(
-            r.rect,
-            Id::new(format!("topbar_ind_{tooltip}")),
-            egui::Sense::click(),
-        );
-        if interact.clicked() {
-            *clicked_popup = popup_kind;
-            *popup_rect = r.rect;
-        }
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(cell_w, 44.0), sense);
+    if !cell.tooltip.is_empty() {
+        resp = resp.on_hover_text(cell.tooltip);
     }
+
+    if cell.popup_kind.is_some() && resp.clicked() {
+        *clicked_popup = cell.popup_kind;
+        *popup_rect = rect;
+    }
+
+    let painter = ui.painter();
+    // Warning/critical state: the whole cell gets the tone bg fill (no radius)
+    if bg_fill != Color32::TRANSPARENT {
+        painter.rect_filled(rect, CornerRadius::ZERO, bg_fill);
+    }
+
+    // Label on top: 11 px proportional, fg_muted, left-aligned, 12 px padding (top+5)
+    let label_pos = Pos2::new(rect.min.x + 12.0, rect.min.y + 5.0);
+    painter.galley(label_pos, label_galley, colors.fg_muted);
+
+    // Value under it: 15 px mono, left-aligned, 12 px padding, ends ~5 px above bottom
+    let value_y = rect.max.y - 5.0 - value_galley.size().y;
+    let value_pos = Pos2::new(rect.min.x + 12.0, value_y);
+    painter.galley(value_pos, value_galley, value_color);
+
+    // 1 px vertical border rule on the right
+    painter.line_segment(
+        [
+            Pos2::new(rect.max.x, rect.min.y),
+            Pos2::new(rect.max.x, rect.max.y),
+        ],
+        Stroke::new(1.0_f32, colors.border),
+    );
+
     true
 }
 

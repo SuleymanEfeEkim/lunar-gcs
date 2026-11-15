@@ -271,6 +271,7 @@ docs/tasks/046-design-sweep.md
 docs/tasks/046b-design-sweep-setup.md
 docs/tasks/046c-design-sweep-pages.md
 docs/tasks/047-avionics-layout.md
+docs/tasks/047b-layout-fixes.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md

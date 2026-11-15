@@ -20,7 +20,8 @@ pub fn render_tools_strip(ui: &mut Ui, colors: &ThemeColors) {
         ];
 
         for (label, _hint) in tools {
-            let btn = Button::new(RichText::new(label).size(12.0).color(colors.fg_muted))
+            let btn = Button::new(RichText::new(label).size(11.0).color(colors.fg_muted))
+                .corner_radius(egui::CornerRadius::ZERO)
                 .min_size(egui::vec2(54.0, 48.0));
 
             let response = ui.add_enabled(false, btn);

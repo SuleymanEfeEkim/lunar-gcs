@@ -17,12 +17,21 @@ fn main() -> eframe::Result {
         None => ([1280.0, 800.0], [1024.0, 600.0], true),
     };
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("LunarUAV GCS")
+        .with_inner_size(inner_size)
+        .with_min_inner_size(min_size)
+        .with_maximized(maximized);
+    // Screenshot runs are unattended: keep the window off-screen, out of the taskbar
+    // and unfocused so it never pops up over the user's work.
+    if args.screenshot.is_some() {
+        viewport = viewport
+            .with_position(egui::pos2(-10000.0, -10000.0))
+            .with_taskbar(false)
+            .with_active(false);
+    }
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("LunarUAV GCS")
-            .with_inner_size(inner_size)
-            .with_min_inner_size(min_size)
-            .with_maximized(maximized),
+        viewport,
         ..Default::default()
     };
 

@@ -1,7 +1,8 @@
 //! Interactive map component powered by `walkers`.
 
 use egui::{
-    Align2, Button, Color32, CornerRadius, FontId, Frame, Margin, RichText, Stroke, StrokeKind, Ui,
+    Align2, Area, Button, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, RichText,
+    Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use lunar_app::session::{SessionSnapshot, SessionStatus};
 use walkers::sources::TileSource;
@@ -455,76 +456,53 @@ pub fn render_map(
     // Floating UI overlays on top of map
     let map_rect = response.rect;
 
-    // 1. "Aracı izle" button (grouped with Uydu/Sokak at top-right of map to avoid fly_tools overlap at top-left)
+    // 1. "Aracı izle" button (sits just left of the segmented control at map top-right, flush style)
     if !state.following_vehicle && vehicle_pos.is_some() {
-        let btn_pos = egui::pos2(map_rect.max.x - 260.0, map_rect.min.y + 16.0);
-        let btn_rect = egui::Rect::from_min_size(btn_pos, egui::vec2(110.0, 32.0));
+        let btn_w = 90.0;
+        let btn_h = 28.0;
+        let btn_pos = pos2(map_rect.max.x - 113.0 - btn_w, map_rect.min.y);
 
-        let mut child_ui = ui.new_child(egui::UiBuilder::new().max_rect(btn_rect));
-        Frame::NONE
-            .fill(colors.surface)
-            .stroke(Stroke::new(1.0_f32, colors.info))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(8, 4))
-            .show(&mut child_ui, |ui| {
-                if ui
-                    .button(RichText::new("Aracı izle").color(colors.info).strong())
-                    .clicked()
-                {
-                    state.following_vehicle = true;
-                    if let Some(pos) = vehicle_pos {
-                        state.center_pos = pos;
-                        state.map_memory.center_at(pos);
-                    }
-                }
+        Area::new(Id::new("fly_follow_vehicle_btn_area"))
+            .order(Order::Foreground)
+            .fixed_pos(btn_pos)
+            .show(ui.ctx(), |ui| {
+                Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::ZERO)
+                    .inner_margin(Margin::ZERO)
+                    .show(ui, |ui| {
+                        let btn = Button::new(
+                            RichText::new("Aracı izle")
+                                .size(12.0)
+                                .color(colors.info)
+                                .strong(),
+                        )
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::ZERO)
+                        .min_size(vec2(btn_w, btn_h));
+
+                        if ui.add(btn).clicked() {
+                            state.following_vehicle = true;
+                            if let Some(pos) = vehicle_pos {
+                                state.center_pos = pos;
+                                state.map_memory.center_at(pos);
+                            }
+                        }
+                    });
             });
     }
 
-    // 2. Uydu / Sokak toggle (top-right of map)
-    let toggle_pos = egui::pos2(map_rect.max.x - 140.0, map_rect.min.y + 16.0);
-    let toggle_rect = egui::Rect::from_min_size(toggle_pos, egui::vec2(124.0, 32.0));
-    let mut toggle_ui = ui.new_child(egui::UiBuilder::new().max_rect(toggle_rect));
-
-    Frame::NONE
-        .fill(colors.surface)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(4))
-        .inner_margin(Margin::symmetric(4, 2))
-        .show(&mut toggle_ui, |ui| {
-            ui.horizontal(|ui| {
-                let sat_btn = Button::new(RichText::new("Uydu").size(12.0).color(
-                    if state.is_satellite {
-                        colors.info
-                    } else {
-                        colors.fg_muted
-                    },
-                ));
-                if ui.add(sat_btn).clicked() {
-                    state.is_satellite = true;
-                }
-
-                let street_btn = Button::new(RichText::new("Sokak").size(12.0).color(
-                    if !state.is_satellite {
-                        colors.info
-                    } else {
-                        colors.fg_muted
-                    },
-                ));
-                if ui.add(street_btn).clicked() {
-                    state.is_satellite = false;
-                }
-            });
-        });
-
-    // 3. Attribution text visible at bottom-left (beside nav rail, away from instrument panel)
+    // 2. Attribution text visible at bottom-left (beside nav rail, away from instrument panel)
     let attr_text = if state.is_satellite {
         "Esri, Maxar, Earthstar Geographics"
     } else {
         "(c) OpenStreetMap contributors"
     };
 
-    let attr_pos = egui::pos2(map_rect.min.x + 80.0, map_rect.max.y - 24.0);
-    let attr_rect = egui::Rect::from_min_size(attr_pos, egui::vec2(220.0, 18.0));
+    let attr_pos = pos2(map_rect.min.x + 80.0, map_rect.max.y - 24.0);
+    let attr_rect = egui::Rect::from_min_size(attr_pos, vec2(220.0, 18.0));
     let mut attr_ui = ui.new_child(egui::UiBuilder::new().max_rect(attr_rect));
 
     Frame::NONE
