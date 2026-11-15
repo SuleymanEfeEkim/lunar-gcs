@@ -20,6 +20,7 @@ use crate::pages::plugins::{PluginsPageState, render_plugins_page};
 use crate::pages::settings::{SettingsPageState, render_settings_page};
 use crate::pages::setup::{SetupPageState, render_setup_page};
 use crate::theme::{self, Theme};
+use crate::video::VideoView;
 use crate::widgets::connection_bar::ConnectionBarState;
 use crate::widgets::login_screen::{LoginScreenState, render_login_screen};
 use crate::widgets::map_view::MapState;
@@ -37,6 +38,7 @@ pub struct CliArgs {
     pub screenshot_delay: Duration,
     pub size: Option<(f32, f32)>,
     pub login: Option<String>,
+    pub video: Option<String>,
 }
 
 impl Default for CliArgs {
@@ -48,6 +50,7 @@ impl Default for CliArgs {
             screenshot_delay: Duration::from_secs(8),
             size: None,
             login: None,
+            video: None,
         }
     }
 }
@@ -145,6 +148,12 @@ where
             }
         } else if let Some(val) = arg_str.strip_prefix("--login=") {
             result.login = Some(val.to_string());
+        } else if arg_str == "--video" {
+            if let Some(next) = iter.next() {
+                result.video = Some(next.as_ref().to_string());
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--video=") {
+            result.video = Some(val.to_string());
         }
     }
 
@@ -171,6 +180,9 @@ pub struct LunarGcsApp {
     current_page: Page,
     connection_bar_state: ConnectionBarState,
     settings: AppSettings,
+    video_view: VideoView,
+    current_video_enabled: bool,
+    current_video_url: String,
     show_messages: bool,
     topbar_popup: Option<TopBarPopup>,
     theme: Theme,
@@ -262,6 +274,16 @@ impl LunarGcsApp {
         let user_store = Arc::new(std::sync::Mutex::new(user_store));
         let remote = RemoteAccess::new();
 
+        let mut video_view = VideoView::new();
+        let video_enabled = cli.video.is_some() || settings.video_enabled;
+        let video_url = cli
+            .video
+            .clone()
+            .unwrap_or_else(|| settings.video_url.clone());
+        if video_enabled && let Some(rt) = session.runtime_handle() {
+            video_view.start(&video_url, &rt, &cc.egui_ctx);
+        }
+
         Self {
             session,
             plugin_manager,
@@ -282,6 +304,9 @@ impl LunarGcsApp {
             current_page: start_page,
             connection_bar_state,
             settings,
+            video_view,
+            current_video_enabled: video_enabled,
+            current_video_url: video_url,
             show_messages: false,
             topbar_popup: None,
             theme,
@@ -305,6 +330,25 @@ impl App for LunarGcsApp {
 
         // Drain pending host calls from running plugins each frame
         self.plugin_manager.drain_host_calls(&self.session);
+
+        // Synchronize video view if settings changed (unless overridden by CLI --video)
+        if self.cli.video.is_none() {
+            let desired_enabled = self.settings.video_enabled;
+            let desired_url = &self.settings.video_url;
+            if desired_enabled != self.current_video_enabled
+                || desired_url != &self.current_video_url
+            {
+                self.current_video_enabled = desired_enabled;
+                self.current_video_url = desired_url.clone();
+                if desired_enabled {
+                    if let Some(rt) = self.session.runtime_handle() {
+                        self.video_view.start(&self.current_video_url, &rt, ctx);
+                    }
+                } else {
+                    self.video_view.stop();
+                }
+            }
+        }
 
         // Handle incoming screenshot event from egui viewport
         let mut screenshot_image = None;
@@ -530,6 +574,7 @@ impl App for LunarGcsApp {
             .frame(frame)
             .show(ctx, |ui| match self.current_page {
                 Page::Fly => {
+                    let video_enabled = self.cli.video.is_some() || self.settings.video_enabled;
                     render_fly_page(
                         ui,
                         &mut self.fly_page_state,
@@ -538,6 +583,8 @@ impl App for LunarGcsApp {
                         &mut self.map_state,
                         self.armed_since,
                         &self.settings,
+                        &mut self.video_view,
+                        video_enabled,
                         &mut self.current_page,
                         colors,
                     );
@@ -602,6 +649,7 @@ impl App for LunarGcsApp {
                         &mut self.settings,
                         &self.session,
                         &mut store,
+                        &self.video_view,
                         colors,
                     );
                 }
@@ -619,6 +667,7 @@ impl App for LunarGcsApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.video_view.stop();
         self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
     }
@@ -626,6 +675,7 @@ impl App for LunarGcsApp {
 
 impl Drop for LunarGcsApp {
     fn drop(&mut self) {
+        self.video_view.stop();
         self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
     }
@@ -706,5 +756,20 @@ mod tests {
 
         let args_none = parse_cli_args(["--page", "fly"]);
         assert_eq!(args_none.login, None);
+    }
+
+    #[test]
+    fn test_parse_cli_args_video() {
+        let args_space = parse_cli_args(["--video", "udp://0.0.0.0:5600"]);
+        assert_eq!(args_space.video.as_deref(), Some("udp://0.0.0.0:5600"));
+
+        let args_equal = parse_cli_args(["--video=rtsp://192.168.144.25:8554/main.264"]);
+        assert_eq!(
+            args_equal.video.as_deref(),
+            Some("rtsp://192.168.144.25:8554/main.264")
+        );
+
+        let args_none = parse_cli_args(["--page", "fly"]);
+        assert_eq!(args_none.video, None);
     }
 }

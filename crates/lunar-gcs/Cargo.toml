@@ -14,6 +14,8 @@ path = "src/main.rs"
 lunar-app = { workspace = true }
 lunar-core = { workspace = true }
 lunar-remote = { workspace = true }
+lunar-video = { workspace = true }
+openh264 = "0.9.10"
 if-addrs = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }

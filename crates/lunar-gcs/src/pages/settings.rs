@@ -16,6 +16,7 @@ use lunar_app::settings::{
 
 use crate::icons;
 use crate::theme::ThemeColors;
+use crate::video::{VideoStatus, VideoView};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::shared::non_neg;
 
@@ -26,6 +27,7 @@ pub enum SettingsTab {
     Profiles,
     Keys,
     Map,
+    Video,
     Users,
     About,
     ChangePassword,
@@ -136,6 +138,7 @@ pub fn render_settings_page(
     settings: &mut AppSettings,
     session: &Session,
     user_store: &mut UserStore,
+    video_view: &VideoView,
     colors: &ThemeColors,
 ) {
     if !state.initialized {
@@ -198,6 +201,7 @@ pub fn render_settings_page(
                             (SettingsTab::Profiles, "Bağlantı profilleri", icons::CPU),
                             (SettingsTab::Keys, "İmza anahtarları", icons::KEY),
                             (SettingsTab::Map, "Harita", icons::MAP_PIN),
+                            (SettingsTab::Video, "Video", icons::EYE),
                             (SettingsTab::Users, "Kullanıcılar", icons::USER),
                             (SettingsTab::About, "Hakkında", icons::INFO),
                         ]
@@ -263,6 +267,9 @@ pub fn render_settings_page(
                                 }
                                 SettingsTab::Map if !is_mod_or_viewer => {
                                     render_map_tab(ui, state, settings, colors);
+                                }
+                                SettingsTab::Video if !is_mod_or_viewer => {
+                                    render_video_tab(ui, settings, video_view, colors);
                                 }
                                 SettingsTab::Users if !is_mod_or_viewer => {
                                     render_users_tab(
@@ -1100,6 +1107,87 @@ fn render_map_tab(
                 state.cache_cleared_toast = None;
             }
         }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Tab: Video
+// ---------------------------------------------------------------------------
+
+fn render_video_tab(
+    ui: &mut Ui,
+    settings: &mut AppSettings,
+    video_view: &VideoView,
+    colors: &ThemeColors,
+) {
+    ui.label(RichText::new("Video").size(18.0).strong().color(colors.fg));
+    ui.label(
+        RichText::new("Kamera video akışı ayarları ve canlı bağlantı durumu")
+            .size(12.0)
+            .color(colors.fg_muted),
+    );
+    ui.separator();
+
+    let mut enabled = settings.video_enabled;
+    if ui
+        .checkbox(
+            &mut enabled,
+            RichText::new("Kamera görüntüsünü göster")
+                .size(14.0)
+                .color(colors.fg),
+        )
+        .changed()
+    {
+        settings.video_enabled = enabled;
+        let _ = settings.save();
+    }
+
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new("Video adresi")
+            .size(13.0)
+            .strong()
+            .color(colors.fg),
+    );
+
+    let mut url = settings.video_url.clone();
+    let edit = egui::TextEdit::singleline(&mut url)
+        .hint_text("udp://0.0.0.0:5600 veya rtsp://192.168.144.25:8554/main.264")
+        .desired_width(f32::INFINITY);
+
+    if ui.add(edit).changed() {
+        settings.video_url = url;
+        let _ = settings.save();
+    }
+
+    ui.label(
+        RichText::new(
+            "UDP (RTP H.264) yerel bağlantı noktasını dinler (örn. udp://0.0.0.0:5600); RTSP uzak kameradan çeker (örn. rtsp://192.168.144.25:8554/main.264).",
+        )
+        .size(12.0)
+        .color(colors.fg_muted),
+    );
+
+    ui.add_space(8.0);
+    let status = video_view.status();
+    let (status_text, status_color) = match status {
+        VideoStatus::Off => ("Durum: Kapalı".to_string(), colors.fg_muted),
+        VideoStatus::Waiting => ("Durum: Video bekleniyor…".to_string(), colors.warn),
+        VideoStatus::Live { fps, width, height } => (
+            format!("Durum: Canlı · {:.0} fps · {}x{}", fps, width, height),
+            colors.ok,
+        ),
+        VideoStatus::Stalled => ("Durum: Video durdu".to_string(), colors.warn),
+        VideoStatus::Error(err) => (format!("Durum: Video hatası: {err}"), colors.danger),
+    };
+
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(status_text)
+                .size(13.0)
+                .strong()
+                .color(status_color),
+        );
     });
 }
 

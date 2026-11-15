@@ -4,6 +4,7 @@ mod app;
 mod icons;
 mod pages;
 mod theme;
+mod video;
 mod widgets;
 
 fn main() -> eframe::Result {

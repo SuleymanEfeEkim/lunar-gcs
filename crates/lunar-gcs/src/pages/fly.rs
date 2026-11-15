@@ -3,14 +3,15 @@
 use std::time::Instant;
 
 use egui::{
-    Align2, Area, Color32, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, RichText, Stroke,
-    Ui, vec2,
+    Align2, Area, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Pos2, Rect, RichText,
+    Stroke, Ui, vec2,
 };
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, FlyLayoutProfile};
 
 use crate::icons;
 use crate::theme::ThemeColors;
+use crate::video::{VideoStatus, VideoView};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::fly_tools::{FlyToolAction, render_fly_tools_strip};
 use crate::widgets::instrument_panel::render_instrument_panel;
@@ -64,6 +65,7 @@ pub struct FlyPageState {
     pub diff_dialog_open: bool,
     pub diff_dialog_counts: (usize, usize),
     pub event_log_filter: EventLogFilter,
+    pub video_swapped: bool,
 }
 
 impl Default for FlyPageState {
@@ -82,6 +84,7 @@ impl Default for FlyPageState {
             diff_dialog_open: false,
             diff_dialog_counts: (0, 0),
             event_log_filter: EventLogFilter::All,
+            video_swapped: false,
         }
     }
 }
@@ -120,9 +123,14 @@ pub fn render_fly_page(
     map_state: &mut MapState,
     armed_since: Option<Instant>,
     settings: &AppSettings,
+    video_view: &mut VideoView,
+    video_enabled: bool,
     current_page: &mut crate::pages::Page,
     colors: &ThemeColors,
 ) {
+    if !video_enabled {
+        state.video_swapped = false;
+    }
     state.prune_toasts();
 
     // 0. Process asynchronous mission guard check outcomes
@@ -198,8 +206,21 @@ pub fn render_fly_page(
         }
     }
 
-    // 2. Render Full Map in central space
-    render_map(ui, map_state, snapshot, colors);
+    // 2. Render Full Map or Video in central space
+    if video_enabled && state.video_swapped {
+        render_fullscreen_video(ui, video_view, colors);
+    } else {
+        render_map(ui, map_state, snapshot, colors);
+    }
+
+    // 2.5. Render PiP window when video is enabled
+    if video_enabled {
+        if state.video_swapped {
+            render_map_pip(ui.ctx(), state, map_state, snapshot, colors);
+        } else {
+            render_video_pip(ui.ctx(), state, video_view, colors);
+        }
+    }
 
     // 3. Check for map secondary click (right-click) for "Buraya git"
     if let Some((click_pos, lat, lon)) = map_state.pending_goto_click.take()
@@ -1153,6 +1174,226 @@ fn render_test_flight_blocks(
                                 }
                             });
                     });
+                });
+        });
+}
+
+fn render_fullscreen_video(ui: &mut Ui, video_view: &mut VideoView, colors: &ThemeColors) {
+    let (rect, _) = ui.allocate_exact_size(non_neg_vec2(ui.available_size()), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, colors.bg);
+
+    let status = video_view.status();
+    let texture_opt = video_view.latest(ui.ctx());
+
+    if let (VideoStatus::Live { fps, width, height }, Some(texture)) = (&status, texture_opt) {
+        let video_aspect = if *height > 0 {
+            *width as f32 / *height as f32
+        } else {
+            16.0 / 9.0
+        };
+        let avail_w = rect.width();
+        let avail_h = rect.height();
+        let avail_aspect = if avail_h > 0.0 {
+            avail_w / avail_h
+        } else {
+            1.0
+        };
+        let (draw_w, draw_h) = if video_aspect > avail_aspect {
+            (
+                avail_w,
+                if video_aspect > 0.0 {
+                    avail_w / video_aspect
+                } else {
+                    avail_h
+                },
+            )
+        } else {
+            (avail_h * video_aspect, avail_h)
+        };
+        let offset_x = (avail_w - draw_w) / 2.0;
+        let offset_y = (avail_h - draw_h) / 2.0;
+        let draw_rect =
+            Rect::from_min_size(rect.min + vec2(offset_x, offset_y), vec2(draw_w, draw_h));
+        ui.painter().image(
+            texture.id(),
+            draw_rect,
+            Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+
+        let label_text = format!("{fps:.0} fps · {width}x{height}");
+        let label_pos = Pos2::new(rect.min.x + 80.0, rect.max.y - 32.0);
+        ui.painter().rect_filled(
+            Rect::from_min_size(label_pos - vec2(4.0, 2.0), vec2(120.0, 20.0)),
+            CornerRadius::same(2),
+            Color32::from_black_alpha(160),
+        );
+        ui.painter().text(
+            label_pos,
+            Align2::LEFT_TOP,
+            label_text,
+            FontId::proportional(12.0),
+            Color32::WHITE,
+        );
+    } else {
+        let msg = match &status {
+            VideoStatus::Waiting => "Video bekleniyor…",
+            VideoStatus::Stalled => "Video durdu",
+            VideoStatus::Error(e) => &format!("Video hatası: {e}"),
+            _ => "Video kapalı",
+        };
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            msg,
+            FontId::proportional(14.0),
+            colors.fg_muted,
+        );
+    }
+}
+
+fn render_video_pip(
+    ctx: &egui::Context,
+    state: &mut FlyPageState,
+    video_view: &mut VideoView,
+    colors: &ThemeColors,
+) {
+    Area::new(Id::new("fly_video_pip_area"))
+        .order(Order::Foreground)
+        .anchor(Align2::LEFT_BOTTOM, vec2(162.0, -28.0))
+        .show(ctx, |ui| {
+            let pip_size = vec2(300.0, 169.0);
+            Frame::NONE
+                .fill(colors.bg)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(Margin::ZERO)
+                .show(ui, |ui| {
+                    let (rect, response) = ui.allocate_exact_size(pip_size, egui::Sense::click());
+                    if response.clicked() {
+                        state.video_swapped = true;
+                    }
+
+                    let status = video_view.status();
+                    let texture_opt = video_view.latest(ctx);
+
+                    if let (VideoStatus::Live { fps, width, height }, Some(texture)) =
+                        (&status, texture_opt)
+                    {
+                        let video_aspect = if *height > 0 {
+                            *width as f32 / *height as f32
+                        } else {
+                            16.0 / 9.0
+                        };
+                        let box_aspect = 300.0 / 169.0;
+                        let (draw_w, draw_h) = if video_aspect > box_aspect {
+                            (300.0, 300.0 / video_aspect)
+                        } else {
+                            (169.0 * video_aspect, 169.0)
+                        };
+                        let offset_x = (300.0 - draw_w) / 2.0;
+                        let offset_y = (169.0 - draw_h) / 2.0;
+                        let draw_rect = Rect::from_min_size(
+                            rect.min + vec2(offset_x, offset_y),
+                            vec2(draw_w, draw_h),
+                        );
+                        ui.painter().image(
+                            texture.id(),
+                            draw_rect,
+                            Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+
+                        let label_text = format!("{fps:.0} fps · {width}x{height}");
+                        let label_pos = Pos2::new(rect.min.x + 8.0, rect.max.y - 20.0);
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(label_pos - vec2(3.0, 2.0), vec2(110.0, 16.0)),
+                            CornerRadius::same(2),
+                            Color32::from_black_alpha(180),
+                        );
+                        ui.painter().text(
+                            label_pos,
+                            Align2::LEFT_TOP,
+                            label_text,
+                            FontId::proportional(11.0),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        let msg = match &status {
+                            VideoStatus::Waiting => "Video bekleniyor…",
+                            VideoStatus::Stalled => "Video durdu",
+                            VideoStatus::Error(e) => &format!("Video hatası: {e}"),
+                            _ => "Video kapalı",
+                        };
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            msg,
+                            FontId::proportional(12.0),
+                            colors.fg_muted,
+                        );
+                    }
+
+                    // Button to toggle "büyüt"
+                    let btn_rect = Rect::from_min_size(
+                        Pos2::new(rect.max.x - 66.0, rect.min.y + 6.0),
+                        vec2(60.0, 22.0),
+                    );
+                    let btn = egui::Button::new(
+                        RichText::new("Büyüt")
+                            .size(11.0)
+                            .strong()
+                            .color(colors.fg_on_solid),
+                    )
+                    .fill(Color32::from_black_alpha(180))
+                    .corner_radius(CornerRadius::same(2));
+                    if ui.put(btn_rect, btn).clicked() {
+                        state.video_swapped = true;
+                    }
+                });
+        });
+}
+
+fn render_map_pip(
+    ctx: &egui::Context,
+    state: &mut FlyPageState,
+    map_state: &mut MapState,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    Area::new(Id::new("fly_map_pip_area"))
+        .order(Order::Foreground)
+        .anchor(Align2::LEFT_BOTTOM, vec2(162.0, -28.0))
+        .show(ctx, |ui| {
+            let pip_size = vec2(300.0, 169.0);
+            Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(Margin::ZERO)
+                .show(ui, |ui| {
+                    ui.set_min_size(pip_size);
+                    ui.set_max_size(pip_size);
+                    let initial_min = ui.max_rect().min;
+                    render_map(ui, map_state, snapshot, colors);
+
+                    // Button to toggle "küçült"
+                    let btn_rect = Rect::from_min_size(
+                        Pos2::new(initial_min.x + 300.0 - 66.0, initial_min.y + 6.0),
+                        vec2(60.0, 22.0),
+                    );
+                    let btn = egui::Button::new(
+                        RichText::new("Küçült")
+                            .size(11.0)
+                            .strong()
+                            .color(colors.fg_on_solid),
+                    )
+                    .fill(Color32::from_black_alpha(180))
+                    .corner_radius(CornerRadius::same(2));
+                    if ui.put(btn_rect, btn).clicked() {
+                        state.video_swapped = false;
+                    }
                 });
         });
 }

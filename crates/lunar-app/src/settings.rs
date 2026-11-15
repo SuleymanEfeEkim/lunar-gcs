@@ -142,6 +142,10 @@ impl Default for LastConnectionSetting {
     }
 }
 
+fn default_video_url() -> String {
+    "udp://0.0.0.0:5600".to_string()
+}
+
 /// Complete persisted application settings model.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppSettings {
@@ -160,6 +164,10 @@ pub struct AppSettings {
     pub fly_layout: FlyLayoutProfile,
     #[serde(default)]
     pub auth_required: bool,
+    #[serde(default)]
+    pub video_enabled: bool,
+    #[serde(default = "default_video_url")]
+    pub video_url: String,
 }
 
 impl Default for AppSettings {
@@ -190,6 +198,8 @@ impl Default for AppSettings {
             map_follow_vehicle: true,
             fly_layout: FlyLayoutProfile::Default,
             auth_required: false,
+            video_enabled: false,
+            video_url: default_video_url(),
         }
     }
 }
@@ -312,5 +322,24 @@ mod tests {
         let serialized = serde_json::to_string(&original).unwrap();
         let deserialized: AppSettings = serde_json::from_str(&serialized).unwrap();
         assert_eq!(original, deserialized);
+    }
+
+    #[test]
+    fn test_old_settings_without_video_fields() {
+        let json = r#"{
+            "theme": "dark",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default",
+            "auth_required": false
+        }"#;
+        let settings: AppSettings = serde_json::from_str(json).expect("should parse old settings");
+        assert!(!settings.video_enabled);
+        assert_eq!(settings.video_url, "udp://0.0.0.0:5600");
     }
 }
