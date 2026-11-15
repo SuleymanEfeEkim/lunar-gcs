@@ -13,6 +13,7 @@ ArduCopter için güvenlik öncelikli, modern bir yer kontrol istasyonu (GCS). Q
 - Üst durum çubuğu: batarya, GPS, EKF ve link göstergeleri. Tıklayınca sade dilde durum ve ayrıntılar açılır. Mesajlar zil ikonunda toplanır.
 - Düzen profilleri: Varsayılan, TEKNOFEST, Test uçuşu.
 - Haritada sağ tık → "Buraya git" (GUIDED).
+- Kamera görüntüsü: sol altta küçük pencere, "Büyüt" ile harita ile yer değiştirir. RTP/UDP veya RTSP H.264 (Ayarlar → Video).
 
 **Güvenlik**
 - MAVLink2 imzalama. Anahtar yalnızca USB üzerinden araca yazılır, ekranda sadece parmak izi gösterilir.
@@ -51,7 +52,7 @@ crates/
   lunar-gcs          masaüstü uygulaması (egui arayüzü)
   lunar-remote       yerel ağ uzaktan erişim sunucusu
   lunar-firmware     ArduPilot firmware listesi, .apj, bootloader protokolü
-  lunar-video        RTSP / RTP H.264 video alma (arayüze bağlanması bekliyor)
+  lunar-video        RTSP / RTP H.264 video alma
   lunar-plugin-host  eklenti süreçleri, JSON-RPC, bağımlılık çözücü
   lunar-plugin-sdk   eklenti geliştirme kiti
   lunar-cli          komut satırı test aracı
