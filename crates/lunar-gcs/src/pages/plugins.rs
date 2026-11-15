@@ -261,13 +261,12 @@ fn render_remote_access_card(
                 };
                 Frame::NONE
                     .fill(status_bg)
-                    .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(4))
+                    .corner_radius(CornerRadius::same(2))
                     .inner_margin(Margin::symmetric(6, 2))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(status_text)
-                                .size(10.0)
+                                .size(12.0)
                                 .strong()
                                 .color(status_fg),
                         );
@@ -472,27 +471,29 @@ pub fn render_plugins_page(
             });
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let active_count = state.plugins.iter().filter(|p| p.enabled).count();
-                let total_count = state.plugins.len();
-                Frame::NONE
-                    .fill(colors.surface2)
-                    .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(10, 6))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(format!("{active_count} / {total_count} aktif"))
-                                .size(12.0)
-                                .strong()
-                                .color(colors.info),
-                        );
-                    });
+                ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
 
                 // Search Box
-                ui.add(
+                ui.add_sized(
+                    vec2(200.0, 36.0),
                     egui::TextEdit::singleline(&mut state.search)
-                        .desired_width(200.0)
-                        .hint_text("Eklenti ara..."),
+                        .hint_text(RichText::new("Eklenti ara...").color(colors.fg_muted)).vertical_align(egui::Align::Center),
+                );
+                ui.label(RichText::new(icons::SEARCH).color(colors.fg_muted));
+
+                let active_count = state
+                    .plugins
+                    .iter()
+                    .filter(|p| {
+                        let s = state.states.get(&p.id).unwrap_or(&p.state);
+                        matches!(s, PluginState::Running)
+                    })
+                    .count();
+                let total_count = state.plugins.len();
+                ui.label(
+                    RichText::new(format!("{active_count} / {total_count} aktif"))
+                        .size(12.0)
+                        .color(colors.fg_muted),
                 );
             });
         });
@@ -586,76 +587,11 @@ pub fn render_plugins_page(
                                                         colors,
                                                     );
 
-                                                    // Row 1: Title + version on one line, state badge and toggle right-aligned
+                                                    // Row 1: Title + version on one line, state badge right-aligned
                                                     ui.horizontal(|ui| {
                                                         ui.with_layout(
                                                             egui::Layout::right_to_left(egui::Align::Center),
                                                             |ui| {
-                                                                // Toggle switch button
-                                                                let toggle_label = if plugin.enabled {
-                                                                    "Açık"
-                                                                } else {
-                                                                    "Kapalı"
-                                                                };
-                                                                let toggle_col = if plugin.enabled {
-                                                                    colors.ok
-                                                                } else {
-                                                                    colors.fg_muted
-                                                                };
-
-                                                                let btn = egui::Button::new(
-                                                                    RichText::new(toggle_label)
-                                                                        .size(11.0)
-                                                                        .strong()
-                                                                        .color(toggle_col),
-                                                                )
-                                                                .min_size(vec2(52.0, 24.0))
-                                                                .fill(colors.surface)
-                                                                .stroke(Stroke::new(1.0_f32, colors.border));
-
-                                                                if ui.add(btn).clicked() {
-                                                                    if plugin.enabled {
-                                                                        // Disabling: check active dependents
-                                                                        let active_deps = manager
-                                                                            .active_dependents_of(&plugin.id);
-                                                                        if !active_deps.is_empty() {
-                                                                            let dependents_str =
-                                                                                active_deps.join(", ");
-                                                                            state.confirm_dialog.open(
-                                                                                "disable_plugin",
-                                                                                format!(
-                                                                                    "'{}' eklentisini kapat?",
-                                                                                    plugin.name
-                                                                                ),
-                                                                                format!("Bu eklentiye bağımlı olan ve şu an çalışan şu eklentiler de devre dışı kalacaktır: {dependents_str}"),
-                                                                                false,
-                                                                            );
-                                                                            state.pending_toggle =
-                                                                                Some((plugin.id.clone(), false));
-                                                                        } else {
-                                                                            match manager.toggle_enable(session, &plugin.id, false) {
-                                                                                Ok(_) => {
-                                                                                    state.action_errors.remove(&plugin.id);
-                                                                                    state.reload(manager);
-                                                                                }
-                                                                                Err(err) => {
-                                                                                    state.action_errors.insert(plugin.id.clone(), err);
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    } else {
-                                                                        match manager.toggle_enable(session, &plugin.id, true) {
-                                                                            Ok(_) => {
-                                                                                state.action_errors.remove(&plugin.id);
-                                                                                state.reload(manager);
-                                                                            }
-                                                                            Err(err) => {
-                                                                                state.action_errors.insert(plugin.id.clone(), err);
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-
                                                                 // State badge (2 px radius, 12 px, sentence case)
                                                                 Frame::NONE
                                                                     .fill(state_info.badge_bg)
@@ -950,6 +886,20 @@ fn render_plugin_details(
                     }
                 });
 
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Etkinleştirme: ")
+                            .size(12.0)
+                            .color(colors.fg_muted),
+                    );
+                    let (en_text, en_col) = if plugin.enabled {
+                        ("Açık", colors.ok)
+                    } else {
+                        ("Kapalı", colors.fg_muted)
+                    };
+                    ui.label(RichText::new(en_text).size(12.0).strong().color(en_col));
+                });
+
                 ui.separator();
 
                 // Description
@@ -1019,6 +969,7 @@ fn render_plugin_details(
                                 other => other,
                             };
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                                 Frame::NONE
                                     .fill(colors.surface2)
                                     .stroke(Stroke::new(1.0_f32, colors.border))

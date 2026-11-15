@@ -287,7 +287,7 @@ fn render_log_toolbar(
         // Search text edit
         ui.add(
             egui::TextEdit::singleline(&mut state.search_query)
-                .hint_text("Ara… (ör. PreArm)")
+                .hint_text(RichText::new("Ara… (ör. PreArm)").color(colors.fg_muted))
                 .desired_width(120.0),
         );
 

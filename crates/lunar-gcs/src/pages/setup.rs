@@ -465,6 +465,7 @@ fn render_disconnected_banner(ui: &mut Ui, colors: &ThemeColors) {
         .corner_radius(CornerRadius::same(4))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(icons::SHIELD_WARNING)
@@ -551,6 +552,7 @@ fn render_firmware_step(
 ) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+        ui.add_space(8.0);
 
         // Hardware pending warning
         render_hardware_pending_notice(ui, "Firmware yükleme donanım bekliyor — gerçek kartta henüz denenmedi.", colors);
@@ -566,6 +568,7 @@ fn render_firmware_step(
                 .corner_radius(CornerRadius::same(4))
                 .inner_margin(Margin::symmetric(12, 8))
                 .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(icons::SHIELD_WARNING).size(16.0).color(colors.danger));
                         ui.add_space(6.0);
@@ -648,32 +651,42 @@ fn render_firmware_step(
             .filter(|&id| id != 0);
 
         let is_armed = snapshot.telemetry.armed == Some(true);
-        let can_flash = !is_armed
+        let has_board = detected_board_id.is_some();
+        let can_flash = has_board
+            && !is_armed
             && (state.firmware_option == 3 && !state.custom_firmware_path.is_empty()
                 || state.firmware_option < 3);
 
-        let flash_btn = egui::Button::new(
-            RichText::new("Firmware yükle")
-                .size(13.0)
-                .strong()
-                .color(colors.fg_on_solid),
-        )
-        .fill(colors.danger)
-        .min_size(vec2(160.0, 36.0));
+        let flash_btn = if can_flash {
+            egui::Button::new(
+                RichText::new("Firmware yükle")
+                    .size(13.0)
+                    .strong()
+                    .color(colors.fg_on_solid),
+            )
+            .fill(colors.danger)
+            .min_size(vec2(160.0, 36.0))
+        } else {
+            egui::Button::new(
+                RichText::new("Firmware yükle")
+                    .size(13.0)
+                    .strong()
+                    .color(colors.fg_muted),
+            )
+            .fill(colors.surface2)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .min_size(vec2(160.0, 36.0))
+        };
 
         if ui.add_enabled(can_flash, flash_btn).clicked() {
-            if detected_board_id.is_none() {
-                state.firmware_error = Some("Kart algılanmadı, firmware yüklenmedi".to_string());
-            } else {
-                state.firmware_error = None;
-                state.confirm_dialog.open(
-                    "flash_firmware",
-                    "Firmware yükle",
-                    "Otopilota yeni firmware yazılacak. Kart bootloader moduna geçecek ve mevcut bağlantı kesilecektir.",
-                    true,
-                );
-                state.confirm_dialog.propeller_warning = true;
-            }
+            state.firmware_error = None;
+            state.confirm_dialog.open(
+                "flash_firmware",
+                "Firmware yükle",
+                "Otopilota yeni firmware yazılacak. Kart bootloader moduna geçecek ve mevcut bağlantı kesilecektir.",
+                true,
+            );
+            state.confirm_dialog.propeller_warning = true;
         }
 
         if let Some(err) = state
@@ -2335,6 +2348,7 @@ fn render_propeller_warning_banner(ui: &mut Ui, colors: &ThemeColors) {
         .corner_radius(CornerRadius::same(4))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icons::SHIELD_WARNING).size(16.0).color(colors.danger));
                 ui.add_space(6.0);
@@ -2355,6 +2369,7 @@ fn render_hardware_pending_notice(ui: &mut Ui, text: &str, colors: &ThemeColors)
         .corner_radius(CornerRadius::same(4))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(icons::HARD_DRIVE)

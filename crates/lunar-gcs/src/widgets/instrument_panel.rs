@@ -32,7 +32,21 @@ pub fn render_instrument_panel(
     let t = &snapshot.telemetry;
     let is_fresh = health::fresh(HealthLevel::Ok, age_ms) != HealthLevel::Unknown;
 
-    let home = match (t.lat, t.lon, t.home_lat, t.home_lon) {
+    let (home_lat, home_lon) = match (t.home_lat, t.home_lon) {
+        (Some(hlat), Some(hlon)) => (Some(hlat), Some(hlon)),
+        _ => snapshot
+            .mission_on_vehicle
+            .as_ref()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|it| it.seq == 0 && (it.x != 0 || it.y != 0))
+            })
+            .map(|it| (it.x as f64 / 1e7, it.y as f64 / 1e7))
+            .unzip(),
+    };
+
+    let home = match (t.lat, t.lon, home_lat, home_lon) {
         (Some(lat), Some(lon), Some(hlat), Some(hlon)) if is_fresh => Some((
             haversine(lat, lon, hlat, hlon),
             bearing_deg(lat, lon, hlat, hlon),
@@ -114,6 +128,9 @@ pub fn render_instrument_panel(
                 (Some(true), Some(since)) if is_fresh => {
                     let secs = since.elapsed().as_secs();
                     Some(format!("{:02}:{:02}", secs / 60, secs % 60))
+                }
+                _ if snapshot.status == lunar_app::SessionStatus::Connected && is_fresh => {
+                    Some("00:00".to_string())
                 }
                 _ => None,
             };

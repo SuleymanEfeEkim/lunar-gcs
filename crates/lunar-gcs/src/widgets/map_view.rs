@@ -122,18 +122,33 @@ impl MapState {
                 }
             }
 
-            let should_append = match self.track.last() {
-                Some(&(last_lat, last_lon)) => {
-                    (last_lat - lat).abs() > 0.000005 || (last_lon - lon).abs() > 0.000005
-                }
-                None => true,
-            };
+            let has_3d =
+                lunar_app::health::gps_fix_3d(snapshot.telemetry.gps_fix.as_deref()) == Some(true);
 
-            if should_append {
-                if self.track.len() >= 2000 {
-                    self.track.remove(0);
+            // Without a 3D fix just stop recording; a short GPS drop in flight
+            // must not wipe the trail. Bogus jumps are handled below.
+            if has_3d {
+                if let Some(&(last_lat, last_lon)) = self.track.last() {
+                    let jump_dist =
+                        crate::widgets::instrument_panel::haversine(last_lat, last_lon, lat, lon);
+                    if jump_dist > 1000.0 {
+                        self.track.clear();
+                    }
                 }
-                self.track.push((lat, lon));
+
+                let should_append = match self.track.last() {
+                    Some(&(last_lat, last_lon)) => {
+                        (last_lat - lat).abs() > 0.000005 || (last_lon - lon).abs() > 0.000005
+                    }
+                    None => true,
+                };
+
+                if should_append {
+                    if self.track.len() >= 2000 {
+                        self.track.remove(0);
+                    }
+                    self.track.push((lat, lon));
+                }
             }
 
             if !self.has_jumped_to_vehicle {

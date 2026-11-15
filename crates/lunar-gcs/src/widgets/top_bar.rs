@@ -167,46 +167,48 @@ pub fn render_top_bar(
                     RichText::new(icons::PENCIL).size(12.0).color(colors.fg)
                 };
 
-                let profile_combo_res =
-                    egui::ComboBox::from_id_salt("top_bar_layout_profile_combo")
-                        .selected_text(profile_label)
-                        .show_ui(ui, |ui| {
-                            ui.label(
-                                RichText::new("Uçuş Ekranı Düzeni")
-                                    .size(10.0)
-                                    .color(colors.fg_muted),
-                            );
-                            if ui
-                                .selectable_label(
-                                    settings.fly_layout == FlyLayoutProfile::Default,
-                                    "Varsayılan",
-                                )
-                                .clicked()
-                            {
-                                settings.fly_layout = FlyLayoutProfile::Default;
-                                let _ = settings.save();
-                            }
-                            if ui
-                                .selectable_label(
-                                    settings.fly_layout == FlyLayoutProfile::Teknofest,
-                                    "TEKNOFEST",
-                                )
-                                .clicked()
-                            {
-                                settings.fly_layout = FlyLayoutProfile::Teknofest;
-                                let _ = settings.save();
-                            }
-                            if ui
-                                .selectable_label(
-                                    settings.fly_layout == FlyLayoutProfile::TestFlight,
-                                    "Test uçuşu",
-                                )
-                                .clicked()
-                            {
-                                settings.fly_layout = FlyLayoutProfile::TestFlight;
-                                let _ = settings.save();
-                            }
-                        });
+                let mut combo = egui::ComboBox::from_id_salt("top_bar_layout_profile_combo")
+                    .selected_text(profile_label);
+                if density != BarDensity::Full {
+                    combo = combo.width(40.0);
+                }
+                let profile_combo_res = combo.show_ui(ui, |ui| {
+                    ui.label(
+                        RichText::new("Uçuş Ekranı Düzeni")
+                            .size(10.0)
+                            .color(colors.fg_muted),
+                    );
+                    if ui
+                        .selectable_label(
+                            settings.fly_layout == FlyLayoutProfile::Default,
+                            "Varsayılan",
+                        )
+                        .clicked()
+                    {
+                        settings.fly_layout = FlyLayoutProfile::Default;
+                        let _ = settings.save();
+                    }
+                    if ui
+                        .selectable_label(
+                            settings.fly_layout == FlyLayoutProfile::Teknofest,
+                            "TEKNOFEST",
+                        )
+                        .clicked()
+                    {
+                        settings.fly_layout = FlyLayoutProfile::Teknofest;
+                        let _ = settings.save();
+                    }
+                    if ui
+                        .selectable_label(
+                            settings.fly_layout == FlyLayoutProfile::TestFlight,
+                            "Test uçuşu",
+                        )
+                        .clicked()
+                    {
+                        settings.fly_layout = FlyLayoutProfile::TestFlight;
+                        let _ = settings.save();
+                    }
+                });
 
                 if density != BarDensity::Full {
                     profile_combo_res
@@ -444,7 +446,8 @@ fn render_indicators(
         (SessionStatus::Lost, _) => "Kayıp".to_string(),
         (SessionStatus::Connected, Some(loss)) => {
             if density == BarDensity::Tight {
-                format!("{loss:.0}%")
+                let q = (100.0 - loss).clamp(0.0, 100.0);
+                format!("%{q:.0}")
             } else {
                 format!("{loss:.0}% kayıp")
             }

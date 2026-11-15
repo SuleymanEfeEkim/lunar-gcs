@@ -320,10 +320,12 @@ fn render_inspector_tab(
         ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
 
         // Search Filter box
-        ui.add(
+        ui.label(RichText::new(icons::SEARCH).color(colors.fg_muted));
+        ui.add_sized(
+            vec2(260.0, 36.0),
             egui::TextEdit::singleline(&mut state.inspector_filter)
-                .desired_width(260.0)
-                .hint_text("Mesaj adı veya ID ara..."),
+                .hint_text(RichText::new("Mesaj adı veya ID ara...").color(colors.fg_muted))
+                .vertical_align(egui::Align::Center),
         );
 
         let filtered_count = stats
@@ -474,16 +476,12 @@ fn render_inspector_tab(
                                     row.set_selected(is_selected);
 
                                     row.col(|ui| {
+                                        let cell_rect = ui.available_rect_before_wrap();
                                         if ui
-                                            .selectable_label(
-                                                is_selected,
-                                                RichText::new(s.message_id.to_string())
-                                                    .size(12.0)
-                                                    .color(if is_selected {
-                                                        colors.info
-                                                    } else {
-                                                        colors.fg_muted
-                                                    }),
+                                            .interact(
+                                                cell_rect,
+                                                ui.id().with("cell_id").with(s.message_id),
+                                                egui::Sense::click(),
                                             )
                                             .clicked()
                                         {
@@ -493,6 +491,15 @@ fn render_inspector_tab(
                                                 Some(s.message_id)
                                             };
                                         }
+                                        ui.label(
+                                            RichText::new(s.message_id.to_string())
+                                                .size(12.0)
+                                                .color(if is_selected {
+                                                    colors.info
+                                                } else {
+                                                    colors.fg_muted
+                                                }),
+                                        );
                                     });
 
                                     let name_text = if s.name.is_empty() {
@@ -502,17 +509,12 @@ fn render_inspector_tab(
                                     };
 
                                     row.col(|ui| {
+                                        let cell_rect = ui.available_rect_before_wrap();
                                         if ui
-                                            .selectable_label(
-                                                is_selected,
-                                                RichText::new(&name_text)
-                                                    .size(12.0)
-                                                    .strong()
-                                                    .color(if is_selected {
-                                                        colors.info
-                                                    } else {
-                                                        colors.fg
-                                                    }),
+                                            .interact(
+                                                cell_rect,
+                                                ui.id().with("cell_name").with(s.message_id),
+                                                egui::Sense::click(),
                                             )
                                             .clicked()
                                         {
@@ -522,6 +524,11 @@ fn render_inspector_tab(
                                                 Some(s.message_id)
                                             };
                                         }
+                                        ui.label(
+                                            RichText::new(&name_text).size(12.0).strong().color(
+                                                if is_selected { colors.info } else { colors.fg },
+                                            ),
+                                        );
                                     });
 
                                     row.col(|ui| {

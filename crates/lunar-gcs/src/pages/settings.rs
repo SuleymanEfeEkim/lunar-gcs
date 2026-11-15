@@ -233,7 +233,7 @@ pub fn render_settings_page(
             });
 
         // 2. Main Content Area
-        let right_width = ui.available_width();
+        let right_width = (ui.available_width() - 34.0).max(0.0);
         Frame::NONE
             .fill(colors.surface)
             .stroke(Stroke::new(1.0_f32, colors.border))
@@ -247,7 +247,7 @@ pub fn render_settings_page(
                     .id_salt("settings_main_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.set_width(non_neg(right_width - 32.0));
+                        ui.set_width(non_neg(right_width));
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing = vec2(0.0, 16.0);
 
@@ -326,6 +326,33 @@ pub fn render_settings_page(
 // Tab 1: General
 // ---------------------------------------------------------------------------
 
+fn segmented_option(
+    ui: &mut Ui,
+    selected: bool,
+    text: &str,
+    colors: &ThemeColors,
+) -> egui::Response {
+    let (bg, stroke, text_color) = if selected {
+        (
+            colors.info_bg,
+            Stroke::new(1.0_f32, colors.info),
+            colors.info,
+        )
+    } else {
+        (
+            colors.surface2,
+            Stroke::new(1.0_f32, colors.border),
+            colors.fg_muted,
+        )
+    };
+    let btn = egui::Button::new(RichText::new(text).size(12.0).strong().color(text_color))
+        .fill(bg)
+        .stroke(stroke)
+        .corner_radius(CornerRadius::same(4))
+        .min_size(vec2(0.0, 32.0));
+    ui.add(btn)
+}
+
 fn render_general_tab(
     ui: &mut Ui,
     settings: &mut AppSettings,
@@ -353,16 +380,25 @@ fn render_general_tab(
             .color(colors.fg),
     );
     ui.horizontal(|ui| {
-        if ui
-            .selectable_label(settings.theme == ThemeSetting::Dark, "Koyu tema (önerilen)")
-            .clicked()
+        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+        if segmented_option(
+            ui,
+            settings.theme == ThemeSetting::Dark,
+            "Koyu tema (önerilen)",
+            colors,
+        )
+        .clicked()
         {
             settings.theme = ThemeSetting::Dark;
             let _ = settings.save();
         }
-        if ui
-            .selectable_label(settings.theme == ThemeSetting::Light, "Açık tema")
-            .clicked()
+        if segmented_option(
+            ui,
+            settings.theme == ThemeSetting::Light,
+            "Açık tema",
+            colors,
+        )
+        .clicked()
         {
             settings.theme = ThemeSetting::Light;
             let _ = settings.save();
@@ -379,17 +415,19 @@ fn render_general_tab(
             .color(colors.fg),
     );
     ui.horizontal(|ui| {
-        if ui
-            .selectable_label(settings.alt_unit == AltUnit::Meters, "Metre (m)")
-            .clicked()
+        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+        if segmented_option(
+            ui,
+            settings.alt_unit == AltUnit::Meters,
+            "Metre (m)",
+            colors,
+        )
+        .clicked()
         {
             settings.alt_unit = AltUnit::Meters;
             let _ = settings.save();
         }
-        if ui
-            .selectable_label(settings.alt_unit == AltUnit::Feet, "Feet (ft)")
-            .clicked()
-        {
+        if segmented_option(ui, settings.alt_unit == AltUnit::Feet, "Feet (ft)", colors).clicked() {
             settings.alt_unit = AltUnit::Feet;
             let _ = settings.save();
         }
@@ -405,22 +443,25 @@ fn render_general_tab(
             .color(colors.fg),
     );
     ui.horizontal(|ui| {
-        if ui
-            .selectable_label(
-                settings.speed_unit == SpeedUnit::MetersPerSecond,
-                "m/s (Metre / Saniye)",
-            )
-            .clicked()
+        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+        if segmented_option(
+            ui,
+            settings.speed_unit == SpeedUnit::MetersPerSecond,
+            "m/s (Metre / Saniye)",
+            colors,
+        )
+        .clicked()
         {
             settings.speed_unit = SpeedUnit::MetersPerSecond;
             let _ = settings.save();
         }
-        if ui
-            .selectable_label(
-                settings.speed_unit == SpeedUnit::KilometersPerHour,
-                "km/h (Kilometre / Saat)",
-            )
-            .clicked()
+        if segmented_option(
+            ui,
+            settings.speed_unit == SpeedUnit::KilometersPerHour,
+            "km/h (Kilometre / Saat)",
+            colors,
+        )
+        .clicked()
         {
             settings.speed_unit = SpeedUnit::KilometersPerHour;
             let _ = settings.save();
@@ -438,18 +479,22 @@ fn render_general_tab(
     );
     ui.horizontal(|ui| {
         let mut vol_pct = (settings.alert_volume * 100.0).round() as u32;
-        if ui
-            .add(
-                egui::Slider::new(&mut vol_pct, 0..=100)
-                    .text("%")
-                    .step_by(5.0),
-            )
-            .changed()
-        {
-            settings.alert_volume = vol_pct as f32 / 100.0;
-            session.sound().set_volume(settings.alert_volume);
-            let _ = settings.save();
-        }
+        ui.scope(|ui| {
+            ui.spacing_mut().interact_size.y = 20.0;
+            ui.spacing_mut().slider_width = 240.0;
+            ui.visuals_mut().slider_trailing_fill = true;
+            ui.visuals_mut().selection.bg_fill = colors.info;
+
+            let slider = egui::Slider::new(&mut vol_pct, 0..=100)
+                .trailing_fill(true)
+                .text("%")
+                .step_by(5.0);
+            if ui.add(slider).changed() {
+                settings.alert_volume = vol_pct as f32 / 100.0;
+                session.sound().set_volume(settings.alert_volume);
+                let _ = settings.save();
+            }
+        });
 
         if ui
             .button(RichText::new(format!("{} Test sesi çal", icons::BELL)).size(12.0))
@@ -961,32 +1006,36 @@ fn render_map_tab(
             .color(colors.fg),
     );
     ui.horizontal(|ui| {
-        if ui
-            .selectable_label(
-                settings.map_default_layer == MapLayerSetting::Satellite,
-                "Uydu (Esri World Imagery)",
-            )
-            .clicked()
+        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+        if segmented_option(
+            ui,
+            settings.map_default_layer == MapLayerSetting::Satellite,
+            "Uydu (Esri World Imagery)",
+            colors,
+        )
+        .clicked()
         {
             settings.map_default_layer = MapLayerSetting::Satellite;
             let _ = settings.save();
         }
-        if ui
-            .selectable_label(
-                settings.map_default_layer == MapLayerSetting::Street,
-                "Sokak (OpenStreetMap)",
-            )
-            .clicked()
+        if segmented_option(
+            ui,
+            settings.map_default_layer == MapLayerSetting::Street,
+            "Sokak (OpenStreetMap)",
+            colors,
+        )
+        .clicked()
         {
             settings.map_default_layer = MapLayerSetting::Street;
             let _ = settings.save();
         }
-        if ui
-            .selectable_label(
-                settings.map_default_layer == MapLayerSetting::Terrain,
-                "Arazi (OpenTopoMap)",
-            )
-            .clicked()
+        if segmented_option(
+            ui,
+            settings.map_default_layer == MapLayerSetting::Terrain,
+            "Arazi (OpenTopoMap)",
+            colors,
+        )
+        .clicked()
         {
             settings.map_default_layer = MapLayerSetting::Terrain;
             let _ = settings.save();

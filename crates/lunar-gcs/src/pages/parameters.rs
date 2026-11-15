@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::{
-    Align, Align2, CornerRadius, Frame, Id, Layout, Margin, Order, ProgressBar, RichText, Sense,
-    Stroke, Ui, vec2,
+    Align, Align2, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, ProgressBar, RichText,
+    Sense, Stroke, Ui, vec2,
 };
 use egui_extras::{Column, TableBuilder};
 use lunar_app::params::{
@@ -262,36 +262,45 @@ fn render_failsafe_panel(
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    let arrow = if state.failsafe_collapsed {
-                        icons::CARET_RIGHT
-                    } else {
-                        icons::CARET_DOWN
-                    };
-                    if ui
-                        .button(RichText::new(arrow).size(12.0).color(text_col))
-                        .clicked()
-                    {
-                        state.failsafe_collapsed = !state.failsafe_collapsed;
-                    }
+                let arrow = if state.failsafe_collapsed {
+                    icons::CARET_RIGHT
+                } else {
+                    icons::CARET_DOWN
+                };
+                let header_text = format!(
+                    "Failsafe yapılandırma uyarısı ({} kritik, {} dikkat)",
+                    danger_count, warn_count
+                );
 
-                    ui.label(
-                        RichText::new(icons::WARNING)
-                            .size(14.0)
-                            .strong()
-                            .color(text_col),
-                    );
-                    let header_text = format!(
-                        "Failsafe yapılandırma uyarısı ({} kritik, {} dikkat)",
-                        danger_count, warn_count
-                    );
-                    ui.label(
-                        RichText::new(header_text)
-                            .size(13.0)
-                            .strong()
-                            .color(text_col),
-                    );
-                });
+                let header_resp = ui
+                    .horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                        ui.label(RichText::new(arrow).size(12.0).color(text_col));
+                        ui.label(
+                            RichText::new(icons::WARNING)
+                                .size(14.0)
+                                .strong()
+                                .color(text_col),
+                        );
+                        ui.label(
+                            RichText::new(header_text)
+                                .size(13.0)
+                                .strong()
+                                .color(text_col),
+                        );
+                    })
+                    .response;
+
+                if ui
+                    .interact(
+                        header_resp.rect,
+                        ui.id().with("failsafe_bar_toggle"),
+                        Sense::click(),
+                    )
+                    .clicked()
+                {
+                    state.failsafe_collapsed = !state.failsafe_collapsed;
+                }
 
                 if !state.failsafe_collapsed {
                     ui.add_space(4.0);
@@ -433,19 +442,24 @@ fn render_toolbar(
                 ui.separator();
 
                 // Search box
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.search_query)
-                        .desired_width(180.0)
-                        .hint_text("Parametre ara…"),
-                );
-                if !state.search_query.is_empty()
-                    && ui
-                        .button(icons::CLOSE)
-                        .on_hover_text("Aramayı temizle")
-                        .clicked()
-                {
-                    state.search_query.clear();
-                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                    ui.label(RichText::new(icons::SEARCH).color(colors.fg_muted));
+                    ui.add_sized(
+                        vec2(180.0, 36.0),
+                        egui::TextEdit::singleline(&mut state.search_query)
+                            .hint_text(RichText::new("Parametre ara…").color(colors.fg_muted))
+                            .vertical_align(egui::Align::Center),
+                    );
+                    if !state.search_query.is_empty()
+                        && ui
+                            .button(icons::CLOSE)
+                            .on_hover_text("Aramayı temizle")
+                            .clicked()
+                    {
+                        state.search_query.clear();
+                    }
+                });
 
                 // Right aligned primary write button
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -643,24 +657,102 @@ fn render_table_area(
         .auto_shrink([false, false])
         .cell_layout(Layout::left_to_right(Align::Center))
         .column(Column::initial(180.0).at_least(140.0).resizable(true)) // Ad
-        .column(Column::initial(190.0).at_least(150.0).resizable(true)) // Değer
+        .column(Column::initial(220.0).at_least(180.0).resizable(true)) // Değer
         .column(Column::initial(70.0).at_least(50.0).resizable(true)) // Birim
         .column(Column::initial(110.0).at_least(80.0).resizable(true)) // Aralık
         .column(Column::remainder().at_least(180.0)) // Açıklama
         .header(32.0, |mut header| {
             header.col(|ui| {
+                let rect = ui.max_rect();
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.min.x, rect.max.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.max.x, rect.min.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
                 ui.strong(RichText::new("Ad").size(13.0).color(colors.fg));
             });
             header.col(|ui| {
+                let rect = ui.max_rect();
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.min.x, rect.max.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.max.x, rect.min.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
                 ui.strong(RichText::new("Değer").size(13.0).color(colors.fg));
             });
             header.col(|ui| {
+                let rect = ui.max_rect();
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.min.x, rect.max.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.max.x, rect.min.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
                 ui.strong(RichText::new("Birim").size(13.0).color(colors.fg));
             });
             header.col(|ui| {
+                let rect = ui.max_rect();
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.min.x, rect.max.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.max.x, rect.min.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
                 ui.strong(RichText::new("Aralık").size(13.0).color(colors.fg));
             });
             header.col(|ui| {
+                let rect = ui.max_rect();
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.min.x, rect.max.y),
+                        Pos2::new(rect.max.x, rect.max.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.border),
+                );
                 ui.strong(RichText::new("Açıklama").size(13.0).color(colors.fg));
             });
         })
@@ -721,7 +813,7 @@ fn render_table_area(
 
                         let combo_id = Id::new(format!("enum_combo_{}", param.name));
                         egui::ComboBox::from_id_salt(combo_id)
-                            .width(130.0)
+                            .width(170.0)
                             .selected_text(RichText::new(current_label).size(12.0))
                             .show_ui(ui, |ui| {
                                 for (code, desc) in enum_opts {
@@ -755,7 +847,7 @@ fn render_table_area(
 
                         let resp = ui.add(
                             egui::TextEdit::singleline(&mut text)
-                                .desired_width(90.0)
+                                .desired_width(170.0)
                                 .horizontal_align(Align::RIGHT),
                         );
 

@@ -503,6 +503,7 @@ pub fn render_plan_page(
         .stroke(Stroke::new(1.0_f32, colors.border))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
@@ -594,11 +595,11 @@ pub fn render_plan_page(
                     }
                 }
 
+                let has_draft_items = !snapshot.mission_draft.items.is_empty();
+
                 // File Save (.plan)
-                if ui
-                    .button(RichText::new("Kaydet (.plan)").size(13.0))
-                    .clicked()
-                {
+                let btn_save = Button::new(RichText::new("Kaydet (.plan)").size(13.0));
+                if ui.add_enabled(has_draft_items, btn_save).clicked() {
                     let draft = snapshot.mission_draft.clone();
                     match build_plan_json(&draft) {
                         Ok(json) => {
@@ -634,14 +635,20 @@ pub fn render_plan_page(
                 }
 
                 // Upload to Vehicle: Primary Action
-                let btn_upload = Button::new(
-                    RichText::new("Yükle")
-                        .size(13.0)
-                        .strong()
-                        .color(colors.fg_on_solid),
-                )
-                .fill(colors.info);
-                if ui.add_enabled(is_connected, btn_upload).clicked() {
+                let can_upload = is_connected && has_draft_items;
+                let btn_upload = Button::new(RichText::new("Yükle").size(13.0).strong().color(
+                    if can_upload {
+                        colors.fg_on_solid
+                    } else {
+                        colors.fg_muted
+                    },
+                ))
+                .fill(if can_upload {
+                    colors.info
+                } else {
+                    colors.surface2
+                });
+                if ui.add_enabled(can_upload, btn_upload).clicked() {
                     let on_ground = snapshot.telemetry.armed != Some(true);
                     let issues = validate_draft(&snapshot.mission_draft, on_ground);
                     let dangers: Vec<String> = issues
@@ -1465,6 +1472,16 @@ pub fn render_plan_page(
             _ => snapshot.mission_draft.home_position.map(|[lat, lon, _]| lat_lon(lat, lon)),
         };
         let is_lost = snapshot.status == SessionStatus::Lost;
+
+        if let (false, Some(pos)) = (
+            state.map_state.has_jumped_to_vehicle,
+            vehicle_pos.or(home_pos),
+        ) {
+            state.map_state.has_jumped_to_vehicle = true;
+            state.map_state.center_pos = pos;
+            state.map_state.map_memory.center_at(pos);
+            let _ = state.map_state.map_memory.set_zoom(16.0);
+        }
 
         let dragged_item = Arc::new(Mutex::new(None));
         let dragged_clone = Arc::clone(&dragged_item);
