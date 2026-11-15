@@ -260,6 +260,7 @@ docs/tasks/042b-remote-server.md
 docs/tasks/042d-remote-toggle-plugins-page.md
 docs/tasks/042e-sitl-remote-rtl.md
 docs/tasks/043-ui-polish-pass.md
+docs/tasks/044-camera-video-view.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
