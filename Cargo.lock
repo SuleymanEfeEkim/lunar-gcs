@@ -3019,6 +3019,7 @@ dependencies = [
  "axum",
  "futures-util",
  "lunar-app",
+ "lunar-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
