@@ -119,6 +119,7 @@ crates/lunar-plugin-sdk/src/lib.rs
 crates/lunar-remote/Cargo.toml
 crates/lunar-remote/src/lib.rs
 crates/lunar-remote/tests/remote_tests.rs
+crates/lunar-remote/tests/sitl_remote.rs
 crates/lunar-video/Cargo.toml
 crates/lunar-video/src/error.rs
 crates/lunar-video/src/lib.rs
@@ -258,6 +259,7 @@ docs/tasks/042a-session-authorize-as.md
 docs/tasks/042b-remote-server.md
 docs/tasks/042d-remote-toggle-plugins-page.md
 docs/tasks/042e-sitl-remote-rtl.md
+docs/tasks/043-ui-polish-pass.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
