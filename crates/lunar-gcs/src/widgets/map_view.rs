@@ -1,8 +1,8 @@
 //! Interactive map component powered by `walkers`.
 
 use egui::{
-    Align2, Area, Button, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, RichText,
-    Stroke, StrokeKind, Ui, pos2, vec2,
+    Align2, Area, Button, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Pos2, RichText,
+    Sense, Stroke, StrokeKind, Ui, vec2,
 };
 use lunar_app::session::{SessionSnapshot, SessionStatus};
 use walkers::sources::TileSource;
@@ -10,7 +10,8 @@ use walkers::{
     HttpOptions, HttpTiles, Map, MapMemory, Plugin, Position, Projector, TileId, lat_lon,
 };
 
-use crate::theme::ThemeColors;
+use crate::icons;
+use crate::theme::{self, ThemeColors};
 
 #[derive(Clone, Copy)]
 pub struct EsriSatellite;
@@ -73,6 +74,7 @@ pub struct MapState {
     pub track: Vec<(f64, f64)>,
     pub target_pos: Option<(f64, f64, f32)>,
     pub pending_goto_click: Option<(egui::Pos2, f64, f64)>,
+    pub pip_reserved_height: f32,
 }
 
 impl MapState {
@@ -109,6 +111,7 @@ impl MapState {
             track: Vec::new(),
             target_pos: None,
             pending_goto_click: None,
+            pip_reserved_height: 0.0,
         }
     }
 
@@ -264,16 +267,22 @@ impl Plugin for FlightMapPlugin {
                     })
                     .collect();
 
-                // 7px casing under the route line (DESIGN.md §8)
-                painter.add(egui::Shape::line(
-                    pts.clone(),
-                    Stroke::new(7.0_f32, self.colors.map_halo),
-                ));
-                // 3px info route line
-                painter.add(egui::Shape::line(
-                    pts.clone(),
-                    Stroke::new(3.0_f32, self.colors.info),
-                ));
+                // Dark/light halo dashed casing under the route line
+                draw_dashed_polyline(
+                    painter,
+                    &pts,
+                    Stroke::new(5.0_f32, self.colors.map_halo),
+                    10.0,
+                    6.0,
+                );
+                // 3px accent dashed route line
+                draw_dashed_polyline(
+                    painter,
+                    &pts,
+                    Stroke::new(3.0_f32, self.colors.accent),
+                    10.0,
+                    6.0,
+                );
 
                 // Direction arrow chevrons at leg midpoints
                 for i in 0..pts.len() - 1 {
@@ -293,8 +302,10 @@ impl Plugin for FlightMapPlugin {
                             .line_segment([wing1, tip], Stroke::new(4.0_f32, self.colors.map_halo));
                         painter
                             .line_segment([wing2, tip], Stroke::new(4.0_f32, self.colors.map_halo));
-                        painter.line_segment([wing1, tip], Stroke::new(2.0_f32, self.colors.info));
-                        painter.line_segment([wing2, tip], Stroke::new(2.0_f32, self.colors.info));
+                        painter
+                            .line_segment([wing1, tip], Stroke::new(2.0_f32, self.colors.accent));
+                        painter
+                            .line_segment([wing2, tip], Stroke::new(2.0_f32, self.colors.accent));
                     }
                 }
             }
@@ -309,18 +320,18 @@ impl Plugin for FlightMapPlugin {
 
                 // Number inside circle is always drawn
                 if is_current {
-                    painter.circle_stroke(p, 14.0_f32, Stroke::new(2.0_f32, self.colors.info));
-                    painter.circle_filled(p, 10.0_f32, self.colors.info);
+                    painter.circle_stroke(p, 14.0_f32, Stroke::new(2.0_f32, self.colors.accent));
+                    painter.circle_filled(p, 10.0_f32, self.colors.accent);
                     painter.text(
                         p,
                         Align2::CENTER_CENTER,
                         format!("{}", wp.seq),
                         crate::theme::font_meta(),
-                        self.colors.fg_on_solid,
+                        self.colors.accent_fg,
                     );
                 } else {
                     painter.circle_filled(p, 9.0_f32, self.colors.surface);
-                    painter.circle_stroke(p, 9.0_f32, Stroke::new(2.0_f32, self.colors.info));
+                    painter.circle_stroke(p, 9.0_f32, Stroke::new(2.0_f32, self.colors.accent));
                     painter.text(
                         p,
                         Align2::CENTER_CENTER,
@@ -337,14 +348,18 @@ impl Plugin for FlightMapPlugin {
                     drawn_label_rects.push(badge_rect);
                     let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
                     let (fill, stroke_c, text_c) = if is_current {
-                        (self.colors.info, self.colors.info, self.colors.fg_on_solid)
+                        (
+                            self.colors.accent,
+                            self.colors.accent,
+                            self.colors.accent_fg,
+                        )
                     } else {
                         (self.colors.surface, self.colors.border, self.colors.fg)
                     };
-                    painter.rect_filled(badge_rect, CornerRadius::same(2), fill);
+                    painter.rect_filled(badge_rect, CornerRadius::same(4), fill);
                     painter.rect_stroke(
                         badge_rect,
-                        CornerRadius::same(2),
+                        CornerRadius::same(4),
                         Stroke::new(1.0_f32, stroke_c),
                         StrokeKind::Inside,
                     );
@@ -382,8 +397,8 @@ impl Plugin for FlightMapPlugin {
             let arrow = vec![tip, right, center_notch, left];
             painter.add(egui::Shape::convex_polygon(
                 arrow,
-                self.colors.fg_on_solid,
-                Stroke::new(2.0_f32, self.colors.map_halo),
+                self.colors.accent,
+                Stroke::new(2.0_f32, self.colors.fg_on_solid),
             ));
         }
 
@@ -453,67 +468,297 @@ pub fn render_map(
         state.following_vehicle = false;
     }
 
-    // Floating UI overlays on top of map
+    // Floating UI overlays on top of main map (skip in small PiP)
     let map_rect = response.rect;
+    if map_rect.width() <= 360.0 {
+        return;
+    }
 
-    // 1. "Aracı izle" button (sits just left of the segmented control at map top-right, flush style)
-    if !state.following_vehicle && vehicle_pos.is_some() {
-        let btn_w = 90.0;
-        let btn_h = 28.0;
-        let btn_pos = pos2(map_rect.max.x - 113.0 - btn_w, map_rect.min.y);
+    let screen_rect = ui.ctx().content_rect();
+    let float_bg = Color32::from_rgba_unmultiplied(
+        colors.surface.r(),
+        colors.surface.g(),
+        colors.surface.b(),
+        240,
+    );
+    let max_zoom = if state.is_satellite { 17.0 } else { 19.0 };
+    let current_zoom = state.map_memory.zoom();
+    let center_target = vehicle_pos.or(home_pos);
 
-        Area::new(Id::new("fly_follow_vehicle_btn_area"))
-            .order(Order::Foreground)
-            .fixed_pos(btn_pos)
-            .show(ui.ctx(), |ui| {
+    // 1. Bottom-left map control groups: [− | + | Ortala], [Uydu | Sokak], and mono zoom/scale chip
+    let bl_offset = vec2(
+        (map_rect.min.x + 12.0) - screen_rect.min.x,
+        (map_rect.max.y - 12.0) - screen_rect.max.y,
+    );
+    Area::new(Id::new("fly_map_controls_area"))
+        .order(Order::Foreground)
+        .anchor(Align2::LEFT_BOTTOM, bl_offset)
+        .show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                // Group 1: [− | + | Ortala]
                 Frame::NONE
-                    .fill(colors.surface)
+                    .fill(float_bg)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::ZERO)
-                    .inner_margin(Margin::ZERO)
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(4, 2))
                     .show(ui, |ui| {
-                        let btn = Button::new(
-                            RichText::new("Aracı izle")
-                                .size(12.0)
-                                .color(colors.info)
-                                .strong(),
-                        )
-                        .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::ZERO)
-                        .min_size(vec2(btn_w, btn_h));
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
 
-                        if ui.add(btn).clicked() {
-                            state.following_vehicle = true;
-                            if let Some(pos) = vehicle_pos {
+                            let minus_btn = Button::new(
+                                RichText::new(icons::MINUS).size(14.0).color(colors.fg),
+                            )
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(vec2(28.0, 28.0));
+                            if ui
+                                .add(minus_btn)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Uzaklaştır")
+                                .clicked()
+                            {
+                                let _ = state
+                                    .map_memory
+                                    .set_zoom((current_zoom - 1.0).clamp(2.0, max_zoom));
+                            }
+
+                            control_divider(ui, colors);
+
+                            let plus_btn =
+                                Button::new(RichText::new(icons::PLUS).size(14.0).color(colors.fg))
+                                    .fill(Color32::TRANSPARENT)
+                                    .stroke(Stroke::NONE)
+                                    .corner_radius(CornerRadius::same(6))
+                                    .min_size(vec2(28.0, 28.0));
+                            if ui
+                                .add(plus_btn)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Yakınlaştır")
+                                .clicked()
+                            {
+                                let _ = state
+                                    .map_memory
+                                    .set_zoom((current_zoom + 1.0).clamp(2.0, max_zoom));
+                            }
+
+                            control_divider(ui, colors);
+
+                            let can_center = center_target.is_some();
+                            let follow_active = state.following_vehicle && vehicle_pos.is_some();
+                            let center_icon_color = if !can_center {
+                                colors.fg_muted.gamma_multiply(0.45)
+                            } else if follow_active {
+                                colors.accent
+                            } else {
+                                colors.fg
+                            };
+                            let center_text_color = if can_center {
+                                colors.fg
+                            } else {
+                                colors.fg_muted.gamma_multiply(0.45)
+                            };
+                            let icon_g = ui.painter().layout_no_wrap(
+                                icons::LOCATE.to_string(),
+                                FontId::new(14.0, egui::FontFamily::Proportional),
+                                center_icon_color,
+                            );
+                            let text_g = ui.painter().layout_no_wrap(
+                                "Ortala".to_string(),
+                                theme::font_body(),
+                                center_text_color,
+                            );
+                            let pad_x = 8.0_f32;
+                            let icon_gap = 5.0_f32;
+                            let btn_w = pad_x * 2.0 + icon_g.size().x + icon_gap + text_g.size().x;
+                            let sense = if can_center {
+                                Sense::click()
+                            } else {
+                                Sense::hover()
+                            };
+                            let (c_rect, center_resp) =
+                                ui.allocate_exact_size(vec2(btn_w, 28.0), sense);
+                            if ui.is_rect_visible(c_rect) {
+                                if can_center && center_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        c_rect,
+                                        CornerRadius::same(6),
+                                        colors.surface_hover,
+                                    );
+                                }
+                                let ic_pos = Pos2::new(
+                                    c_rect.min.x + pad_x,
+                                    c_rect.center().y - icon_g.size().y * 0.5,
+                                );
+                                let tx_pos = Pos2::new(
+                                    ic_pos.x + icon_g.size().x + icon_gap,
+                                    c_rect.center().y - text_g.size().y * 0.5,
+                                );
+                                ui.painter().galley(ic_pos, icon_g, center_icon_color);
+                                ui.painter().galley(tx_pos, text_g, center_text_color);
+                            }
+                            let center_resp = if can_center {
+                                center_resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text("Haritayı araca ortala")
+                            } else {
+                                center_resp.on_disabled_hover_text("Araç konumu yok")
+                            };
+                            if center_resp.clicked()
+                                && let Some(pos) = center_target
+                            {
+                                state.following_vehicle = true;
                                 state.center_pos = pos;
                                 state.map_memory.center_at(pos);
                             }
-                        }
+                        });
+                    });
+
+                // Group 2: Uydu / Sokak segmented control (active = accent fill)
+                Frame::NONE
+                    .fill(float_bg)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(3))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+                            if map_layer_segment(ui, "Uydu", state.is_satellite, colors) {
+                                state.is_satellite = true;
+                            }
+                            if map_layer_segment(ui, "Sokak", !state.is_satellite, colors) {
+                                state.is_satellite = false;
+                            }
+                        });
+                    });
+
+                // Group 3: Zoom / ground scale info chip in mono
+                let m_per_px = 156_543.03 * state.center_pos.y().to_radians().cos().abs()
+                    / 2.0_f64.powf(current_zoom);
+                let scale_m = (m_per_px * 60.0).max(1.0);
+                let scale_text = if scale_m >= 1000.0 {
+                    format!("Z{:.0} · {:.1} km", current_zoom, scale_m / 1000.0)
+                } else {
+                    format!("Z{:.0} · {:.0} m", current_zoom, scale_m)
+                };
+                Frame::NONE
+                    .fill(float_bg)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(scale_text)
+                                .font(FontId::new(11.5, theme::mono()))
+                                .color(colors.fg_muted),
+                        );
                     });
             });
-    }
+        });
 
-    // 2. Attribution text visible at bottom-left (beside nav rail, away from instrument panel)
+    // 2. Attribution chip bottom-right (shifted above Video PiP when shown)
     let attr_text = if state.is_satellite {
         "Esri, Maxar, Earthstar Geographics"
     } else {
         "(c) OpenStreetMap contributors"
     };
-
-    let attr_pos = pos2(map_rect.min.x + 80.0, map_rect.max.y - 24.0);
-    let attr_rect = egui::Rect::from_min_size(attr_pos, vec2(220.0, 18.0));
-    let mut attr_ui = ui.new_child(egui::UiBuilder::new().max_rect(attr_rect));
-
-    Frame::NONE
-        .fill(Color32::from_black_alpha(140))
-        .corner_radius(CornerRadius::same(2))
-        .inner_margin(Margin::symmetric(6, 2))
-        .show(&mut attr_ui, |ui| {
-            ui.label(
-                RichText::new(attr_text)
-                    .size(12.0)
-                    .color(colors.fg_on_solid),
-            );
+    let br_offset = vec2(
+        (map_rect.max.x - 12.0) - screen_rect.max.x,
+        (map_rect.max.y - 12.0 - state.pip_reserved_height) - screen_rect.max.y,
+    );
+    Area::new(Id::new("fly_map_attribution_area"))
+        .order(Order::Foreground)
+        .anchor(Align2::RIGHT_BOTTOM, br_offset)
+        .show(ui.ctx(), |ui| {
+            Frame::NONE
+                .fill(float_bg)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(attr_text)
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                });
         });
+}
+
+fn control_divider(ui: &mut Ui, colors: &ThemeColors) {
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, 18.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, colors.border);
+}
+
+fn map_layer_segment(ui: &mut Ui, label: &str, active: bool, colors: &ThemeColors) -> bool {
+    let font = if active {
+        theme::font_body_semibold()
+    } else {
+        theme::font_body()
+    };
+    let text_color = if active {
+        colors.accent_fg
+    } else {
+        colors.fg_muted
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, text_color);
+    let width = (galley.size().x + 20.0).max(52.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        if active {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(7), colors.accent);
+        } else if resp.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(7), colors.surface_hover);
+        }
+        let draw_color = if active {
+            colors.accent_fg
+        } else if resp.hovered() {
+            colors.fg
+        } else {
+            colors.fg_muted
+        };
+        let text_pos = Pos2::new(
+            rect.center().x - galley.size().x * 0.5,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter().galley(text_pos, galley, draw_color);
+    }
+    resp.clicked()
+}
+
+fn draw_dashed_polyline(
+    painter: &egui::Painter,
+    pts: &[Pos2],
+    stroke: Stroke,
+    dash_len: f32,
+    gap_len: f32,
+) {
+    if pts.len() < 2 || dash_len <= 0.0 {
+        return;
+    }
+    let period = dash_len + gap_len;
+    for seg in pts.windows(2) {
+        let p1 = seg[0];
+        let p2 = seg[1];
+        let delta = p2 - p1;
+        let len = delta.length();
+        if len < 0.5 {
+            continue;
+        }
+        let dir = delta / len;
+        let mut d = 0.0_f32;
+        while d < len {
+            let end = (d + dash_len).min(len);
+            painter.line_segment([p1 + dir * d, p1 + dir * end], stroke);
+            d += period;
+        }
+    }
 }

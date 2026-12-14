@@ -10,14 +10,15 @@ use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, FlyLayoutProfile};
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
 use crate::video::{VideoStatus, VideoView};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
-use crate::widgets::fly_tools::{FlyToolAction, render_fly_tools_strip};
-use crate::widgets::instrument_panel::render_instrument_panel;
+use crate::widgets::fly_tools::{FlyToolAction, render_vehicle_card};
+use crate::widgets::instrument_panel::render_avionics_column;
 use crate::widgets::map_view::{MapState, render_map};
+use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
 use crate::widgets::mode_menu::render_mode_menu_popup;
-use crate::widgets::shared::{non_neg, non_neg_vec2};
+use crate::widgets::shared::{self, non_neg, non_neg_vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EventLogFilter {
@@ -66,6 +67,9 @@ pub struct FlyPageState {
     pub diff_dialog_counts: (usize, usize),
     pub event_log_filter: EventLogFilter,
     pub video_swapped: bool,
+    pub vehicle_card_collapsed: bool,
+    pub show_messages_window: bool,
+    pub messages_window_state: MessagesWindowState,
 }
 
 impl Default for FlyPageState {
@@ -85,6 +89,9 @@ impl Default for FlyPageState {
             diff_dialog_counts: (0, 0),
             event_log_filter: EventLogFilter::All,
             video_swapped: false,
+            vehicle_card_collapsed: false,
+            show_messages_window: false,
+            messages_window_state: MessagesWindowState::default(),
         }
     }
 }
@@ -206,19 +213,105 @@ pub fn render_fly_page(
         }
     }
 
-    // 2. Render Full Map or Video in central space
-    if video_enabled && state.video_swapped {
-        render_fullscreen_video(ui, video_view, colors);
-    } else {
-        render_map(ui, map_state, snapshot, colors);
-    }
+    // 2. Content split: Map card (left, flexible) + Right avionics column (272, or 240 when window < 1200 px), 8 px gap
+    let window_w = ui.ctx().content_rect().width();
+    let right_col_w = if window_w < 1200.0 { 240.0 } else { 272.0 };
+    let col_gap = 8.0_f32;
+    let avail_w = non_neg(ui.available_width());
+    let avail_h = non_neg(ui.available_height());
+    let map_card_w = non_neg(avail_w - right_col_w - col_gap);
 
-    // 2.5. Render PiP window when video is enabled
+    let pip_size = if map_card_w < 640.0 {
+        vec2(240.0, 135.0)
+    } else {
+        vec2(280.0, 158.0)
+    };
+    map_state.pip_reserved_height = if video_enabled { pip_size.y + 8.0 } else { 0.0 };
+
+    let mut map_inner_rect = Rect::ZERO;
+    ui.horizontal(|ui| {
+        ui.set_height(avail_h);
+        ui.spacing_mut().item_spacing = vec2(col_gap, 0.0);
+
+        // Left: Map card (`card_frame` with 6 px inner margin, map clipped to radius-10 rect)
+        ui.allocate_ui_with_layout(
+            vec2(map_card_w, avail_h),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(map_card_w);
+                ui.set_height(avail_h);
+                shared::card_frame(colors)
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        let inner_w = non_neg(ui.available_width());
+                        let inner_h = non_neg(ui.available_height());
+                        ui.set_width(inner_w);
+                        ui.set_height(inner_h);
+                        map_inner_rect = ui.available_rect_before_wrap();
+                        ui.set_clip_rect(map_inner_rect);
+
+                        if video_enabled && state.video_swapped {
+                            render_fullscreen_video(ui, video_view, colors);
+                        } else {
+                            render_map(ui, map_state, snapshot, colors);
+                        }
+
+                        paint_rounded_corner_mask(
+                            ui.painter(),
+                            map_inner_rect,
+                            10.0,
+                            colors.surface,
+                        );
+                        ui.painter().rect_stroke(
+                            map_inner_rect,
+                            CornerRadius::same(10),
+                            Stroke::new(1.0_f32, colors.border),
+                            egui::StrokeKind::Inside,
+                        );
+                    });
+            },
+        );
+
+        // Right: Avionics column (scrolls vertically if it doesn't fit)
+        ui.allocate_ui_with_layout(
+            vec2(right_col_w, avail_h),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(right_col_w);
+                ui.set_height(avail_h);
+                render_avionics_column(
+                    ui,
+                    snapshot,
+                    armed_since,
+                    settings,
+                    &mut state.show_messages_window,
+                    colors,
+                );
+            },
+        );
+    });
+
+    // 2.5. Render PiP window bottom-right of the map when video is enabled
     if video_enabled {
         if state.video_swapped {
-            render_map_pip(ui.ctx(), state, map_state, snapshot, colors);
+            render_map_pip(
+                ui.ctx(),
+                state,
+                map_state,
+                snapshot,
+                map_inner_rect,
+                pip_size,
+                colors,
+            );
         } else {
-            render_video_pip(ui.ctx(), state, video_view, colors);
+            render_video_pip(
+                ui.ctx(),
+                state,
+                video_view,
+                map_inner_rect,
+                pip_size,
+                colors,
+            );
         }
     }
 
@@ -233,13 +326,28 @@ pub fn render_fly_page(
 
     let is_busy = state.active_command.is_some();
 
-    // 4. Fly-Tools Strip flush to the left edge of the map (no gap, x=64.0)
-    let map_top_y = ui.max_rect().min.y;
-    Area::new(Id::new("fly_tools_strip_area"))
+    // 4. Floating Vehicle Card top-left of the map (12 px inset, width 240)
+    Area::new(Id::new("fly_vehicle_card_area"))
         .order(Order::Foreground)
-        .fixed_pos(Pos2::new(64.0, map_top_y))
+        .fixed_pos(map_inner_rect.min + vec2(12.0, 12.0))
         .show(ui.ctx(), |ui| {
-            if let Some(tool_action) = render_fly_tools_strip(ui, snapshot, is_busy, colors) {
+            // Leave room for the bottom-left map controls on short windows.
+            let card_max_h = (map_inner_rect.height() - 72.0).max(120.0);
+            let card_action = egui::ScrollArea::vertical()
+                .id_salt("fly_vehicle_card_scroll")
+                .max_height(card_max_h)
+                .show(ui, |ui| {
+                    render_vehicle_card(
+                        ui,
+                        snapshot,
+                        settings,
+                        is_busy,
+                        &mut state.vehicle_card_collapsed,
+                        colors,
+                    )
+                })
+                .inner;
+            if let Some(tool_action) = card_action {
                 match tool_action {
                     FlyToolAction::Arm => {
                         let blockers = session.arm_blockers().unwrap_or_default();
@@ -368,8 +476,8 @@ pub fn render_fly_page(
                 Frame::NONE
                     .fill(colors.surface)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(2))
-                    .inner_margin(Margin::same(8))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_width(220.0);
                         if !is_guided {
@@ -479,7 +587,7 @@ pub fn render_fly_page(
                 Frame::NONE
                     .fill(colors.surface)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(2))
+                    .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::same(20)),
             )
             .show(ui.ctx(), |ui| {
@@ -600,43 +708,51 @@ pub fn render_fly_page(
             });
     }
 
-    // 7.6. Floating Chips on map: Mission Truth & Unuploaded Draft status
+    // 7.6. Floating Chips on map (top-right of map card): Mission Truth & Unuploaded Draft status
     let is_draft_different = !snapshot.mission_draft.items.is_empty()
         && !lunar_app::missions_equal(
             Some(&snapshot.mission_draft.items),
             snapshot.mission_on_vehicle.as_deref(),
         );
 
+    let screen_rect = ui.ctx().content_rect();
     if snapshot.mission_on_vehicle.is_none() || is_draft_different {
+        let chip_offset = vec2(
+            (map_inner_rect.max.x - 12.0) - screen_rect.max.x,
+            (map_inner_rect.min.y + 12.0) - screen_rect.min.y,
+        );
+        let float_bg = Color32::from_rgba_unmultiplied(
+            colors.surface.r(),
+            colors.surface.g(),
+            colors.surface.b(),
+            240,
+        );
         Area::new(Id::new("fly_map_mission_chips_area"))
             .order(Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 72.0))
+            .anchor(Align2::RIGHT_TOP, chip_offset)
             .show(ui.ctx(), |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                     if snapshot.mission_on_vehicle.is_none() {
                         Frame::NONE
-                            .fill(colors.surface)
+                            .fill(float_bg)
                             .stroke(Stroke::new(1.0_f32, colors.border))
-                            .corner_radius(CornerRadius::same(2))
-                            .inner_margin(Margin::symmetric(10, 4))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::symmetric(10, 5))
                             .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-                                    ui.label(
-                                        RichText::new("Araçtaki görev bilinmiyor")
-                                            .size(12.0)
-                                            .color(colors.fg_muted),
-                                    );
-                                });
+                                ui.label(
+                                    RichText::new("Araçtaki görev bilinmiyor")
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
                             });
                     }
 
                     if is_draft_different {
                         Frame::NONE
                             .fill(colors.warn)
-                            .corner_radius(CornerRadius::same(2))
-                            .inner_margin(Margin::symmetric(10, 4))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::symmetric(10, 5))
                             .show(ui, |ui| {
                                 if ui
                                     .button(
@@ -644,9 +760,8 @@ pub fn render_fly_page(
                                             "{} Plan taslağı araca yüklenmedi",
                                             icons::WARNING
                                         ))
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.fg_on_solid),
+                                        .font(theme::font_meta())
+                                        .color(colors.accent_fg),
                                     )
                                     .clicked()
                                 {
@@ -658,118 +773,45 @@ pub fn render_fly_page(
             });
     }
 
-    // 8. Instrument Panel docked flush to right-bottom edge (0, 0)
-    Area::new(Id::new("instrument_panel_area"))
-        .order(Order::Foreground)
-        .anchor(Align2::RIGHT_BOTTOM, vec2(0.0, 0.0))
-        .show(ui.ctx(), |ui| {
-            render_instrument_panel(ui, snapshot, armed_since, settings, colors);
-        });
-
-    // 8.2. Map type segmented control (flush to top-right of map area, radius 0, 1px divider)
-    Area::new(Id::new("fly_map_type_segmented_control"))
-        .order(Order::Foreground)
-        .anchor(Align2::RIGHT_TOP, vec2(0.0, map_top_y))
-        .show(ui.ctx(), |ui| {
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::ZERO)
-                .inner_margin(Margin::ZERO)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        // Segment 1: Uydu
-                        let sat_active = map_state.is_satellite;
-                        let sat_bg = if sat_active {
-                            colors.surface2
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        let sat_fg = if sat_active {
-                            colors.fg
-                        } else {
-                            colors.fg_muted
-                        };
-                        let (sat_rect, sat_resp) =
-                            ui.allocate_exact_size(vec2(56.0, 28.0), egui::Sense::click());
-                        ui.painter()
-                            .rect_filled(sat_rect, CornerRadius::ZERO, sat_bg);
-                        if sat_active {
-                            let bar_rect = Rect::from_min_max(
-                                Pos2::new(sat_rect.min.x, sat_rect.max.y - 2.0),
-                                sat_rect.max,
-                            );
-                            ui.painter()
-                                .rect_filled(bar_rect, CornerRadius::ZERO, colors.accent);
-                        }
-                        ui.painter().text(
-                            sat_rect.center(),
-                            Align2::CENTER_CENTER,
-                            "Uydu",
-                            FontId::proportional(12.0),
-                            sat_fg,
-                        );
-                        if sat_resp.clicked() {
-                            map_state.is_satellite = true;
-                        }
-
-                        // 1px divider
-                        let div_rect = Rect::from_min_size(
-                            Pos2::new(sat_rect.max.x, sat_rect.min.y),
-                            vec2(1.0, 28.0),
-                        );
-                        ui.painter()
-                            .rect_filled(div_rect, CornerRadius::ZERO, colors.border);
-
-                        // Segment 2: Sokak
-                        let street_active = !map_state.is_satellite;
-                        let street_bg = if street_active {
-                            colors.surface2
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        let street_fg = if street_active {
-                            colors.fg
-                        } else {
-                            colors.fg_muted
-                        };
-                        let (street_rect, street_resp) =
-                            ui.allocate_exact_size(vec2(56.0, 28.0), egui::Sense::click());
-                        ui.painter()
-                            .rect_filled(street_rect, CornerRadius::ZERO, street_bg);
-                        if street_active {
-                            let bar_rect = Rect::from_min_max(
-                                Pos2::new(street_rect.min.x, street_rect.max.y - 2.0),
-                                street_rect.max,
-                            );
-                            ui.painter()
-                                .rect_filled(bar_rect, CornerRadius::ZERO, colors.accent);
-                        }
-                        ui.painter().text(
-                            street_rect.center(),
-                            Align2::CENTER_CENTER,
-                            "Sokak",
-                            FontId::proportional(12.0),
-                            street_fg,
-                        );
-                        if street_resp.clicked() {
-                            map_state.is_satellite = false;
-                        }
-                    });
-                });
-        });
-
-    // 8.5. Profile-specific overlays (never overlapping instrument panel or fly tools)
+    // 8.5. Profile-specific overlays (inside map card, never overlapping vehicle card or right column)
+    let chips_offset_y = if snapshot.mission_on_vehicle.is_none() || is_draft_different {
+        44.0
+    } else {
+        12.0
+    };
     match settings.fly_layout {
         FlyLayoutProfile::Default => {}
         FlyLayoutProfile::Teknofest => {
-            render_teknofest_block(ui.ctx(), snapshot, settings, colors);
+            render_teknofest_block(
+                ui.ctx(),
+                snapshot,
+                settings,
+                map_inner_rect,
+                chips_offset_y,
+                colors,
+            );
         }
         FlyLayoutProfile::TestFlight => {
-            render_test_flight_blocks(ui.ctx(), state, snapshot, colors);
+            render_test_flight_blocks(
+                ui.ctx(),
+                state,
+                snapshot,
+                map_inner_rect,
+                chips_offset_y,
+                colors,
+            );
         }
     }
+
+    // 8.8. Messages window when opened from the "Tümü" link in the Mesajlar card
+    render_messages_window(
+        ui.ctx(),
+        session,
+        snapshot,
+        &mut state.messages_window_state,
+        &mut state.show_messages_window,
+        colors,
+    );
 
     // 9. Toast Notification Layer (top center under alert banner or top bar)
     if !state.toasts.is_empty() {
@@ -793,7 +835,7 @@ pub fn render_fly_page(
 
                         Frame::NONE
                             .fill(bg)
-                            .corner_radius(CornerRadius::same(2))
+                            .corner_radius(CornerRadius::same(10))
                             .stroke(Stroke::new(1.0_f32, bg))
                             .inner_margin(Margin::symmetric(14, 8))
                             .show(ui, |ui| {
@@ -842,17 +884,21 @@ fn render_teknofest_block(
     ctx: &egui::Context,
     snapshot: &SessionSnapshot,
     settings: &AppSettings,
+    map_inner_rect: Rect,
+    top_offset: f32,
     colors: &ThemeColors,
 ) {
+    let screen_rect = ctx.content_rect();
+    let offset = vec2(
+        (map_inner_rect.max.x - 12.0) - screen_rect.max.x,
+        (map_inner_rect.min.y + top_offset) - screen_rect.min.y,
+    );
     Area::new(Id::new("teknofest_mission_block"))
         .order(Order::Foreground)
-        .anchor(Align2::RIGHT_TOP, vec2(-16.0, 68.0))
+        .anchor(Align2::RIGHT_TOP, offset)
         .show(ctx, |ui| {
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(2))
-                .inner_margin(Margin::same(12))
+            shared::float_card_frame(colors)
+                .corner_radius(CornerRadius::same(10))
                 .show(ui, |ui| {
                     ui.set_width(260.0);
                     ui.vertical(|ui| {
@@ -949,18 +995,22 @@ fn render_test_flight_blocks(
     ctx: &egui::Context,
     state: &mut FlyPageState,
     snapshot: &SessionSnapshot,
+    map_inner_rect: Rect,
+    top_offset: f32,
     colors: &ThemeColors,
 ) {
-    // 1. Right column detailed telemetry & link stats (anchored RIGHT_TOP, vec2(-16.0, 68.0))
+    let screen_rect = ctx.content_rect();
+    let rt_offset = vec2(
+        (map_inner_rect.max.x - 12.0) - screen_rect.max.x,
+        (map_inner_rect.min.y + top_offset) - screen_rect.min.y,
+    );
+    // 1. Top-right of map card: detailed telemetry & link stats
     Area::new(Id::new("test_flight_telemetry_column"))
         .order(Order::Foreground)
-        .anchor(Align2::RIGHT_TOP, vec2(-16.0, 68.0))
+        .anchor(Align2::RIGHT_TOP, rt_offset)
         .show(ctx, |ui| {
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(2))
-                .inner_margin(Margin::same(12))
+            shared::float_card_frame(colors)
+                .corner_radius(CornerRadius::same(10))
                 .show(ui, |ui| {
                     ui.set_width(280.0);
                     ui.set_max_height(220.0);
@@ -1099,19 +1149,19 @@ fn render_test_flight_blocks(
                 });
         });
 
-    // 2. Bottom event log panel (anchored LEFT_BOTTOM, vec2(96.0, -16.0))
-    // Between fly tools (left 84 px) and instrument panel (right 440 px)
-    let screen_width = ctx.content_rect().width();
-    let log_width = (screen_width - 84.0 - 460.0).clamp(240.0, 680.0);
+    // 2. Bottom event log panel inside map card (above bottom-left map controls)
+    let log_width = (map_inner_rect.width() - 24.0).clamp(240.0, 440.0);
+    let lb_offset = vec2(
+        (map_inner_rect.min.x + 12.0) - screen_rect.min.x,
+        (map_inner_rect.max.y - 52.0) - screen_rect.max.y,
+    );
 
     Area::new(Id::new("test_flight_event_log_panel"))
         .order(Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(96.0, -16.0))
+        .anchor(Align2::LEFT_BOTTOM, lb_offset)
         .show(ctx, |ui| {
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(6))
+            shared::float_card_frame(colors)
+                .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::same(10))
                 .show(ui, |ui| {
                     ui.set_width(non_neg(log_width));
@@ -1285,20 +1335,34 @@ fn render_video_pip(
     ctx: &egui::Context,
     state: &mut FlyPageState,
     video_view: &mut VideoView,
+    map_inner_rect: Rect,
+    pip_size: egui::Vec2,
     colors: &ThemeColors,
 ) {
+    let screen_rect = ctx.content_rect();
+    let br_offset = vec2(
+        (map_inner_rect.max.x - 12.0) - screen_rect.max.x,
+        (map_inner_rect.max.y - 12.0) - screen_rect.max.y,
+    );
     Area::new(Id::new("fly_video_pip_area"))
         .order(Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(128.0, 0.0))
+        .anchor(Align2::RIGHT_BOTTOM, br_offset)
         .show(ctx, |ui| {
-            let pip_size = vec2(300.0, 169.0);
+            let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
             Frame::NONE
                 .fill(colors.bg)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::ZERO)
-                .inner_margin(Margin::ZERO)
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(4))
+                .shadow(egui::Shadow {
+                    offset: [0, 4],
+                    blur: 16,
+                    spread: 0,
+                    color: Color32::from_black_alpha(shadow_alpha),
+                })
                 .show(ui, |ui| {
-                    let (rect, response) = ui.allocate_exact_size(pip_size, egui::Sense::click());
+                    let inner_size = pip_size - vec2(8.0, 8.0);
+                    let (rect, response) = ui.allocate_exact_size(inner_size, egui::Sense::click());
                     if response.clicked() {
                         state.video_swapped = true;
                     }
@@ -1314,14 +1378,14 @@ fn render_video_pip(
                         } else {
                             16.0 / 9.0
                         };
-                        let box_aspect = 300.0 / 169.0;
+                        let box_aspect = inner_size.x / inner_size.y.max(1.0);
                         let (draw_w, draw_h) = if video_aspect > box_aspect {
-                            (300.0, 300.0 / video_aspect)
+                            (inner_size.x, inner_size.x / video_aspect)
                         } else {
-                            (169.0 * video_aspect, 169.0)
+                            (inner_size.y * video_aspect, inner_size.y)
                         };
-                        let offset_x = (300.0 - draw_w) / 2.0;
-                        let offset_y = (169.0 - draw_h) / 2.0;
+                        let offset_x = (inner_size.x - draw_w) / 2.0;
+                        let offset_y = (inner_size.y - draw_h) / 2.0;
                         let draw_rect = Rect::from_min_size(
                             rect.min + vec2(offset_x, offset_y),
                             vec2(draw_w, draw_h),
@@ -1337,7 +1401,7 @@ fn render_video_pip(
                         let label_pos = Pos2::new(rect.min.x + 8.0, rect.max.y - 20.0);
                         ui.painter().rect_filled(
                             Rect::from_min_size(label_pos - vec2(3.0, 2.0), vec2(120.0, 16.0)),
-                            CornerRadius::same(2),
+                            CornerRadius::same(6),
                             Color32::from_black_alpha(180),
                         );
                         ui.painter().text(
@@ -1375,7 +1439,7 @@ fn render_video_pip(
                             .color(colors.fg_on_solid),
                     )
                     .fill(Color32::from_black_alpha(180))
-                    .corner_radius(CornerRadius::same(2));
+                    .corner_radius(CornerRadius::same(6));
                     if ui.put(btn_rect, btn).clicked() {
                         state.video_swapped = true;
                     }
@@ -1388,27 +1452,41 @@ fn render_map_pip(
     state: &mut FlyPageState,
     map_state: &mut MapState,
     snapshot: &SessionSnapshot,
+    map_inner_rect: Rect,
+    pip_size: egui::Vec2,
     colors: &ThemeColors,
 ) {
+    let screen_rect = ctx.content_rect();
+    let br_offset = vec2(
+        (map_inner_rect.max.x - 12.0) - screen_rect.max.x,
+        (map_inner_rect.max.y - 12.0) - screen_rect.max.y,
+    );
     Area::new(Id::new("fly_map_pip_area"))
         .order(Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(128.0, 0.0))
+        .anchor(Align2::RIGHT_BOTTOM, br_offset)
         .show(ctx, |ui| {
-            let pip_size = vec2(300.0, 169.0);
+            let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
             Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::ZERO)
-                .inner_margin(Margin::ZERO)
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(4))
+                .shadow(egui::Shadow {
+                    offset: [0, 4],
+                    blur: 16,
+                    spread: 0,
+                    color: Color32::from_black_alpha(shadow_alpha),
+                })
                 .show(ui, |ui| {
-                    ui.set_min_size(pip_size);
-                    ui.set_max_size(pip_size);
+                    let inner_size = pip_size - vec2(8.0, 8.0);
+                    ui.set_min_size(inner_size);
+                    ui.set_max_size(inner_size);
                     let initial_min = ui.max_rect().min;
                     render_map(ui, map_state, snapshot, colors);
 
                     // Button to toggle "küçült"
                     let btn_rect = Rect::from_min_size(
-                        Pos2::new(initial_min.x + 300.0 - 66.0, initial_min.y + 6.0),
+                        Pos2::new(initial_min.x + inner_size.x - 66.0, initial_min.y + 6.0),
                         vec2(60.0, 22.0),
                     );
                     let btn = egui::Button::new(
@@ -1418,10 +1496,70 @@ fn render_map_pip(
                             .color(colors.fg_on_solid),
                     )
                     .fill(Color32::from_black_alpha(180))
-                    .corner_radius(CornerRadius::same(2));
+                    .corner_radius(CornerRadius::same(6));
                     if ui.put(btn_rect, btn).clicked() {
                         state.video_swapped = false;
                     }
                 });
         });
+}
+
+fn paint_rounded_corner_mask(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    mask_color: Color32,
+) {
+    let r = radius.min(rect.width() * 0.5).min(rect.height() * 0.5);
+    if r <= 0.5 {
+        return;
+    }
+
+    const STEPS: usize = 8;
+    let corners = [
+        (
+            rect.left_top(),
+            rect.left_top() + vec2(r, r),
+            std::f32::consts::PI,
+            1.5 * std::f32::consts::PI,
+        ),
+        (
+            rect.right_top(),
+            rect.right_top() + vec2(-r, r),
+            1.5 * std::f32::consts::PI,
+            2.0 * std::f32::consts::PI,
+        ),
+        (
+            rect.right_bottom(),
+            rect.right_bottom() + vec2(-r, -r),
+            0.0,
+            0.5 * std::f32::consts::PI,
+        ),
+        (
+            rect.left_bottom(),
+            rect.left_bottom() + vec2(r, -r),
+            0.5 * std::f32::consts::PI,
+            std::f32::consts::PI,
+        ),
+    ];
+
+    let mut mesh = egui::Mesh::default();
+    for (corner, arc_center, start_a, end_a) in corners {
+        let base_idx = mesh.vertices.len() as u32;
+        mesh.colored_vertex(corner, mask_color);
+        for step in 0..=STEPS {
+            let t = step as f32 / STEPS as f32;
+            let a = start_a + (end_a - start_a) * t;
+            let pt = arc_center + vec2(a.cos() * r, a.sin() * r);
+            mesh.colored_vertex(pt, mask_color);
+        }
+        for step in 0..STEPS {
+            mesh.add_triangle(
+                base_idx,
+                base_idx + 1 + step as u32,
+                base_idx + 2 + step as u32,
+            );
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }

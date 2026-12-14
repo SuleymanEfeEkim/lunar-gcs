@@ -1,4 +1,4 @@
-//! Theme tokens, visuals, and font configuration according to DESIGN.md.
+//! Theme tokens, visuals, and font configuration according to DESIGN.md (v3).
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
 use std::sync::Arc;
@@ -16,6 +16,7 @@ pub struct ThemeColors {
     pub bg: Color32,
     pub surface: Color32,
     pub surface2: Color32,
+    pub surface_hover: Color32,
     pub border: Color32,
     pub fg: Color32,
     pub fg_muted: Color32,
@@ -45,67 +46,69 @@ pub struct ThemeColors {
 }
 
 pub const DARK_COLORS: ThemeColors = ThemeColors {
-    bg: Color32::from_rgb(0x0F, 0x12, 0x11),
-    surface: Color32::from_rgb(0x15, 0x19, 0x17),
-    surface2: Color32::from_rgb(0x1C, 0x21, 0x1F),
-    border: Color32::from_rgb(0x2A, 0x30, 0x2D),
-    fg: Color32::from_rgb(0xE4, 0xE7, 0xE2),
-    fg_muted: Color32::from_rgb(0x94, 0x9C, 0x96),
+    bg: Color32::from_rgb(0x09, 0x0A, 0x0D),
+    surface: Color32::from_rgb(0x12, 0x14, 0x1A),
+    surface2: Color32::from_rgb(0x1D, 0x21, 0x2B),
+    surface_hover: Color32::from_rgb(0x17, 0x1A, 0x22),
+    border: Color32::from_rgb(0x27, 0x2C, 0x3A),
+    fg: Color32::from_rgb(0xF3, 0xF4, 0xF6),
+    fg_muted: Color32::from_rgb(0x9C, 0xA3, 0xAF),
     fg_on_solid: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    accent: Color32::from_rgb(0x57, 0xC7, 0xD4),
-    accent_fg: Color32::from_rgb(0x07, 0x19, 0x1C),
-    ok: Color32::from_rgb(0x45, 0xCC, 0x7E),
-    ok_bg: Color32::from_rgb(0x11, 0x2A, 0x1C),
-    warn: Color32::from_rgb(0xF0, 0xB4, 0x3C),
-    warn_bg: Color32::from_rgb(0x33, 0x27, 0x0E),
-    danger: Color32::from_rgb(0xFF, 0x5B, 0x57),
-    danger_bg: Color32::from_rgb(0x36, 0x16, 0x15),
-    danger_solid: Color32::from_rgb(0xC4, 0x2F, 0x2B),
-    info: Color32::from_rgb(0x57, 0xC7, 0xD4),
-    info_bg: Color32::from_rgb(0x11, 0x27, 0x2A),
-    map_halo: Color32::from_rgb(0x0F, 0x12, 0x11),
+    accent: Color32::from_rgb(0xF9, 0x73, 0x16),
+    accent_fg: Color32::from_rgb(0x09, 0x0A, 0x0D),
+    ok: Color32::from_rgb(0x4A, 0xDE, 0x80),
+    ok_bg: Color32::from_rgb(0x09, 0x29, 0x17),
+    warn: Color32::from_rgb(0xFB, 0xBF, 0x24),
+    warn_bg: Color32::from_rgb(0x3B, 0x1F, 0x06),
+    danger: Color32::from_rgb(0xF8, 0x71, 0x71),
+    danger_bg: Color32::from_rgb(0x2A, 0x12, 0x15),
+    danger_solid: Color32::from_rgb(0xDC, 0x26, 0x26),
+    info: Color32::from_rgb(0x60, 0xA5, 0xFA),
+    info_bg: Color32::from_rgb(0x0F, 0x1B, 0x2E),
+    map_halo: Color32::from_rgb(0x09, 0x0A, 0x0D),
     attitude_sky: Color32::from_rgb(0x2A, 0x5F, 0x86),
     attitude_ground: Color32::from_rgb(0x6B, 0x4A, 0x26),
-    attitude_symbol: Color32::from_rgb(0xF0, 0xB4, 0x3C),
-    plot_alt: Color32::from_rgb(0x57, 0xC7, 0xD4),
-    plot_speed: Color32::from_rgb(0x45, 0xCC, 0x7E),
-    plot_climb: Color32::from_rgb(0xC9, 0xA0, 0xFF),
-    plot_roll: Color32::from_rgb(0xA3, 0xAC, 0xA5),
-    plot_pitch: Color32::from_rgb(0xE8, 0x79, 0xF9),
-    plot_battery: Color32::from_rgb(0xF0, 0xB4, 0x3C),
-    plot_loss: Color32::from_rgb(0xFF, 0x5B, 0x57),
+    attitude_symbol: Color32::from_rgb(0xFB, 0xBF, 0x24),
+    plot_alt: Color32::from_rgb(0xF9, 0x73, 0x16),
+    plot_speed: Color32::from_rgb(0x4A, 0xDE, 0x80),
+    plot_climb: Color32::from_rgb(0xA7, 0x8B, 0xFA),
+    plot_roll: Color32::from_rgb(0x9C, 0xA3, 0xAF),
+    plot_pitch: Color32::from_rgb(0xF4, 0x72, 0xB6),
+    plot_battery: Color32::from_rgb(0xFB, 0xBF, 0x24),
+    plot_loss: Color32::from_rgb(0xF8, 0x71, 0x71),
 };
 
 pub const LIGHT_COLORS: ThemeColors = ThemeColors {
-    bg: Color32::from_rgb(0xF1, 0xF2, 0xEF),
-    surface: Color32::from_rgb(0xFA, 0xFA, 0xF8),
-    surface2: Color32::from_rgb(0xE7, 0xE9, 0xE5),
-    border: Color32::from_rgb(0xC5, 0xCA, 0xC4),
-    fg: Color32::from_rgb(0x12, 0x15, 0x13),
-    fg_muted: Color32::from_rgb(0x4B, 0x53, 0x4D),
+    bg: Color32::from_rgb(0xF2, 0xF4, 0xF7),
+    surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    surface2: Color32::from_rgb(0xF3, 0xF4, 0xF6),
+    surface_hover: Color32::from_rgb(0xF9, 0xFA, 0xFB),
+    border: Color32::from_rgb(0xE5, 0xE7, 0xEB),
+    fg: Color32::from_rgb(0x11, 0x18, 0x27),
+    fg_muted: Color32::from_rgb(0x4B, 0x55, 0x63),
     fg_on_solid: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    accent: Color32::from_rgb(0x00, 0x70, 0x7D),
+    accent: Color32::from_rgb(0xEA, 0x58, 0x0C),
     accent_fg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    ok: Color32::from_rgb(0x0B, 0x7A, 0x3A),
-    ok_bg: Color32::from_rgb(0xE0, 0xF2, 0xE6),
-    warn: Color32::from_rgb(0x8A, 0x53, 0x00),
-    warn_bg: Color32::from_rgb(0xFB, 0xEF, 0xD2),
-    danger: Color32::from_rgb(0xB0, 0x12, 0x1A),
-    danger_bg: Color32::from_rgb(0xFB, 0xE3, 0xE2),
-    danger_solid: Color32::from_rgb(0xB0, 0x12, 0x1A),
-    info: Color32::from_rgb(0x00, 0x70, 0x7D),
-    info_bg: Color32::from_rgb(0xDD, 0xEF, 0xF1),
+    ok: Color32::from_rgb(0x15, 0x80, 0x3D),
+    ok_bg: Color32::from_rgb(0xDC, 0xFC, 0xE7),
+    warn: Color32::from_rgb(0xB4, 0x53, 0x09),
+    warn_bg: Color32::from_rgb(0xFE, 0xF3, 0xC7),
+    danger: Color32::from_rgb(0xB9, 0x1C, 0x1C),
+    danger_bg: Color32::from_rgb(0xFE, 0xE2, 0xE2),
+    danger_solid: Color32::from_rgb(0xB9, 0x1C, 0x1C),
+    info: Color32::from_rgb(0x1D, 0x4E, 0xD8),
+    info_bg: Color32::from_rgb(0xDB, 0xEA, 0xFE),
     map_halo: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     attitude_sky: Color32::from_rgb(0x2B, 0x6C, 0xB0),
     attitude_ground: Color32::from_rgb(0x7B, 0x58, 0x2F),
-    attitude_symbol: Color32::from_rgb(0x8A, 0x53, 0x00),
-    plot_alt: Color32::from_rgb(0x00, 0x70, 0x7D),
-    plot_speed: Color32::from_rgb(0x0B, 0x7A, 0x3A),
+    attitude_symbol: Color32::from_rgb(0xB4, 0x53, 0x09),
+    plot_alt: Color32::from_rgb(0xEA, 0x58, 0x0C),
+    plot_speed: Color32::from_rgb(0x15, 0x80, 0x3D),
     plot_climb: Color32::from_rgb(0x6D, 0x28, 0xD9),
-    plot_roll: Color32::from_rgb(0x4B, 0x53, 0x4D),
-    plot_pitch: Color32::from_rgb(0x93, 0x33, 0xEA),
-    plot_battery: Color32::from_rgb(0x8A, 0x53, 0x00),
-    plot_loss: Color32::from_rgb(0xB0, 0x12, 0x1A),
+    plot_roll: Color32::from_rgb(0x4B, 0x55, 0x63),
+    plot_pitch: Color32::from_rgb(0xBE, 0x18, 0x5D),
+    plot_battery: Color32::from_rgb(0xB4, 0x53, 0x09),
+    plot_loss: Color32::from_rgb(0xB9, 0x1C, 0x1C),
 };
 
 impl Theme {
@@ -117,11 +120,11 @@ impl Theme {
     }
 }
 
-/// Applies theme styling, visuals, spacing, text styles, and loads bundled IBM Plex fonts.
+/// Applies theme styling, visuals, spacing, text styles, and loads bundled Plus Jakarta Sans and JetBrains Mono fonts.
 pub fn apply(ctx: &egui::Context, theme: Theme) {
     let colors = theme.colors();
 
-    // 1. Configure bundled IBM Plex fonts
+    // 1. Configure bundled Plus Jakarta Sans & JetBrains Mono fonts
     load_fonts(ctx);
 
     // 2. Configure egui Visuals
@@ -131,78 +134,86 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     };
 
     visuals.override_text_color = Some(colors.fg);
-    visuals.panel_fill = colors.surface;
+    visuals.panel_fill = colors.bg;
     visuals.window_fill = colors.surface;
-    visuals.extreme_bg_color = colors.bg;
+    visuals.extreme_bg_color = colors.surface2;
     visuals.faint_bg_color = colors.surface2;
 
-    let r3 = CornerRadius::same(3);
-    let r4 = CornerRadius::same(4);
-    visuals.window_corner_radius = r4;
-    visuals.menu_corner_radius = r4;
+    let r6 = CornerRadius::same(6);
+    let r10 = CornerRadius::same(10);
+    visuals.window_corner_radius = r10;
+    visuals.menu_corner_radius = r10;
 
-    visuals.widgets.noninteractive.corner_radius = r3;
+    visuals.widgets.noninteractive.corner_radius = r6;
     visuals.widgets.noninteractive.bg_fill = colors.surface;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors.border);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, colors.fg);
 
-    visuals.widgets.inactive.corner_radius = r3;
-    visuals.widgets.inactive.bg_fill = colors.surface;
-    visuals.widgets.inactive.weak_bg_fill = colors.surface;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, colors.border);
+    visuals.widgets.inactive.corner_radius = r6;
+    visuals.widgets.inactive.bg_fill = colors.surface2;
+    visuals.widgets.inactive.weak_bg_fill = colors.surface2;
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, colors.fg);
 
-    visuals.widgets.hovered.corner_radius = r3;
-    visuals.widgets.hovered.bg_fill = colors.surface2;
-    visuals.widgets.hovered.weak_bg_fill = colors.surface2;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, colors.fg_muted);
+    visuals.widgets.hovered.corner_radius = r6;
+    visuals.widgets.hovered.bg_fill = colors.surface_hover;
+    visuals.widgets.hovered.weak_bg_fill = colors.surface_hover;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, colors.border);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, colors.fg);
 
-    visuals.widgets.active.corner_radius = r3;
-    visuals.widgets.active.bg_fill = colors.info_bg;
-    visuals.widgets.active.weak_bg_fill = colors.info_bg;
+    visuals.widgets.active.corner_radius = r6;
+    visuals.widgets.active.bg_fill = colors.accent;
+    visuals.widgets.active.weak_bg_fill = colors.accent;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, colors.accent);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, colors.accent);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, colors.accent_fg);
 
-    visuals.widgets.open.corner_radius = r3;
-    visuals.widgets.open.bg_fill = colors.surface2;
-    visuals.widgets.open.weak_bg_fill = colors.surface2;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, colors.fg_muted);
+    visuals.widgets.open.corner_radius = r6;
+    visuals.widgets.open.bg_fill = colors.surface_hover;
+    visuals.widgets.open.weak_bg_fill = colors.surface_hover;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, colors.border);
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, colors.fg);
 
-    visuals.selection.bg_fill = colors.info_bg;
+    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(
+        colors.accent.r(),
+        colors.accent.g(),
+        colors.accent.b(),
+        89,
+    );
     visuals.selection.stroke = Stroke::new(1.0_f32, colors.accent);
     visuals.hyperlink_color = colors.accent;
     visuals.window_stroke = Stroke::new(1.0_f32, colors.border);
 
-    // One depth strategy (DESIGN.md §4): borders instead of heavy shadows.
+    let shadow_alpha = match theme {
+        Theme::Dark => 40,
+        Theme::Light => 18,
+    };
     visuals.window_shadow = egui::Shadow {
-        offset: [0, 0],
-        blur: 0,
+        offset: [0, 4],
+        blur: 16,
         spread: 0,
-        color: Color32::TRANSPARENT,
+        color: Color32::from_black_alpha(shadow_alpha),
     };
     visuals.popup_shadow = egui::Shadow {
-        offset: [0, 2],
-        blur: 6,
+        offset: [0, 4],
+        blur: 16,
         spread: 0,
-        color: Color32::from_black_alpha(60),
+        color: Color32::from_black_alpha(shadow_alpha),
     };
     visuals.striped = false;
 
     ctx.set_visuals(visuals);
 
-    // 3. Configure text sizes and styles (DESIGN.md: body 14, value 18 mono, instrument 28 mono, small 12)
+    // 3. Configure text sizes and styles (DESIGN.md v3: body 13, meta 11.5, title 18, value 16 mono, instrument 24 mono)
     let mut style = (*ctx.style()).clone();
     style.text_styles = [
         (
             TextStyle::Small,
-            FontId::new(12.0, FontFamily::Proportional),
+            FontId::new(11.5, FontFamily::Proportional),
         ),
-        (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
+        (TextStyle::Body, FontId::new(13.0, FontFamily::Proportional)),
         (
             TextStyle::Button,
-            FontId::new(14.0, FontFamily::Proportional),
+            FontId::new(13.0, FontFamily::Proportional),
         ),
         (TextStyle::Heading, FontId::new(18.0, semibold())),
         (
@@ -211,11 +222,11 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
         ),
         (
             TextStyle::Name("Value".into()),
-            FontId::new(18.0, FontFamily::Monospace),
+            FontId::new(16.0, FontFamily::Monospace),
         ),
         (
             TextStyle::Name("Instrument".into()),
-            FontId::new(28.0, FontFamily::Monospace),
+            FontId::new(24.0, FontFamily::Monospace),
         ),
     ]
     .into();
@@ -238,48 +249,48 @@ pub fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
 
-/// Monospace font family (Plex Mono).
+/// Monospace font family (JetBrains Mono SemiBold).
 #[allow(dead_code)]
 pub fn mono() -> FontFamily {
     FontFamily::Monospace
 }
 
-/// Small / meta font: 12 px proportional (DESIGN.md).
+/// Small / meta font: 11.5 px proportional (DESIGN.md v3).
 pub fn font_meta() -> FontId {
-    FontId::new(12.0, FontFamily::Proportional)
+    FontId::new(11.5, FontFamily::Proportional)
 }
 
-/// Body font: 14 px proportional (DESIGN.md).
+/// Body font: 13 px proportional (DESIGN.md v3).
 pub fn font_body() -> FontId {
-    FontId::new(14.0, FontFamily::Proportional)
+    FontId::new(13.0, FontFamily::Proportional)
 }
 
-/// Body semibold font: 14 px semibold (DESIGN.md).
+/// Body semibold font: 13 px semibold (DESIGN.md v3).
 pub fn font_body_semibold() -> FontId {
-    FontId::new(14.0, semibold())
+    FontId::new(13.0, semibold())
 }
 
-/// Page title font: 20 px semibold (DESIGN.md).
+/// Page title font: 18 px semibold (DESIGN.md v3).
 #[allow(dead_code)]
 pub fn font_page_title() -> FontId {
-    FontId::new(20.0, semibold())
+    FontId::new(18.0, semibold())
 }
 
-/// Value font: 18 px Monospace (Plex Mono) (DESIGN.md). Fixed-width digits prevent live number jitter.
+/// Value font: 16 px Monospace (JetBrains Mono) (DESIGN.md v3). Fixed-width digits prevent live number jitter.
 pub fn font_value() -> FontId {
-    FontId::new(18.0, FontFamily::Monospace)
+    FontId::new(16.0, FontFamily::Monospace)
 }
 
-/// Small value font for table numbers: 14 px Monospace (Plex Mono) (DESIGN.md).
+/// Small value font for table numbers: 13 px Monospace (JetBrains Mono) (DESIGN.md v3).
 #[allow(dead_code)]
 pub fn font_value_small() -> FontId {
-    FontId::new(14.0, FontFamily::Monospace)
+    FontId::new(13.0, FontFamily::Monospace)
 }
 
-/// Primary flight display instrument font: 28 px Monospace (Plex Mono) (DESIGN.md).
+/// Primary flight display instrument font: 24 px Monospace (JetBrains Mono) (DESIGN.md v3).
 #[allow(dead_code)]
 pub fn font_instrument() -> FontId {
-    FontId::new(28.0, FontFamily::Monospace)
+    FontId::new(24.0, FontFamily::Monospace)
 }
 
 fn load_fonts(ctx: &egui::Context) {
@@ -288,50 +299,53 @@ fn load_fonts(ctx: &egui::Context) {
     // Icon font first so it is available as a fallback in every family.
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
 
-    // Bundled IBM Plex fonts (OFL 1.1)
+    // Bundled Plus Jakarta Sans & JetBrains Mono fonts (OFL)
     fonts.font_data.insert(
-        "plex-sans".to_owned(),
+        "plus-jakarta-sans".to_owned(),
         Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/IBMPlexSans-Regular.ttf"
+            "../assets/fonts/PlusJakartaSans-Regular.ttf"
         ))),
     );
     fonts.font_data.insert(
-        "plex-sans-semibold".to_owned(),
+        "plus-jakarta-sans-semibold".to_owned(),
         Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/IBMPlexSans-SemiBold.ttf"
+            "../assets/fonts/PlusJakartaSans-SemiBold.ttf"
         ))),
     );
     fonts.font_data.insert(
-        "plex-mono".to_owned(),
+        "jetbrains-mono".to_owned(),
         Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/IBMPlexMono-Medium.ttf"
+            "../assets/fonts/JetBrainsMono-SemiBold.ttf"
         ))),
     );
 
-    // Proportional: plex-sans first, then existing chain (phosphor + egui defaults)
+    // Proportional: plus-jakarta-sans first, then existing chain (phosphor + egui defaults)
     let existing_prop = fonts
         .families
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    let mut prop_chain = vec!["plex-sans".to_owned()];
+    let mut prop_chain = vec!["plus-jakarta-sans".to_owned()];
     prop_chain.extend(existing_prop.clone());
     fonts.families.insert(FontFamily::Proportional, prop_chain);
 
-    // semibold: plex-sans-semibold, plex-sans, then proportional chain
-    let mut semibold_chain = vec!["plex-sans-semibold".to_owned(), "plex-sans".to_owned()];
+    // semibold: plus-jakarta-sans-semibold, plus-jakarta-sans, then proportional chain
+    let mut semibold_chain = vec![
+        "plus-jakarta-sans-semibold".to_owned(),
+        "plus-jakarta-sans".to_owned(),
+    ];
     semibold_chain.extend(existing_prop);
     fonts.families.insert(semibold(), semibold_chain);
 
-    // Monospace: plex-mono first, then egui's existing monospace chain, then phosphor
+    // Monospace: jetbrains-mono first, then egui's existing monospace chain
     let existing_mono = fonts
         .families
         .get(&FontFamily::Monospace)
         .cloned()
         .unwrap_or_default();
-    let mut mono_chain = vec!["plex-mono".to_owned()];
+    let mut mono_chain = vec!["jetbrains-mono".to_owned()];
     for f in existing_mono {
-        if f != "plex-mono" {
+        if f != "jetbrains-mono" {
             mono_chain.push(f);
         }
     }
@@ -347,37 +361,43 @@ mod tests {
     #[test]
     fn test_theme_colors() {
         let dark = DARK_COLORS;
-        assert_eq!(dark.accent, Color32::from_rgb(0x57, 0xC7, 0xD4));
-        assert_eq!(dark.accent_fg, Color32::from_rgb(0x07, 0x19, 0x1C));
-        assert_eq!(dark.info, dark.accent);
+        assert_eq!(dark.bg, Color32::from_rgb(0x09, 0x0A, 0x0D));
+        assert_eq!(dark.surface, Color32::from_rgb(0x12, 0x14, 0x1A));
+        assert_eq!(dark.surface_hover, Color32::from_rgb(0x17, 0x1A, 0x22));
+        assert_eq!(dark.accent, Color32::from_rgb(0xF9, 0x73, 0x16));
+        assert_eq!(dark.accent_fg, Color32::from_rgb(0x09, 0x0A, 0x0D));
+        assert_eq!(dark.info, Color32::from_rgb(0x60, 0xA5, 0xFA));
 
         let light = LIGHT_COLORS;
-        assert_eq!(light.accent, Color32::from_rgb(0x00, 0x70, 0x7D));
+        assert_eq!(light.bg, Color32::from_rgb(0xF2, 0xF4, 0xF7));
+        assert_eq!(light.surface, Color32::from_rgb(0xFF, 0xFF, 0xFF));
+        assert_eq!(light.surface_hover, Color32::from_rgb(0xF9, 0xFA, 0xFB));
+        assert_eq!(light.accent, Color32::from_rgb(0xEA, 0x58, 0x0C));
         assert_eq!(light.accent_fg, Color32::from_rgb(0xFF, 0xFF, 0xFF));
-        assert_eq!(light.info, light.accent);
+        assert_eq!(light.info, Color32::from_rgb(0x1D, 0x4E, 0xD8));
     }
 
     #[test]
     fn test_font_helpers() {
-        assert_eq!(font_meta().size, 12.0);
+        assert_eq!(font_meta().size, 11.5);
         assert_eq!(font_meta().family, FontFamily::Proportional);
 
-        assert_eq!(font_body().size, 14.0);
+        assert_eq!(font_body().size, 13.0);
         assert_eq!(font_body().family, FontFamily::Proportional);
 
-        assert_eq!(font_body_semibold().size, 14.0);
+        assert_eq!(font_body_semibold().size, 13.0);
         assert_eq!(font_body_semibold().family, semibold());
 
-        assert_eq!(font_page_title().size, 20.0);
+        assert_eq!(font_page_title().size, 18.0);
         assert_eq!(font_page_title().family, semibold());
 
-        assert_eq!(font_value().size, 18.0);
+        assert_eq!(font_value().size, 16.0);
         assert_eq!(font_value().family, FontFamily::Monospace);
 
-        assert_eq!(font_value_small().size, 14.0);
+        assert_eq!(font_value_small().size, 13.0);
         assert_eq!(font_value_small().family, FontFamily::Monospace);
 
-        assert_eq!(font_instrument().size, 28.0);
+        assert_eq!(font_instrument().size, 24.0);
         assert_eq!(font_instrument().family, FontFamily::Monospace);
 
         assert_eq!(mono(), FontFamily::Monospace);

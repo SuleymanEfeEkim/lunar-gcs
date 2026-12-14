@@ -1,8 +1,8 @@
 # LunarUAV GCS — Tasarım sistemi
 
-> **Karakter:** Sakin, hassas aviyonik gösterge — grafit yüzeyler, tek siyan vurgu, sabit genişlikli (mono) sayılar, gölge yerine kenarlıklar, kutusuz gruplama.
-> Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kart yığınları referans **değil**.
-> Revizyon 3 (15 Kasım 2026, tasarım sistemi v2): gömülü IBM Plex yazı tipleri, grafit aviyonik paleti, kutusuz bölüm düzeni.
+> **Karakter:** Sakin, profesyonel kontrol odası — siyaha yakın (veya açık gri) zemin üzerinde yumuşak yuvarlatılmış kartlar, tek sıcak turuncu vurgu, sabit genişlikli (mono) sayılar.
+> Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kalabalık dekoratif grafikler referans **değil**.
+> Revizyon 4 (tasarım sistemi v3): gömülü Plus Jakarta Sans ve JetBrains Mono yazı tipleri, sıcak turuncu vurgu, yumuşak kart düzeni.
 
 Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileşen kurallarını kullanır. agy görev dosyaları bu belgeye ve `.claude/skills/human-made-design` kurallarına atıf yapar.
 
@@ -10,81 +10,85 @@ Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileş
 
 ## 1. Temalar
 
-- **Varsayılan: koyu ("graphite")** — aviyonik grafit yüzeyler. Açık tema ("paper") Ayarlar › Genel'den seçilir (güneş altında). Seçim saklanır.
+- **Varsayılan: koyu** — koyu kontrol odası yüzeyleri. Açık tema Ayarlar › Genel'den seçilir (güneş altında). Seçim saklanır.
 - İki tema aynı token adlarını kullanır; bileşenlerde sabit renk (`#…`, `bg-black/60` vb.) yasak.
 
 ## 2. Renk rolleri
 
-Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli ikon yok.
+Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli dekoratif ikon yok.
 
-| Token | Rol | Açık ("paper") | Koyu ("graphite") |
+| Token | Rol | Açık | Koyu |
 |---|---|---|---|
-| `bg` | Uygulama zemini | `#F1F2EF` | `#0F1211` |
-| `surface` | Panel, bar | `#FAFAF8` | `#151917` |
-| `surface2` | Seçili/hover satır, kontrol zemini | `#E7E9E5` | `#1C211F` |
-| `border` | Ayraç, kenarlık | `#C5CAC4` | `#2A302D` |
-| `fg` | Ana metin, değer | `#121513` | `#E4E7E2` |
-| `fg-muted` | Etiket, birim | `#4B534D` | `#949C96` |
-| `fg-on-solid` | Katı dolgu üstü metin | `#FFFFFF` | `#FFFFFF` |
-| `accent` | Ana vurgu (siyan) | `#00707D` | `#57C7D4` |
-| `accent-fg` | Vurgu dolgu üstü metin | `#FFFFFF` | `#07191C` |
-| `ok` / `ok-bg` | Normal / hazır | `#0B7A3A` / `#E0F2E6` | `#45CC7E` / `#112A1C` |
-| `warn` / `warn-bg` | Dikkat (amber) | `#8A5300` / `#FBEFD2` | `#F0B43C` / `#33270E` |
-| `danger` / `danger-bg` | Tehlike, bağlantı yok | `#B0121A` / `#FBE3E2` | `#FF5B57` / `#361615` |
-| `danger-solid` | Kritik dolgu (üstünde beyaz metin) | `#B0121A` | `#C42F2B` |
-| `info` / `info-bg` | Bilgi rozeti, seçim (= accent) | `#00707D` / `#DDEFF1` | `#57C7D4` / `#11272A` |
-| `map-halo` | Harita çizgisi konturu | `#FFFFFF` | `#0F1211` |
-| `attitude-sky` | Yapay ufuk gökyüzü | `#2B6CB0` | `#2A5F86` |
-| `attitude-ground` | Yapay ufuk yeryüzü | `#7B582F` | `#6B4A26` |
-| `attitude-symbol` | Uçak ve yön simgesi | `#8A5300` | `#F0B43C` |
-| `plot-alt` | Grafik: irtifa | `#00707D` | `#57C7D4` |
-| `plot-speed` | Grafik: yer hızı | `#0B7A3A` | `#45CC7E` |
-| `plot-climb` | Grafik: tırmanma | `#6D28D9` | `#C9A0FF` |
-| `plot-roll` | Grafik: roll açısı | `#4B534D` | `#A3ACA5` |
-| `plot-pitch` | Grafik: pitch açısı | `#9333EA` | `#E879F9` |
-| `plot-battery` | Grafik: batarya | `#8A5300` | `#F0B43C` |
-| `plot-loss` | Grafik: paket kaybı | `#B0121A` | `#FF5B57` |
+| `bg` | Uygulama zemini | `#F2F4F7` | `#090A0D` |
+| `surface` | Kartlar, paneller | `#FFFFFF` | `#12141A` |
+| `surface2` | Girişler, pasif butonlar, segmente kapsayıcı | `#F3F4F6` | `#1D212B` |
+| `surface_hover` | Üzerine gelinen kart ve satırlar | `#F9FAFB` | `#171A22` |
+| `border` | Ayraç, kenarlık | `#E5E7EB` | `#272C3A` |
+| `fg` | Ana metin, değer | `#111827` | `#F3F4F6` |
+| `fg_muted` | Etiket, birim, meta | `#4B5563` | `#9CA3AF` |
+| `fg_on_solid` | Katı dolgu üstü metin | `#FFFFFF` | `#FFFFFF` |
+| `accent` | Ana vurgu (sıcak turuncu) | `#EA580C` | `#F97316` |
+| `accent_fg` | Vurgu dolgu üstü metin | `#FFFFFF` | `#090A0D` |
+| `ok` / `ok_bg` | Normal / hazır | `#15803D` / `#DCFCE7` | `#4ADE80` / `#092917` |
+| `warn` / `warn_bg` | Dikkat (amber) | `#B45309` / `#FEF3C7` | `#FBBF24` / `#3B1F06` |
+| `danger` / `danger_bg` | Tehlike, bağlantı yok | `#B91C1C` / `#FEE2E2` | `#F87171` / `#2A1215` |
+| `danger_solid` | Kritik dolgu (onay pencerelerinde beyaz metinle) | `#B91C1C` | `#DC2626` |
+| `info` / `info_bg` | Bilgi rozeti | `#1D4ED8` / `#DBEAFE` | `#60A5FA` / `#0F1B2E` |
+| `map_halo` | Harita çizgisi konturu | `#FFFFFF` | `#090A0D` |
+| `attitude_sky` | Yapay ufuk gökyüzü | `#2B6CB0` | `#2A5F86` |
+| `attitude_ground` | Yapay ufuk yeryüzü | `#7B582F` | `#6B4A26` |
+| `attitude_symbol` | Uçak ve yön simgesi | `#B45309` | `#FBBF24` |
+| `plot_alt` | Grafik: irtifa (`accent`) | `#EA580C` | `#F97316` |
+| `plot_speed` | Grafik: yer hızı (`ok`) | `#15803D` | `#4ADE80` |
+| `plot_climb` | Grafik: tırmanma | `#6D28D9` | `#A78BFA` |
+| `plot_roll` | Grafik: roll açısı (`fg_muted`) | `#4B5563` | `#9CA3AF` |
+| `plot_pitch` | Grafik: pitch açısı | `#BE185D` | `#F472B6` |
+| `plot_battery` | Grafik: batarya (`warn`) | `#B45309` | `#FBBF24` |
+| `plot_loss` | Grafik: paket kaybı (`danger`) | `#B91C1C` | `#F87171` |
 
-- Tüm metin/zemin çiftleri WCAG AA (≥ 4.5:1; büyük değerler ≥ 3:1). Amber açık temada koyu (`#8A5300`) — sarı metin güneşte okunmaz.
+- Tüm metin/zemin çiftleri WCAG AA (≥ 4.5:1; büyük değerler ve grafik çizgileri ≥ 3:1). Amber açık temada koyu (`#B45309`) — açık sarı metin güneşte okunmaz.
 - `danger` (kırmızı) **yalnızca** tehlike ve bağlantı yok için. Yıkıcı ama güvenli eylemler (ör. "Temizle") kırmızı değildir.
-- Vurgu rengi (`accent`) tek birincil siyan renktir; `info` aynı tonu kullanır.
+- Ana vurgu rengi (`accent`) tek birincil sıcak turuncudur; `info` bilgi rozetleri için mavidir.
 
 ## 3. Yazı
 
-- **Gömülü yazı tipleri: IBM Plex ailesi** (`IBMPlexSans-Regular.ttf`, `IBMPlexSans-SemiBold.ttf`, `IBMPlexMono-Medium.ttf`). Sistem yazı tipi bağımlılığı kaldırılmıştır.
-- Canlı telemetri, gösterge sayıları ve tablo sayıları sabit genişlikli **IBM Plex Mono** ile çizilir; böylece değişen sayılar titreme yapmaz (jitter yok).
-- Okunabilirlik önce gelir: en küçük metin 12 px; uçuşta okunan değerler en az 18 px.
+- **Gömülü yazı tipleri: Plus Jakarta Sans + JetBrains Mono** (`PlusJakartaSans-Regular.ttf`, `PlusJakartaSans-SemiBold.ttf`, `JetBrainsMono-SemiBold.ttf`). Sistem yazı tipi bağımlılığı kaldırılmıştır.
+- Canlı telemetri, gösterge sayıları, KPI değerleri ve tablo sayıları sabit genişlikli **JetBrains Mono** ile çizilir; böylece değişen sayılar titreme yapmaz (jitter yok).
+- Okunabilirlik önce gelir: en küçük metin 11.5 px; uçuşta okunan değerler en az 16 px.
 
 | Ad | Boyut / Aile | Kullanım |
 |---|---|---|
-| `meta` | 12 Proportional | Birim, zaman damgası, ikincil açıklama, rozetler |
-| `body` | 14 Proportional | Genel metin, mesaj listesi, açıklamalar |
-| `control` / `button` | 14 Proportional | Butonlar, giriş alanları |
-| `label` | 12 Proportional | Değer etiketi (normal yazım, büyük harf değil) |
+| `meta` | 11.5 Proportional | Birim, zaman damgası, ikincil açıklama, rozetler, KPI etiketi |
+| `body` | 13 Proportional | Genel metin, mesaj listesi, açıklamalar |
+| `control` / `button` | 13 Proportional | Butonlar, giriş alanları |
+| `label` | 11.5 Proportional | Değer etiketi (normal yazım, büyük harf değil) |
 | `heading` | 18 semibold | Bölüm başlıkları |
-| `value` | 18 Monospace (Plex Mono) | Liste/araç çubuğu telemetri değerleri |
-| `value-small` | 14 Monospace (Plex Mono) | Tablo içi sayısal veriler |
-| `title` | 20 semibold | Sayfa başlığı |
-| `instrument` | 28 Monospace (Plex Mono) | Gösterge panelindeki ana değerler (irtifa, hız, mesafe) |
+| `value` | 16 Monospace (JetBrains Mono) | Liste/araç çubuğu/KPI telemetri değerleri (geniş KPI ≥ 180 px ise 20) |
+| `value-small` | 13 Monospace (JetBrains Mono) | Tablo içi sayısal veriler |
+| `title` | 18 semibold | Sayfa başlığı |
+| `instrument` | 24 Monospace (JetBrains Mono) | Gösterge panelindeki ana değerler (irtifa, hız, mesafe) |
 
 - Büyük harf: yalnızca uçuş modu adı (ArduPilot adı) ve gösterge birimleri; etiketlerde yok.
 
 ## 4. Boşluk, köşe, derinlik ve paylaşılan bileşenler
 
 - **Boşluk adımları:** 4 · 8 · 12 · 16 · 20 · 24 px. `item_spacing` (8, 6), `button_padding` (12, 6), `interact_size` (40, 30).
-- **Gruplama:** Kutu kartlar yerine boşluk ve 1 px `border` ayraçlar (`section_card`). Paneller kenarlıklı düz yüzeydir; iç içe kutu yığınları yok.
-- **Köşe yarıçapı:** Tek strateji — kontroller (butonlar, girişler, açılır kutular) `3px`, pencereler ve menüler `4px`, durum rozetleri ve bildirimler `2px`.
-- **Derinlik ve gölgeler:** Tek strateji — 1 px kenarlıklar (`border`). Pencerelerde gölge yok (`window_shadow` kapalı); menülerde ve açılır listelerde hafif ipucu (`popup_shadow`: offset [0, 2], blur 6, alpha 60).
+- **Gruplama:** Yumuşak yuvarlatılmış kartlar (`card_frame`, `section_card`) — `surface` dolgu, 1 px `border` kenarlık, 14 px köşe yarıçapı, 12 px iç boşluk. Harita üstünde yüzen kartlar (`float_card_frame`) %94 opak `surface` + yumuşak gölge kullanır.
+- **Köşe yarıçapı:** kontroller (butonlar, girişler, seçiciler) `6px`, pencereler, menüler, uyarı kutuları (`callout`) ve KPI ikon kareleri `10px`, kartlar `14px`, durum rozetleri (`status_badge`), segmente sekmeler (`tab_bar`) ve hap gezinme öğeleri (`pill_nav_item`) `full` (tam yuvarlak), ikon butonu `16px` (32×32 daire).
+- **Derinlik ve gölgeler:** 1 px `border` kenarlık + pencerelerde/açılır menülerde/harita kartlarında yumuşak gölge (`offset [0, 4]`, `blur 16`, koyuda alpha ~40 / açıkta alpha ~18). Pasif kontroller `surface2` dolgulu ve kenarlıksız; üzerine gelindiğinde `surface_hover` + `border` kenarlık; aktif/seçili durumda `accent`; seçim vurgusu `%35` alpha `accent` dolgu + `accent` kenarlık.
 - **Paylaşılan bileşen kuralları (`shared.rs`):**
-  - `primary_button`: `accent` dolgu, `accent_fg` metin, semibold 14, 3 px köşe, min yükseklik 32 px.
-  - `secondary_button`: dolgusuz (şeffaf), 1 px `border` kenarlık, `fg` metin, 3 px köşe, min yükseklik 32 px.
-  - `danger_button`: `danger_solid` dolgu, `fg_on_solid` metin, 3 px köşe, min yükseklik 32 px.
-  - `icon_button`: şeffaf dolgu, 1 px `border` kenarlık, 32×32 px, 3 px köşe.
-  - `status_badge`: 2 px köşe, 20 px yükseklik, ton arka planı, dış kenarlık çizgisi yok.
-  - `section_card`: Kutu kart değil. İsteğe bağlı başlık (14 semibold, `fg`), 6 px boşluk, genişlik boyunca 1 px `border` ayracı, 10 px boşluk, içerik; 0 dolgu, 0 kenarlık, 0 iç kenar boşluğu ve bölüm sonrasında 20 px boşluk.
-  - `tab_bar`: Aktif sekmede 2 px `accent` alt çizgi; aktif olmayan sekmeler düz sönük (`fg_muted`) metin, dolgusuz.
-  - `callout`: Tam kullanılabilir genişlik, ton arka plan dolgusu, dış kenarlıksız, sol kenarda 3 px dikey ton çubuğu, iç kenar boşluğu (12, 8), ton renginde ikon, `fg` renginde metin (14 body, sarar), 2 px köşe.
-  - `empty_state`: Başlık fontu `font_body_semibold()` (değer fontu artık mono olduğu için).
+  - `primary_button`: `accent` dolgu, `accent_fg` metin, semibold 13, 6 px köşe, min yükseklik 32 px.
+  - `secondary_button`: `surface2` dolgu, kenarlıksız, `fg` metin, 6 px köşe, min yükseklik 32 px.
+  - `danger_button`: `danger_bg` dolgu, `danger` metin, semibold 13, 6 px köşe, min yükseklik 32 px (katı kırmızı `danger_solid` yalnızca onay pencerelerinde kullanılır).
+  - `icon_button`: 32×32 px daire (16 px köşe), `surface` dolgu, 1 px `border` kenarlık.
+  - `status_badge`: tam yuvarlak hap (pill), 20 px yükseklik, ton arka planı + ton metni, metinden önce 6 px nokta.
+  - `section_card` / `section_card_with_meta`: gerçek kart (`surface` dolgu, 1 px `border`, 14 px köşe, 12 px iç boşluk), başlık 14 semibold + isteğe bağlı sağa yaslı 11.5 mono `fg_muted` meta, ayraç çizgisi yok.
+  - `tab_bar`: segmentli hap — kapsayıcı `surface2` tam yuvarlak, 3 px iç boşluk; aktif sekme açıkta `surface` / koyuda `surface_hover` dolgu + `fg`; pasif sekmeler `fg_muted`.
+  - `callout`: tam kullanılabilir genişlik, 10 px köşe, ton arka planı, ton ikonu, `fg` metin (13 body, sarar), sol çubuk yok.
+  - `card_frame` / `float_card_frame`: `surface` (veya harita üstünde %94 alpha `surface` + yumuşak gölge), 1 px `border`, 14 px köşe, 12 px iç boşluk.
+  - `pill_nav_item`: tam yuvarlak buton; aktifken `accent` dolgu + `accent_fg`, pasifken şeffaf + `fg_muted`, üzerine gelindiğinde `surface2`.
+  - `kpi_card`: 11.5 `fg_muted` etiket, mono 16 değer (genişlik ≥ 180 px ise mono 20; veri yoksa `—`), `sub_tone` ile renklendirilmiş 11.5 mono alt satır, sağda 32×32 (10 px köşe) ton arka planlı (`Muted` ise `surface2`) ikon karesi.
+  - `empty_state`: Başlık fontu `font_body_semibold()`.
 - **Hareket:** Yalnız geri bildirim, 120–160 ms. Kritik uyarıda 1 Hz nabız (`prefers-reduced-motion` ise yok).
 - Dokunma hedefi ≥ 40 px. Klavye odağı görünür: 2 px `accent` halka.
 
@@ -159,4 +163,4 @@ Bağlı değil · bağlanıyor · araç bekleniyor · bağlı/imzasız · bağla
 
 ## 10. Yasaklar (human-made-design §2)
 
-Gradyan, glassmorphism/blur, her şeyi kart içine alma, 12 px+ yuvarlak köşe her yerde, emoji ikon, süs animasyonu, her etikette büyük harf, tek mavi vurgu her yerde, sahte veri.
+Gradyan, glassmorphism/blur, aşırı iç içe kart yığınları, emoji ikon, süs animasyonu, her etikette büyük harf, tek mavi vurgu her yerde, sahte veri.

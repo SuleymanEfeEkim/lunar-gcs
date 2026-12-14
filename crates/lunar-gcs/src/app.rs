@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::{App, CreationContext, Frame};
-use egui::{CentralPanel, Context, SidePanel, TopBottomPanel};
+use egui::{CentralPanel, Context, TopBottomPanel};
 use lunar_app::auth::{Role, UserStore};
 use lunar_app::plugins::PluginManager;
 use lunar_app::session::{Session, SessionStatus};
@@ -25,9 +25,8 @@ use crate::widgets::connection_bar::ConnectionBarState;
 use crate::widgets::login_screen::{LoginScreenState, render_login_screen};
 use crate::widgets::map_view::MapState;
 use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
-use crate::widgets::nav_rail::render_nav_rail;
 use crate::widgets::remote_access::RemoteAccess;
-use crate::widgets::top_bar::{TopBarPopup, render_top_bar};
+use crate::widgets::top_bar::{TopBarPopup, render_kpi_strip, render_top_bar};
 
 /// Parsed command-line arguments for `lunaruav-gcs-native`.
 #[derive(Debug, Clone, PartialEq)]
@@ -525,44 +524,7 @@ impl App for LunarGcsApp {
             self.armed_since = None;
         }
 
-        // 1. Top bar panel = annunciator strip (44 px, stays on every page)
-        TopBottomPanel::top("top_bar")
-            .exact_height(44.0)
-            .frame(
-                egui::Frame::NONE
-                    .fill(colors.surface)
-                    .stroke(egui::Stroke::new(1.0_f32, colors.border))
-                    .inner_margin(egui::Margin::ZERO),
-            )
-            .show(ctx, |ui| {
-                render_top_bar(
-                    ui,
-                    &self.session,
-                    &snapshot,
-                    &mut self.connection_bar_state,
-                    &mut self.settings,
-                    &mut self.show_messages,
-                    &mut self.topbar_popup,
-                    colors,
-                );
-            });
-
-        // 2. Left Navigation Rail (64 px, stays on every page)
-        SidePanel::left("nav_rail")
-            .exact_width(64.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::NONE
-                    .fill(colors.surface)
-                    .stroke(egui::Stroke::new(1.0_f32, colors.border))
-                    .inner_margin(egui::Margin::ZERO),
-            )
-            .show(ctx, |ui| {
-                let role = self.session.actor().map(|(_, r)| r);
-                render_nav_rail(ui, &mut self.current_page, role, colors);
-            });
-
-        // 2.5. Alert banner: full-width bar directly under top bar over map/page, height 32
+        // 1. Alert state evaluation
         let mut show_alert_strip = false;
         let mut alert_strip_text = String::new();
         let mut alert_strip_id = None;
@@ -585,65 +547,106 @@ impl App for LunarGcsApp {
             self.fly_page_state.dismissed_lost = false;
         }
 
-        if show_alert_strip {
-            TopBottomPanel::top("alert_banner")
-                .exact_height(32.0)
-                .frame(
+        // 2. Shell header row, KPI strip, and optional rounded alert bar inside 10 px canvas margins
+        TopBottomPanel::top("top_bar")
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(colors.bg)
+                    .inner_margin(egui::Margin {
+                        left: 10,
+                        right: 10,
+                        top: 10,
+                        bottom: 8,
+                    }),
+            )
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+
+                render_top_bar(
+                    ui,
+                    &self.session,
+                    &snapshot,
+                    &mut self.connection_bar_state,
+                    &mut self.settings,
+                    &mut self.current_page,
+                    &mut self.show_messages,
+                    self.cli.connect.as_deref(),
+                    colors,
+                );
+
+                ui.add_space(8.0);
+
+                render_kpi_strip(
+                    ui,
+                    &snapshot,
+                    &self.settings,
+                    &mut self.topbar_popup,
+                    colors,
+                );
+
+                if show_alert_strip {
+                    ui.add_space(8.0);
                     egui::Frame::NONE
                         .fill(colors.danger_bg)
-                        .stroke(egui::Stroke::new(1.0_f32, colors.border))
-                        .inner_margin(egui::Margin::ZERO),
-                )
-                .show(ctx, |ui| {
-                    let rect = ui.max_rect();
-                    let painter = ui.painter();
-                    let bar = egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height()));
-                    painter.rect_filled(bar, egui::CornerRadius::ZERO, colors.danger);
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(egui::CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(12, 0))
+                        .show(ui, |ui| {
+                            ui.set_width(crate::widgets::shared::non_neg(ui.available_width()));
+                            ui.set_height(32.0);
+                            ui.horizontal_centered(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
+                                ui.label(
+                                    egui::RichText::new(crate::icons::WARNING)
+                                        .size(15.0)
+                                        .color(colors.danger),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(&alert_strip_text)
+                                            .font(crate::theme::font_body())
+                                            .color(colors.fg),
+                                    )
+                                    .truncate(),
+                                );
 
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label(
-                            egui::RichText::new(crate::icons::WARNING)
-                                .size(14.0)
-                                .color(colors.danger),
-                        );
-                        ui.add_space(6.0);
-                        ui.label(
-                            egui::RichText::new(&alert_strip_text)
-                                .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
-                                .color(colors.fg),
-                        );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let close_btn = egui::Button::new(
+                                            egui::RichText::new("Kapat")
+                                                .font(crate::theme::font_meta())
+                                                .color(colors.fg),
+                                        )
+                                        .fill(colors.surface)
+                                        .stroke(egui::Stroke::new(1.0_f32, colors.border))
+                                        .corner_radius(egui::CornerRadius::same(255))
+                                        .min_size(egui::vec2(0.0, 22.0));
 
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_space(12.0);
-                            let close_btn = egui::Button::new(
-                                egui::RichText::new("Kapat")
-                                    .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
-                                    .color(colors.fg),
-                            )
-                            .fill(egui::Color32::TRANSPARENT)
-                            .stroke(egui::Stroke::NONE);
-
-                            if ui.add(close_btn).clicked() {
-                                if let Some(id) = alert_strip_id {
-                                    self.session.dismiss_alert(id);
-                                } else {
-                                    self.fly_page_state.dismissed_lost = true;
-                                }
-                            }
+                                        if ui.add(close_btn).clicked() {
+                                            if let Some(id) = alert_strip_id {
+                                                self.session.dismiss_alert(id);
+                                            } else {
+                                                self.fly_page_state.dismissed_lost = true;
+                                            }
+                                        }
+                                    },
+                                );
+                            });
                         });
-                    });
-                });
-        }
+                }
+            });
 
-        // 3. Central area: active page routing (16 px padding on all non-Fly pages)
-        let frame = if self.current_page == Page::Fly {
-            egui::Frame::NONE.fill(colors.bg)
-        } else {
-            egui::Frame::NONE
-                .fill(colors.bg)
-                .inner_margin(egui::Margin::same(16))
-        };
+        // 3. Central area: active page routing (10 px side/bottom margins on all pages)
+        let frame = egui::Frame::NONE
+            .fill(colors.bg)
+            .inner_margin(egui::Margin {
+                left: 10,
+                right: 10,
+                top: 0,
+                bottom: 10,
+            });
         CentralPanel::default()
             .frame(frame)
             .show(ctx, |ui| match self.current_page {

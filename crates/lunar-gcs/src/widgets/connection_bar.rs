@@ -5,14 +5,14 @@
 //! address input for network links, signing key toggle, and connect / disconnect controls
 //! with failsafe confirmation dialogs.
 
-use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
+use egui::{CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
 use lunar_app::keys::{KeyInfo, list_signing_keys};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, LastConnectionSetting};
 use lunar_core::link::usb_ids::{self, PortClassification, SerialPortDescriptor};
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::top_bar::BarDensity;
 
@@ -113,20 +113,21 @@ pub fn render_connection_bar(
         let btn_disconnect = if density == BarDensity::Tight {
             egui::Button::new(
                 RichText::new(icons::DISCONNECT)
-                    .size(13.0)
-                    .strong()
+                    .size(15.0)
                     .color(colors.danger),
             )
+            .min_size(vec2(32.0, 32.0))
         } else {
             egui::Button::new(
                 RichText::new("Bağlantıyı kes")
-                    .size(12.0)
-                    .strong()
+                    .font(theme::font_body_semibold())
                     .color(colors.danger),
             )
+            .min_size(vec2(0.0, 32.0))
         }
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::new(1.0_f32, colors.border));
+        .fill(colors.danger_bg)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(255));
 
         let disconnect_tooltip = if density == BarDensity::Tight {
             "Bağlantıyı kes"
@@ -178,14 +179,14 @@ pub fn render_connection_bar(
         };
 
         let frame_resp = Frame::NONE
-            .fill(colors.surface2)
+            .fill(colors.surface)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(8, 4))
+            .corner_radius(CornerRadius::same(255))
+            .inner_margin(Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.label(
                     RichText::new(link_label_text)
-                        .size(12.0)
+                        .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
             });
@@ -196,12 +197,13 @@ pub fn render_connection_bar(
         // 1. "Bağlan" button (first in right_to_left, so appears on the right)
         let btn_connect = egui::Button::new(
             RichText::new("Bağlan")
-                .size(12.0)
-                .strong()
-                .color(colors.fg_on_solid),
+                .font(theme::font_body_semibold())
+                .color(colors.accent_fg),
         )
-        .fill(colors.info)
-        .stroke(Stroke::new(1.0_f32, colors.info));
+        .fill(colors.accent)
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(255))
+        .min_size(vec2(0.0, 32.0));
 
         if ui.add(btn_connect).clicked() {
             state.last_error = None;
@@ -235,24 +237,27 @@ pub fn render_connection_bar(
         // 2. Signing key toggle (visible only when signing keys exist)
         if let Some(first_key) = state.keys.first() {
             let key_name = &first_key.name;
-            let (btn_icon, tooltip, btn_color) = if state.signing_enabled {
+            let (btn_icon, tooltip, btn_color, btn_bg) = if state.signing_enabled {
                 (
                     icons::SHIELD_CHECK,
                     format!("MAVLink İmzalama: Aktif ({key_name})"),
                     colors.ok,
+                    colors.ok_bg,
                 )
             } else {
                 (
                     icons::SHIELD,
                     "MAVLink İmzalama: Devre dışı".to_string(),
                     colors.fg_muted,
+                    colors.surface,
                 )
             };
 
-            let lock_btn =
-                egui::Button::new(RichText::new(btn_icon).size(14.0).strong().color(btn_color))
-                    .fill(colors.surface2)
-                    .stroke(Stroke::new(1.0_f32, colors.border));
+            let lock_btn = egui::Button::new(RichText::new(btn_icon).size(15.0).color(btn_color))
+                .fill(btn_bg)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(255))
+                .min_size(vec2(32.0, 32.0));
 
             if ui.add(lock_btn).on_hover_text(tooltip).clicked() {
                 state.signing_enabled = !state.signing_enabled;
@@ -261,23 +266,40 @@ pub fn render_connection_bar(
 
         // 3. Baud dropdown for serial / auto OR Address input for network
         if state.is_serial_port() {
-            egui::ComboBox::from_id_salt("top_connection_baud_combo")
-                .width(80.0)
-                .selected_text(
-                    RichText::new(state.baud.to_string())
-                        .size(12.0)
-                        .color(colors.fg),
-                )
-                .show_ui(ui, |ui| {
-                    for &b in SERIAL_BAUDS {
-                        ui.selectable_value(&mut state.baud, b, b.to_string());
-                    }
-                });
+            ui.scope(|ui| {
+                apply_pill_widget_style(ui, colors);
+                egui::ComboBox::from_id_salt("top_connection_baud_combo")
+                    .width(76.0)
+                    .selected_text(
+                        RichText::new(state.baud.to_string())
+                            .font(theme::font_meta())
+                            .color(colors.fg),
+                    )
+                    .show_ui(ui, |ui| {
+                        for &b in SERIAL_BAUDS {
+                            ui.selectable_value(&mut state.baud, b, b.to_string());
+                        }
+                    });
+            });
         } else {
-            let edit = egui::TextEdit::singleline(&mut state.network_address)
-                .desired_width(130.0)
-                .hint_text("host:port");
-            ui.add(edit);
+            let input_w = if density == BarDensity::Tight {
+                96.0
+            } else {
+                124.0
+            };
+            Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(255))
+                .inner_margin(Margin::symmetric(10, 5))
+                .show(ui, |ui| {
+                    let edit = egui::TextEdit::singleline(&mut state.network_address)
+                        .desired_width(input_w)
+                        .frame(false)
+                        .font(theme::font_meta())
+                        .hint_text("host:port");
+                    ui.add(edit);
+                });
         }
 
         // 4. Port selector ComboBox
@@ -306,129 +328,137 @@ pub fn render_connection_bar(
             state.selected_port_key.clone()
         };
 
-        let mut port_combo = egui::ComboBox::from_id_salt("top_connection_port_combo");
-        if density == BarDensity::Full {
-            port_combo = port_combo.width(170.0);
-        }
         let port_combo_text = if density == BarDensity::Full {
             RichText::new(&current_port_label)
-                .size(12.0)
+                .font(theme::font_meta())
                 .color(colors.fg)
         } else {
-            RichText::new(icons::CONNECT).size(12.0).color(colors.fg)
+            RichText::new(icons::CONNECT).size(14.0).color(colors.fg)
         };
 
-        let response = port_combo.selected_text(port_combo_text).show_ui(ui, |ui| {
-            // Otomatik option
-            if ui
-                .selectable_label(state.selected_port_key == "auto", "Otomatik")
-                .clicked()
-            {
-                state.selected_port_key = "auto".to_string();
-            }
+        let response = ui
+            .scope(|ui| {
+                apply_pill_widget_style(ui, colors);
+                let mut port_combo = egui::ComboBox::from_id_salt("top_connection_port_combo");
+                if density == BarDensity::Full {
+                    port_combo = port_combo.width(160.0);
+                } else {
+                    port_combo = port_combo.width(44.0);
+                }
+                port_combo.selected_text(port_combo_text).show_ui(ui, |ui| {
+                    // Otomatik option
+                    if ui
+                        .selectable_label(state.selected_port_key == "auto", "Otomatik")
+                        .clicked()
+                    {
+                        state.selected_port_key = "auto".to_string();
+                    }
 
-            ui.separator();
-            ui.label(
-                RichText::new("Seri Portlar")
-                    .size(12.0)
-                    .color(colors.fg_muted),
-            );
+                    ui.separator();
+                    ui.label(
+                        RichText::new("Seri Portlar")
+                            .size(12.0)
+                            .color(colors.fg_muted),
+                    );
 
-            if state.ports.is_empty() {
-                ui.label(
-                    RichText::new("Port bulunamadı")
-                        .size(12.0)
-                        .color(colors.fg_muted),
-                );
-            } else {
-                for p in &state.ports {
-                    let is_sel = state.selected_port_key == p.name;
-                    let label = format_port_item_label(p);
-                    if ui.selectable_label(is_sel, label).clicked() {
-                        state.selected_port_key = p.name.clone();
-                        if p.kind == PortClassification::Radio {
-                            state.baud = 57_600;
+                    if state.ports.is_empty() {
+                        ui.label(
+                            RichText::new("Port bulunamadı")
+                                .size(12.0)
+                                .color(colors.fg_muted),
+                        );
+                    } else {
+                        for p in &state.ports {
+                            let is_sel = state.selected_port_key == p.name;
+                            let label = format_port_item_label(p);
+                            if ui.selectable_label(is_sel, label).clicked() {
+                                state.selected_port_key = p.name.clone();
+                                if p.kind == PortClassification::Radio {
+                                    state.baud = 57_600;
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            ui.separator();
-            ui.label(
-                RichText::new("Ağ Bağlantıları")
-                    .size(12.0)
-                    .color(colors.fg_muted),
-            );
+                    ui.separator();
+                    ui.label(
+                        RichText::new("Ağ Bağlantıları")
+                            .size(12.0)
+                            .color(colors.fg_muted),
+                    );
 
-            if ui
-                .selectable_label(
-                    state.selected_port_key == "udp",
-                    "UDP Dinle (0.0.0.0:14550)",
-                )
-                .clicked()
-            {
-                state.selected_port_key = "udp".to_string();
-                if state.network_address.is_empty()
-                    || state.network_address == "192.168.4.1:14550"
-                    || state.network_address == "127.0.0.1:5760"
-                {
-                    state.network_address = "0.0.0.0:14550".to_string();
-                }
-            }
-
-            if ui
-                .selectable_label(
-                    state.selected_port_key == "udpout",
-                    "UDP Gönder (192.168.4.1:14550)",
-                )
-                .clicked()
-            {
-                state.selected_port_key = "udpout".to_string();
-                if state.network_address.is_empty()
-                    || state.network_address == "0.0.0.0:14550"
-                    || state.network_address == "127.0.0.1:5760"
-                {
-                    state.network_address = "192.168.4.1:14550".to_string();
-                }
-            }
-
-            if ui
-                .selectable_label(
-                    state.selected_port_key == "tcp",
-                    "TCP İstemci (127.0.0.1:5760)",
-                )
-                .clicked()
-            {
-                state.selected_port_key = "tcp".to_string();
-                if state.network_address.is_empty()
-                    || state.network_address == "0.0.0.0:14550"
-                    || state.network_address == "192.168.4.1:14550"
-                {
-                    state.network_address = "127.0.0.1:5760".to_string();
-                }
-            }
-
-            if !settings.connection_profiles.is_empty() {
-                ui.separator();
-                ui.label(
-                    RichText::new("Kayıtlı Profiller")
-                        .size(12.0)
-                        .color(colors.fg_muted),
-                );
-                for prof in &settings.connection_profiles {
-                    let prof_key = format!("profile:{}", prof.id);
-                    let is_sel = state.selected_port_key == prof_key;
-                    let prof_label = format!("{} ({}:{})", prof.name, prof.kind, prof.address);
-                    if ui.selectable_label(is_sel, prof_label).clicked() {
-                        state.selected_port_key = prof_key;
-                        state.network_address = prof.address.clone();
-                        if let Some(b) = prof.baud {
-                            state.baud = b;
+                    if ui
+                        .selectable_label(
+                            state.selected_port_key == "udp",
+                            "UDP Dinle (0.0.0.0:14550)",
+                        )
+                        .clicked()
+                    {
+                        state.selected_port_key = "udp".to_string();
+                        if state.network_address.is_empty()
+                            || state.network_address == "192.168.4.1:14550"
+                            || state.network_address == "127.0.0.1:5760"
+                        {
+                            state.network_address = "0.0.0.0:14550".to_string();
                         }
                     }
-                }
-            }
-        });
+
+                    if ui
+                        .selectable_label(
+                            state.selected_port_key == "udpout",
+                            "UDP Gönder (192.168.4.1:14550)",
+                        )
+                        .clicked()
+                    {
+                        state.selected_port_key = "udpout".to_string();
+                        if state.network_address.is_empty()
+                            || state.network_address == "0.0.0.0:14550"
+                            || state.network_address == "127.0.0.1:5760"
+                        {
+                            state.network_address = "192.168.4.1:14550".to_string();
+                        }
+                    }
+
+                    if ui
+                        .selectable_label(
+                            state.selected_port_key == "tcp",
+                            "TCP İstemci (127.0.0.1:5760)",
+                        )
+                        .clicked()
+                    {
+                        state.selected_port_key = "tcp".to_string();
+                        if state.network_address.is_empty()
+                            || state.network_address == "0.0.0.0:14550"
+                            || state.network_address == "192.168.4.1:14550"
+                        {
+                            state.network_address = "127.0.0.1:5760".to_string();
+                        }
+                    }
+
+                    if !settings.connection_profiles.is_empty() {
+                        ui.separator();
+                        ui.label(
+                            RichText::new("Kayıtlı Profiller")
+                                .size(12.0)
+                                .color(colors.fg_muted),
+                        );
+                        for prof in &settings.connection_profiles {
+                            let prof_key = format!("profile:{}", prof.id);
+                            let is_sel = state.selected_port_key == prof_key;
+                            let prof_label =
+                                format!("{} ({}:{})", prof.name, prof.kind, prof.address);
+                            if ui.selectable_label(is_sel, prof_label).clicked() {
+                                state.selected_port_key = prof_key;
+                                state.network_address = prof.address.clone();
+                                if let Some(b) = prof.baud {
+                                    state.baud = b;
+                                }
+                            }
+                        }
+                    }
+                })
+            })
+            .inner;
 
         // When dropdown opens / is clicked, refresh serial ports and keys
         if response.response.clicked() {
@@ -461,6 +491,28 @@ pub fn render_connection_bar(
     {
         session.disconnect();
     }
+}
+
+fn apply_pill_widget_style(ui: &mut Ui, colors: &ThemeColors) {
+    let pill = CornerRadius::same(255);
+    let border = Stroke::new(1.0_f32, colors.border);
+    let style = ui.style_mut();
+    style.spacing.interact_size.y = 32.0;
+
+    style.visuals.widgets.inactive.corner_radius = pill;
+    style.visuals.widgets.inactive.bg_fill = colors.surface;
+    style.visuals.widgets.inactive.weak_bg_fill = colors.surface;
+    style.visuals.widgets.inactive.bg_stroke = border;
+
+    style.visuals.widgets.hovered.corner_radius = pill;
+    style.visuals.widgets.hovered.bg_fill = colors.surface_hover;
+    style.visuals.widgets.hovered.weak_bg_fill = colors.surface_hover;
+    style.visuals.widgets.hovered.bg_stroke = border;
+
+    style.visuals.widgets.open.corner_radius = pill;
+    style.visuals.widgets.open.bg_fill = colors.surface_hover;
+    style.visuals.widgets.open.weak_bg_fill = colors.surface_hover;
+    style.visuals.widgets.open.bg_stroke = border;
 }
 
 fn format_port_item_label(p: &SerialPortDescriptor) -> String {
