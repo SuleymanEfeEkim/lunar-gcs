@@ -1,4 +1,4 @@
-﻿.gitattributes
+.gitattributes
 .github/workflows/ci.yml
 .gitignore
 AGENTS.md
@@ -78,7 +78,12 @@ crates/lunar-gcs/Cargo.toml
 crates/lunar-gcs/assets/fonts/IBMPlexMono-Medium.ttf
 crates/lunar-gcs/assets/fonts/IBMPlexSans-Regular.ttf
 crates/lunar-gcs/assets/fonts/IBMPlexSans-SemiBold.ttf
+crates/lunar-gcs/assets/fonts/JetBrainsMono-SemiBold.ttf
 crates/lunar-gcs/assets/fonts/LICENSE.txt
+crates/lunar-gcs/assets/fonts/OFL-JetBrainsMono.txt
+crates/lunar-gcs/assets/fonts/OFL-PlusJakartaSans.txt
+crates/lunar-gcs/assets/fonts/PlusJakartaSans-Regular.ttf
+crates/lunar-gcs/assets/fonts/PlusJakartaSans-SemiBold.ttf
 crates/lunar-gcs/src/app.rs
 crates/lunar-gcs/src/icons.rs
 crates/lunar-gcs/src/main.rs
