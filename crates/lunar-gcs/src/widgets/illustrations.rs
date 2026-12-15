@@ -11,6 +11,7 @@ use egui::{
 };
 use lunar_app::{CalibStatus, CompassCalUiStatus};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::non_neg;
@@ -580,7 +581,7 @@ pub fn draw_frame_diagram(
     painter.text(
         Pos2::new(center.x, center.y - 26.0),
         Align2::CENTER_BOTTOM,
-        "Ön",
+        i18n::t(Key::SetupIllFront),
         FontId::new(10.5, theme::semibold()),
         nose_col,
     );
@@ -671,13 +672,31 @@ pub fn draw_frame_diagram(
 
 pub fn accel_pose_info(pose: u32) -> (&'static str, &'static str) {
     match pose {
-        1 => ("Düz", "Düz zemine koyun"),
-        2 => ("Sol yan", "90° sola yatırın"),
-        3 => ("Sağ yan", "90° sağa yatırın"),
-        4 => ("Burun aşağı", "Burnu yere dik tutun"),
-        5 => ("Burun yukarı", "Burnu göğe dik tutun"),
-        6 => ("Sırtüstü", "Ters çevirip koyun"),
-        _ => ("Pozisyon", ""),
+        1 => (
+            i18n::t(Key::SetupIllPoseLevelTitle),
+            i18n::t(Key::SetupIllPoseLevelHint),
+        ),
+        2 => (
+            i18n::t(Key::SetupIllPoseLeftTitle),
+            i18n::t(Key::SetupIllPoseLeftHint),
+        ),
+        3 => (
+            i18n::t(Key::SetupIllPoseRightTitle),
+            i18n::t(Key::SetupIllPoseRightHint),
+        ),
+        4 => (
+            i18n::t(Key::SetupIllPoseNoseDownTitle),
+            i18n::t(Key::SetupIllPoseNoseDownHint),
+        ),
+        5 => (
+            i18n::t(Key::SetupIllPoseNoseUpTitle),
+            i18n::t(Key::SetupIllPoseNoseUpHint),
+        ),
+        6 => (
+            i18n::t(Key::SetupIllPoseBackTitle),
+            i18n::t(Key::SetupIllPoseBackHint),
+        ),
+        _ => (i18n::t(Key::SetupIllPoseFallbackTitle), ""),
     }
 }
 
@@ -1118,7 +1137,7 @@ pub fn draw_accel_poses_overview(
         colors.fg
     };
     let header_txt = if all_done {
-        "Kalibrasyon tamamlandı".to_string()
+        i18n::t(Key::SetupIllCalibDone).to_string()
     } else {
         format!("{active_pose}. {pose_title}")
     };
@@ -1458,7 +1477,7 @@ pub fn draw_rc_sticks(
     painter.text(
         Pos2::new(left_rect.center().x, left_rect.max.y + 6.0),
         Align2::CENTER_TOP,
-        "Gaz / Yaw",
+        i18n::t(Key::SetupIllThrottleYaw),
         FontId::new(11.5, theme::semibold()),
         colors.fg,
     );
@@ -1489,7 +1508,7 @@ pub fn draw_rc_sticks(
         painter.text(
             Pos2::new(rect.center().x, left_rect.max.y + 21.0),
             Align2::CENTER_TOP,
-            "Canlı kanal bekleniyor",
+            i18n::t(Key::SetupIllWaitingLiveChannel),
             FontId::new(11.0, FontFamily::Proportional),
             colors.fg_muted,
         );
@@ -1654,7 +1673,7 @@ pub fn draw_level_board(
 
     // Sensor status pills row at bottom
     let chips = [
-        ("Seviye", state.level_status),
+        (i18n::t(Key::SetupIllLevel), state.level_status),
         ("Gyro", state.gyro_status),
         ("Baro", state.baro_status),
     ];
@@ -1831,7 +1850,11 @@ pub fn draw_battery_monitor(
     );
 
     // Bottom labels
-    for (r, lbl) in [(r1, "Batarya"), (r2, "Güç modülü"), (r3, "Otopilot")] {
+    for (r, lbl) in [
+        (r1, i18n::t(Key::KpiLabelBattery)),
+        (r2, i18n::t(Key::SetupIllPowerModule)),
+        (r3, i18n::t(Key::ConnPortAutopilot)),
+    ] {
         painter.text(
             Pos2::new(r.center().x, r.max.y + 8.0),
             Align2::CENTER_TOP,
@@ -1858,9 +1881,9 @@ pub fn draw_battery_monitor(
         );
     } else {
         let status_txt = if active {
-            "İzleme etkin"
+            i18n::t(Key::SetupIllMonitoringOn)
         } else {
-            "İzleme devre dışı"
+            i18n::t(Key::SetupIllMonitoringOff)
         };
         painter.text(
             Pos2::new(rect.center().x, r2.min.y - 16.0),
@@ -1944,10 +1967,10 @@ pub fn draw_failsafe_flow(
     let col3_x = rect.max.x - col3_w - 4.0;
 
     let triggers = [
-        ("RC kaybı", state.thr_enabled),
-        ("GCS kaybı", state.gcs_enabled),
-        ("Batarya", state.batt_enabled),
-        ("Coğrafi çit", state.fence_enabled),
+        (i18n::t(Key::SetupIllFsRcLoss), state.thr_enabled),
+        (i18n::t(Key::SetupIllFsGcsLoss), state.gcs_enabled),
+        (i18n::t(Key::KpiLabelBattery), state.batt_enabled),
+        (i18n::t(Key::SetupIllFsGeofence), state.fence_enabled),
     ];
 
     let chip_h = 26.0_f32;
@@ -1989,7 +2012,7 @@ pub fn draw_failsafe_flow(
     draw_flow_chip(
         &painter,
         wait_rect,
-        "Bekle",
+        i18n::t(Key::SetupIllFsWait),
         any_active,
         colors.info,
         colors,
@@ -2021,12 +2044,9 @@ pub fn draw_failsafe_flow(
 
     // Subtle threshold summary below wait/action
     let summary = if state.fence_enabled {
-        format!(
-            "Gaz <= {}  |  Maks {} m",
-            state.thr_value, state.fence_alt_max
-        )
+        i18n::setup_ill_fs_summary_fence(state.thr_value, state.fence_alt_max)
     } else {
-        format!("Gaz esigi: {} µs", state.thr_value)
+        i18n::setup_ill_fs_summary_thr(state.thr_value)
     };
     painter.text(
         Pos2::new(rect.center().x + 20.0, rect.max.y - 6.0),
@@ -2199,15 +2219,15 @@ pub fn draw_firmware_board(
     // Bottom status caption
     let caption = if let Some(frac) = state.flash_fraction.filter(|_| state.is_flashing) {
         let pct = (frac.clamp(0.0, 1.0) * 100.0).round() as u8;
-        format!("Yazılıyor %{pct}")
+        i18n::setup_ill_flashing_pct(pct)
     } else if state.board_detected {
         if state.is_bootloader {
-            "Bootloader bağlı".to_string()
+            i18n::t(Key::SetupIllBootloaderConnected).to_string()
         } else {
-            "USB bağlantısı hazır".to_string()
+            i18n::t(Key::SetupIllUsbReady).to_string()
         }
     } else {
-        "USB kablosunu bağlayın".to_string()
+        i18n::t(Key::SetupIllConnectUsb).to_string()
     };
     painter.text(
         Pos2::new(rect.center().x, rect.max.y - 6.0),
@@ -2260,7 +2280,7 @@ pub fn draw_flight_modes(
     painter.text(
         Pos2::new(rect.center().x, bar_y - 34.0),
         Align2::CENTER_BOTTOM,
-        format!("CH{} anahtar aralığı", state.channel),
+        i18n::setup_ill_ch_switch_range(state.channel),
         FontId::new(12.0, theme::semibold()),
         colors.fg,
     );
@@ -2337,7 +2357,7 @@ pub fn draw_flight_modes(
             painter.text(
                 Pos2::new(rect.center().x, bar_y + bar_h + 26.0),
                 Align2::CENTER_TOP,
-                format!("Aktif mod: {name}"),
+                i18n::setup_ill_active_mode(name),
                 FontId::new(12.0, theme::semibold()),
                 colors.ok,
             );
@@ -2346,7 +2366,7 @@ pub fn draw_flight_modes(
         painter.text(
             Pos2::new(rect.center().x, bar_y + bar_h + 26.0),
             Align2::CENTER_TOP,
-            "Anahtar konumu bekleniyor",
+            i18n::t(Key::SetupIllWaitingSwitch),
             FontId::new(11.5, FontFamily::Proportional),
             colors.fg_muted,
         );
@@ -2394,14 +2414,14 @@ pub fn draw_esc_calibration(ui: &mut Ui, size: Vec2, colors: &ThemeColors) -> Re
     painter.text(
         Pos2::new(x2 - 20.0, wave_y - 20.0),
         Align2::CENTER_BOTTOM,
-        "Tam gaz",
+        i18n::t(Key::SetupIllEscHigh),
         FontId::new(10.0, FontFamily::Proportional),
         colors.accent,
     );
     painter.text(
         Pos2::new(x2 + 24.0, wave_y - 4.0),
         Align2::CENTER_BOTTOM,
-        "Alt",
+        i18n::t(Key::SetupIllEscLow),
         FontId::new(10.0, FontFamily::Proportional),
         colors.fg_muted,
     );
@@ -2432,7 +2452,7 @@ pub fn draw_esc_calibration(ui: &mut Ui, size: Vec2, colors: &ThemeColors) -> Re
     painter.text(
         r1.center(),
         Align2::CENTER_CENTER,
-        "Batarya",
+        i18n::t(Key::KpiLabelBattery),
         FontId::new(11.0, FontFamily::Proportional),
         colors.fg_muted,
     );
@@ -2474,7 +2494,7 @@ pub fn draw_esc_calibration(ui: &mut Ui, size: Vec2, colors: &ThemeColors) -> Re
     painter.text(
         Pos2::new(r3.center().x, r3.max.y + 8.0),
         Align2::CENTER_TOP,
-        "Pervanesiz",
+        i18n::t(Key::SetupIllNoProps),
         FontId::new(11.0, theme::semibold()),
         colors.danger,
     );

@@ -15,6 +15,7 @@ use lunar_app::mission::{
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::map_view::MapState;
@@ -123,26 +124,20 @@ fn format_distance(dist_m: f64) -> String {
 }
 
 fn format_flight_time(time_s: f64) -> String {
-    if time_s < 60.0 {
-        format!("{:.0} sn", time_s)
-    } else {
-        let mins = (time_s / 60.0).floor() as u64;
-        let secs = (time_s % 60.0).round() as u64;
-        format!("{mins} dk {secs} sn")
-    }
+    i18n::plan_flight_time(time_s)
 }
 
 fn command_name(cmd: u16) -> &'static str {
     match cmd {
-        16 => "Hedef Nokta (WAYPOINT)",
-        22 => "Kalkış (TAKEOFF)",
-        21 => "İniş (LAND)",
-        20 => "Eve Dön (RTL)",
-        19 => "Loiter Süre (LOITER_TIME)",
-        178 => "Hız Değiştir (DO_CHANGE_SPEED)",
-        201 => "Kamera Odağı (DO_SET_ROI)",
-        177 => "Komuta Atla (DO_JUMP)",
-        _ => "Diğer",
+        16 => i18n::t(Key::PlanCmdWaypoint),
+        22 => i18n::t(Key::PlanCmdTakeoff),
+        21 => i18n::t(Key::PlanCmdLand),
+        20 => i18n::t(Key::PlanCmdRtl),
+        19 => i18n::t(Key::PlanCmdLoiterTime),
+        178 => i18n::t(Key::PlanCmdChangeSpeed),
+        201 => i18n::t(Key::PlanCmdSetRoi),
+        177 => i18n::t(Key::PlanCmdJump),
+        _ => i18n::t(Key::PlanCmdOther),
     }
 }
 
@@ -497,7 +492,7 @@ pub fn render_plan_page(
     // Process command outcomes from session
     for outcome in session.poll_outcomes() {
         match outcome.result {
-            Ok(()) => state.add_toast(false, format!("{} başarılı", outcome.name)),
+            Ok(()) => state.add_toast(false, i18n::plan_outcome_success(&outcome.name)),
             Err(e) => state.add_toast(true, e.message_tr),
         }
     }
@@ -519,15 +514,15 @@ pub fn render_plan_page(
                     colors,
                     &mut state.active_tab,
                     &[
-                        (PlanTab::Mission, "Görev"),
-                        (PlanTab::Fence, "Geofence"),
-                        (PlanTab::Rally, "Rally"),
+                        (PlanTab::Mission, i18n::t(Key::PlanTabMission)),
+                        (PlanTab::Fence, i18n::t(Key::PlanTabFence)),
+                        (PlanTab::Rally, i18n::t(Key::PlanTabRally)),
                     ],
                 );
 
                 // Default altitude (surface2 rounded input)
                 ui.label(
-                    RichText::new("Varsayılan irtifa:")
+                    RichText::new(i18n::t(Key::PlanDefaultAltLabel))
                         .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
@@ -552,7 +547,7 @@ pub fn render_plan_page(
                     });
 
                 // File Open (.plan)
-                if shared::secondary_button(ui, colors, "Aç (.plan)").clicked()
+                if shared::secondary_button(ui, colors, i18n::t(Key::PlanOpenBtn)).clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter("Plan File", &["plan", "json"])
                         .pick_file()
@@ -561,14 +556,14 @@ pub fn render_plan_page(
                         Ok(content) => match parse_plan_json(&content) {
                             Ok(draft) => {
                                 session.set_mission_draft(draft);
-                                state.add_toast(false, "Görev dosyası yüklendi");
+                                state.add_toast(false, i18n::t(Key::PlanFileLoaded));
                             }
                             Err(e) => {
-                                state.add_toast(true, format!("Görev dosyası okunamadı: {e}"));
+                                state.add_toast(true, i18n::plan_file_parse_err(&e.to_string()));
                             }
                         },
                         Err(e) => {
-                            state.add_toast(true, format!("Dosya açılamadı: {e}"));
+                            state.add_toast(true, i18n::plan_file_open_err(&e.to_string()));
                         }
                     }
                 }
@@ -576,7 +571,8 @@ pub fn render_plan_page(
                 let has_draft_items = !snapshot.mission_draft.items.is_empty();
 
                 // File Save (.plan)
-                if secondary_button_enabled(ui, colors, "Kaydet (.plan)", has_draft_items).clicked()
+                if secondary_button_enabled(ui, colors, i18n::t(Key::PlanSaveBtn), has_draft_items)
+                    .clicked()
                 {
                     let draft = snapshot.mission_draft.clone();
                     match build_plan_json(&draft) {
@@ -587,30 +583,37 @@ pub fn render_plan_page(
                                 .save_file()
                             {
                                 if let Err(e) = std::fs::write(&path, json) {
-                                    state.add_toast(true, format!("Kayıt başarısız: {e}"));
+                                    state.add_toast(true, i18n::plan_file_save_err(&e.to_string()));
                                 } else {
-                                    state.add_toast(false, "Görev dosyası kaydedildi");
+                                    state.add_toast(false, i18n::t(Key::PlanFileSaved));
                                 }
                             }
                         }
                         Err(e) => {
-                            state.add_toast(true, format!("Plan oluşturulamadı: {e}"));
+                            state.add_toast(true, i18n::plan_build_err(&e.to_string()));
                         }
                     }
                 }
 
                 // Download from Vehicle
                 let is_reading = snapshot.mission_is_reading;
-                if secondary_button_enabled(ui, colors, "İndir", is_connected && !is_reading)
-                    .clicked()
+                if secondary_button_enabled(
+                    ui,
+                    colors,
+                    i18n::t(Key::PlanDownloadBtn),
+                    is_connected && !is_reading,
+                )
+                .clicked()
                 {
                     session.read_vehicle_mission();
-                    state.add_toast(false, "Araçtan görev okunuyor…");
+                    state.add_toast(false, i18n::t(Key::PlanReadingToast));
                 }
 
                 // Upload to Vehicle: Primary Action
                 let can_upload = is_connected && has_draft_items;
-                if primary_button_enabled(ui, colors, "Yükle", can_upload).clicked() {
+                if primary_button_enabled(ui, colors, i18n::t(Key::PlanUploadBtn), can_upload)
+                    .clicked()
+                {
                     let on_ground = snapshot.telemetry.armed != Some(true);
                     let issues = validate_draft(&snapshot.mission_draft, on_ground);
                     let dangers: Vec<String> = issues
@@ -632,12 +635,14 @@ pub fn render_plan_page(
                         state.warn_dialog_open = true;
                     } else {
                         session.upload_mission(false);
-                        state.add_toast(false, "Görev araca yükleniyor…");
+                        state.add_toast(false, i18n::t(Key::PlanUploadingToast));
                     }
                 }
 
                 // Clear Vehicle Mission
-                if danger_button_enabled(ui, colors, "Temizle", is_connected).clicked() {
+                if danger_button_enabled(ui, colors, i18n::t(Key::PlanClearBtn), is_connected)
+                    .clicked()
+                {
                     state.clear_dialog_open = true;
                 }
             },
@@ -649,31 +654,35 @@ pub fn render_plan_page(
         ui.horizontal(|ui| {
             if snapshot.mission_is_reading {
                 ui.label(
-                    RichText::new("Araçtaki görev okunuyor…")
+                    RichText::new(i18n::t(Key::PlanReadingStatus))
                         .size(12.0)
                         .color(colors.accent),
                 );
             } else if let Some(err) = &snapshot.mission_read_error {
                 ui.label(
-                    RichText::new(format!("Araçtaki görev okunamadı: {err}"))
+                    RichText::new(i18n::plan_read_err(err))
                         .size(12.0)
                         .color(colors.danger),
                 );
-                if shared::secondary_button(ui, colors, "Tekrar oku").clicked() {
+                if shared::secondary_button(ui, colors, i18n::t(Key::PlanReadAgainBtn)).clicked() {
                     session.read_vehicle_mission();
                 }
             } else {
                 let vehicle_count_str = match &snapshot.mission_on_vehicle {
                     None => if !is_connected {
-                        "Bağlı değil"
+                        i18n::t(Key::Disconnected)
                     } else {
-                        "Bilinmiyor"
+                        i18n::t(Key::PlanUnknown)
                     }
                     .to_string(),
-                    Some(v) => format!("{} nokta", v.iter().filter(|it| it.seq != 0).count()),
+                    Some(v) => i18n::plan_point_count(v.iter().filter(|it| it.seq != 0).count()),
                 };
 
-                ui.label(RichText::new("Araçta:").size(12.0).color(colors.fg_muted));
+                ui.label(
+                    RichText::new(i18n::t(Key::FlyDiffOnVehicle))
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
                 ui.label(
                     RichText::new(vehicle_count_str)
                         .font(FontId::new(12.0, theme::mono()))
@@ -689,9 +698,13 @@ pub fn render_plan_page(
                     .filter(|it| it.seq != 0)
                     .count();
 
-                ui.label(RichText::new("Taslak:").size(12.0).color(colors.fg_muted));
                 ui.label(
-                    RichText::new(format!("{draft_count} nokta"))
+                    RichText::new(i18n::t(Key::PlanDraftLabel))
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+                ui.label(
+                    RichText::new(i18n::plan_point_count(draft_count))
                         .font(FontId::new(12.0, theme::mono()))
                         .color(colors.fg),
                 );
@@ -699,7 +712,7 @@ pub fn render_plan_page(
 
                 if draft_count == 0 {
                     ui.label(
-                        RichText::new("taslak boş")
+                        RichText::new(i18n::t(Key::PlanDraftEmpty))
                             .size(12.0)
                             .color(colors.fg_muted),
                     );
@@ -710,17 +723,25 @@ pub fn render_plan_page(
                     )
                 {
                     ui.label(
-                        RichText::new(format!("{} araçtakiyle aynı", icons::CHECK))
-                            .size(12.0)
-                            .strong()
-                            .color(colors.ok),
+                        RichText::new(format!(
+                            "{} {}",
+                            icons::CHECK,
+                            i18n::t(Key::PlanMatchesVehicle)
+                        ))
+                        .size(12.0)
+                        .strong()
+                        .color(colors.ok),
                     );
                 } else {
                     ui.label(
-                        RichText::new(format!("{} yüklenmedi", icons::WARNING))
-                            .size(12.0)
-                            .strong()
-                            .color(colors.warn),
+                        RichText::new(format!(
+                            "{} {}",
+                            icons::WARNING,
+                            i18n::t(Key::PlanNotUploaded)
+                        ))
+                        .size(12.0)
+                        .strong()
+                        .color(colors.warn),
                     );
                 }
 
@@ -731,7 +752,7 @@ pub fn render_plan_page(
                         .is_some_and(|v| v.iter().any(|it| it.seq != 0))
                     && ui
                         .button(
-                            RichText::new("Araçtaki görevi düzenlemek için aç")
+                            RichText::new(i18n::t(Key::PlanOpenVehicleMission))
                                 .size(11.5)
                                 .color(colors.accent),
                         )
@@ -747,9 +768,9 @@ pub fn render_plan_page(
             {
                 ui.separator();
                 let act = if prog.is_upload {
-                    "Yükleniyor"
+                    i18n::t(Key::PlanUploading)
                 } else {
-                    "İndiriliyor"
+                    i18n::t(Key::PlanDownloading)
                 };
                 let frac = (prog.done as f32 / prog.total.max(1) as f32).clamp(0.0, 1.0);
                 ui.label(
@@ -789,672 +810,688 @@ pub fn render_plan_page(
                 ui.set_height(avail_h);
 
                 shared::card_frame(colors).show(ui, |ui| {
-                        ui.set_width(non_neg(ui.available_width()));
-                        ui.set_height(non_neg(ui.available_height()));
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.set_height(non_neg(ui.available_height()));
 
-                        match state.active_tab {
-                            PlanTab::Mission => {
-                                // Summary section: title 14 semibold, meta mono
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("Görev özeti")
-                                            .font(FontId::new(14.0, theme::semibold()))
-                                            .color(colors.fg),
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "{} öğe",
-                                                    snapshot.mission_draft.items.len()
-                                                ))
-                                                .font(FontId::new(11.5, theme::mono()))
+                    match state.active_tab {
+                        PlanTab::Mission => {
+                            // Summary section: title 14 semibold, meta mono
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::PlanSummaryTitle))
+                                        .font(FontId::new(14.0, theme::semibold()))
+                                        .color(colors.fg),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            RichText::new(i18n::plan_item_count(
+                                                snapshot.mission_draft.items.len(),
+                                            ))
+                                            .font(FontId::new(11.5, theme::mono()))
+                                            .color(colors.fg_muted),
+                                        );
+                                    },
+                                );
+                            });
+
+                            ui.add_space(10.0);
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(
+                                    vec2(120.0, 36.0),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.label(
+                                            RichText::new(i18n::t(Key::PlanDistanceLabel))
+                                                .font(theme::font_meta())
                                                 .color(colors.fg_muted),
-                                            );
-                                        },
-                                    );
-                                });
-
-                                ui.add_space(10.0);
-                                ui.horizontal(|ui| {
-                                    ui.allocate_ui_with_layout(
-                                        vec2(120.0, 36.0),
-                                        egui::Layout::top_down(egui::Align::Min),
-                                        |ui| {
+                                        );
+                                        let dist_m = snapshot.mission_draft.total_distance();
+                                        let (num_str, unit_str) = if dist_m < 1000.0 {
+                                            (format!("{:.0}", dist_m), " m")
+                                        } else {
+                                            (format!("{:.2}", dist_m / 1000.0), " km")
+                                        };
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
                                             ui.label(
-                                                RichText::new("Mesafe")
-                                                    .font(theme::font_meta())
-                                                    .color(colors.fg_muted),
-                                            );
-                                            let dist_m = snapshot.mission_draft.total_distance();
-                                            let (num_str, unit_str) = if dist_m < 1000.0 {
-                                                (format!("{:.0}", dist_m), " m")
-                                            } else {
-                                                (format!("{:.2}", dist_m / 1000.0), " km")
-                                            };
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
-                                                ui.label(
-                                                    RichText::new(num_str)
-                                                        .font(theme::font_value())
-                                                        .color(colors.fg),
-                                                );
-                                                ui.label(
-                                                    RichText::new(unit_str)
-                                                        .font(theme::font_meta())
-                                                        .color(colors.fg_muted),
-                                                );
-                                            });
-                                        },
-                                    );
-                                    ui.add_space(16.0);
-                                    ui.allocate_ui_with_layout(
-                                        vec2(140.0, 36.0),
-                                        egui::Layout::top_down(egui::Align::Min),
-                                        |ui| {
-                                            ui.label(
-                                                RichText::new("Tahmini süre")
-                                                    .font(theme::font_meta())
-                                                    .color(colors.fg_muted),
-                                            );
-                                            let time_s = snapshot.mission_draft.estimated_time(5.0);
-                                            ui.label(
-                                                RichText::new(format_flight_time(time_s))
+                                                RichText::new(num_str)
                                                     .font(theme::font_value())
                                                     .color(colors.fg),
                                             );
-                                        },
-                                    );
-                                });
-
-                                ui.add_space(10.0);
-                                ui.separator();
-                                ui.add_space(8.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("Waypoint listesi")
-                                            .font(FontId::new(14.0, theme::semibold()))
-                                            .color(colors.fg),
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            let wp_count = snapshot
-                                                .mission_draft
-                                                .items
-                                                .iter()
-                                                .filter(|it| it.seq != 0)
-                                                .count();
                                             ui.label(
-                                                RichText::new(format!("{wp_count} nokta"))
-                                                    .font(FontId::new(11.5, theme::mono()))
-                                                    .color(colors.fg_muted),
-                                            );
-                                        },
-                                    );
-                                });
-                                ui.add_space(8.0);
-
-                                ScrollArea::vertical()
-                                    .id_salt("plan_waypoints_scroll")
-                                    .auto_shrink([false, false])
-                                    .show(ui, |ui| {
-                                        ui.set_width(non_neg(ui.available_width()));
-                                        if snapshot.mission_draft.items.is_empty() {
-                                            ui.vertical_centered(|ui| {
-                                                ui.add_space(20.0);
-                                                ui.label(
-                                                    RichText::new("Henüz waypoint eklenmedi.")
-                                                        .font(theme::font_body_semibold())
-                                                        .color(colors.fg_muted),
-                                                );
-                                                ui.add_space(4.0);
-                                                ui.label(
-                                                    RichText::new(
-                                                        "Haritaya tıklayarak yeni rota noktaları ekleyin.",
-                                                    )
+                                                RichText::new(unit_str)
                                                     .font(theme::font_meta())
                                                     .color(colors.fg_muted),
-                                                );
-                                                ui.add_space(20.0);
-                                            });
-                                } else {
-                                    let mut move_up_idx = None;
-                                    let mut move_down_idx = None;
-                                    let mut remove_seq = None;
+                                            );
+                                        });
+                                    },
+                                );
+                                ui.add_space(16.0);
+                                ui.allocate_ui_with_layout(
+                                    vec2(140.0, 36.0),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.label(
+                                            RichText::new(i18n::t(Key::PlanEstTimeLabel))
+                                                .font(theme::font_meta())
+                                                .color(colors.fg_muted),
+                                        );
+                                        let time_s = snapshot.mission_draft.estimated_time(5.0);
+                                        ui.label(
+                                            RichText::new(format_flight_time(time_s))
+                                                .font(theme::font_value())
+                                                .color(colors.fg),
+                                        );
+                                    },
+                                );
+                            });
 
-                                    let selected_fill = Color32::from_rgba_unmultiplied(
-                                        colors.accent.r(),
-                                        colors.accent.g(),
-                                        colors.accent.b(),
-                                        36,
-                                    );
-                                    let items_len = snapshot.mission_draft.items.len();
-                                    for (idx, it) in
-                                        snapshot.mission_draft.items.iter().enumerate()
-                                    {
-                                        let is_sel = state.selected_item_seq == Some(it.seq);
-                                        let fill_c = if is_sel {
-                                            selected_fill
-                                        } else {
-                                            colors.surface2
-                                        };
-                                        let stroke_c = if is_sel {
-                                            colors.accent
-                                        } else {
-                                            colors.border
-                                        };
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::PlanWaypointListTitle))
+                                        .font(FontId::new(14.0, theme::semibold()))
+                                        .color(colors.fg),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let wp_count = snapshot
+                                            .mission_draft
+                                            .items
+                                            .iter()
+                                            .filter(|it| it.seq != 0)
+                                            .count();
+                                        ui.label(
+                                            RichText::new(i18n::plan_point_count(wp_count))
+                                                .font(FontId::new(11.5, theme::mono()))
+                                                .color(colors.fg_muted),
+                                        );
+                                    },
+                                );
+                            });
+                            ui.add_space(8.0);
 
-                                        Frame::NONE
-                                            .fill(fill_c)
-                                            .stroke(Stroke::new(1.0_f32, stroke_c))
-                                            .corner_radius(CornerRadius::same(6))
-                                            .inner_margin(Margin::symmetric(8, 6))
-                                            .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    // Seq circle
-                                                    let (c_bg, c_fg) = if is_sel {
-                                                        (colors.accent, colors.accent_fg)
-                                                    } else {
-                                                        (
-                                                            theme::DARK_COLORS.surface,
-                                                            colors.fg_on_solid,
-                                                        )
-                                                    };
-                                                    let rect = ui
-                                                        .allocate_exact_size(
-                                                            vec2(22.0, 22.0),
-                                                            egui::Sense::hover(),
-                                                        )
-                                                        .0;
-                                                    ui.painter().circle_filled(
-                                                        rect.center(),
-                                                        10.0,
-                                                        c_bg,
-                                                    );
-                                                    ui.painter().text(
-                                                        rect.center(),
-                                                        Align2::CENTER_CENTER,
-                                                        format!("{}", it.seq),
-                                                        FontId::new(11.5, theme::mono()),
-                                                        c_fg,
-                                                    );
+                            ScrollArea::vertical()
+                                .id_salt("plan_waypoints_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width(non_neg(ui.available_width()));
+                                    if snapshot.mission_draft.items.is_empty() {
+                                        ui.vertical_centered(|ui| {
+                                            ui.add_space(20.0);
+                                            ui.label(
+                                                RichText::new(i18n::t(Key::PlanNoWaypointsTitle))
+                                                    .font(theme::font_body_semibold())
+                                                    .color(colors.fg_muted),
+                                            );
+                                            ui.add_space(4.0);
+                                            ui.label(
+                                                RichText::new(i18n::t(Key::PlanNoWaypointsHint))
+                                                    .font(theme::font_meta())
+                                                    .color(colors.fg_muted),
+                                            );
+                                            ui.add_space(20.0);
+                                        });
+                                    } else {
+                                        let mut move_up_idx = None;
+                                        let mut move_down_idx = None;
+                                        let mut remove_seq = None;
 
-                                                    let item_title = format!(
-                                                        "{} · {:.0}m",
-                                                        command_name(it.command),
-                                                        it.z
-                                                    );
-                                                    if ui
-                                                        .add(
-                                                            egui::Label::new(
-                                                                RichText::new(item_title)
-                                                                    .font(theme::font_body())
-                                                                    .color(colors.fg),
+                                        let selected_fill = Color32::from_rgba_unmultiplied(
+                                            colors.accent.r(),
+                                            colors.accent.g(),
+                                            colors.accent.b(),
+                                            36,
+                                        );
+                                        let items_len = snapshot.mission_draft.items.len();
+                                        for (idx, it) in
+                                            snapshot.mission_draft.items.iter().enumerate()
+                                        {
+                                            let is_sel = state.selected_item_seq == Some(it.seq);
+                                            let fill_c = if is_sel {
+                                                selected_fill
+                                            } else {
+                                                colors.surface2
+                                            };
+                                            let stroke_c =
+                                                if is_sel { colors.accent } else { colors.border };
+
+                                            Frame::NONE
+                                                .fill(fill_c)
+                                                .stroke(Stroke::new(1.0_f32, stroke_c))
+                                                .corner_radius(CornerRadius::same(6))
+                                                .inner_margin(Margin::symmetric(8, 6))
+                                                .show(ui, |ui| {
+                                                    ui.horizontal(|ui| {
+                                                        // Seq circle
+                                                        let (c_bg, c_fg) = if is_sel {
+                                                            (colors.accent, colors.accent_fg)
+                                                        } else {
+                                                            (
+                                                                theme::DARK_COLORS.surface,
+                                                                colors.fg_on_solid,
                                                             )
-                                                            .truncate()
-                                                            .sense(egui::Sense::click()),
-                                                        )
-                                                        .on_hover_cursor(
-                                                            egui::CursorIcon::PointingHand,
-                                                        )
-                                                        .clicked()
-                                                    {
-                                                        state.selected_item_seq = Some(it.seq);
-                                                    }
+                                                        };
+                                                        let rect = ui
+                                                            .allocate_exact_size(
+                                                                vec2(22.0, 22.0),
+                                                                egui::Sense::hover(),
+                                                            )
+                                                            .0;
+                                                        ui.painter().circle_filled(
+                                                            rect.center(),
+                                                            10.0,
+                                                            c_bg,
+                                                        );
+                                                        ui.painter().text(
+                                                            rect.center(),
+                                                            Align2::CENTER_CENTER,
+                                                            format!("{}", it.seq),
+                                                            FontId::new(11.5, theme::mono()),
+                                                            c_fg,
+                                                        );
 
+                                                        let item_title = format!(
+                                                            "{} · {:.0}m",
+                                                            command_name(it.command),
+                                                            it.z
+                                                        );
+                                                        if ui
+                                                            .add(
+                                                                egui::Label::new(
+                                                                    RichText::new(item_title)
+                                                                        .font(theme::font_body())
+                                                                        .color(colors.fg),
+                                                                )
+                                                                .truncate()
+                                                                .sense(egui::Sense::click()),
+                                                            )
+                                                            .on_hover_cursor(
+                                                                egui::CursorIcon::PointingHand,
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            state.selected_item_seq = Some(it.seq);
+                                                        }
+
+                                                        ui.with_layout(
+                                                            egui::Layout::right_to_left(
+                                                                egui::Align::Center,
+                                                            ),
+                                                            |ui| {
+                                                                if ui
+                                                                    .button(
+                                                                        RichText::new(icons::TRASH)
+                                                                            .size(12.0)
+                                                                            .color(colors.danger),
+                                                                    )
+                                                                    .clicked()
+                                                                {
+                                                                    remove_seq = Some(it.seq);
+                                                                }
+                                                                if idx < items_len - 1
+                                                                    && ui
+                                                                        .button(
+                                                                            RichText::new(
+                                                                                icons::ARROW_DOWN,
+                                                                            )
+                                                                            .size(12.0),
+                                                                        )
+                                                                        .clicked()
+                                                                {
+                                                                    move_down_idx = Some(idx);
+                                                                }
+                                                                if idx > 0
+                                                                    && ui
+                                                                        .button(
+                                                                            RichText::new(
+                                                                                icons::ARROW_UP,
+                                                                            )
+                                                                            .size(12.0),
+                                                                        )
+                                                                        .clicked()
+                                                                {
+                                                                    move_up_idx = Some(idx);
+                                                                }
+                                                            },
+                                                        );
+                                                    });
+                                                });
+                                            ui.add_space(4.0);
+                                        }
+
+                                        if let Some(s) = remove_seq {
+                                            session.update_draft(|d| d.remove_item(s));
+                                            if state.selected_item_seq == Some(s) {
+                                                state.selected_item_seq = None;
+                                            }
+                                        }
+                                        if let Some(idx) = move_up_idx {
+                                            session.update_draft(|d| d.move_item(idx, idx - 1));
+                                        }
+                                        if let Some(idx) = move_down_idx {
+                                            session.update_draft(|d| d.move_item(idx, idx + 1));
+                                        }
+                                    }
+
+                                    // Selected item editor
+                                    if let Some(seq) = state.selected_item_seq
+                                        && let Some(item) = snapshot
+                                            .mission_draft
+                                            .items
+                                            .iter()
+                                            .find(|i| i.seq == seq)
+                                    {
+                                        ui.add_space(10.0);
+                                        Frame::NONE
+                                            .fill(colors.surface2)
+                                            .stroke(Stroke::new(1.0_f32, colors.border))
+                                            .corner_radius(CornerRadius::same(10))
+                                            .inner_margin(Margin::same(10))
+                                            .show(ui, |ui| {
+                                                ui.set_width(non_neg(ui.available_width()));
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        RichText::new(i18n::plan_point_details(
+                                                            seq,
+                                                        ))
+                                                        .font(FontId::new(14.0, theme::semibold()))
+                                                        .color(colors.fg),
+                                                    );
                                                     ui.with_layout(
                                                         egui::Layout::right_to_left(
                                                             egui::Align::Center,
                                                         ),
                                                         |ui| {
                                                             if ui
-                                                                .button(
-                                                                    RichText::new(icons::TRASH)
-                                                                        .size(12.0)
-                                                                        .color(colors.danger),
-                                                                )
+                                                                .button(i18n::t(Key::Close))
                                                                 .clicked()
                                                             {
-                                                                remove_seq = Some(it.seq);
-                                                            }
-                                                            if idx < items_len - 1
-                                                                && ui
-                                                                    .button(
-                                                                        RichText::new(icons::ARROW_DOWN).size(12.0),
-                                                                    )
-                                                                    .clicked()
-                                                            {
-                                                                move_down_idx = Some(idx);
-                                                            }
-                                                            if idx > 0
-                                                                && ui
-                                                                    .button(
-                                                                        RichText::new(icons::ARROW_UP).size(12.0),
-                                                                    )
-                                                                    .clicked()
-                                                            {
-                                                                move_up_idx = Some(idx);
+                                                                state.selected_item_seq = None;
                                                             }
                                                         },
                                                     );
                                                 });
-                                            });
-                                        ui.add_space(4.0);
-                                    }
 
-                                    if let Some(s) = remove_seq {
-                                        session.update_draft(|d| d.remove_item(s));
-                                        if state.selected_item_seq == Some(s) {
-                                            state.selected_item_seq = None;
-                                        }
-                                    }
-                                    if let Some(idx) = move_up_idx {
-                                        session.update_draft(|d| d.move_item(idx, idx - 1));
-                                    }
-                                    if let Some(idx) = move_down_idx {
-                                        session.update_draft(|d| d.move_item(idx, idx + 1));
-                                    }
-                                }
+                                                ui.add_space(6.0);
 
-                                // Selected item editor
-                                if let Some(seq) = state.selected_item_seq
-                                    && let Some(item) =
-                                        snapshot.mission_draft.items.iter().find(|i| i.seq == seq)
-                                {
-                                    ui.add_space(10.0);
-                                    Frame::NONE
-                                        .fill(colors.surface2)
-                                        .stroke(Stroke::new(1.0_f32, colors.border))
-                                        .corner_radius(CornerRadius::same(10))
-                                        .inner_margin(Margin::same(10))
-                                        .show(ui, |ui| {
-                                            ui.set_width(non_neg(ui.available_width()));
-                                            ui.horizontal(|ui| {
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "#{seq} nokta detayları"
-                                                    ))
-                                                    .font(FontId::new(14.0, theme::semibold()))
-                                                    .color(colors.fg),
-                                                );
-                                                ui.with_layout(
-                                                    egui::Layout::right_to_left(
-                                                        egui::Align::Center,
-                                                    ),
-                                                    |ui| {
-                                                        if ui.button("Kapat").clicked() {
-                                                            state.selected_item_seq = None;
-                                                        }
-                                                    },
-                                                );
-                                            });
-
-                                            ui.add_space(6.0);
-
-                                            // Command dropdown
-                                            let mut cur_cmd = item.command;
-                                            egui::ComboBox::from_label("Komut")
+                                                // Command dropdown
+                                                let mut cur_cmd = item.command;
+                                                egui::ComboBox::from_label(i18n::t(
+                                                    Key::PlanCommandLabel,
+                                                ))
                                                 .selected_text(command_name(cur_cmd))
                                                 .show_ui(ui, |ui| {
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         16,
-                                                        "Hedef Nokta (WAYPOINT)",
+                                                        i18n::t(Key::PlanCmdWaypoint),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         22,
-                                                        "Kalkış (TAKEOFF)",
+                                                        i18n::t(Key::PlanCmdTakeoff),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         21,
-                                                        "İniş (LAND)",
+                                                        i18n::t(Key::PlanCmdLand),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         20,
-                                                        "Eve Dön (RTL)",
+                                                        i18n::t(Key::PlanCmdRtl),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         19,
-                                                        "Loiter Süre (LOITER_TIME)",
+                                                        i18n::t(Key::PlanCmdLoiterTime),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         178,
-                                                        "Hız Değiştir (DO_CHANGE_SPEED)",
+                                                        i18n::t(Key::PlanCmdChangeSpeed),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         201,
-                                                        "Kamera Odağı (DO_SET_ROI)",
+                                                        i18n::t(Key::PlanCmdSetRoi),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
                                                         177,
-                                                        "Komuta Atla (DO_JUMP)",
+                                                        i18n::t(Key::PlanCmdJump),
                                                     );
                                                 });
-                                            if cur_cmd != item.command {
-                                                session.update_draft(|d| {
-                                                    d.update_item_command(seq, cur_cmd)
-                                                });
-                                            }
-
-                                            // Altitude
-                                            let mut alt = item.z;
-                                            ui.horizontal(|ui| {
-                                                ui.label("İrtifa (m):");
-                                                if ui
-                                                    .add(
-                                                        egui::DragValue::new(&mut alt)
-                                                            .range(1.0..=120.0)
-                                                            .speed(1.0),
-                                                    )
-                                                    .changed()
-                                                {
+                                                if cur_cmd != item.command {
                                                     session.update_draft(|d| {
-                                                        d.update_item_altitude(seq, alt)
+                                                        d.update_item_command(seq, cur_cmd)
                                                     });
                                                 }
+
+                                                // Altitude
+                                                let mut alt = item.z;
+                                                ui.horizontal(|ui| {
+                                                    ui.label(i18n::t(Key::PlanAltitudeLabel));
+                                                    if ui
+                                                        .add(
+                                                            egui::DragValue::new(&mut alt)
+                                                                .range(1.0..=120.0)
+                                                                .speed(1.0),
+                                                        )
+                                                        .changed()
+                                                    {
+                                                        session.update_draft(|d| {
+                                                            d.update_item_altitude(seq, alt)
+                                                        });
+                                                    }
+                                                });
                                             });
-                                        });
-                                }
-                            });
-                    }
-                    PlanTab::Fence => {
-                        ui.label(
-                            RichText::new("Geofence sınır araçları")
-                                .font(FontId::new(14.0, theme::semibold()))
-                                .color(colors.fg),
-                        );
-                        ui.add_space(8.0);
-
-                        // Draw mode
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(
-                                &mut state.fence_draw_mode,
-                                FenceDrawMode::Polygon,
-                                "Çokgen (Polygon)",
-                            );
-                            ui.selectable_value(
-                                &mut state.fence_draw_mode,
-                                FenceDrawMode::Circle,
-                                "Çember (Circle)",
-                            );
-                        });
-
-                        ui.add_space(4.0);
-                        // Inclusion / Exclusion
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(
-                                &mut state.fence_inclusion,
-                                true,
-                                "Dahil et (içeride kal)",
-                            );
-                            ui.selectable_value(
-                                &mut state.fence_inclusion,
-                                false,
-                                "Hariç tut (uzak dur)",
-                            );
-                        });
-
-                        ui.add_space(6.0);
-                        let hint = if state.fence_draw_mode == FenceDrawMode::Polygon {
-                            "Çokgen için: Haritaya tıklayarak köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın."
-                        } else {
-                            "Çember için: Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın."
-                        };
-                        ui.label(
-                            RichText::new(hint)
-                                .font(theme::font_meta())
-                                .color(colors.fg_muted),
-                        );
-
-                        ui.add_space(10.0);
-                        ui.separator();
-                        ui.add_space(8.0);
-                        ui.horizontal(|ui| {
+                                    }
+                                });
+                        }
+                        PlanTab::Fence => {
                             ui.label(
-                                RichText::new("Tanımlı sınırlar")
+                                RichText::new(i18n::t(Key::PlanFenceToolsTitle))
                                     .font(FontId::new(14.0, theme::semibold()))
                                     .color(colors.fg),
                             );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let count = snapshot.mission_draft.fence_polygons.len()
-                                        + snapshot.mission_draft.fence_circles.len();
-                                    ui.label(
-                                        RichText::new(format!("{count} sınır"))
+                            ui.add_space(8.0);
+
+                            // Draw mode
+                            ui.horizontal(|ui| {
+                                ui.selectable_value(
+                                    &mut state.fence_draw_mode,
+                                    FenceDrawMode::Polygon,
+                                    i18n::t(Key::PlanFencePolygon),
+                                );
+                                ui.selectable_value(
+                                    &mut state.fence_draw_mode,
+                                    FenceDrawMode::Circle,
+                                    i18n::t(Key::PlanFenceCircle),
+                                );
+                            });
+
+                            ui.add_space(4.0);
+                            // Inclusion / Exclusion
+                            ui.horizontal(|ui| {
+                                ui.selectable_value(
+                                    &mut state.fence_inclusion,
+                                    true,
+                                    i18n::t(Key::PlanFenceInclusion),
+                                );
+                                ui.selectable_value(
+                                    &mut state.fence_inclusion,
+                                    false,
+                                    i18n::t(Key::PlanFenceExclusion),
+                                );
+                            });
+
+                            ui.add_space(6.0);
+                            let hint = if state.fence_draw_mode == FenceDrawMode::Polygon {
+                                i18n::t(Key::PlanFencePolyHint)
+                            } else {
+                                i18n::t(Key::PlanFenceCircleHint)
+                            };
+                            ui.label(
+                                RichText::new(hint)
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
+                            );
+
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::PlanFenceDefinedTitle))
+                                        .font(FontId::new(14.0, theme::semibold()))
+                                        .color(colors.fg),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let count = snapshot.mission_draft.fence_polygons.len()
+                                            + snapshot.mission_draft.fence_circles.len();
+                                        ui.label(
+                                            RichText::new(i18n::plan_fence_count(count))
+                                                .font(FontId::new(11.5, theme::mono()))
+                                                .color(colors.fg_muted),
+                                        );
+                                    },
+                                );
+                            });
+                            ui.add_space(8.0);
+
+                            ScrollArea::vertical()
+                                .id_salt("plan_fence_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width(non_neg(ui.available_width()));
+
+                                    // Polygon list
+                                    let mut remove_poly_idx = None;
+                                    for (idx, poly) in
+                                        snapshot.mission_draft.fence_polygons.iter().enumerate()
+                                    {
+                                        ui.horizontal(|ui| {
+                                            let tag = if poly.inclusion {
+                                                i18n::t(Key::PlanFenceTagIncl)
+                                            } else {
+                                                i18n::t(Key::PlanFenceTagExcl)
+                                            };
+                                            let col = if poly.inclusion {
+                                                colors.ok
+                                            } else {
+                                                colors.danger
+                                            };
+                                            ui.label(RichText::new(tag).size(11.0).color(col));
+                                            ui.label(
+                                                RichText::new(i18n::plan_fence_poly_item(
+                                                    poly.points.len(),
+                                                ))
+                                                .size(12.0)
+                                                .color(colors.fg),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .button(
+                                                            RichText::new(icons::TRASH)
+                                                                .size(12.0)
+                                                                .color(colors.danger),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        remove_poly_idx = Some(idx);
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    }
+                                    if let Some(i) = remove_poly_idx {
+                                        session.update_draft(|d| {
+                                            if i < d.fence_polygons.len() {
+                                                d.fence_polygons.remove(i);
+                                            }
+                                        });
+                                    }
+
+                                    // Circle list
+                                    let mut remove_circle_idx = None;
+                                    for (idx, circle) in
+                                        snapshot.mission_draft.fence_circles.iter().enumerate()
+                                    {
+                                        ui.horizontal(|ui| {
+                                            let tag = if circle.inclusion {
+                                                i18n::t(Key::PlanFenceTagIncl)
+                                            } else {
+                                                i18n::t(Key::PlanFenceTagExcl)
+                                            };
+                                            let col = if circle.inclusion {
+                                                colors.ok
+                                            } else {
+                                                colors.danger
+                                            };
+                                            ui.label(RichText::new(tag).size(11.0).color(col));
+                                            ui.label(
+                                                RichText::new(i18n::plan_fence_circle_item(
+                                                    circle.radius,
+                                                ))
+                                                .size(12.0)
+                                                .color(colors.fg),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .button(
+                                                            RichText::new(icons::TRASH)
+                                                                .size(12.0)
+                                                                .color(colors.danger),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        remove_circle_idx = Some(idx);
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    }
+                                    if let Some(i) = remove_circle_idx {
+                                        session.update_draft(|d| {
+                                            if i < d.fence_circles.len() {
+                                                d.fence_circles.remove(i);
+                                            }
+                                        });
+                                    }
+
+                                    if !snapshot.mission_draft.fence_polygons.is_empty()
+                                        || !snapshot.mission_draft.fence_circles.is_empty()
+                                    {
+                                        ui.add_space(8.0);
+                                        if shared::danger_button(
+                                            ui,
+                                            colors,
+                                            i18n::t(Key::PlanFenceClearAll),
+                                        )
+                                        .clicked()
+                                        {
+                                            session.update_draft(|d| {
+                                                d.fence_polygons.clear();
+                                                d.fence_circles.clear();
+                                            });
+                                        }
+                                    }
+                                });
+                        }
+                        PlanTab::Rally => {
+                            ui.label(
+                                RichText::new(i18n::t(Key::PlanRallyTitle))
+                                    .font(FontId::new(14.0, theme::semibold()))
+                                    .color(colors.fg),
+                            );
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(i18n::t(Key::PlanRallyHint))
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
+                            );
+
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::PlanRallyDefinedTitle))
+                                        .font(FontId::new(14.0, theme::semibold()))
+                                        .color(colors.fg),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            RichText::new(i18n::plan_point_count(
+                                                snapshot.mission_draft.rally_points.len(),
+                                            ))
                                             .font(FontId::new(11.5, theme::mono()))
                                             .color(colors.fg_muted),
-                                    );
-                                },
-                            );
-                        });
-                        ui.add_space(8.0);
-
-                        ScrollArea::vertical()
-                            .id_salt("plan_fence_scroll")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                ui.set_width(non_neg(ui.available_width()));
-
-                                // Polygon list
-                                let mut remove_poly_idx = None;
-                                for (idx, poly) in
-                                    snapshot.mission_draft.fence_polygons.iter().enumerate()
-                                {
-                                    ui.horizontal(|ui| {
-                                        let tag = if poly.inclusion { "Dahil" } else { "Hariç" };
-                                        let col = if poly.inclusion {
-                                            colors.ok
-                                        } else {
-                                            colors.danger
-                                        };
-                                        ui.label(RichText::new(tag).size(11.0).color(col));
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "Çokgen ({} köşe)",
-                                                poly.points.len()
-                                            ))
-                                            .size(12.0)
-                                            .color(colors.fg),
                                         );
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if ui
-                                                    .button(
-                                                        RichText::new(icons::TRASH)
-                                                            .size(12.0)
-                                                            .color(colors.danger),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    remove_poly_idx = Some(idx);
-                                                }
-                                            },
-                                        );
-                                    });
-                                }
-                                if let Some(i) = remove_poly_idx {
-                                    session.update_draft(|d| {
-                                        if i < d.fence_polygons.len() {
-                                            d.fence_polygons.remove(i);
-                                        }
-                                    });
-                                }
+                                    },
+                                );
+                            });
+                            ui.add_space(8.0);
 
-                                // Circle list
-                                let mut remove_circle_idx = None;
-                                for (idx, circle) in
-                                    snapshot.mission_draft.fence_circles.iter().enumerate()
-                                {
-                                    ui.horizontal(|ui| {
-                                        let tag = if circle.inclusion { "Dahil" } else { "Hariç" };
-                                        let col = if circle.inclusion {
-                                            colors.ok
-                                        } else {
-                                            colors.danger
-                                        };
-                                        ui.label(RichText::new(tag).size(11.0).color(col));
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "Çember (R={:.0}m)",
-                                                circle.radius
-                                            ))
-                                            .size(12.0)
-                                            .color(colors.fg),
-                                        );
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if ui
-                                                    .button(
-                                                        RichText::new(icons::TRASH)
-                                                            .size(12.0)
-                                                            .color(colors.danger),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    remove_circle_idx = Some(idx);
-                                                }
-                                            },
-                                        );
-                                    });
-                                }
-                                if let Some(i) = remove_circle_idx {
-                                    session.update_draft(|d| {
-                                        if i < d.fence_circles.len() {
-                                            d.fence_circles.remove(i);
-                                        }
-                                    });
-                                }
-
-                                if !snapshot.mission_draft.fence_polygons.is_empty()
-                                    || !snapshot.mission_draft.fence_circles.is_empty()
-                                {
-                                    ui.add_space(8.0);
-                                    if shared::danger_button(ui, colors, "Tüm sınırları temizle")
-                                        .clicked()
+                            ScrollArea::vertical()
+                                .id_salt("plan_rally_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width(non_neg(ui.available_width()));
+                                    let mut remove_rp_idx = None;
+                                    for (idx, rp) in
+                                        snapshot.mission_draft.rally_points.iter().enumerate()
                                     {
-                                        session.update_draft(|d| {
-                                            d.fence_polygons.clear();
-                                            d.fence_circles.clear();
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "R{} · ({:.5}, {:.5}) · {:.0}m",
+                                                    idx + 1,
+                                                    rp.lat,
+                                                    rp.lon,
+                                                    rp.alt
+                                                ))
+                                                .font(FontId::new(12.0, theme::mono()))
+                                                .color(colors.fg),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .button(
+                                                            RichText::new(icons::TRASH)
+                                                                .size(12.0)
+                                                                .color(colors.danger),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        remove_rp_idx = Some(idx);
+                                                    }
+                                                },
+                                            );
                                         });
                                     }
-                                }
-                            });
-                    }
-                    PlanTab::Rally => {
-                        ui.label(
-                            RichText::new("Acil iniş / rally noktaları")
-                                .font(FontId::new(14.0, theme::semibold()))
-                                .color(colors.fg),
-                        );
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(
-                                "Haritaya tıklayarak acil durum toplanma veya iniş noktaları belirleyin.",
-                            )
-                            .font(theme::font_meta())
-                            .color(colors.fg_muted),
-                        );
-
-                        ui.add_space(10.0);
-                        ui.separator();
-                        ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("Tanımlı rally noktaları")
-                                    .font(FontId::new(14.0, theme::semibold()))
-                                    .color(colors.fg),
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} nokta",
-                                            snapshot.mission_draft.rally_points.len()
-                                        ))
-                                        .font(FontId::new(11.5, theme::mono()))
-                                        .color(colors.fg_muted),
-                                    );
-                                },
-                            );
-                        });
-                        ui.add_space(8.0);
-
-                        ScrollArea::vertical()
-                            .id_salt("plan_rally_scroll")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                ui.set_width(non_neg(ui.available_width()));
-                                let mut remove_rp_idx = None;
-                                for (idx, rp) in
-                                    snapshot.mission_draft.rally_points.iter().enumerate()
-                                {
-                                    ui.horizontal(|ui| {
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "R{} · ({:.5}, {:.5}) · {:.0}m",
-                                                idx + 1,
-                                                rp.lat,
-                                                rp.lon,
-                                                rp.alt
-                                            ))
-                                            .font(FontId::new(12.0, theme::mono()))
-                                            .color(colors.fg),
-                                        );
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if ui
-                                                    .button(
-                                                        RichText::new(icons::TRASH)
-                                                            .size(12.0)
-                                                            .color(colors.danger),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    remove_rp_idx = Some(idx);
-                                                }
-                                            },
-                                        );
-                                    });
-                                }
-                                if let Some(i) = remove_rp_idx {
-                                    session.update_draft(|d| {
-                                        if i < d.rally_points.len() {
-                                            d.rally_points.remove(i);
-                                        }
-                                    });
-                                }
-
-                                if !snapshot.mission_draft.rally_points.is_empty() {
-                                    ui.add_space(8.0);
-                                    if shared::danger_button(
-                                        ui,
-                                        colors,
-                                        "Tüm rally noktalarını temizle",
-                                    )
-                                    .clicked()
-                                    {
-                                        session.update_draft(|d| d.rally_points.clear());
+                                    if let Some(i) = remove_rp_idx {
+                                        session.update_draft(|d| {
+                                            if i < d.rally_points.len() {
+                                                d.rally_points.remove(i);
+                                            }
+                                        });
                                     }
-                                }
-                            });
+
+                                    if !snapshot.mission_draft.rally_points.is_empty() {
+                                        ui.add_space(8.0);
+                                        if shared::danger_button(
+                                            ui,
+                                            colors,
+                                            i18n::t(Key::PlanRallyClearAll),
+                                        )
+                                        .clicked()
+                                        {
+                                            session.update_draft(|d| d.rally_points.clear());
+                                        }
+                                    }
+                                });
+                        }
                     }
-                }
-            });
-    });
+                });
+            },
+        );
 
         // --- RIGHT MAP ---
         let vehicle_pos = match (snapshot.telemetry.lat, snapshot.telemetry.lon) {
@@ -1463,7 +1500,10 @@ pub fn render_plan_page(
         };
         let home_pos = match (snapshot.telemetry.home_lat, snapshot.telemetry.home_lon) {
             (Some(lat), Some(lon)) => Some(lat_lon(lat, lon)),
-            _ => snapshot.mission_draft.home_position.map(|[lat, lon, _]| lat_lon(lat, lon)),
+            _ => snapshot
+                .mission_draft
+                .home_position
+                .map(|[lat, lon, _]| lat_lon(lat, lon)),
         };
         let is_lost = snapshot.status == SessionStatus::Lost;
 
@@ -1670,7 +1710,7 @@ pub fn render_plan_page(
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });
 
-        egui::Window::new("Görev Doğrulama Hatası")
+        egui::Window::new(i18n::t(Key::PlanDangerDialogTitle))
             .id(Id::new("plan_danger_dialog_window"))
             .order(Order::Foreground)
             .collapsible(false)
@@ -1689,7 +1729,7 @@ pub fn render_plan_page(
                 ui.set_width(420.0);
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Görev Doğrulama Hatası")
+                        RichText::new(i18n::t(Key::PlanDangerDialogTitle))
                             .size(18.0)
                             .strong()
                             .color(colors.danger),
@@ -1710,7 +1750,7 @@ pub fn render_plan_page(
 
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("Görev aşağıdaki kritik güvenlik hataları nedeniyle yüklenemez:")
+                    RichText::new(i18n::t(Key::PlanDangerDialogDesc))
                         .size(13.0)
                         .color(colors.fg_muted),
                 );
@@ -1740,7 +1780,7 @@ pub fn render_plan_page(
 
                 ui.add_space(14.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if shared::secondary_button(ui, colors, "Kapat").clicked() {
+                    if shared::secondary_button(ui, colors, i18n::t(Key::Close)).clicked() {
                         state.danger_dialog_open = false;
                     }
                 });
@@ -1759,7 +1799,7 @@ pub fn render_plan_page(
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });
 
-        egui::Window::new("Görev Uyarısı")
+        egui::Window::new(i18n::t(Key::PlanWarnDialogTitle))
             .id(Id::new("plan_warn_dialog_window"))
             .order(Order::Foreground)
             .collapsible(false)
@@ -1778,7 +1818,7 @@ pub fn render_plan_page(
                 ui.set_width(420.0);
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Görev Uyarısı")
+                        RichText::new(i18n::t(Key::PlanWarnDialogTitle))
                             .size(18.0)
                             .strong()
                             .color(colors.warn),
@@ -1799,11 +1839,9 @@ pub fn render_plan_page(
 
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new(
-                        "Görev aşağıdaki uyarıları içeriyor. Yine de yüklemek istiyor musunuz?",
-                    )
-                    .size(13.0)
-                    .color(colors.fg_muted),
+                    RichText::new(i18n::t(Key::PlanWarnDialogDesc))
+                        .size(13.0)
+                        .color(colors.fg_muted),
                 );
 
                 ui.add_space(8.0);
@@ -1831,13 +1869,13 @@ pub fn render_plan_page(
 
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    if shared::primary_button(ui, colors, "Yükle").clicked() {
+                    if shared::primary_button(ui, colors, i18n::t(Key::PlanUploadBtn)).clicked() {
                         state.warn_dialog_open = false;
                         session.upload_mission(true);
-                        state.add_toast(false, "Görev araca yükleniyor…");
+                        state.add_toast(false, i18n::t(Key::PlanUploadingToast));
                     }
 
-                    if shared::secondary_button(ui, colors, "İptal").clicked() {
+                    if shared::secondary_button(ui, colors, i18n::t(Key::Cancel)).clicked() {
                         state.warn_dialog_open = false;
                     }
                 });
@@ -1856,7 +1894,7 @@ pub fn render_plan_page(
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });
 
-        egui::Window::new("Görevi Temizle")
+        egui::Window::new(i18n::t(Key::PlanClearDialogTitle))
             .id(Id::new("plan_clear_dialog_window"))
             .order(Order::Foreground)
             .collapsible(false)
@@ -1874,27 +1912,29 @@ pub fn render_plan_page(
             .show(ui.ctx(), |ui| {
                 ui.set_width(400.0);
                 ui.label(
-                    RichText::new("Görevi Temizle")
+                    RichText::new(i18n::t(Key::PlanClearDialogTitle))
                         .size(18.0)
                         .strong()
                         .color(colors.fg),
                 );
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("Araçtaki tüm görev ve rota noktaları silinecek. Emin misiniz?")
+                    RichText::new(i18n::t(Key::PlanClearDialogDesc))
                         .size(14.0)
                         .color(colors.fg_muted),
                 );
 
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    if shared::danger_button(ui, colors, "Görevi Temizle").clicked() {
+                    if shared::danger_button(ui, colors, i18n::t(Key::PlanClearDialogTitle))
+                        .clicked()
+                    {
                         state.clear_dialog_open = false;
                         session.clear_mission();
-                        state.add_toast(false, "Araçtaki görev temizleniyor…");
+                        state.add_toast(false, i18n::t(Key::PlanClearingToast));
                     }
 
-                    if shared::secondary_button(ui, colors, "İptal").clicked() {
+                    if shared::secondary_button(ui, colors, i18n::t(Key::Cancel)).clicked() {
                         state.clear_dialog_open = false;
                     }
                 });

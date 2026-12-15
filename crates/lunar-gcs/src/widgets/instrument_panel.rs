@@ -13,6 +13,7 @@ use lunar_app::alerts::AlertSeverity;
 use lunar_app::health::{self, BatteryParams, HealthLevel};
 use lunar_app::session::{EventSeverity, SessionSnapshot, SessionStatus};
 
+use crate::i18n::{self, Key};
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, BadgeTone, non_neg};
 
@@ -159,7 +160,7 @@ pub fn render_attitude_card(
             ui.set_min_size(vec2(inner_w, inner_h));
             ui.set_max_size(vec2(inner_w, inner_h));
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            card_header(ui, "Yapay ufuk", None, colors);
+            card_header(ui, i18n::t(Key::InstAttitudeTitle), None, colors);
             ui.add_space(8.0);
             let avail_h = non_neg(ui.available_height());
             let (att_rect, _) = ui.allocate_exact_size(vec2(inner_w, avail_h), Sense::hover());
@@ -189,7 +190,7 @@ pub fn render_compass_card(
             ui.set_min_size(vec2(inner_w, inner_h));
             ui.set_max_size(vec2(inner_w, inner_h));
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            card_header(ui, "Pusula", None, colors);
+            card_header(ui, i18n::t(Key::InstCompassTitle), None, colors);
             ui.add_space(8.0);
             let avail_h = non_neg(ui.available_height());
             let (cmp_rect, _) = ui.allocate_exact_size(vec2(inner_w, avail_h), Sense::hover());
@@ -278,7 +279,7 @@ fn render_flight_indicator_body(
     let t = &snapshot.telemetry;
     let inst_h = if inner_w < 225.0 { 96.0 } else { 112.0 };
 
-    card_header(ui, "Uçuş Göstergesi", None, colors);
+    card_header(ui, i18n::t(Key::InstFlightDisplayTitle), None, colors);
     ui.add_space(8.0);
 
     // Attitude indicator + compass separated by a 1 px rule
@@ -361,7 +362,7 @@ fn render_flight_indicator_body(
             metric_w,
             44.0,
             primary_num_size,
-            "Bağıl irtifa",
+            i18n::t(Key::InstRelAltitude),
             Some(alt_str.as_str()),
             alt_unit,
             colors,
@@ -371,7 +372,7 @@ fn render_flight_indicator_body(
             metric_w,
             44.0,
             primary_num_size,
-            "Yer hızı",
+            i18n::t(Key::InstGroundspeed),
             Some(speed_str.as_str()),
             speed_unit,
             colors,
@@ -385,7 +386,7 @@ fn render_flight_indicator_body(
             metric_w,
             36.0,
             secondary_num_size,
-            "Home mesafesi",
+            i18n::t(Key::InstHomeDistance),
             dist.as_deref(),
             dist_unit,
             colors,
@@ -395,7 +396,7 @@ fn render_flight_indicator_body(
             metric_w,
             36.0,
             secondary_num_size,
-            "Uçuş süresi",
+            i18n::t(Key::InstFlightTime),
             flight_time.as_deref(),
             "",
             colors,
@@ -419,7 +420,7 @@ fn render_flight_indicator_body(
         ui,
         row.left_center(),
         Align2::LEFT_CENTER,
-        "Tırmanma",
+        i18n::t(Key::InstClimbRate),
         climb.as_deref(),
         colors,
     );
@@ -467,7 +468,7 @@ fn render_health_body(
     let gps_val = if is_fresh {
         match (t.satellites, t.gps_fix.as_deref()) {
             (Some(s), Some(f)) => format!("{s} · {}", format_gps_fix_short(Some(f))),
-            (Some(s), None) => format!("{s} uydu"),
+            (Some(s), None) => i18n::inst_sats_count(s),
             (None, Some(f)) => format_gps_fix_short(Some(f)).to_string(),
             (None, None) => DASH.to_string(),
         }
@@ -494,7 +495,7 @@ fn render_health_body(
     let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
     let link_lvl = health::link_level(snapshot.status, loss_pct, age_ms);
     let link_val = match (snapshot.status, loss_pct) {
-        (SessionStatus::Lost, _) => "Kayıp".to_string(),
+        (SessionStatus::Lost, _) => i18n::t(Key::KpiLinkLost).to_string(),
         (SessionStatus::Connected, Some(loss)) => {
             format!("{:.0}%", (100.0 - loss).clamp(0.0, 100.0))
         }
@@ -503,20 +504,27 @@ fn render_health_body(
 
     let worst_lvl = health::worst([ekf_lvl, gps_lvl, batt_lvl, link_lvl]);
     let meta = match worst_lvl {
-        HealthLevel::Ok => "Normal",
-        HealthLevel::Warn => "Dikkat",
-        HealthLevel::Crit => "Kritik",
-        HealthLevel::Unknown => "Veri yok",
+        HealthLevel::Ok => i18n::t(Key::PopupNormal),
+        HealthLevel::Warn => i18n::t(Key::InstStatusWarn),
+        HealthLevel::Crit => i18n::t(Key::InstStatusCrit),
+        HealthLevel::Unknown => i18n::t(Key::NoData),
     };
 
-    card_header(ui, "Sistem Sağlığı", Some(meta), colors);
+    card_header(ui, i18n::t(Key::InstSystemHealthTitle), Some(meta), colors);
     ui.add_space(8.0);
 
     render_health_row(ui, inner_w, "EKF", &ekf_val, ekf_lvl, colors);
     ui.add_space(8.0);
     render_health_row(ui, inner_w, "GPS", &gps_val, gps_lvl, colors);
     ui.add_space(8.0);
-    render_health_row(ui, inner_w, "Batarya", &batt_val, batt_lvl, colors);
+    render_health_row(
+        ui,
+        inner_w,
+        i18n::t(Key::KpiBattery),
+        &batt_val,
+        batt_lvl,
+        colors,
+    );
     ui.add_space(8.0);
     render_health_row(ui, inner_w, "Link", &link_val, link_lvl, colors);
 }
@@ -530,10 +538,10 @@ fn render_health_row(
     colors: &ThemeColors,
 ) {
     let (tone, status_text) = match level {
-        HealthLevel::Ok => (BadgeTone::Ok, "Normal"),
-        HealthLevel::Warn => (BadgeTone::Warn, "Dikkat"),
-        HealthLevel::Crit => (BadgeTone::Danger, "Kritik"),
-        HealthLevel::Unknown => (BadgeTone::Muted, "Veri yok"),
+        HealthLevel::Ok => (BadgeTone::Ok, i18n::t(Key::PopupNormal)),
+        HealthLevel::Warn => (BadgeTone::Warn, i18n::t(Key::InstStatusWarn)),
+        HealthLevel::Crit => (BadgeTone::Danger, i18n::t(Key::InstStatusCrit)),
+        HealthLevel::Unknown => (BadgeTone::Muted, i18n::t(Key::NoData)),
     };
     let val_color = if level == HealthLevel::Unknown {
         colors.fg_muted
@@ -630,7 +638,7 @@ fn render_messages_body(
     ui.horizontal(|ui| {
         ui.set_width(inner_w);
         ui.label(
-            RichText::new("Mesajlar")
+            RichText::new(i18n::t(Key::InstMessagesTitle))
                 .font(theme::font_card_title())
                 .color(colors.fg_muted),
         );
@@ -641,14 +649,14 @@ fn render_messages_body(
             let link_resp = ui
                 .add(
                     egui::Label::new(
-                        RichText::new("Tümü")
+                        RichText::new(i18n::t(Key::MessagesFilterAll))
                             .font(FontId::new(12.0, theme::semibold()))
                             .color(colors.info),
                     )
                     .sense(Sense::click()),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("Mesajlar ve güvenlik uyarıları penceresini aç");
+                .on_hover_text(i18n::t(Key::InstOpenMessagesTooltip));
             if link_resp.clicked() {
                 *open_messages = true;
             }
@@ -665,7 +673,7 @@ fn render_messages_body(
 
     if recent.is_empty() {
         ui.label(
-            RichText::new("Henüz mesaj yok.")
+            RichText::new(i18n::t(Key::InstNoMessages))
                 .font(theme::font_body())
                 .color(colors.fg_muted),
         );
@@ -755,7 +763,7 @@ fn format_gps_fix_short(fix: Option<&str>) -> &'static str {
             } else if upper.contains("DGPS") {
                 "DGPS"
             } else {
-                "Fix yok"
+                i18n::t(Key::GpsNoFix)
             }
         }
         None => DASH,
@@ -875,7 +883,7 @@ fn no_data(ui: &Ui, rect: Rect, colors: &ThemeColors) {
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
-        "Veri yok",
+        i18n::t(Key::NoData),
         theme::font_body(),
         colors.fg_muted,
     );
@@ -1040,10 +1048,10 @@ fn draw_compass(
         );
         if cardinal {
             let (label, color) = match step {
-                0 => ("K", colors.fg),
-                3 => ("D", colors.fg_muted),
-                6 => ("G", colors.fg_muted),
-                _ => ("B", colors.fg_muted),
+                0 => (i18n::t(Key::InstCompassNorth), colors.fg),
+                3 => (i18n::t(Key::InstCompassEast), colors.fg_muted),
+                6 => (i18n::t(Key::InstCompassSouth), colors.fg_muted),
+                _ => (i18n::t(Key::InstCompassWest), colors.fg_muted),
             };
             painter.text(
                 center + dir * (radius - 14.0).max(4.0),

@@ -1,416 +1,443 @@
 <div align="center">
 
-# 🌙 Lunar GCS
-
-**ArduCopter için güvenlik öncelikli, saf Rust yer kontrol istasyonu · Security-first, pure Rust ground control station for ArduCopter**
-
-[🇹🇷 Türkçe](#turkce) · [🇬🇧 English](#english)
+<img src="docs/media/banner.svg" alt="Lunar GCS" width="100%">
 
 <p>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-orange.svg" alt="License: GPL-3.0-or-later"></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.90%2B-dea584.svg?logo=rust" alt="Rust 1.90+"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078d4.svg" alt="Platform: Windows | Linux">
-  <img src="https://img.shields.io/badge/autopilot-ArduPilot%20Copter-1f6feb.svg" alt="ArduPilot Copter">
-  <img src="https://img.shields.io/badge/status-alpha%20(v0.1.0)-fbbf24.svg" alt="Status: Alpha">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-F97316?style=for-the-badge" alt="License: GPL-3.0-or-later"></a>
+  <img src="https://img.shields.io/badge/rust-1.90%2B-0F131C?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 1.90+">
+  <img src="https://img.shields.io/badge/ArduPilot-Copter-0F131C?style=for-the-badge" alt="ArduPilot Copter">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0F131C?style=for-the-badge" alt="Windows | Linux">
+  <img src="https://img.shields.io/badge/status-alpha-C9D6F2?style=for-the-badge" alt="Status: alpha">
 </p>
 
-<img src="docs/media/tour.gif" alt="Lunar GCS Tour" width="900">
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/media/fly-dark.png" alt="Lunar GCS Dark Theme"><br>
-      <sub><b>Koyu Tema · Dark Theme</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/media/fly-light.png" alt="Lunar GCS Light Theme"><br>
-      <sub><b>Açık Tema · Light Theme</b></sub>
-    </td>
-  </tr>
-</table>
+**[🇹🇷 Türkçe](#-türkçe)** &nbsp;·&nbsp; **[🇬🇧 English](#-english)**
 
 </div>
 
 ---
 
-<a id="turkce"></a>
-
 ## 🇹🇷 Türkçe
 
-**Lunar GCS**, ArduPilot (ArduCopter) tabanlı insansız hava araçları için **saf Rust** (`tokio` + `mavlink` + `egui`/`eframe` + `walkers`) ile geliştirilen, web motoru (Electron/WebView2) içermeyen, güvenlik öncelikli bir yer kontrol istasyonudur. QGroundControl'ün uçuş ekranı ergonomisini Mission Planner düzeyinde kurulum, kalibrasyon ve parametre araçlarıyla birleştirir.
+<div align="center">
 
-> [!NOTE]
-> Proje şu anda **alfa (v0.1.0)** aşamasındadır. Arayüz hiçbir zaman sahte telemetri veya sahte onay göstermez; ekrandaki her onay araçtan gelen gerçek bir MAVLink mesajına (`COMMAND_ACK`, `MISSION_ACK`, `PARAM_VALUE`, `STATUSTEXT`) dayanır.
+<img src="docs/media/tour-tr.gif" alt="Lunar GCS sayfa turu" width="900">
 
-### Özellikler
+<sub>Uçuş · Görev · Kurulum · Parametreler · Analiz · Simülasyon · Ayarlar</sub>
 
-#### 🛰️ Uçuş Ekranı (`Fly`)
-- **Özelleştirilebilir widget panosu:** Düzenleme modunda 8 px ızgaraya oturan sürükle-bırak ve boyutlandırma desteği; Yapay Ufuk, Pusula, Uçuş Göstergesi, Sistem Sağlığı, Mesajlar, Video ve görev/test kartları; **Varsayılan** ve **Test uçuşu** gibi düzen profilleri (`~/.lunaruav/layouts.json` dışa/içe aktarım).
-- **Canlı harita (`walkers`):** Esri World Imagery uydu ve OpenStreetMap sokak katmanları, çevrimdışı disk önbelleği, araç izi, home noktası ve sağ tık ile **"Buraya git"** (`GUIDED`).
-- **Uçuş göstergeleri ve eylem şeridi:** Vektörel PFD (yapay ufuk), home yönlü pusula, hızlı araç kartı (Arm / Disarm, Kalkış, İniş, RTL, Görev başlat, Duraklat / `BRAKE`) ve açıklamalı mod menüsü.
-- **Kamera akışı:** `lunar-video` + `openh264` ile UDP/RTP veya RTSP H.264 küçük pencere (PiP) görüntüsü; tek tıkla harita ile yer değiştirir.
-- **Tema ve pencere:** Çerçevesiz pencere, koyu ve açık tema arasında yumuşak geçiş animasyonu; `1024×600` ekranlarda kaydırmadan sığan duyarlı düzen.
+</div>
 
-<details>
-<summary>📷 Uçuş ekranı ve tema geçişi görselleri</summary>
+**Lunar GCS**, ArduPilot ile uçan çok rotorlu araçlar için yazılmış, **saf Rust** bir yer kontrol istasyonudur. Web motoru yok, Electron yok: tek bir hızlı masaüstü uygulaması. QGroundControl'ün sade uçuş ekranını Mission Planner'ın kurulum ve parametre derinliğiyle birleştirmeyi hedefler. İlk saha hedefi **TEKNOFEST**.
 
-| Uçuş (Koyu) | Tema Geçişi |
-|---|---|
-| ![Uçuş ekranı koyu tema](docs/media/fly-dark.png) | ![Tema geçiş animasyonu](docs/media/theme-switch.gif) |
-
-</details>
-
-#### 🗺️ Görev Planlama (`Plan`)
-- **Görev, Coğrafi Çit ve Rally:** Harita üzerinden waypoint, kalkış, loiter, iniş, RTL, çokgen/daire geofence (dahil/hariç) ve rally noktaları oluşturma.
-- **MAVLink görev protokolü:** Araca yükleme, araçtan indirme ve temizleme (`MISSION_ITEM_INT` / `MISSION_ACK`); araçtaki kayıtlı görev ile taslağın ayrı izlenmesi.
-- **QGC `.plan` uyumluluğu:** QGroundControl `.plan` (JSON) dosyalarını içe ve dışa aktarma.
-- **Yükleme öncesi doğrulama:** Uzak waypoint (>2 km) ve home noktasını kapsamayan geofence uyarıları/engelleri.
-
-<details>
-<summary>📷 Görev planlama ekranı</summary>
-
-![Görev planlama ekranı](docs/media/plan-dark.png)
-
-</details>
-
-#### 🛠️ Görselli Kurulum Sihirbazı (`Setup`)
-11 adımlı, canlı duruma tepki veren vektörel çizimlerle desteklenmiş kurulum sihirbazı:
-1. **Firmware:** USB üzerinden kart algılama, ArduPilot sürüm listesi veya yerel `.apj` dosyası ile bootloader yükleme *(yalnızca sahte bootloader ile test edildi; gerçek otopilot kartında donanım testi bekliyor)*.
-2. **Çerçeve:** `FRAME_CLASS` / `FRAME_TYPE` görselli seçimi.
-3. **İvmeölçer:** 6 yönlü rehberli kalibrasyon (`ACCELCAL_VEHICLE_POS`).
-4. **Seviye ve Sensörler:** Yatay seviye, gyro ve barometre kalibrasyonları.
-5. **Pusula:** Araç üstü kalibrasyon (`MAG_CAL_PROGRESS` / `MAG_CAL_REPORT`).
-6. **Kumanda (RC):** Canlı `RC_CHANNELS` çubukları, min/max/trim kaydı, kanal ters çevirme ve `RCMAP`.
-7. **Uçuş Modları:** `FLTMODE_CH` ve `FLTMODE1..6` seçimi, canlı aktif slot göstergesi.
-8. **Güç ve Batarya:** `BATT_MONITOR`, kapasite ve ölçülen gerilimden çarpan hesabı.
-9. **Failsafe ve Coğrafi Çit:** Gaz/RC, GCS, batarya ve geofence failsafe ayarları.
-10. **Motor Testi:** Güvenlik sınırlı `MAV_CMD_DO_MOTOR_TEST` (zorunlu pervane sökülü onayı ile).
-11. **ESC Kalibrasyonu:** Adım adım yönlendirme (zorunlu pervane sökülü onayı ile).
-
-<details>
-<summary>📷 Kurulum sihirbazı (koyu ve açık tema)</summary>
+### Neden Lunar GCS?
 
 <table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/media/setup-dark.png" alt="Kurulum ekranı koyu"><br>
-      <sub>Koyu tema</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/media/setup-light.png" alt="Kurulum ekranı açık"><br>
-      <sub>Açık tema</sub>
-    </td>
-  </tr>
+<tr>
+<td width="25%" valign="top">
+
+#### 🛡️ Önce güvenlik
+MAVLink 2 imzalama, yabancı GCS ve jamming tespiti, failsafe kontrolü olmadan arm yok.
+
+</td>
+<td width="25%" valign="top">
+
+#### ✅ Asla sahte onay
+Ekrandaki her "tamam", araçtan gelen gerçek bir mesaja dayanır. Veri yoksa "veri yok" yazar.
+
+</td>
+<td width="25%" valign="top">
+
+#### ⚡ Hafif ve hızlı
+Saf Rust + egui. 1024×600 küçük ekranlarda bile kaydırmadan sığar.
+
+</td>
+<td width="25%" valign="top">
+
+#### 🧩 Modüler
+Sürükle-bırak widget panosu, ayrı süreçte çalışan eklentiler, Türkçe / English.
+
+</td>
+</tr>
 </table>
 
-</details>
+### Ekranlar
 
-#### 🎛️ Parametreler (`Parameters`)
-- **Tam parametre ve metadata:** Gömülü ArduPilot Copter parametre tanımları (`apm.pdef.xml`) ile açıklama, birim, aralık, seçenek listesi, bitmask ve yeniden başlatma uyarısı.
-- **Hızlı filtreleme ve düzenleme:** Arama, grup ağacı, `Tümü / Değişenler / Standart / Gelişmiş / Korumalı` filtreleri, favoriler, bekleyen değişiklik çubuğu ve `PARAM_VALUE` ile doğrulamalı yazma.
-- **`.param` karşılaştırma:** `.param` dosyası kaydetme, yükleme ve fark (diff) penceresi.
-- **Korumalı parametreler:** `FS_`, `FENCE_`, `ARMING_`, `BATT_FS_`, `INS_`, `COMPASS_`, `MOT_` gibi kritik ön ekler için ek onay; üstte failsafe ön kontrol bandı.
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🛰️ Uçuş**<br>
+Özelleştirilebilir widget panosu, uydu haritası, yapay ufuk, pusula, hızlı araç kartı (Arm, Kalkış, RTL, İniş) ve sağ tıkla "Buraya git".
+
+<img src="docs/media/fly-dark-tr.png" alt="Uçuş ekranı">
+
+</td>
+<td width="50%" valign="top">
+
+**🗺️ Görev planlama**<br>
+Waypoint, geofence ve rally noktaları; araca yükleme/indirme; QGroundControl `.plan` dosyası uyumu ve yükleme öncesi kontroller.
+
+<img src="docs/media/plan-dark-tr.png" alt="Görev planlama">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🛠️ Kurulum sihirbazı**<br>
+11 adım, çizimli anlatım: çerçeve, ivmeölçer, pusula, kumanda, uçuş modları, batarya, failsafe, motor testi, ESC kalibrasyonu.
+
+<img src="docs/media/setup-dark-tr.png" alt="Kurulum sihirbazı">
+
+</td>
+<td width="50%" valign="top">
+
+**🎛️ Parametreler**<br>
+ArduPilot açıklamalarıyla 1400+ parametre, gruplar, favoriler, değişiklik önizlemesi, `.param` karşılaştırma ve kritik parametrelerde ek onay.
+
+<img src="docs/media/params-dark-tr.png" alt="Parametreler">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🧪 Simülasyon**<br>
+Mission Planner'daki gibi tek tıkla ArduPilot SITL: konumu haritadan seç, başlat, otomatik bağlan. **Ağda paylaş** ile takım arkadaşların da aynı simülasyona bağlanır.
+
+<img src="docs/media/sim-dark-tr.png" alt="Simülasyon">
+
+</td>
+<td width="50%" valign="top">
+
+**📈 Analiz**<br>
+Canlı MAVLink mesaj denetleyicisi (Hz ve mini grafikler), canlı telemetri grafikleri ve araçtan uçuş kaydı indirme.
+
+<img src="docs/media/analysis-dark-tr.png" alt="Analiz">
+
+</td>
+</tr>
+</table>
+
+<div align="center">
+
+<img src="docs/media/theme-tr.gif" alt="Koyu ve açık tema geçişi" width="720">
+
+<sub>🌙 Gece ve ☀️ gündüz temaları, yumuşak geçiş animasyonuyla</sub>
+
+</div>
 
 <details>
-<summary>📷 Parametreler ekranı</summary>
+<summary><b>🔍 Tüm özellikler (teknik ayrıntı)</b></summary>
 
-![Parametreler ekranı](docs/media/params-dark.png)
+#### Uçuş
+- Widget panosu: düzenleme modunda sürükle-bırak ve boyutlandırma, düzen profilleri (Varsayılan, TEKNOFEST, Test uçuşu). Araç arm'lıyken düzenleme kilitlenir.
+- Harita: Esri uydu ve OpenStreetMap katmanları, disk önbelleği, araç izi, home noktası, sağ tıkla `GUIDED` "Buraya git".
+- Kamera: RTSP veya UDP/RTP H.264 görüntü, küçük pencere (PiP), tek tıkla harita ile yer değiştirir.
+
+#### Görev
+- Waypoint, kalkış, loiter, iniş, RTL; çokgen/daire geofence (dahil/hariç) ve rally noktaları.
+- `MISSION_ITEM_INT` / `MISSION_ACK` ile yükleme, indirme ve temizleme.
+- 2 km'den uzak waypoint ve home'u kapsamayan geofence için uyarı.
+
+#### Kurulum
+- Firmware yükleme (`.apj`, bootloader) *: gerçek kartta donanım testi bekliyor.*
+- Motor testi ve ESC kalibrasyonu: zorunlu "pervaneler söküldü" onayı.
+
+#### Güvenlik
+- **MAVLink 2 imzalama:** anahtarlar `~/.lunaruav/keys` altında; arayüzde yalnızca parmak izi görünür.
+- **Yabancı GCS / komut tespiti:** güvenilmeyen sistemlerden gelen heartbeat ve komutlar anında bildirilir.
+- **Jamming ve link bozulması:** paket kaybı sıçramaları ve `RADIO_STATUS` SNR/RSSI düşüşleri izlenir.
+- **Arm kapısı:** imzasız link, MAVLink 1, yabancı GCS, kapalı failsafe gibi durumlarda arm engellenir.
+- **Roller:** isteğe bağlı şifreli giriş (Seyirci / Moderatör / Yönetici).
+
+#### Eklentiler ve uzaktan erişim
+- Eklentiler ayrı süreçte çalışır, `stdin`/`stdout` JSON-RPC 2.0 ile konuşur; biri çökerse GCS ayakta kalır.
+- SemVer ve yetenek tabanlı bağımlılıklar, döngü tespiti, sıralı başlatma.
+- Eklentiler failsafe, geofence, arming ve kalibrasyon parametrelerine **yazamaz**.
+- `lunar-remote`: yerel ağdan WebSocket (`:8640`) ile rol bazlı telemetri ve komut *(tarayıcı istemcisi yolda)*.
+
+#### Simülasyon
+- Resmi ArduCopter SITL dosyalarını indirir, gizli pencerede başlatır ve otomatik bağlanır.
+- Çerçeve (Quad +/X, Hexa, Octa, Heli), hız çarpanı, EEPROM sıfırlama, canlı log.
+- **Ağda paylaşım:** UDP `14550` üzerinden yerel ağdaki herkes (Lunar GCS, QGC, Mission Planner) bağlanabilir.
+
+#### Dil
+- Türkçe / English: tüm arayüz, yeniden başlatmadan. Araç mod adları ve parametre adları ArduPilot'taki gibi kalır.
 
 </details>
 
-#### 📈 Analiz (`Analysis`)
-- **MAVLink Mesaj İnceleyici:** Gelen mesajların Hz hızı, kıvılcım çizgileri (sparkline), gecikme/bayatlık durumu ve alan bazlı ayrıntı görünümü.
-- **Canlı Grafik (`egui_plot`):** İrtifa, yer hızı, tırmanma hızı, roll, pitch, batarya gerilimi ve paket kaybı yüzdesinin gerçek zamanlı çoklu çizimi.
-- **DataFlash Log İndirme:** Araç üzerindeki log listesini görüntüleme ve indirme.
+### 🚀 Hızlı başlangıç
 
-<details>
-<summary>📷 Analiz ekranı</summary>
+**Windows kurulum dosyası:** ilk sürüm yayınlandığında [Releases](../../releases) sayfasında olacak. Kendin üretmek için: [installer/windows/README.md](installer/windows/README.md).
 
-![Analiz ekranı](docs/media/analysis-dark.png)
-
-</details>
-
-#### 🛡️ Güvenlik (`Security`)
-- **MAVLink 2 imzalama:** Anahtarlar `~/.lunaruav/keys` altında saklanır, arayüzde yalnızca SHA-256 parmak izi gösterilir; `SETUP_SIGNING` anahtar yüklemesi yalnızca USB seri bağlantıda varsayılan olarak izinlendirilir (`lunar-cli` ve Ayarlar → İmza Anahtarları).
-- **Yabancı GCS ve komut tespiti (`security::monitor`):** Güvenilmeyen `sysid` kaynaklarından gelen `HEARTBEAT` (`ForeignGcs`) ve yetkisiz komutlar (`ForeignCommand`) ile beklenmeyen mod değişimleri (`ModeChanged`) anında raporlanır. *(Not: GCS tarafı izleme aktif; ArduPilot Lua / Lunar Agent tabanlı araç içi mod bekçisi yol haritasındadır.)*
-- **Jamming ve link bozulması tespiti:** Yuvarlanan 5 saniyelik pencerede paket kaybı sıçramaları (`LinkDegraded` / `LinkRecovered`) ve telemetri modemlerinin `RADIO_STATUS` mesajlarındaki düşük SNR marjı / ani RSSI düşüşleri (`RadioInterference`) izlenir.
-- **Arm kapısı ve failsafe ön kontrolü (`arm_gate` + `failsafe_issues`):** İmzasız link, doğrulanmamış araç heartbeat'i, MAVLink 1 paketi, aktif yabancı GCS, bozulmuş link, yüklenmemiş parametreler veya kapalı failsafe (`FS_THR_ENABLE`, `FS_GCS_ENABLE`, `BATT_FS_*`, `FS_EKF_ACTION`, `ARMING_CHECK`/`ARMING_SKIPCHK`) durumlarında arm engellenir.
-- **Kritik eylem koruması ve roller:** Arm, motor testi, ESC kalibrasyonu ve korumalı parametre yazımlarında pervane/güvenlik uyarılı onay penceresi; isteğe bağlı Argon2 şifreli kullanıcı girişi (`Seyirci` / `Moderatör` / `Yönetici`).
-
-#### 🧩 Eklentiler ve Uzaktan Erişim (`Plugins` & `lunar-remote`)
-- **Süreç yalıtımlı eklentiler:** Eklentiler ayrı işletim sistemi süreçleri olarak `stdin`/`stdout` üzerinden JSON-RPC 2.0 ile konuşur (`lunar-plugin-host`, `lunar-plugin-sdk`, örnekler: `plugins/ornek-a`, `plugins/ornek-b`). Bir eklenti çöktüğünde GCS ayakta kalır ve host eklentiyi yeniden başlatabilir.
-- **İzin ve bağımlılık çözücü:** SemVer aralıkları, yetenek (`capability`) tabanlı bağımlılıklar, döngü tespiti ve topolojik başlatma/kapatma sırası. Eklentiler `failsafe`, `geofence`, `arming` ve kalibrasyon parametrelerine asla yazamaz. *(Özel eklenti UI panelleri ve drone tarafı Lunar Agent sonraki aşamalardadır.)*
-- **Yerleşik Uzaktan Erişim (`lunar-remote`):** Hotspot veya yerel ağ üzerindeki cihazların WebSocket (`0.0.0.0:8640`, `/ws`) üzerinden kullanıcı adı/şifre ile bağlanıp rolüne göre telemetri izlemesini ve yetkili komutları göndermesini sağlar. *(WebSocket sunucusu ve protokolü hazır; tarayıcı/WASM istemcisi geliştirme aşamasındadır.)*
-
-#### 🧪 Yerleşik Simülasyon (`Simulation`)
-- **Tek tıkla ArduPilot SITL:** Resmi `ArduCopter` SITL ikililerini önbelleğe indirir, gizli pencerede başlatır ve GCS'yi otomatik olarak bağlar (`Quad +/X`, `Hexa`, `Octa`, `Heli`; `Plane` ve `Rover` *yakında*).
-- **Haritadan konum seçimi ve ağ paylaşımı:** Harita üzerinden başlangıç konumu (TEKNOFEST alanı hazır seçimi dahil), hız çarpanı (`1x` / `2x` / `5x`), örnek başına EEPROM sıfırlama, canlı 200 satırlık log çıktısı ve takım arkadaşlarının aynı SITL'e bağlanabilmesi için isteğe bağlı **LAN UDP yönlendiricisi** (`0.0.0.0:14550`).
-
-#### 🌐 Çoklu Dil (`i18n`)
-- **Türkçe / English:** **Ayarlar → Genel → Dil / Language** üzerinden yeniden başlatma gerektirmeden anlık dil değişimi mevcuttur. *(Bölüm 1 tamamlandı: üst çubuk, gezinme, bağlantı çubuğu, KPI şeridi ve açılır pencereler, uyarı çubuğu, onay pencereleri, mesajlar çekmecesi, mod menüsü, giriş ekranı ve tüm Ayarlar sayfası çevrilmiştir; diğer alt sayfalar sonraki güncellemelerde eklenecektir.)*
-
----
-
-### Hızlı Başlangıç
-
-#### Kurulum paketi ile (Windows)
-- Hazır Windows kurulum dosyası (`.exe`) yayınlandığında **GitHub Releases** üzerinden indirilebilir.
-- Kendi Windows kurulum paketinizi (`dist/LunarGCS-<sürüm>-setup.exe`, isteğe bağlı USB sürücü kurulumu ile) derlemek için [installer/windows/README.md](installer/windows/README.md) ve [scripts/build-installer.ps1](scripts/build-installer.ps1) dosyalarına bakın.
-
-#### Kaynak koddan derleme
-**Gereksinimler:**
-- **Rust 1.90+** (Windows'ta MSVC hedefi; Linux'ta gereken sistem paketleri için [ci.yml](.github/workflows/ci.yml) dosyasına bakın)
-- **Ekran:** En az `1024×600` çözünürlük (tüm ekranlar ve paneller bu boyuta göre tasarlanmıştır)
-- **İsteğe bağlı:** Sistem `PATH` üzerinde `ffmpeg` (canlı video akışı için gerektiğinde)
+**Kaynaktan derleme** (Rust 1.90+):
 
 ```bash
-# Masaüstü uygulamasını derle ve başlat
+git clone https://github.com/SuleymanEfeEkim/lunaruav-gcs.git
+cd lunaruav-gcs
 cargo run --release -p lunar-gcs
-
-# Bu çalıştırma için dil / tema / bağlantı seçimi (ayarları değiştirmez)
-cargo run --release -p lunar-gcs -- --lang en --theme light --connect tcp:127.0.0.1:5760
-
-# Komut satırı aracını çalıştır (örnek: UDP 14550 dinle)
-cargo run -p lunar-cli -- udp:0.0.0.0:14550
 ```
 
-#### SITL ile bağlanma
-1. Uygulama içindeki **Simülasyon** sekmesinden ArduCopter SITL'i tek tıkla indirip başlatabilirsiniz (otomatik bağlanır), **veya**
-2. Harici bir ArduPilot SITL örneği çalıştırıp üst çubuktan `tcp:127.0.0.1:5760` veya `udp:0.0.0.0:14550` adresine bağlanabilirsiniz. Ayrıntılar için [docs/SITL.md](docs/SITL.md) dosyasına bakın.
+İsteğe bağlı komut satırı seçenekleri (sadece o çalıştırma için, ayarları değiştirmez):
 
----
+```bash
+cargo run --release -p lunar-gcs -- --lang en --theme light --connect tcp:127.0.0.1:5760
+```
 
-### Mimari
+**Drone olmadan denemek:** uygulamada **Simülasyon** sekmesi → *Simülasyonu başlat*. SITL indirilir ve uygulama otomatik bağlanır. Harici SITL için: [docs/SITL.md](docs/SITL.md).
+
+### 🏗️ Mimari
 
 ```mermaid
 flowchart LR
-    V["ArduPilot / SITL<br/>(USB · UDP · TCP)"] <-->|"MAVLink v2 + İmza"| CORE["lunar-core<br/>link · security · vehicle<br/>command · params · mission · logs"]
-    CORE --> APP["lunar-app<br/>session · telemetry · health<br/>alerts · auth · layout · sim"]
-    FW["lunar-firmware<br/>.apj · bootloader"] --> APP
-    PH["lunar-plugin-host<br/>JSON-RPC 2.0 · resolver"] <-->|"stdin/stdout"| PLG["Harici Eklentiler<br/>(lunar-plugin-sdk)"]
-    APP <--> PH
-    APP <--> REM["lunar-remote<br/>axum WebSocket :8640"]
-    VID["lunar-video<br/>RTSP / RTP H.264"] --> GCS["lunar-gcs<br/>egui / eframe · walkers · egui_plot"]
-    APP --> GCS
-    CORE --> CLI["lunar-cli<br/>headless CLI"]
+    V["ArduPilot / SITL<br/>USB · UDP · TCP"] <-->|"MAVLink v2 + imza"| CORE["lunar-core<br/>link · güvenlik · komut<br/>parametre · görev · log"]
+    CORE --> APP["lunar-app<br/>oturum · telemetri · uyarılar<br/>yetki · düzen · simülasyon"]
+    APP --> GCS["lunar-gcs<br/>egui · walkers · egui_plot"]
+    VID["lunar-video<br/>RTSP / RTP H.264"] --> GCS
+    APP <--> PH["lunar-plugin-host<br/>JSON-RPC"] <-->|"stdin/stdout"| PLG["Eklentiler"]
+    APP <--> REM["lunar-remote<br/>WebSocket :8640"]
+    CORE --> CLI["lunar-cli"]
 ```
 
----
-
-### Güvenlik Bildirimi
+### ⚠️ Güvenlik notu
 
 > [!WARNING]
-> Gerçek bir hava aracı üzerinde işlem yapmadan önce **pervaneleri mutlaka sökün**. Motor testi, ESC kalibrasyonu ve arm işlemleri onay penceresi ile korunur; ancak fiziksel güvenlik pilotun sorumluluğundadır.
-> - Lunar GCS **hiçbir zaman sahte veri veya sahte onay üretmez**; veri yoksa *"Veri yok"* gösterilir.
-> - Her özellik gerçek uçuştan önce **ArduPilot SITL** üzerinde doğrulanır.
+> Lunar GCS **alfa** aşamasındadır. Gerçek araçta denemeden önce her özelliği SITL'de test edin. Motor testi, ESC kalibrasyonu ve arm işlemlerinden önce **pervaneleri sökün**. Yazılım "olduğu gibi" sunulur; uçuş güvenliği pilotun sorumluluğundadır.
 
-### Yol Haritası Özeti
-- **Tamamlanan çekirdek ve arayüz:** MAVLink v2 bağlantı katmanı, imzalama ve güvenlik izleyicisi, saf Rust `egui` arayüzü, özelleştirilebilir Uçuş panosu, Plan (`.plan`/geofence/rally), 11 adımlı görselli Kurulum, Parametreler (`apm.pdef.xml`), Analiz, yerleşik SITL + LAN paylaşımı, süreç yalıtımlı eklenti altyapısı, LAN WebSocket sunucusu, Windows kurulum betiği ve Türkçe/İngilizce altyapısı (Bölüm 1).
-- **Sıradaki adımlar:** Gerçek otopilot donanımıyla (Cube/Pixhawk) USB firmware & sensör testleri, diğer sayfalar için i18n devamı, tarayıcı (WASM) uzaktan erişim istemcisi, drone tarafı **Lunar Agent** ve ArduPilot Lua mod bekçisi. Ayrıntılar: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md).
+### 🗺️ Yol haritası
 
-### Katkıda Bulunma
-Katkı kuralları ve mimari ilkeler için [AGENTS.md](AGENTS.md) ve [docs/SPEC.md](docs/SPEC.md) belgelerini inceleyin:
-- Çekirdek kütüphane kodunda (testler hariç) `unwrap()` / `expect()` kullanılmaz; hatalar `thiserror`, kayıtlar `tracing` ile yönetilir.
-- Mission Planner veya QGroundControl kaynak kodundan kopyalama yapılmaz (lisans uyumu); yalnızca açık protokol ve davranışlar referans alınır.
-- Yeni bağımlılıkların lisansı kontrol edilir; değişiklikler önce `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test` ve SITL ile doğrulanır.
+- [x] MAVLink v2 bağlantı, imzalama ve güvenlik izleyicisi
+- [x] Uçuş panosu, görev planlama, kurulum sihirbazı, parametreler, analiz
+- [x] Yerleşik SITL ve ağda paylaşım
+- [x] Süreç yalıtımlı eklenti altyapısı
+- [x] Türkçe / English arayüz, Windows kurulum betiği
+- [ ] Gerçek kartta (Cube Orange) firmware, sensör ve ESC testleri
+- [ ] Tarayıcıdan uzaktan izleme istemcisi
+- [ ] Drone tarafı **Lunar Agent** ve ArduPilot Lua mod bekçisi
 
-### Lisans ve Teşekkür
-- **Lisans:** [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE).
-- **TEKNOFEST:** İlk saha hedefi TEKNOFEST insansız hava aracı yarışmalarıdır; bu projedeki güvenlik katmanı, gerçek yarışma ortamında yaşanan telemetri ele geçirme risklerine doğrudan yanıt olarak tasarlanmıştır.
-- **Teşekkür ve üçüncü parti bileşenler:**
-  - [ArduPilot](https://ardupilot.org/) (parametre tanımları `apm.pdef.xml` ve SITL)
-  - [`rust-mavlink`](https://github.com/mavlink/rust-mavlink), [`egui` / `eframe`](https://github.com/emilk/egui), [`walkers`](https://github.com/podusowski/walkers), `egui_plot`, `axum`, `tokio`, `openh264`
-  - **Yazı tipleri (SIL OFL 1.1):** IBM Plex Sans / Mono, Plus Jakarta Sans, JetBrains Mono (`crates/lunar-gcs/assets/fonts/`)
-  - **İkonlar:** Phosphor Icons (`egui-phosphor`) · **Harita karoları:** Esri World Imagery, © OpenStreetMap katkıcıları, © OpenTopoMap
+Ayrıntılar: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md)
+
+### 🤝 Katkı
+
+Hata bildirimi ve önerilere açığız. Kod göndermeden önce [AGENTS.md](AGENTS.md) kurallarına bakın: kütüphane kodunda `unwrap()` yok, `cargo fmt`, `cargo clippy -- -D warnings` ve `cargo test` temiz olmalı, araç davranışı değişiyorsa SITL'de test edilmeli. GPLv3 uyumlu projelerden (QGroundControl, Mission Planner) uyarlanan kodda kaynak ve lisans dosya başında belirtilir.
+
+### 📜 Lisans ve teşekkür
+
+[GPL-3.0-or-later](LICENSE). Eklentiler ayrı süreçte çalıştığı için kendi lisanslarını seçebilir.
+
+[ArduPilot](https://ardupilot.org/) (SITL ve parametre tanımları) · [rust-mavlink](https://github.com/mavlink/rust-mavlink) · [egui](https://github.com/emilk/egui) · [walkers](https://github.com/podusowski/walkers) · egui_plot · tokio · axum · openh264 · Phosphor Icons · Plus Jakarta Sans, IBM Plex, JetBrains Mono (OFL) · Harita: Esri World Imagery, © OpenStreetMap katkıcıları
 
 ---
-
-<a id="english"></a>
 
 ## 🇬🇧 English
 
-**Lunar GCS** is a security-first ground control station for ArduPilot (ArduCopter) unmanned aerial vehicles, written in **pure Rust** (`tokio` + `mavlink` + `egui`/`eframe` + `walkers`) with zero web engine overhead. It pairs QGroundControl-style flight ergonomics with Mission Planner-grade setup, calibration, and parameter tooling.
+<div align="center">
 
-> [!NOTE]
-> The project is currently in **alpha (v0.1.0)**. The UI never fabricates telemetry or confirmations—every accepted status shown on screen comes from a real vehicle message (`COMMAND_ACK`, `MISSION_ACK`, `PARAM_VALUE`, `STATUSTEXT`).
+<img src="docs/media/tour-en.gif" alt="Lunar GCS page tour" width="900">
 
-### Features
+<sub>Fly · Plan · Setup · Parameters · Analysis · Simulation · Settings</sub>
 
-#### 🛰️ Flight Screen (`Fly`)
-- **Customizable widget dashboard:** Edit mode with an 8 px snap grid, drag & resize, addable cards (Attitude, Compass, Flight Values, System Health, Messages, Video, TEKNOFEST Mission, Test Flight Telemetry/Log), named layout profiles (Default, Test flight, etc.), and JSON import/export (`~/.lunaruav/layouts.json`).
-- **Interactive map (`walkers`):** Esri World Imagery satellite and OpenStreetMap street layers, offline disk tile cache, vehicle trail, home marker, and right-click **"Go here"** (`GUIDED`).
-- **Avionics & action card:** Vector Primary Flight Display (artificial horizon), compass with home bearing, quick vehicle card (Arm / Disarm, Takeoff, Land, RTL, Start Mission, Pause / `BRAKE`), and a documented flight-mode selector.
-- **Camera stream:** UDP/RTP or RTSP H.264 Picture-in-Picture feed via `lunar-video` + `openh264`, swappable with the full map in one click.
-- **Themes & layout:** Frameless window, animated dark/light theme switching, and responsive scrolling built to fit `1024×600` screens.
+</div>
 
-<details>
-<summary>📷 Flight screen & theme transition previews</summary>
+**Lunar GCS** is a **pure Rust** ground control station for ArduPilot multicopters. No web engine, no Electron: one fast native desktop app. It aims to combine QGroundControl's clean flight view with Mission Planner's depth in setup and parameters. First field target: **TEKNOFEST** (Türkiye's national technology competition).
 
-| Flight (Dark) | Theme Transition |
-|---|---|
-| ![Flight screen dark theme](docs/media/fly-dark.png) | ![Theme transition animation](docs/media/theme-switch.gif) |
-
-</details>
-
-#### 🗺️ Mission Planning (`Plan`)
-- **Mission, Geofence & Rally:** Map-based editing for waypoints, takeoff, loiter, land, RTL, polygon/circle geofences (inclusion & exclusion), and rally points.
-- **MAVLink mission protocol:** Upload, download, and clear (`MISSION_ITEM_INT` / `MISSION_ACK`) with explicit separation between the vehicle's active mission and the local draft.
-- **QGC `.plan` compatibility:** Import and export standard QGroundControl `.plan` JSON files.
-- **Pre-upload safety validation:** Blocks or warns on distant waypoints (>2 km) and geofences that do not enclose the home position.
-
-<details>
-<summary>📷 Mission planning preview</summary>
-
-![Mission planning screen](docs/media/plan-dark.png)
-
-</details>
-
-#### 🛠️ Illustrated Setup Wizard (`Setup`)
-An 11-step setup wizard paired with state-reactive vector illustrations:
-1. **Firmware:** USB board detection and ArduPilot manifest / local `.apj` bootloader flashing *(verified against a mock bootloader; awaiting physical flight-controller hardware testing)*.
-2. **Frame:** Visual `FRAME_CLASS` / `FRAME_TYPE` selection.
-3. **Accelerometer:** 6-axis guided calibration (`ACCELCAL_VEHICLE_POS`).
-4. **Level & Sensors:** Level horizon, gyro, and barometer calibrations.
-5. **Compass:** Onboard calibration (`MAG_CAL_PROGRESS` / `MAG_CAL_REPORT`).
-6. **Radio (RC):** Live `RC_CHANNELS` bars, min/max/trim capture, channel reversal, and `RCMAP`.
-7. **Flight Modes:** `FLTMODE_CH` and `FLTMODE1..6` assignment with live active-slot indicator.
-8. **Power & Battery:** `BATT_MONITOR`, capacity, and measured-voltage multiplier helper.
-9. **Failsafe & Geofence:** Throttle/RC, GCS, battery, and fence failsafe settings.
-10. **Motor Test:** Safety-capped `MAV_CMD_DO_MOTOR_TEST` with mandatory propeller-removal confirmation.
-11. **ESC Calibration:** Guided sequence with mandatory propeller-removal confirmation.
-
-<details>
-<summary>📷 Setup wizard previews (dark & light themes)</summary>
+### Why Lunar GCS?
 
 <table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/media/setup-dark.png" alt="Setup screen dark"><br>
-      <sub>Dark theme</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/media/setup-light.png" alt="Setup screen light"><br>
-      <sub>Light theme</sub>
-    </td>
-  </tr>
+<tr>
+<td width="25%" valign="top">
+
+#### 🛡️ Security first
+MAVLink 2 signing, rogue GCS and jamming detection, no arming without failsafe checks.
+
+</td>
+<td width="25%" valign="top">
+
+#### ✅ Never a fake "OK"
+Every confirmation on screen comes from a real message from the vehicle. No data means "no data".
+
+</td>
+<td width="25%" valign="top">
+
+#### ⚡ Light and fast
+Pure Rust + egui. Fits small 1024×600 field screens without scrolling.
+
+</td>
+<td width="25%" valign="top">
+
+#### 🧩 Modular
+Drag-and-drop widget dashboard, process-isolated plugins, English / Türkçe.
+
+</td>
+</tr>
 </table>
 
-</details>
+### Screens
 
-#### 🎛️ Parameters (`Parameters`)
-- **Full parameter list & metadata:** Embedded ArduPilot Copter definitions (`apm.pdef.xml`) with descriptions, units, ranges, value enums, bitmasks, and reboot-required indicators.
-- **Fast filtering & editing:** Search, group sidebar, `All / Changed / Standard / Advanced / Protected` filters, favorites, sticky pending-changes review bar, and `PARAM_VALUE`-verified writes.
-- **`.param` diffing:** Export, load, and compare `.param` files with a visual diff dialog.
-- **Protected parameters & failsafe banner:** Critical confirmation required for protected prefixes (`FS_`, `FENCE_`, `ARMING_`, `BATT_FS_`, `INS_`, `COMPASS_`, `MOT_`, etc.) plus a pre-arm failsafe check bar.
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🛰️ Fly**<br>
+Customizable widget dashboard, satellite map, attitude indicator, compass, quick vehicle card (Arm, Takeoff, RTL, Land) and right-click "Go here".
+
+<img src="docs/media/fly-dark-en.png" alt="Fly view">
+
+</td>
+<td width="50%" valign="top">
+
+**🗺️ Mission planning**<br>
+Waypoints, geofences and rally points; upload/download to the vehicle; QGroundControl `.plan` compatibility and pre-upload checks.
+
+<img src="docs/media/plan-dark-en.png" alt="Mission planning">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🛠️ Setup wizard**<br>
+11 illustrated steps: frame, accelerometer, compass, radio, flight modes, battery, failsafe, motor test, ESC calibration.
+
+<img src="docs/media/setup-dark-en.png" alt="Setup wizard">
+
+</td>
+<td width="50%" valign="top">
+
+**🎛️ Parameters**<br>
+1400+ parameters with ArduPilot docs, groups, favorites, change preview, `.param` diff and extra confirmation for critical parameters.
+
+<img src="docs/media/params-dark-en.png" alt="Parameters">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🧪 Simulation**<br>
+One-click ArduPilot SITL like Mission Planner: pick a spot on the map, start, auto-connect. **Share on LAN** lets teammates join the same simulation.
+
+<img src="docs/media/sim-dark-en.png" alt="Simulation">
+
+</td>
+<td width="50%" valign="top">
+
+**📈 Analysis**<br>
+Live MAVLink inspector (rates and sparklines), live telemetry charts and onboard flight log download.
+
+<img src="docs/media/analysis-dark-en.png" alt="Analysis">
+
+</td>
+</tr>
+</table>
+
+<div align="center">
+
+<img src="docs/media/theme-en.gif" alt="Dark and light theme switch" width="720">
+
+<sub>🌙 Night and ☀️ day themes with a smooth transition</sub>
+
+</div>
 
 <details>
-<summary>📷 Parameters screen preview</summary>
+<summary><b>🔍 All features (technical details)</b></summary>
 
-![Parameters screen](docs/media/params-dark.png)
+#### Fly
+- Widget dashboard: drag, drop and resize in edit mode, layout profiles (Default, TEKNOFEST, Test flight). Editing locks while armed.
+- Map: Esri satellite and OpenStreetMap layers, disk cache, vehicle trail, home point, right-click `GUIDED` "Go here".
+- Camera: RTSP or UDP/RTP H.264 video, picture-in-picture, swaps with the map in one click.
+
+#### Plan
+- Waypoint, takeoff, loiter, land, RTL; polygon/circle geofences (inclusion/exclusion) and rally points.
+- Upload, download and clear via `MISSION_ITEM_INT` / `MISSION_ACK`.
+- Warnings for waypoints farther than 2 km and fences that don't contain home.
+
+#### Setup
+- Firmware flashing (`.apj`, bootloader) *: awaiting tests on real hardware.*
+- Motor test and ESC calibration require a mandatory "propellers removed" confirmation.
+
+#### Security
+- **MAVLink 2 signing:** keys live in `~/.lunaruav/keys`; the UI only shows fingerprints.
+- **Rogue GCS / command detection:** heartbeats and commands from untrusted systems are reported instantly.
+- **Jamming and link degradation:** packet loss spikes and `RADIO_STATUS` SNR/RSSI drops are monitored.
+- **Arm gate:** arming is blocked on unsigned links, MAVLink 1, foreign GCS, disabled failsafes and more.
+- **Roles:** optional password login (Viewer / Moderator / Admin).
+
+#### Plugins and remote access
+- Plugins run as separate processes and talk JSON-RPC 2.0 over `stdin`/`stdout`; a crashing plugin can't take the GCS down.
+- SemVer and capability-based dependencies, cycle detection, ordered startup.
+- Plugins can **never** write failsafe, geofence, arming or calibration parameters.
+- `lunar-remote`: role-based telemetry and commands over LAN WebSocket (`:8640`) *(browser client in progress)*.
+
+#### Simulation
+- Downloads official ArduCopter SITL binaries, runs them hidden and connects automatically.
+- Frame (Quad +/X, Hexa, Octa, Heli), speed-up, EEPROM reset, live log.
+- **LAN sharing:** anyone on the local network (Lunar GCS, QGC, Mission Planner) can connect via UDP `14550`.
+
+#### Language
+- English / Türkçe: the whole UI, switch without restarting. Flight mode and parameter names stay as in ArduPilot.
 
 </details>
 
-#### 📈 Analysis (`Analysis`)
-- **MAVLink Inspector:** Master/detail view showing message Hz rates, sparklines, staleness state, and decoded fields.
-- **Live Plot (`egui_plot`):** Real-time multi-series plotting for altitude, groundspeed, climb rate, roll, pitch, battery voltage, and packet loss percentage.
-- **DataFlash Log Download:** Browse onboard vehicle logs and download them locally.
+### 🚀 Quick start
 
-<details>
-<summary>📷 Analysis screen preview</summary>
+**Windows installer:** will be on the [Releases](../../releases) page with the first release. To build one yourself: [installer/windows/README.md](installer/windows/README.md).
 
-![Analysis screen](docs/media/analysis-dark.png)
-
-</details>
-
-#### 🛡️ Security (`Security`)
-- **MAVLink 2 signing:** Keys are stored under `~/.lunaruav/keys` with only SHA-256 fingerprints shown in the UI; `SETUP_SIGNING` key installation requires a USB serial link by default (`lunar-cli` and Settings → Signing Keys).
-- **Foreign GCS & command detection (`security::monitor`):** Flags `HEARTBEAT` traffic from untrusted `sysid` sources (`ForeignGcs`), unauthorized commands (`ForeignCommand`), and unexpected mode changes (`ModeChanged`). *(GCS-side detection is active; the onboard ArduPilot Lua / Lunar Agent mode guard is planned on the roadmap.)*
-- **Jamming & link-degradation detection:** Tracks packet-loss spikes over a rolling 5 s window (`LinkDegraded` / `LinkRecovered`) and low SNR margins or sudden RSSI drops in `RADIO_STATUS` (`RadioInterference`).
-- **Arm gate & failsafe pre-checks (`arm_gate` + `failsafe_issues`):** Blocks arming when the link is unsigned, vehicle heartbeat is unverified, MAVLink 1 is seen, a foreign GCS was recently active, the link is degraded, parameters are not loaded, or critical failsafes (`FS_THR_ENABLE`, `FS_GCS_ENABLE`, `BATT_FS_*`, `FS_EKF_ACTION`, `ARMING_CHECK`/`ARMING_SKIPCHK`) are disabled.
-- **Safety confirmations & roles:** Confirm / slide-to-confirm dialogs with propeller warnings on hazardous actions; optional Argon2-hashed user authentication with roles (`Viewer`, `Moderator`, `Admin`).
-
-#### 🧩 Plugins & Remote Access (`Plugins` & `lunar-remote`)
-- **Process-isolated plugins:** Plugins run as separate OS child processes communicating via newline-delimited JSON-RPC 2.0 over `stdin`/`stdout` (`lunar-plugin-host`, `lunar-plugin-sdk`, examples: `plugins/ornek-a`, `plugins/ornek-b`). A plugin crash does not bring down the GCS.
-- **Dependency & permission enforcement:** SemVer ranges, capability-based dependencies, cycle detection, and topological startup/shutdown. Plugins are unconditionally blocked from modifying protected failsafe, geofence, arming, or calibration parameters. *(Custom plugin UI panels and the companion-side Lunar Agent are planned for later stages.)*
-- **Built-in LAN / Hotspot Remote Access (`lunar-remote`):** Starts an `axum` WebSocket server (`0.0.0.0:8640`, `/ws`) allowing devices on the same hotspot or LAN to authenticate and view live telemetry or issue role-authorized commands. *(The WebSocket server and protocol are implemented and tested; the browser WASM client is under development.)*
-
-#### 🧪 Built-in Simulation (`Simulation`)
-- **One-click ArduPilot SITL:** Downloads official `ArduCopter` SITL binaries to cache, launches in a hidden window, and connects the GCS automatically (`Quad +/X`, `Hexa`, `Octa`, `Heli`; `Plane` and `Rover` marked *coming soon*).
-- **Map location picker & LAN sharing:** Interactive start-location picker on the map (including a TEKNOFEST preset), speedup (`1x` / `2x` / `5x`), per-instance EEPROM reset, live 200-line log tail, and an optional **LAN UDP forwarder** (`0.0.0.0:14550`) with copyable local IP chips so teammates can connect too.
-
-#### 🌐 Multi-language UI (`i18n`)
-- **Türkçe / English:** Instant language switching under **Settings → General → Dil / Language** without restarting. *(Part 1 is live: top bar, navigation, connection bar, KPI strip & popups, alert strip, confirm dialogs, messages drawer, mode menu, login screen, and the entire Settings page are translated; remaining inner pages will follow in upcoming parts.)*
-
----
-
-### Quick Start
-
-#### Windows Installer
-- Prebuilt Windows setup executables (`.exe`) will be published under **GitHub Releases**.
-- To build the Inno Setup 6 installer (`dist/LunarGCS-<version>-setup.exe`, with optional USB driver bundling), see [installer/windows/README.md](installer/windows/README.md) and [scripts/build-installer.ps1](scripts/build-installer.ps1).
-
-#### Build from Source
-**Requirements:**
-- **Rust 1.90+** (MSVC toolchain on Windows; see [ci.yml](.github/workflows/ci.yml) for required Linux system packages)
-- **Display:** Minimum `1024×600` resolution (all screens and panels fit `1024×600`)
-- **Optional:** System `ffmpeg` on `PATH` when external video decoding is needed
+**Build from source** (Rust 1.90+):
 
 ```bash
-# Build and launch the desktop GCS
+git clone https://github.com/SuleymanEfeEkim/lunaruav-gcs.git
+cd lunaruav-gcs
 cargo run --release -p lunar-gcs
-
-# Pick language / theme / link for this run only (settings are not changed)
-cargo run --release -p lunar-gcs -- --lang tr --theme dark --connect tcp:127.0.0.1:5760
-
-# Run the headless CLI tool (e.g., listen on UDP 14550)
-cargo run -p lunar-cli -- udp:0.0.0.0:14550
 ```
 
-#### Connecting to SITL
-1. Open the **Simulation** tab inside Lunar GCS to download and launch ArduCopter SITL in one click (connects automatically), **or**
-2. Start an external ArduPilot SITL instance and connect via `tcp:127.0.0.1:5760` or `udp:0.0.0.0:14550` from the top connection bar. See [docs/SITL.md](docs/SITL.md) for details.
+Optional command-line overrides (this run only, settings are not changed):
 
----
+```bash
+cargo run --release -p lunar-gcs -- --lang tr --theme dark --connect tcp:127.0.0.1:5760
+```
 
-### Architecture
+**Try it without a drone:** open the **Simulation** tab → *Start simulation*. SITL is downloaded and the app connects automatically. For an external SITL: [docs/SITL.md](docs/SITL.md).
+
+### 🏗️ Architecture
 
 ```mermaid
 flowchart LR
-    V["ArduPilot / SITL<br/>(USB · UDP · TCP)"] <-->|"MAVLink v2 + Signing"| CORE["lunar-core<br/>link · security · vehicle<br/>command · params · mission · logs"]
-    CORE --> APP["lunar-app<br/>session · telemetry · health<br/>alerts · auth · layout · sim"]
-    FW["lunar-firmware<br/>.apj · bootloader"] --> APP
-    PH["lunar-plugin-host<br/>JSON-RPC 2.0 · resolver"] <-->|"stdin/stdout"| PLG["External Plugins<br/>(lunar-plugin-sdk)"]
-    APP <--> PH
-    APP <--> REM["lunar-remote<br/>axum WebSocket :8640"]
-    VID["lunar-video<br/>RTSP / RTP H.264"] --> GCS["lunar-gcs<br/>egui / eframe · walkers · egui_plot"]
-    APP --> GCS
-    CORE --> CLI["lunar-cli<br/>headless CLI"]
+    V["ArduPilot / SITL<br/>USB · UDP · TCP"] <-->|"MAVLink v2 + signing"| CORE["lunar-core<br/>link · security · commands<br/>params · missions · logs"]
+    CORE --> APP["lunar-app<br/>session · telemetry · alerts<br/>auth · layout · simulation"]
+    APP --> GCS["lunar-gcs<br/>egui · walkers · egui_plot"]
+    VID["lunar-video<br/>RTSP / RTP H.264"] --> GCS
+    APP <--> PH["lunar-plugin-host<br/>JSON-RPC"] <-->|"stdin/stdout"| PLG["Plugins"]
+    APP <--> REM["lunar-remote<br/>WebSocket :8640"]
+    CORE --> CLI["lunar-cli"]
 ```
 
----
-
-### Safety Notice
+### ⚠️ Safety notice
 
 > [!WARNING]
-> **Always remove propellers** before working on a real vehicle. Motor tests, ESC calibration, and arming require explicit confirmation dialogs, but physical safety remains the pilot's responsibility.
-> - Lunar GCS **never displays fake telemetry or fake confirmations**; when data is absent, *"No data / Veri yok"* is shown.
-> - Every flight-critical feature is tested on **ArduPilot SITL** prior to real hardware flights.
+> Lunar GCS is **alpha** software. Test every feature in SITL before using it on a real vehicle. **Remove propellers** before motor tests, ESC calibration and arming on the bench. The software is provided "as is"; flight safety is the pilot's responsibility.
 
-### Roadmap Summary
-- **Implemented:** MAVLink v2 link & signing, security monitor & arm gate, pure Rust `egui` UI, customizable Fly dashboard, Plan (`.plan`/geofence/rally), 11-step illustrated Setup wizard, Parameters (`apm.pdef.xml`), Analysis, built-in SITL + LAN sharing, process-isolated plugin host/SDK, LAN WebSocket server, Windows installer scripts, and TR/EN i18n (Part 1).
-- **Up next:** Physical flight-controller hardware testing (USB firmware flashing & sensor calibration), i18n completion across remaining pages, browser WASM remote client, companion-side **Lunar Agent**, and onboard ArduPilot Lua mode guard. See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/SPEC.md](docs/SPEC.md).
+### 🗺️ Roadmap
 
-### Contributing
-Please read [AGENTS.md](AGENTS.md) and [docs/SPEC.md](docs/SPEC.md) before opening a PR:
-- No `unwrap()` / `expect()` in non-test code; use `thiserror` for errors and `tracing` for logs.
-- No code copying from Mission Planner or QGroundControl (license compliance); use open protocols and documented behavior only.
-- Check licenses of any new dependency and verify changes with `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test`, and SITL.
+- [x] MAVLink v2 link, signing and security monitor
+- [x] Fly dashboard, mission planning, setup wizard, parameters, analysis
+- [x] Built-in SITL with LAN sharing
+- [x] Process-isolated plugin system
+- [x] English / Türkçe UI, Windows installer script
+- [ ] Firmware, sensor and ESC tests on real hardware (Cube Orange)
+- [ ] Browser-based remote monitoring client
+- [ ] Onboard **Lunar Agent** and ArduPilot Lua mode guard
 
-### License & Credits
-- **License:** [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE).
-- **TEKNOFEST:** Built with TEKNOFEST UAV competitions as the initial field target; the security layer directly addresses real-world telemetry hijacking risks observed in competition environments.
-- **Credits & third-party components:**
-  - [ArduPilot](https://ardupilot.org/) (`apm.pdef.xml` parameter metadata and SITL)
-  - [`rust-mavlink`](https://github.com/mavlink/rust-mavlink), [`egui` / `eframe`](https://github.com/emilk/egui), [`walkers`](https://github.com/podusowski/walkers), `egui_plot`, `axum`, `tokio`, `openh264`
-  - **Fonts (SIL OFL 1.1):** IBM Plex Sans / Mono, Plus Jakarta Sans, JetBrains Mono (`crates/lunar-gcs/assets/fonts/`)
-  - **Icons:** Phosphor Icons (`egui-phosphor`) · **Map tiles:** Esri World Imagery, © OpenStreetMap contributors, © OpenTopoMap
+Details: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md)
+
+### 🤝 Contributing
+
+Bug reports and ideas are welcome. Before sending code, read [AGENTS.md](AGENTS.md): no `unwrap()` in library code, `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must be clean, and anything that changes vehicle behavior must be tested in SITL. Code adapted from GPLv3-compatible projects (QGroundControl, Mission Planner) keeps its source and license in the file header.
+
+### 📜 License and credits
+
+[GPL-3.0-or-later](LICENSE). Plugins run as separate processes and may choose their own license.
+
+[ArduPilot](https://ardupilot.org/) (SITL and parameter metadata) · [rust-mavlink](https://github.com/mavlink/rust-mavlink) · [egui](https://github.com/emilk/egui) · [walkers](https://github.com/podusowski/walkers) · egui_plot · tokio · axum · openh264 · Phosphor Icons · Plus Jakarta Sans, IBM Plex, JetBrains Mono (OFL) · Map tiles: Esri World Imagery, © OpenStreetMap contributors
+
+<div align="center"><br><sub>Made with 🌙 by <b>LUNAR UAV</b></sub></div>

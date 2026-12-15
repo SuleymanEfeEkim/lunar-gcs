@@ -16,6 +16,7 @@ use lunar_app::sim::{
 };
 use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::illustrations;
@@ -85,45 +86,45 @@ impl SimulationPageState {
             .trim()
             .replace(',', ".")
             .parse()
-            .map_err(|_| "Enlem geçerli bir sayı olmalı".to_string())?;
+            .map_err(|_| i18n::t(Key::SimErrLatNan).to_string())?;
         let lon: f64 = self
             .lon_input
             .trim()
             .replace(',', ".")
             .parse()
-            .map_err(|_| "Boylam geçerli bir sayı olmalı".to_string())?;
+            .map_err(|_| i18n::t(Key::SimErrLonNan).to_string())?;
         let alt_m: f32 = self
             .alt_input
             .trim()
             .replace(',', ".")
             .parse()
-            .map_err(|_| "İrtifa geçerli bir sayı olmalı".to_string())?;
+            .map_err(|_| i18n::t(Key::SimErrAltNan).to_string())?;
         let heading_deg: f32 = self
             .heading_input
             .trim()
             .replace(',', ".")
             .parse()
-            .map_err(|_| "Yön açısı geçerli bir sayı olmalı".to_string())?;
+            .map_err(|_| i18n::t(Key::SimErrHeadingNan).to_string())?;
         let udp_port: u16 = self
             .port_input
             .trim()
             .parse()
-            .map_err(|_| "Port 1 ile 65535 arasında olmalı".to_string())?;
+            .map_err(|_| i18n::t(Key::SimErrPortRange).to_string())?;
 
         if !lat.is_finite() || !(-90.0..=90.0).contains(&lat) {
-            return Err("Enlem -90 ile 90 arasında olmalı".to_string());
+            return Err(i18n::t(Key::SimErrLatRange).to_string());
         }
         if !lon.is_finite() || !(-180.0..=180.0).contains(&lon) {
-            return Err("Boylam -180 ile 180 arasında olmalı".to_string());
+            return Err(i18n::t(Key::SimErrLonRange).to_string());
         }
         if !alt_m.is_finite() || !(-500.0..=10_000.0).contains(&alt_m) {
-            return Err("İrtifa -500 ile 10000 m arasında olmalı".to_string());
+            return Err(i18n::t(Key::SimErrAltRange).to_string());
         }
         if !heading_deg.is_finite() {
-            return Err("Yön açısı geçerli olmalı".to_string());
+            return Err(i18n::t(Key::SimErrHeadingInvalid).to_string());
         }
         if self.config.lan_share && udp_port == 0 {
-            return Err("Port 1 ile 65535 arasında olmalı".to_string());
+            return Err(i18n::t(Key::SimErrPortRange).to_string());
         }
 
         let mut cfg = self.config.clone();
@@ -184,16 +185,14 @@ pub fn render_simulation_page(
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
                 ui.label(
-                    RichText::new("Simülasyon")
+                    RichText::new(i18n::t(Key::SimTitle))
                         .font(theme::font_page_title())
                         .color(colors.fg),
                 );
                 ui.label(
-                    RichText::new(
-                        "ArduPilot SITL sanal aracını başlatın ve yerel ağdaki ekip arkadaşlarınızla paylaşın",
-                    )
-                    .font(theme::font_body())
-                    .color(colors.fg_muted),
+                    RichText::new(i18n::t(Key::SimSubtitle))
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
                 );
             });
         });
@@ -292,7 +291,7 @@ fn render_setup_card(
             }
 
             ui.label(
-                RichText::new("Simülasyon kur")
+                RichText::new(i18n::t(Key::SimSetupTitle))
                     .font(theme::font_card_title())
                     .color(colors.fg_muted),
             );
@@ -303,15 +302,15 @@ fn render_setup_card(
                 ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
 
                 // 1. Vehicle Type (Copter active, Plane/Rover disabled "yakında")
-                field_label(ui, colors, "Araç tipi");
+                field_label(ui, colors, i18n::t(Key::SimVehicleTypeLabel));
                 render_vehicle_selector(ui, state, is_idle, colors);
 
                 // 2. Frame segmented with tiny frame illustrations
-                field_label(ui, colors, "Çerçeve");
+                field_label(ui, colors, i18n::t(Key::SimFrameLabel));
                 render_frame_selector(ui, &mut state.config.frame, is_idle, colors);
 
                 // 3. Version / Channel
-                field_label(ui, colors, "Sürüm");
+                field_label(ui, colors, i18n::t(Key::SimChannelLabel));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
                     ui.add_enabled_ui(is_idle, |ui| {
@@ -321,14 +320,17 @@ fn render_setup_card(
                                 colors,
                                 &mut state.config.channel,
                                 &[
-                                    (SimChannel::Stable, SimChannel::Stable.label_tr()),
-                                    (SimChannel::Dev, SimChannel::Dev.label_tr()),
+                                    (
+                                        SimChannel::Stable,
+                                        i18n::sim_channel_label(SimChannel::Stable),
+                                    ),
+                                    (SimChannel::Dev, i18n::sim_channel_label(SimChannel::Dev)),
                                 ],
                             );
                         });
                         if !is_idle {
                             resp.response
-                                .on_disabled_hover_text("Simülasyon çalışırken değiştirilemez");
+                                .on_disabled_hover_text(i18n::t(Key::SimLockedWhileRunning));
                         }
                     });
 
@@ -336,11 +338,11 @@ fn render_setup_card(
                     let cached = is_sitl_cached(state.config.channel, os);
                     let ver_text = if cached {
                         match read_cached_version(&sitl_channel_dir(state.config.channel)) {
-                            Some(v) => format!("Hazır · {v}"),
-                            None => "Hazır (önbellekte)".to_string(),
+                            Some(v) => i18n::sim_ready_version(&v),
+                            None => i18n::t(Key::SimReadyCached).to_string(),
                         }
                     } else {
-                        "İlk başlatmada indirilir".to_string()
+                        i18n::t(Key::SimDownloadOnLaunch).to_string()
                     };
                     ui.label(
                         RichText::new(ver_text)
@@ -350,13 +352,13 @@ fn render_setup_card(
                 });
 
                 // 4. Starting Location + Map Picker + Presets
-                field_label(ui, colors, "Başlangıç konumu");
+                field_label(ui, colors, i18n::t(Key::SimStartLocationLabel));
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                     coord_input(
                         ui,
                         colors,
-                        "Enlem",
+                        i18n::t(Key::SimLatLabel),
                         &mut state.lat_input,
                         98.0,
                         is_idle,
@@ -364,7 +366,7 @@ fn render_setup_card(
                     coord_input(
                         ui,
                         colors,
-                        "Boylam",
+                        i18n::t(Key::SimLonLabel),
                         &mut state.lon_input,
                         98.0,
                         is_idle,
@@ -372,7 +374,7 @@ fn render_setup_card(
                     coord_input(
                         ui,
                         colors,
-                        "İrtifa (m)",
+                        i18n::t(Key::SimAltLabel),
                         &mut state.alt_input,
                         64.0,
                         is_idle,
@@ -380,7 +382,7 @@ fn render_setup_card(
                     coord_input(
                         ui,
                         colors,
-                        "Yön (°)",
+                        i18n::t(Key::SimHeadingLabel),
                         &mut state.heading_input,
                         56.0,
                         is_idle,
@@ -395,14 +397,14 @@ fn render_setup_card(
                             shared::secondary_button(
                                 ui,
                                 colors,
-                                format!("{} Haritadan seç", icons::MAP_PIN),
+                                format!("{} {}", icons::MAP_PIN, i18n::t(Key::SimPickFromMap)),
                             )
                         })
                         .inner;
                     if !is_idle {
                         pick_btn
                             .clone()
-                            .on_disabled_hover_text("Simülasyon çalışırken değiştirilemez");
+                            .on_disabled_hover_text(i18n::t(Key::SimLockedWhileRunning));
                     }
                     if pick_btn.clicked() && is_idle {
                         let (lat, lon) = match state.parse_inputs() {
@@ -421,7 +423,7 @@ fn render_setup_card(
                                 ui,
                                 colors,
                                 "",
-                                "Teknofest alanı",
+                                i18n::t(Key::SimPresetTeknofest),
                                 is_idle,
                             )
                         })
@@ -429,7 +431,7 @@ fn render_setup_card(
                     if !is_idle {
                         tekno_btn
                             .clone()
-                            .on_disabled_hover_text("Simülasyon çalışırken değiştirilemez");
+                            .on_disabled_hover_text(i18n::t(Key::SimLockedWhileRunning));
                     }
                     if tekno_btn.clicked() && is_idle {
                         state.apply_home(SimHome::TEKNOFEST);
@@ -441,7 +443,7 @@ fn render_setup_card(
                                 ui,
                                 colors,
                                 "",
-                                "Mevcut harita merkezi",
+                                i18n::t(Key::SimPresetMapCenter),
                                 is_idle,
                             )
                         })
@@ -449,7 +451,7 @@ fn render_setup_card(
                     if !is_idle {
                         center_btn
                             .clone()
-                            .on_disabled_hover_text("Simülasyon çalışırken değiştirilemez");
+                            .on_disabled_hover_text(i18n::t(Key::SimLockedWhileRunning));
                     }
                     if center_btn.clicked() && is_idle {
                         let mut home = state.config.home;
@@ -464,7 +466,7 @@ fn render_setup_card(
                     ui.spacing_mut().item_spacing = vec2(16.0, 6.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
-                        field_label(ui, colors, "Hız çarpanı");
+                        field_label(ui, colors, i18n::t(Key::SimSpeedupLabel));
                         ui.add_enabled_ui(is_idle, |ui| {
                             let r = ui.scope(|ui| {
                                 shared::segmented_control(
@@ -476,31 +478,26 @@ fn render_setup_card(
                             });
                             if !is_idle {
                                 r.response
-                                    .on_disabled_hover_text("Simülasyon çalışırken değiştirilemez");
+                                    .on_disabled_hover_text(i18n::t(Key::SimLockedWhileRunning));
                             }
                         });
                     });
 
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
-                        field_label(ui, colors, "Ağda paylaş");
+                        field_label(ui, colors, i18n::t(Key::SimLanShareLabel));
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                             ui.add_enabled_ui(is_idle, |ui| {
-                                let sw = shared::toggle_switch(
-                                    ui,
-                                    colors,
-                                    &mut state.config.lan_share,
-                                );
+                                let sw =
+                                    shared::toggle_switch(ui, colors, &mut state.config.lan_share);
                                 if !is_idle {
-                                    sw.on_disabled_hover_text(
-                                        "Simülasyon çalışırken değiştirilemez",
-                                    );
+                                    sw.on_disabled_hover_text(i18n::t(Key::SimLockedWhileRunning));
                                 }
                             });
 
                             ui.label(
-                                RichText::new("UDP Port")
+                                RichText::new(i18n::t(Key::SimUdpPortLabel))
                                     .font(theme::font_meta())
                                     .color(colors.fg_muted),
                             );
@@ -514,11 +511,13 @@ fn render_setup_card(
                                     port_enabled,
                                 );
                                 if !is_idle {
-                                    resp.on_disabled_hover_text(
-                                        "Simülasyon çalışırken değiştirilemez",
-                                    );
+                                    resp.on_disabled_hover_text(i18n::t(
+                                        Key::SimLockedWhileRunning,
+                                    ));
                                 } else if !state.config.lan_share {
-                                    resp.on_disabled_hover_text("Önce Ağda paylaş'ı açın");
+                                    resp.on_disabled_hover_text(i18n::t(
+                                        Key::SimEnableLanShareFirst,
+                                    ));
                                 }
                             });
                         });
@@ -531,7 +530,7 @@ fn render_setup_card(
                         colors,
                         BadgeTone::Info,
                         icons::INFO,
-                        "Ağda paylaş açıldığında Windows güvenlik duvarı ağ izni sorabilir.",
+                        i18n::t(Key::SimLanFirewallNotice),
                     );
                 }
 
@@ -570,7 +569,7 @@ fn render_setup_card(
                             shared::primary_button(
                                 ui,
                                 colors,
-                                format!("{}  Simülasyonu başlat", icons::PLAY),
+                                format!("{}  {}", icons::PLAY, i18n::t(Key::SimStartBtn)),
                             )
                         })
                         .inner;
@@ -596,15 +595,15 @@ fn render_setup_card(
                 } else if is_stopping {
                     let stop_btn = ui
                         .add_enabled_ui(false, |ui| {
-                            shared::danger_button(ui, colors, "Durduruluyor…")
+                            shared::danger_button(ui, colors, i18n::t(Key::SimStoppingBtn))
                         })
                         .inner;
-                    stop_btn.on_disabled_hover_text("SITL kapatılıyor");
+                    stop_btn.on_disabled_hover_text(i18n::t(Key::SimStoppingTooltip));
                 } else {
                     if shared::danger_button(
                         ui,
                         colors,
-                        format!("{}  Durdur", icons::STOP),
+                        format!("{}  {}", icons::STOP, i18n::t(Key::SimStopBtn)),
                     )
                     .clicked()
                     {
@@ -625,28 +624,28 @@ fn render_setup_card(
                         ui,
                         colors,
                         icons::UNDO,
-                        "Sıfırla",
+                        i18n::t(Key::SimResetBtn),
                         can_reset,
                     );
                     if !is_idle {
                         reset_resp
                             .clone()
-                            .on_disabled_hover_text("Önce simülasyonu durdurun");
+                            .on_disabled_hover_text(i18n::t(Key::SimStopFirstTooltip));
                     } else if !has_eeprom {
                         reset_resp
                             .clone()
-                            .on_disabled_hover_text("Sıfırlanacak EEPROM verisi yok");
+                            .on_disabled_hover_text(i18n::t(Key::SimNoEepromTooltip));
                     } else {
                         reset_resp
                             .clone()
-                            .on_hover_text("Kayıtlı SITL parametrelerini (EEPROM) sil");
+                            .on_hover_text(i18n::t(Key::SimResetEepromTooltip));
                     }
                     if reset_resp.clicked() && can_reset {
                         match sim.reset_eeprom(state.config.instance) {
                             Ok(()) => {
                                 state.action_error = None;
                                 state.action_notice = Some((
-                                    "EEPROM sıfırlandı; sonraki başlatmada varsayılan parametreler yüklenir.".to_string(),
+                                    i18n::t(Key::SimEepromResetNotice).to_string(),
                                     Instant::now(),
                                 ));
                             }
@@ -696,9 +695,9 @@ fn render_vehicle_selector(
                     let supported = kind.is_supported();
                     let active = state.config.vehicle_type == kind;
                     let label = if supported {
-                        kind.label_tr().to_string()
+                        i18n::sim_vehicle_label(kind).to_string()
                     } else {
-                        format!("{} (yakında)", kind.label_tr())
+                        i18n::sim_vehicle_coming_soon(kind)
                     };
                     let font = if active {
                         theme::font_body_semibold()
@@ -727,10 +726,9 @@ fn render_vehicle_selector(
                         resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     }
                     if !supported {
-                        resp =
-                            resp.on_hover_text("Yakında — şimdilik yalnızca Copter destekleniyor");
+                        resp = resp.on_hover_text(i18n::t(Key::SimCopterOnlyTooltip));
                     } else if !is_idle {
-                        resp = resp.on_hover_text("Simülasyon çalışırken değiştirilemez");
+                        resp = resp.on_hover_text(i18n::t(Key::SimLockedWhileRunning));
                     }
                     if resp.clicked() && is_idle && supported {
                         state.config.vehicle_type = kind;
@@ -801,9 +799,11 @@ fn render_frame_selector(
                         colors.fg_muted
                     };
                     let glyph_w = 18.0_f32;
-                    let label_g =
-                        ui.painter()
-                            .layout_no_wrap(frame.label_tr().to_string(), font, fg);
+                    let label_g = ui.painter().layout_no_wrap(
+                        i18n::sim_frame_label(frame).to_string(),
+                        font,
+                        fg,
+                    );
                     let total_w = 8.0 + glyph_w + 5.0 + label_g.size().x + 10.0;
                     let sense = if is_idle {
                         Sense::click()
@@ -814,7 +814,7 @@ fn render_frame_selector(
                     if is_idle {
                         resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     } else {
-                        resp = resp.on_hover_text("Simülasyon çalışırken değiştirilemez");
+                        resp = resp.on_hover_text(i18n::t(Key::SimLockedWhileRunning));
                     }
                     if resp.clicked() && is_idle {
                         *selected = frame;
@@ -922,7 +922,7 @@ fn coord_input(
         ui.add_enabled_ui(enabled, |ui| {
             let r = mono_input_box(ui, colors, value, width, enabled);
             if !enabled {
-                r.on_disabled_hover_text("Simülasyon çalışırken değiştirilemez");
+                r.on_disabled_hover_text(i18n::t(Key::SimLockedWhileRunning));
             }
         });
     });
@@ -983,14 +983,14 @@ fn render_status_card(
                     if snap.last_error.is_some() {
                         (
                             BadgeTone::Danger,
-                            "Hata",
-                            "Simülasyon başlatılamadı veya durdu".to_string(),
+                            i18n::t(Key::SimStatusError),
+                            i18n::t(Key::SimStatusErrorDetail).to_string(),
                         )
                     } else {
                         (
                             BadgeTone::Muted,
-                            "Hazır",
-                            "Simülasyon çalışmıyor".to_string(),
+                            i18n::t(Key::SimStatusReady),
+                            i18n::t(Key::SimStatusIdleDetail).to_string(),
                         )
                     }
                 }
@@ -1011,18 +1011,18 @@ fn render_status_card(
                                 *tot as f64 / (1024.0 * 1024.0)
                             )
                         }
-                        _ => format!("{:.1} MB indirildi", *bytes_done as f64 / (1024.0 * 1024.0)),
+                        _ => i18n::sim_mb_downloaded(*bytes_done as f64 / (1024.0 * 1024.0)),
                     };
                     (
                         BadgeTone::Info,
-                        "İndiriliyor",
+                        i18n::t(Key::SimStatusDownloading),
                         format!("{file_name} ({file_index}/{total_files}) · {pct_part}"),
                     )
                 }
                 SimStatus::Starting => (
                     BadgeTone::Warn,
-                    "Başlatılıyor",
-                    "ArduCopter SITL açılıyor, bağlantı bekleniyor…".to_string(),
+                    i18n::t(Key::SimStatusStarting),
+                    i18n::t(Key::SimStatusStartingDetail).to_string(),
                 ),
                 SimStatus::Running {
                     started_at,
@@ -1035,27 +1035,25 @@ fn render_status_card(
                     let h = elapsed / 3600;
                     let m = (elapsed % 3600) / 60;
                     let s = elapsed % 60;
-                    let ver = version.as_deref().unwrap_or("sürüm bilinmiyor");
-                    let share_info = match udp_port {
-                        Some(p) => format!(" · UDP:{p} ({lan_clients} istemci)"),
-                        None => format!(" · TCP:{tcp_port}"),
-                    };
+                    let ver = version
+                        .as_deref()
+                        .unwrap_or_else(|| i18n::t(Key::SimStatusUnknownVersion));
                     (
                         BadgeTone::Ok,
-                        "Çalışıyor",
-                        format!("Çalışıyor · {ver} · {h:02}:{m:02}:{s:02}{share_info}"),
+                        i18n::t(Key::SimStatusRunning),
+                        i18n::sim_running_detail(ver, h, m, s, *tcp_port, *udp_port, *lan_clients),
                     )
                 }
                 SimStatus::Stopping => (
                     BadgeTone::Warn,
-                    "Durduruluyor",
-                    "SITL kapatılıyor…".to_string(),
+                    i18n::t(Key::SimStatusStopping),
+                    i18n::t(Key::SimStatusStoppingDetail).to_string(),
                 ),
             };
 
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Durum ve bağlantı")
+                    RichText::new(i18n::t(Key::SimStatusCardTitle))
                         .font(theme::font_card_title())
                         .color(colors.fg_muted),
                 );
@@ -1105,7 +1103,7 @@ fn render_status_card(
             let tcp_port = sitl_tcp_port(active_cfg.instance);
 
             ui.label(
-                RichText::new("Bağlantı adresleri")
+                RichText::new(i18n::t(Key::SimConnAddressesLabel))
                     .font(theme::font_meta())
                     .color(colors.fg_muted),
             );
@@ -1113,11 +1111,11 @@ fn render_status_card(
 
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                render_copy_chip(ui, colors, state, "Bu GCS", &local_link);
+                render_copy_chip(ui, colors, state, i18n::t(Key::SimLinkThisGcs), &local_link);
                 if !active_cfg.lan_share {
                     let raw_tcp = format!("tcp:127.0.0.1:{tcp_port}");
                     if raw_tcp != local_link {
-                        render_copy_chip(ui, colors, state, "SITL TCP", &raw_tcp);
+                        render_copy_chip(ui, colors, state, i18n::t(Key::SimLinkSitlTcp), &raw_tcp);
                     }
                 }
             });
@@ -1127,7 +1125,7 @@ fn render_status_card(
                 let lan_ips = collect_lan_ipv4_addrs();
                 if lan_ips.is_empty() {
                     ui.label(
-                        RichText::new("Yerel ağ IPv4 adresi bulunamadı")
+                        RichText::new(i18n::t(Key::SimNoLanIpFound))
                             .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
@@ -1136,7 +1134,7 @@ fn render_status_card(
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                         for ip in lan_ips {
                             let uri = format_lan_share_uri(ip, active_cfg.udp_port);
-                            render_copy_chip(ui, colors, state, "Yerel ağ", &uri);
+                            render_copy_chip(ui, colors, state, i18n::t(Key::SimLinkLan), &uri);
                         }
                     });
                 }
@@ -1149,7 +1147,7 @@ fn render_status_card(
             // 3. Log tail header + 200-line mono log viewer
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Simülasyon günlüğü")
+                    RichText::new(i18n::t(Key::SimLogTitle))
                         .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
@@ -1163,11 +1161,17 @@ fn render_status_card(
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     let has_logs = !snap.logs.is_empty();
                     let copied = state.logs_copied_at.is_some();
-                    let lbl = if copied { "Kopyalandı" } else { "Kopyala" };
+                    let lbl = if copied {
+                        i18n::t(Key::MessagesCopied)
+                    } else {
+                        i18n::t(Key::MessagesCopy)
+                    };
                     let copy_btn =
                         shared::ghost_button_enabled(ui, colors, icons::COPY, lbl, has_logs);
                     if !has_logs {
-                        copy_btn.clone().on_disabled_hover_text("Günlük henüz boş");
+                        copy_btn
+                            .clone()
+                            .on_disabled_hover_text(i18n::t(Key::SimLogEmptyTooltip));
                     }
                     if copy_btn.clicked() && has_logs {
                         ui.ctx().copy_text(snap.logs.join("\n"));
@@ -1195,11 +1199,9 @@ fn render_status_card(
                     if snap.logs.is_empty() {
                         ui.centered_and_justified(|ui| {
                             ui.label(
-                                RichText::new(
-                                    "Simülasyon başlatıldığında SITL çıktısı burada görünür.",
-                                )
-                                .font(theme::font_body())
-                                .color(colors.fg_muted),
+                                RichText::new(i18n::t(Key::SimLogEmptyHint))
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
                             );
                         });
                     } else {
@@ -1272,7 +1274,11 @@ fn render_copy_chip(
                 if ui
                     .add(btn)
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(if is_copied { "Kopyalandı" } else { "Kopyala" })
+                    .on_hover_text(if is_copied {
+                        i18n::t(Key::MessagesCopied)
+                    } else {
+                        i18n::t(Key::MessagesCopy)
+                    })
                     .clicked()
                 {
                     ui.ctx().copy_text(addr.to_string());
@@ -1324,53 +1330,48 @@ fn render_map_picker_modal(
 
     let spec = ModalSpec {
         id: Id::new("sim_location_picker_modal"),
-        title: "Haritadan başlangıç konumu seç",
+        title: i18n::t(Key::SimPickerModalTitle),
         width: 620.0,
         tone: ModalTone::Neutral,
-        action_label: Some("Konumu seç"),
+        action_label: Some(i18n::t(Key::SimPickerConfirmBtn)),
         action_enabled: true,
         allow_enter_confirm: true,
     };
 
     let outcome = shared::modal_with(ctx, colors, &spec, |ui| {
         ui.label(
-            RichText::new(
-                "Haritada bir noktaya tıklayarak aracın başlangıç koordinatını belirleyin.",
-            )
-            .font(theme::font_body())
-            .color(colors.fg_muted),
+            RichText::new(i18n::t(Key::SimPickerInstructions))
+                .font(theme::font_body())
+                .color(colors.fg_muted),
         );
         ui.add_space(6.0);
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             ui.label(
-                RichText::new(format!(
-                    "Seçilen: {:.6}, {:.6}",
-                    state.picker_lat, state.picker_lon
-                ))
-                .font(FontId::new(12.5, theme::mono()))
-                .color(colors.fg),
+                RichText::new(i18n::sim_picked_coords(state.picker_lat, state.picker_lon))
+                    .font(FontId::new(12.5, theme::mono()))
+                    .color(colors.fg),
             );
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 if shared::secondary_button(ui, colors, icons::PLUS)
-                    .on_hover_text("Yakınlaştır")
+                    .on_hover_text(i18n::t(Key::MapZoomIn))
                     .clicked()
                 {
                     let z = (state.picker_map_memory.zoom() + 1.0).clamp(2.0, 17.0);
                     let _ = state.picker_map_memory.set_zoom(z);
                 }
                 if shared::secondary_button(ui, colors, icons::MINUS)
-                    .on_hover_text("Uzaklaştır")
+                    .on_hover_text(i18n::t(Key::MapZoomOut))
                     .clicked()
                 {
                     let z = (state.picker_map_memory.zoom() - 1.0).clamp(2.0, 17.0);
                     let _ = state.picker_map_memory.set_zoom(z);
                 }
                 let layer_lbl = if map_state.is_satellite {
-                    "Sokak"
+                    i18n::t(Key::SettingsMapLayerStreet)
                 } else {
-                    "Uydu"
+                    i18n::t(Key::SettingsMapLayerSatellite)
                 };
                 if shared::secondary_button(ui, colors, layer_lbl).clicked() {
                     map_state.is_satellite = !map_state.is_satellite;

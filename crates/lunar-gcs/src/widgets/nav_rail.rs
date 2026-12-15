@@ -3,44 +3,45 @@
 use egui::{CornerRadius, FontId, Stroke, Ui, vec2};
 use lunar_app::auth::Role;
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::pages::Page;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::pill_nav_item;
 
-const PAGES: [(Page, &str, &str, &str); 8] = [
-    (Page::Fly, icons::FLY, "Uçuş", "Uçuş ekranı ve harita"),
-    (Page::Plan, icons::PLAN, "Plan", "Görev ve rota planlama"),
-    (
-        Page::Setup,
-        icons::SETUP,
-        "Kurulum",
-        "Araç kalibrasyonu ve donanım kurulumu",
-    ),
+const PAGES: [(Page, &str, Key, Key); 8] = [
+    (Page::Fly, icons::FLY, Key::NavFly, Key::NavFlyHint),
+    (Page::Plan, icons::PLAN, Key::NavPlan, Key::NavPlanHint),
+    (Page::Setup, icons::SETUP, Key::NavSetup, Key::NavSetupHint),
     (
         Page::Parameters,
         icons::PARAMS,
-        "Param.",
-        "Araç parametreleri",
+        Key::NavParams,
+        Key::NavParamsHint,
     ),
     (
         Page::Analysis,
         icons::ANALYSIS,
-        "Analiz",
-        "MAVLink mesaj inceleyici ve grafik",
+        Key::NavAnalysis,
+        Key::NavAnalysisHint,
     ),
     (
         Page::Simulation,
         icons::SIMULATION,
-        "Simülasyon",
-        "Yerleşik ArduPilot SITL simülasyonu",
+        Key::NavSimulation,
+        Key::NavSimulationHint,
     ),
-    (Page::Plugins, icons::PLUGINS, "Eklenti", "Yüklü eklentiler"),
+    (
+        Page::Plugins,
+        icons::PLUGINS,
+        Key::NavPlugins,
+        Key::NavPluginsHint,
+    ),
     (
         Page::Settings,
         icons::SETTINGS,
-        "Ayarlar",
-        "Uygulama ayarları",
+        Key::SettingsTitle,
+        Key::NavSettingsHint,
     ),
 ];
 
@@ -62,12 +63,12 @@ pub fn pill_nav_width(ui: &Ui, role: Option<Role>, icons_only: bool, colors: &Th
     let mut items_w = 0.0_f32;
     let mut count = 0_usize;
 
-    for (page, icon, label, _) in PAGES {
+    for (page, icon, label_key, _) in PAGES {
         if is_hidden(page, role) {
             continue;
         }
         count += 1;
-        let display_label = if icons_only { "" } else { label };
+        let display_label = if icons_only { "" } else { i18n::t(label_key) };
         let measure_label = ui
             .painter()
             .layout_no_wrap(
@@ -118,10 +119,12 @@ pub fn render_pill_nav(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
 
-                for (page, icon, label, hint) in PAGES {
+                for (page, icon, label_key, hint_key) in PAGES {
                     if is_hidden(page, role) {
                         continue;
                     }
+                    let label = i18n::t(label_key);
+                    let hint = i18n::t(hint_key);
                     let is_selected = *current_page == page;
                     let item_label = if icons_only { "" } else { label };
                     let tooltip = if icons_only {

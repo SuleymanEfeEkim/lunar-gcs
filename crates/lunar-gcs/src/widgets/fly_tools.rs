@@ -6,6 +6,7 @@ use lunar_app::health::{self, HealthLevel};
 use lunar_app::session::{SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, FlyLayoutProfile};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared;
@@ -37,22 +38,25 @@ pub fn render_vehicle_card(
         .map(|t| t.elapsed().as_millis() as u64);
     let is_fresh = health::fresh(HealthLevel::Ok, age_ms) != HealthLevel::Unknown;
     let armed = snapshot.telemetry.armed.unwrap_or(false);
-    let current_mode_name = snapshot.telemetry.mode_name.unwrap_or("Mod");
+    let current_mode_name = snapshot
+        .telemetry
+        .mode_name
+        .unwrap_or_else(|| i18n::t(Key::FlyModeFallback));
 
     let disabled_reason_conn = if !is_connected {
-        Some("Önce araca bağlanın")
+        Some(i18n::t(Key::FlyConnectFirst))
     } else if is_busy {
-        Some("Komut gönderiliyor…")
+        Some(i18n::t(Key::FlySendingCommand))
     } else {
         None
     };
 
     let mission_disabled_reason = if !is_connected {
-        Some("Önce araca bağlanın")
+        Some(i18n::t(Key::FlyConnectFirst))
     } else if !armed {
-        Some("Araç arm değil")
+        Some(i18n::t(Key::FlyNotArmed))
     } else if is_busy {
-        Some("Komut gönderiliyor…")
+        Some(i18n::t(Key::FlySendingCommand))
     } else {
         None
     };
@@ -74,7 +78,7 @@ pub fn render_vehicle_card(
                     .color(colors.fg_muted),
             );
             ui.label(
-                RichText::new("Araç")
+                RichText::new(i18n::t(Key::FlyVehicleTitle))
                     .font(theme::font_card_title())
                     .color(colors.fg_muted),
             );
@@ -96,7 +100,11 @@ pub fn render_vehicle_card(
                 if ui
                     .add(chev_btn)
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(if *collapsed { "Genişlet" } else { "Daralt" })
+                    .on_hover_text(if *collapsed {
+                        i18n::t(Key::FlyExpand)
+                    } else {
+                        i18n::t(Key::FlyCollapse)
+                    })
                     .clicked()
                 {
                     *collapsed = !*collapsed;
@@ -130,14 +138,14 @@ pub fn render_vehicle_card(
 
         // Tight 2-col definition list: Profil, Durum, Konum
         let profile_name = match settings.fly_layout {
-            FlyLayoutProfile::Default => "Varsayılan",
+            FlyLayoutProfile::Default => i18n::t(Key::LayoutDefault),
             FlyLayoutProfile::Teknofest => "TEKNOFEST",
-            FlyLayoutProfile::TestFlight => "Test uçuşu",
+            FlyLayoutProfile::TestFlight => i18n::t(Key::LayoutTestFlight),
         };
         let (durum_text, durum_color) = if is_fresh {
             match snapshot.telemetry.armed {
-                Some(true) => ("Arm", colors.warn),
-                Some(false) => ("Disarm", colors.ok),
+                Some(true) => (i18n::t(Key::KpiArmedText), colors.warn),
+                Some(false) => (i18n::t(Key::KpiDisarmedText), colors.ok),
                 None => ("—", colors.fg_muted),
             }
         } else {
@@ -160,7 +168,7 @@ pub fn render_vehicle_card(
         definition_row(
             ui,
             inner_w,
-            "Profil",
+            i18n::t(Key::ConnProfileFallback),
             profile_name,
             theme::font_body_semibold(),
             colors.fg,
@@ -170,7 +178,7 @@ pub fn render_vehicle_card(
         definition_row(
             ui,
             inner_w,
-            "Durum",
+            i18n::t(Key::FlyStatusLabel),
             durum_text,
             theme::font_body_semibold(),
             durum_color,
@@ -180,7 +188,7 @@ pub fn render_vehicle_card(
         definition_row(
             ui,
             inner_w,
-            "Konum",
+            i18n::t(Key::FlyPositionLabel),
             &pos_text,
             FontId::new(11.5, theme::mono()),
             pos_color,
@@ -207,9 +215,14 @@ pub fn render_vehicle_card(
 
                 // Group 1: Top row Arm (primary) full width
                 let (arm_icon, arm_label, arm_primary, arm_icon_color) = if armed {
-                    (icons::POWER, "Disarm", false, Some(colors.danger))
+                    (
+                        icons::POWER,
+                        i18n::t(Key::FlyDisarm),
+                        false,
+                        Some(colors.danger),
+                    )
                 } else {
-                    (icons::POWER, "Arm", true, None)
+                    (icons::POWER, i18n::t(Key::FlyArm), true, None)
                 };
                 if render_grid_button(
                     ui,
@@ -239,7 +252,7 @@ pub fn render_vehicle_card(
                         ui,
                         col3_w,
                         icons::TAKEOFF,
-                        "Kalkış",
+                        i18n::t(Key::FlyTakeoff),
                         false,
                         None,
                         disabled_reason_conn,
@@ -254,7 +267,7 @@ pub fn render_vehicle_card(
                         ui,
                         col3_w,
                         icons::LAND,
-                        "İniş",
+                        i18n::t(Key::ActionLand),
                         false,
                         None,
                         disabled_reason_conn,
@@ -290,7 +303,7 @@ pub fn render_vehicle_card(
                         ui,
                         col2_w,
                         icons::PLAY,
-                        "Görev",
+                        i18n::t(Key::FlyMission),
                         false,
                         None,
                         mission_disabled_reason,
@@ -305,7 +318,7 @@ pub fn render_vehicle_card(
                         ui,
                         col2_w,
                         icons::PAUSE,
-                        "Duraklat",
+                        i18n::t(Key::ActionPause),
                         false,
                         None,
                         mission_disabled_reason,
@@ -477,7 +490,7 @@ fn render_mode_select_field(
             .on_disabled_hover_text(reason)
             .on_hover_text(reason)
     } else {
-        response.on_hover_text("Uçuş modunu seçin")
+        response.on_hover_text(i18n::t(Key::FlySelectModeTooltip))
     };
 
     (response.clicked(), rect)
@@ -564,19 +577,19 @@ fn render_grid_button(
 
         let icon_galley = painter.layout_no_wrap(icon.to_string(), icon_font, icon_fg);
         let icon_w = icon_galley.size().x;
-        let max_label_w = (rect.width() - icon_w - 22.0).max(0.0);
+        let max_label_w = (rect.width() - icon_w - 12.0).max(0.0);
         let label_galley = painter.layout(label.to_string(), label_font, fg, max_label_w);
 
-        let gap = 6.0_f32;
+        let gap = 4.0_f32;
         let total_w = icon_w + gap + label_galley.size().x;
-        let start_x = (rect.center().x - total_w * 0.5).max(rect.min.x + 8.0);
+        let start_x = (rect.center().x - total_w * 0.5).max(rect.min.x + 4.0);
 
         let icon_pos = Pos2::new(start_x, rect.center().y - icon_galley.size().y * 0.5);
         painter.galley(icon_pos, icon_galley, icon_fg);
 
         let label_x = start_x + icon_w + gap;
         let label_y = rect.center().y - label_galley.size().y * 0.5;
-        painter.with_clip_rect(rect.shrink2(vec2(6.0, 0.0))).galley(
+        painter.with_clip_rect(rect.shrink2(vec2(4.0, 0.0))).galley(
             Pos2::new(label_x, label_y),
             label_galley,
             fg,

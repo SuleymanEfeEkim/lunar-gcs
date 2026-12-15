@@ -6,8 +6,11 @@ pub mod tr;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use lunar_app::auth::Role;
+use lunar_app::layout::{KpiKind, WidgetKind};
 use lunar_app::session::SessionStatus;
 use lunar_app::settings::Language;
+use lunar_app::sim::{SimChannel, SimFrame, SimVehicleType};
+use lunar_app::{FlashStage, SetupStep};
 
 /// Supported UI languages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -408,6 +411,686 @@ define_keys!(
     SettingsChangePwConfirmLabel,
     SettingsChangePwConfirmDesc,
     SettingsChangePwSuccess,
+    // Navigation
+    NavFly,
+    NavFlyHint,
+    NavPlan,
+    NavPlanHint,
+    NavSetup,
+    NavSetupHint,
+    NavParams,
+    NavParamsHint,
+    NavAnalysis,
+    NavAnalysisHint,
+    NavSimulation,
+    NavSimulationHint,
+    NavPlugins,
+    NavPluginsHint,
+    NavSettingsHint,
+    // Map view
+    MapZoomOut,
+    MapZoomIn,
+    MapCenter,
+    MapCenterTooltip,
+    MapNoVehiclePos,
+    // Fly page & widgets
+    FlyModeFallback,
+    FlyConnectFirst,
+    FlySendingCommand,
+    FlyNotArmed,
+    FlyVehicleTitle,
+    FlyExpand,
+    FlyCollapse,
+    FlyStatusLabel,
+    FlyPositionLabel,
+    FlyArm,
+    FlyDisarm,
+    FlyTakeoff,
+    FlyMission,
+    FlySelectModeTooltip,
+    FlyToolsArmBtn,
+    FlyToolsArmHint,
+    FlyToolsTakeoffHint,
+    FlyToolsLandHint,
+    FlyToolsRtlHint,
+    FlyToolsMissionHint,
+    FlyToolsPauseHint,
+    FlyToolsModeHint,
+    FlyToolsN2Tooltip,
+    FlyArmedLayoutSaved,
+    FlyStartMissionTitle,
+    FlyAccepted,
+    FlyArmVehicleTitle,
+    FlyArmVehicleConsequence,
+    FlyLayoutSaved,
+    FlyDisarmAirTitle,
+    FlyDisarmAirConsequence,
+    FlyDisarmConsequence,
+    FlyTakeoffTitle,
+    FlyTakeoffConsequence,
+    FlyLandConsequence,
+    FlyRtlTitle,
+    FlyRtlConsequence,
+    FlyMissionCheckCmd,
+    FlyCheckingMissionToast,
+    FlyPermissionDenied,
+    FlyNoVehicleConnected,
+    FlyPauseTitle,
+    FlyPauseConsequence,
+    FlyModeCmd,
+    FlyGotoRequiresGuided,
+    FlyGotoTitle,
+    FlyDiffMissionTitle,
+    FlyDiffMissionDesc,
+    FlyDiffOnVehicle,
+    FlyDiffInDraft,
+    FlyDiffWhichPrompt,
+    FlyDiffUploadAndStart,
+    FlyDiffStartVehicle,
+    FlyStartMissionCmd,
+    FlyVehicleMissionUnknown,
+    FlyDraftNotUploaded,
+    FlyCannotEditArmed,
+    FlyEditScreenTooltip,
+    // Instrument panel
+    InstAttitudeTitle,
+    InstCompassTitle,
+    InstFlightDisplayTitle,
+    InstRelAltitude,
+    InstGroundspeed,
+    InstHomeDistance,
+    InstFlightTime,
+    InstClimbRate,
+    InstSystemHealthTitle,
+    InstStatusWarn,
+    InstStatusCrit,
+    InstMessagesTitle,
+    InstOpenMessagesTooltip,
+    InstNoMessages,
+    InstCompassNorth,
+    InstCompassEast,
+    InstCompassSouth,
+    InstCompassWest,
+    // Dashboard & Editor
+    DashVideoDisabledHint,
+    DashTeknofestHint,
+    DashTestFlightHint,
+    DashVideoOff,
+    DashVideoShrink,
+    DashVideoExpand,
+    DashTeknofestTitle,
+    DashTargetWaypoint,
+    DashRemainingDist,
+    DashNoMissionUploaded,
+    DashTestTelemetryTitle,
+    DashEkfVibration,
+    DashEkfNormal,
+    DashEkfWarning,
+    DashGpsStatus,
+    DashLinkStats,
+    DashPower,
+    DashEventLogTitle,
+    DashLogFilterAll,
+    DashNoEvents,
+    WidgetMap,
+    WidgetVehicle,
+    WidgetAttitude,
+    WidgetCompass,
+    WidgetFlightValues,
+    WidgetSystemHealth,
+    WidgetMessages,
+    WidgetVideo,
+    WidgetTeknofestMission,
+    WidgetTestFlightTelemetry,
+    WidgetTestFlightLog,
+    KpiLabelMode,
+    KpiLabelBattery,
+    KpiLabelGps,
+    KpiLabelEkf,
+    KpiLabelLink,
+    KpiLabelAltSpeed,
+    EditorTitle,
+    EditorResetTitle,
+    EditorResetConsequence,
+    EditorDone,
+    EditorDefaultRestored,
+    EditorViewsHeader,
+    EditorViewNew,
+    EditorViewDuplicate,
+    EditorViewRename,
+    EditorMinOneView,
+    EditorDeleteViewTitle,
+    EditorExport,
+    EditorDefaultExportFile,
+    EditorJsonFilter,
+    EditorImport,
+    EditorViewImported,
+    EditorActiveWidgets,
+    EditorProtectedTooltip,
+    EditorMapBgTooltip,
+    EditorAlreadyFrontTooltip,
+    EditorBringFrontTooltip,
+    EditorAddHeader,
+    EditorKpiCardsHeader,
+    EditorMinOneKpi,
+    EditorMoveDown,
+    EditorMoveUp,
+    // Analysis
+    AnalysisTitle,
+    AnalysisSubtitle,
+    AnalysisTabInspector,
+    AnalysisTabPlot,
+    AnalysisTabLogs,
+    AnalysisSearchPlaceholder,
+    AnalysisClearSearch,
+    AnalysisSortName,
+    AnalysisInspectorDisconnected,
+    AnalysisInspectorEmpty,
+    AnalysisInspectorNoMatch,
+    AnalysisInspectorSelectPrompt,
+    AnalysisSilentBadge,
+    AnalysisRateLabel,
+    AnalysisTotalLabel,
+    AnalysisLastReceivedLabel,
+    AnalysisRateHistoryTitle,
+    AnalysisNoDecodedFields,
+    AnalysisLatestFieldsTitle,
+    AnalysisPlotAltShort,
+    AnalysisPlotSpeedShort,
+    AnalysisPlotClimbShort,
+    AnalysisPlotRollShort,
+    AnalysisPlotPitchShort,
+    AnalysisPlotBatteryShort,
+    AnalysisPlotLossShort,
+    AnalysisPlotAltLabel,
+    AnalysisPlotSpeedLabel,
+    AnalysisPlotClimbLabel,
+    AnalysisPlotRollLabel,
+    AnalysisPlotPitchLabel,
+    AnalysisPlotBatteryLabel,
+    AnalysisPlotLossLabel,
+    AnalysisPlotClear,
+    AnalysisPlotResume,
+    AnalysisPlotPause,
+    AnalysisPlotPausedEmpty,
+    AnalysisPlotDisconnectedEmpty,
+    AnalysisPlotWaitingEmpty,
+    AnalysisPlotXAxis,
+    AnalysisRuntimeUnavailable,
+    AnalysisLogsListing,
+    AnalysisLogsFetchBtn,
+    AnalysisLogsSaveFolder,
+    AnalysisLogsPickFolder,
+    AnalysisLogsCancelDownload,
+    AnalysisLogsDisconnected,
+    AnalysisLogsFetching,
+    AnalysisLogsEmptyPrompt,
+    AnalysisLogsColId,
+    AnalysisLogsColSize,
+    AnalysisLogsColTimestamp,
+    AnalysisLogsColAction,
+    AnalysisLogsDownloading,
+    AnalysisLogsDownload,
+    // Simulation
+    SimErrLatNan,
+    SimErrLonNan,
+    SimErrAltNan,
+    SimErrHeadingNan,
+    SimErrPortRange,
+    SimErrLatRange,
+    SimErrLonRange,
+    SimErrAltRange,
+    SimErrHeadingInvalid,
+    SimTitle,
+    SimSubtitle,
+    SimSetupTitle,
+    SimVehicleTypeLabel,
+    SimFrameLabel,
+    SimChannelLabel,
+    SimChannelStable,
+    SimChannelDev,
+    SimLockedWhileRunning,
+    SimReadyCached,
+    SimDownloadOnLaunch,
+    SimStartLocationLabel,
+    SimLatLabel,
+    SimLonLabel,
+    SimAltLabel,
+    SimHeadingLabel,
+    SimPickFromMap,
+    SimPresetTeknofest,
+    SimPresetMapCenter,
+    SimSpeedupLabel,
+    SimLanShareLabel,
+    SimUdpPortLabel,
+    SimEnableLanShareFirst,
+    SimLanFirewallNotice,
+    SimStartBtn,
+    SimStoppingBtn,
+    SimStoppingTooltip,
+    SimStopBtn,
+    SimResetBtn,
+    SimStopFirstTooltip,
+    SimNoEepromTooltip,
+    SimResetEepromTooltip,
+    SimEepromResetNotice,
+    SimCopterOnlyTooltip,
+    SimStatusError,
+    SimStatusErrorDetail,
+    SimStatusReady,
+    SimStatusIdleDetail,
+    SimStatusDownloading,
+    SimStatusStarting,
+    SimStatusStartingDetail,
+    SimStatusUnknownVersion,
+    SimStatusRunning,
+    SimStatusStopping,
+    SimStatusStoppingDetail,
+    SimStatusCardTitle,
+    SimConnAddressesLabel,
+    SimLinkThisGcs,
+    SimLinkSitlTcp,
+    SimNoLanIpFound,
+    SimLinkLan,
+    SimLogTitle,
+    SimLogEmptyTooltip,
+    SimLogEmptyHint,
+    SimPickerModalTitle,
+    SimPickerConfirmBtn,
+    SimPickerInstructions,
+    // Plugins & Remote Access
+    RiskLow,
+    RiskMedium,
+    RiskHigh,
+    PermTelemetryRead,
+    PermParamRead,
+    PermVehicleCommand,
+    PermParamWrite,
+    PluginStateRunning,
+    PluginStateStarting,
+    PluginStateReady,
+    PluginStateCrashed,
+    PluginStateError,
+    PluginStateDisabled,
+    PluginStateMissingDeps,
+    PluginsTitle,
+    PluginsSubtitle,
+    PluginsSearchHint,
+    PluginsFilterRunning,
+    PluginsFilterError,
+    PluginsFilterStopped,
+    PluginsGroupBuiltIn,
+    PluginsGroupInstalled,
+    PluginsNoneInstalled,
+    PluginsDevGuide,
+    PluginsSearchPaths,
+    PluginsNoMatch,
+    PluginsNoneSelected,
+    PluginsSelectPrompt,
+    PluginsTabPermissions,
+    PluginsTabDependencies,
+    PluginsTabLogs,
+    PluginsStopBtn,
+    PluginsStartBtn,
+    PluginsDisabledReason,
+    PluginsMissingDepsReason,
+    PluginsDevNotSpecified,
+    PluginsFieldDeveloper,
+    PluginsFieldId,
+    PluginsFieldLocation,
+    PluginsFieldEnabled,
+    PluginsFieldCapabilities,
+    PluginsNoCapabilities,
+    PluginsNoPermissions,
+    PluginsDepsNeeds,
+    PluginsDepsNoNeeds,
+    PluginsDepsDependents,
+    PluginsDepsNoDependents,
+    PluginsLogsHeader,
+    PluginsLogsAutoScroll,
+    PluginsLogsEmpty,
+    PluginsDepNotFound,
+    RemoteStarting,
+    RemoteOn,
+    RemoteOff,
+    RemoteTitle,
+    RemoteShortDesc,
+    RemoteDetailDesc,
+    RemoteTurnOff,
+    RemoteTurnOn,
+    RemoteAdminOnly,
+    RemoteCreateAdminNotice,
+    RemoteAccessAddresses,
+    RemoteNoAddressFound,
+    RemoteServerStoppedHint,
+    RemoteNoClients,
+    RemoteFirewallNotice,
+    RemoteHotspot,
+    RemoteLocalNetwork,
+    RemoteAdminRequired,
+    RemoteNoRuntime,
+    RemoteStoppedAuthDisabled,
+    RemoteServerTaskClosed,
+    // Plan
+    PlanCmdWaypoint,
+    PlanCmdTakeoff,
+    PlanCmdLand,
+    PlanCmdRtl,
+    PlanCmdLoiterTime,
+    PlanCmdChangeSpeed,
+    PlanCmdSetRoi,
+    PlanCmdJump,
+    PlanCmdOther,
+    PlanTabMission,
+    PlanTabFence,
+    PlanTabRally,
+    PlanDefaultAltLabel,
+    PlanOpenBtn,
+    PlanFileLoaded,
+    PlanSaveBtn,
+    PlanFileSaved,
+    PlanDownloadBtn,
+    PlanReadingToast,
+    PlanUploadBtn,
+    PlanUploadingToast,
+    PlanClearBtn,
+    PlanReadingStatus,
+    PlanReadAgainBtn,
+    PlanUnknown,
+    PlanDraftLabel,
+    PlanDraftEmpty,
+    PlanMatchesVehicle,
+    PlanNotUploaded,
+    PlanOpenVehicleMission,
+    PlanUploading,
+    PlanDownloading,
+    PlanSummaryTitle,
+    PlanDistanceLabel,
+    PlanEstTimeLabel,
+    PlanWaypointListTitle,
+    PlanNoWaypointsTitle,
+    PlanNoWaypointsHint,
+    PlanCommandLabel,
+    PlanAltitudeLabel,
+    PlanFenceToolsTitle,
+    PlanFencePolygon,
+    PlanFenceCircle,
+    PlanFenceInclusion,
+    PlanFenceExclusion,
+    PlanFencePolyHint,
+    PlanFenceCircleHint,
+    PlanFenceDefinedTitle,
+    PlanFenceTagIncl,
+    PlanFenceTagExcl,
+    PlanFenceClearAll,
+    PlanRallyTitle,
+    PlanRallyHint,
+    PlanRallyDefinedTitle,
+    PlanRallyClearAll,
+    PlanDangerDialogTitle,
+    PlanDangerDialogDesc,
+    PlanWarnDialogTitle,
+    PlanWarnDialogDesc,
+    PlanClearDialogTitle,
+    PlanClearDialogDesc,
+    PlanClearingToast,
+    // Parameters
+    ParamsTitle,
+    ParamsSubtitle,
+    ParamsFailsafeDisconnected,
+    ParamsFailsafeIncomplete,
+    ParamsFailsafeOk,
+    ParamsFailsafeShow,
+    ParamsFailsafeHide,
+    ParamsGotoParam,
+    ParamsRefreshBtn,
+    ParamsRefreshTooltip,
+    ParamsLoadBtn,
+    ParamsLoadTooltip,
+    ParamsDownloadFirstToast,
+    ParamsFileFilter,
+    ParamsFileNoDiffToast,
+    ParamsSaveBtn,
+    ParamsSaveTooltip,
+    ParamsNoneToExportToast,
+    ParamsCompareBtn,
+    ParamsCompareTooltip,
+    ParamsSearchHint,
+    ParamsGroupChanged,
+    ParamsGroupFavorites,
+    ParamsGroupProtected,
+    ParamsWriteBtn,
+    ParamsWritingBtn,
+    ParamsReviewBtn,
+    ParamsEmptyDisconnected,
+    ParamsEmptyNoParams,
+    ParamsEmptyNoMatch,
+    ParamsColValue,
+    ParamsColUnits,
+    ParamsColRange,
+    ParamsColDesc,
+    ParamsUnfavTooltip,
+    ParamsFavTooltip,
+    ParamsProtectedTooltip,
+    ParamsRevertTooltip,
+    ParamsWriteOkTooltip,
+    ParamsWriteTimeoutTooltip,
+    ParamsSentToast,
+    ParamsReviewModalTitle,
+    ParamsRevertDraftTooltip,
+    ParamsCritWindowTitle,
+    ParamsCritHeading,
+    ParamsCritDesc,
+    ParamsCritConfirmWrite,
+    ParamsDiffSelectAll,
+    ParamsDiffClearSel,
+    ParamsDiffMissingValue,
+    ParamsDiffConfirmCritical,
+    ParamsDiffAppliedToast,
+    // Setup & Illustrations
+    SetupStepTitleFirmware,
+    SetupStepTitleFrame,
+    SetupStepTitleAccel,
+    SetupStepTitleLevel,
+    SetupStepTitleCompass,
+    SetupStepTitleRc,
+    SetupStepTitleFlightModes,
+    SetupStepTitleBattery,
+    SetupStepTitleFailsafe,
+    SetupStepTitleMotorTest,
+    SetupStepTitleEsc,
+    SetupStepDescFirmware,
+    SetupStepDescFrame,
+    SetupStepDescAccel,
+    SetupStepDescLevel,
+    SetupStepDescCompass,
+    SetupStepDescRc,
+    SetupStepDescFlightModes,
+    SetupStepDescBattery,
+    SetupStepDescFailsafe,
+    SetupStepDescMotorTest,
+    SetupStepDescEsc,
+    SetupFlashDetecting,
+    SetupFlashErasing,
+    SetupFlashProgramming,
+    SetupFlashVerifying,
+    SetupFlashRebooting,
+    SetupFlashDone,
+    SetupFlashFailed,
+    SetupDisconnectedNotice,
+    SetupSidebarTitle,
+    SetupStatusCompleted,
+    SetupStatusWaitingHardware,
+    SetupStatusPending,
+    SetupNavBack,
+    SetupNavNext,
+    SetupPropellerBanner,
+    SetupCustom,
+    SetupUnknownMode,
+    SetupSecondsUnit,
+    SetupFwExperimentalNotice,
+    SetupFwInstr1,
+    SetupFwInstr2,
+    SetupFwInstr3,
+    SetupFwInstr4,
+    SetupFwDetectedBoard,
+    SetupFwCurrentLink,
+    SetupFwNoBoard,
+    SetupFwRefresh,
+    SetupFwReleaseTitle,
+    SetupFwOptOfficial,
+    SetupFwOptBeta,
+    SetupFwOptDev,
+    SetupFwOptCustom,
+    SetupFwFilePath,
+    SetupFwFileHint,
+    SetupFwUsbOnlyWarn,
+    SetupFwFlashBtn,
+    SetupFwFlashConfirmDesc,
+    SetupFwErrNoBoard,
+    SetupFrameInstr1,
+    SetupFrameInstr2,
+    SetupFrameInstr3,
+    SetupFrameClassLabel,
+    SetupFrameTypeLabel,
+    SetupFrameQuad,
+    SetupFrameHexa,
+    SetupFrameOcta,
+    SetupFrameOctaQuad,
+    SetupFrameY6,
+    SetupFrameSaveBtn,
+    SetupFrameSavedFeedback,
+    SetupAccelInstr1,
+    SetupAccelInstr2,
+    SetupAccelInstr3,
+    SetupAccelInstr4,
+    SetupAccelStartBtn,
+    SetupLevelInstr1,
+    SetupLevelInstr2,
+    SetupLevelInstr3,
+    SetupLevelTitle,
+    SetupLevelDesc,
+    SetupLevelBtn,
+    SetupGyroTitle,
+    SetupGyroDesc,
+    SetupGyroBtn,
+    SetupBaroTitle,
+    SetupBaroDesc,
+    SetupBaroBtn,
+    SetupCompassInstr1,
+    SetupCompassInstr2,
+    SetupCompassInstr3,
+    SetupCompassInstr4,
+    SetupCompassProgressTitle,
+    SetupCompassRebootDesc,
+    SetupCompassRebootBtn,
+    SetupCompassStartBtn,
+    SetupCompassRunningMsg,
+    SetupCompassAcceptBtn,
+    SetupCompassAcceptTitle,
+    SetupCompassAcceptDesc,
+    SetupCompassSuccessMsg,
+    SetupRcInstr1,
+    SetupRcInstr2,
+    SetupRcInstr3,
+    SetupRcInstr4,
+    SetupRcCh3Throttle,
+    SetupRcReversed,
+    SetupRcStartCalBtn,
+    SetupRcSaveTrimBtn,
+    SetupRcFinishCalBtn,
+    SetupRcMapTitle,
+    SetupRcSaveBtn,
+    SetupRcSaveConfirmDesc,
+    SetupFmInstr1,
+    SetupFmInstr2,
+    SetupFmInstr3,
+    SetupFmChannelLabel,
+    SetupFmSlotActive,
+    SetupFmSaveBtn,
+    SetupFmSavedFeedback,
+    SetupBattInstr1,
+    SetupBattInstr2,
+    SetupBattInstr3,
+    SetupBattInstr4,
+    SetupBattMonitorLabel,
+    SetupBattDisabled,
+    SetupBattVoltOnly,
+    SetupBattVoltCurr,
+    SetupBattCapacityLabel,
+    SetupBattVoltMultLabel,
+    SetupBattAmpPerVltLabel,
+    SetupBattMeasuredLabel,
+    SetupBattMeasuredHint,
+    SetupBattCalcBtn,
+    SetupBattSaveBtn,
+    SetupBattSavedFeedback,
+    SetupFsActionDisabled,
+    SetupFsActionRtlLand,
+    SetupFsInstr1,
+    SetupFsInstr2,
+    SetupFsInstr3,
+    SetupFsThrEnableLabel,
+    SetupFsEnabledRtl,
+    SetupFsEnabled1,
+    SetupFsThrValLabel,
+    SetupFsGcsEnableLabel,
+    SetupFsLowVoltLabel,
+    SetupFsCritVoltLabel,
+    SetupFsFenceEnableLabel,
+    SetupFsMaxAltLabel,
+    SetupFsSaveBtn,
+    SetupFsSavedFeedback,
+    SetupMotorInstr1,
+    SetupMotorInstr2,
+    SetupMotorInstr3,
+    SetupMotorInstr4,
+    SetupMotorArmedErr,
+    SetupMotorSelectLabel,
+    SetupMotorThrottleLabel,
+    SetupMotorDurationLabel,
+    SetupEscInstr1,
+    SetupEscInstr2,
+    SetupEscInstr3,
+    SetupEscInstr4,
+    SetupEscInstr5,
+    SetupEscExperimentalNotice,
+    SetupEscArmedErr,
+    SetupEscStartBtn,
+    SetupEscConfirmTitle,
+    SetupEscConfirmDesc,
+    SetupIllFront,
+    SetupIllPoseLevelTitle,
+    SetupIllPoseLevelHint,
+    SetupIllPoseLeftTitle,
+    SetupIllPoseLeftHint,
+    SetupIllPoseRightTitle,
+    SetupIllPoseRightHint,
+    SetupIllPoseNoseDownTitle,
+    SetupIllPoseNoseDownHint,
+    SetupIllPoseNoseUpTitle,
+    SetupIllPoseNoseUpHint,
+    SetupIllPoseBackTitle,
+    SetupIllPoseBackHint,
+    SetupIllPoseFallbackTitle,
+    SetupIllCalibDone,
+    SetupIllThrottleYaw,
+    SetupIllWaitingLiveChannel,
+    SetupIllLevel,
+    SetupIllPowerModule,
+    SetupIllMonitoringOn,
+    SetupIllMonitoringOff,
+    SetupIllFsRcLoss,
+    SetupIllFsGcsLoss,
+    SetupIllFsGeofence,
+    SetupIllFsWait,
+    SetupIllBootloaderConnected,
+    SetupIllUsbReady,
+    SetupIllConnectUsb,
+    SetupIllWaitingSwitch,
+    SetupIllEscHigh,
+    SetupIllEscLow,
+    SetupIllNoProps,
 );
 
 /// Localized label for a user role.
@@ -607,6 +1290,876 @@ pub fn settings_account_header(username: &str) -> String {
     match current_lang() {
         Lang::Tr => format!("Hesap · {username}"),
         Lang::En => format!("Account · {username}"),
+    }
+}
+
+/// Localized label for a dashboard `WidgetKind`.
+pub fn widget_kind_label(kind: WidgetKind) -> &'static str {
+    match kind {
+        WidgetKind::Map => t(Key::WidgetMap),
+        WidgetKind::Vehicle => t(Key::WidgetVehicle),
+        WidgetKind::Attitude => t(Key::WidgetAttitude),
+        WidgetKind::Compass => t(Key::WidgetCompass),
+        WidgetKind::FlightValues => t(Key::WidgetFlightValues),
+        WidgetKind::SystemHealth => t(Key::WidgetSystemHealth),
+        WidgetKind::Messages => t(Key::WidgetMessages),
+        WidgetKind::Video => t(Key::WidgetVideo),
+        WidgetKind::TeknofestMission => t(Key::WidgetTeknofestMission),
+        WidgetKind::TestFlightTelemetry => t(Key::WidgetTestFlightTelemetry),
+        WidgetKind::TestFlightLog => t(Key::WidgetTestFlightLog),
+    }
+}
+
+/// Localized label for a top-strip `KpiKind`.
+pub fn kpi_kind_label(kind: KpiKind) -> &'static str {
+    match kind {
+        KpiKind::Mode => t(Key::KpiLabelMode),
+        KpiKind::Battery => t(Key::KpiLabelBattery),
+        KpiKind::Gps => t(Key::KpiLabelGps),
+        KpiKind::Ekf => t(Key::KpiLabelEkf),
+        KpiKind::Link => t(Key::KpiLabelLink),
+        KpiKind::AltSpeed => t(Key::KpiLabelAltSpeed),
+    }
+}
+
+/// Localized label for a `SimChannel`.
+pub fn sim_channel_label(channel: SimChannel) -> &'static str {
+    match channel {
+        SimChannel::Stable => t(Key::SimChannelStable),
+        SimChannel::Dev => t(Key::SimChannelDev),
+    }
+}
+
+/// Localized label for a `SimVehicleType`.
+pub fn sim_vehicle_label(kind: SimVehicleType) -> &'static str {
+    match kind {
+        SimVehicleType::Copter => "Copter",
+        SimVehicleType::Plane => "Plane",
+        SimVehicleType::Rover => "Rover",
+    }
+}
+
+/// Localized label for a `SimFrame`.
+pub fn sim_frame_label(frame: SimFrame) -> &'static str {
+    match frame {
+        SimFrame::QuadPlus => "Quad +",
+        SimFrame::QuadX => "Quad X",
+        SimFrame::Hexa => "Hexa",
+        SimFrame::Octa => "Octa",
+        SimFrame::Heli => "Heli",
+    }
+}
+
+/// Fly screen mission start confirmation body.
+pub fn fly_start_mission_consequence(vehicle_count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!(
+            "Araçta kayıtlı {vehicle_count} noktalı görev başlatılır. Araç otonom olarak rotayı takip edecek."
+        ),
+        Lang::En => format!(
+            "Starts the {vehicle_count}-waypoint mission stored on the vehicle. The vehicle will follow the route autonomously."
+        ),
+    }
+}
+
+/// Fly screen right-click "Go here" button label.
+pub fn fly_goto_btn_label(alt_m: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Buraya git (irtifa {alt_m:.0} m)"),
+        Lang::En => format!("Go here (alt {alt_m:.0} m)"),
+    }
+}
+
+/// Fly screen "Go here" confirmation consequence.
+pub fn fly_goto_consequence(lat: f64, lon: f64, alt_m: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!(
+            "Araç belirlenen konuma gidecek: Enlem {lat:.6}, Boylam {lon:.6}, İrtifa {alt_m:.0} m"
+        ),
+        Lang::En => format!(
+            "Vehicle will fly to target location: Lat {lat:.6}, Lon {lon:.6}, Alt {alt_m:.0} m"
+        ),
+    }
+}
+
+/// Waypoint count string for mission mismatch dialog.
+pub fn fly_waypoint_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} nokta"),
+        Lang::En => {
+            if count == 1 {
+                "1 waypoint".to_string()
+            } else {
+                format!("{count} waypoints")
+            }
+        }
+    }
+}
+
+/// Satellite count fallback string in instrument panel.
+pub fn inst_sats_count(sats: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{sats} uydu"),
+        Lang::En => format!("{sats} sats"),
+    }
+}
+
+/// Video error message in dashboard overlay.
+pub fn dash_video_error(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Video hatası: {err}"),
+        Lang::En => format!("Video error: {err}"),
+    }
+}
+
+/// EKF variance label in test flight telemetry widget.
+pub fn dash_ekf_variance(var: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Varyans: {var:.2}"),
+        Lang::En => format!("Variance: {var:.2}"),
+    }
+}
+
+/// GPS status summary in test flight telemetry widget.
+pub fn dash_gps_status_line(fix: &str, sats: &str, hdop_str: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Fix: {fix} · Uydu: {sats}{hdop_str}"),
+        Lang::En => format!("Fix: {fix} · Sats: {sats}{hdop_str}"),
+    }
+}
+
+/// Packet loss percentage label in test flight telemetry widget.
+pub fn dash_loss_pct(loss_pct: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Kayıp: {loss_pct:.1}%"),
+        Lang::En => format!("Loss: {loss_pct:.1}%"),
+    }
+}
+
+/// Default name when creating a new dashboard view.
+pub fn editor_new_view_name(index: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Görünüm {index}"),
+        Lang::En => format!("View {index}"),
+    }
+}
+
+/// Confirmation message when deleting a dashboard view.
+pub fn editor_delete_view_consequence(name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("\"{name}\" görünümü silinecek."),
+        Lang::En => format!("View \"{name}\" will be deleted."),
+    }
+}
+
+/// Toast when a dashboard view is exported.
+pub fn editor_view_exported(path: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Görünüm dışa aktarıldı: {path}"),
+        Lang::En => format!("View exported: {path}"),
+    }
+}
+
+/// Toast when exporting a dashboard view fails.
+pub fn editor_export_error(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Dışa aktarma hatası: {err}"),
+        Lang::En => format!("Export error: {err}"),
+    }
+}
+
+/// Error when reading an imported view JSON file fails.
+pub fn editor_file_read_error(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Dosya okunamadı: {err}"),
+        Lang::En => format!("Failed to read file: {err}"),
+    }
+}
+
+/// Message count summary in Analysis inspector.
+pub fn analysis_msg_count(filtered: usize, total: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{filtered} / {total} mesaj"),
+        Lang::En => format!("{filtered} / {total} messages"),
+    }
+}
+
+/// Toast when a MAVLink message payload is copied.
+pub fn analysis_copied_to_clipboard(name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("'{name}' panoya kopyalandı"),
+        Lang::En => format!("Copied '{name}' to clipboard"),
+    }
+}
+
+/// Peak Hz readout in Analysis inspector.
+pub fn analysis_peak_hz(peak: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Tepe: {peak:.1} Hz"),
+        Lang::En => format!("Peak: {peak:.1} Hz"),
+    }
+}
+
+/// Age in minutes in Analysis inspector.
+pub fn analysis_age_min(mins: u64) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{mins} dk"),
+        Lang::En => format!("{mins} min"),
+    }
+}
+
+/// Plot altitude label with unit.
+pub fn analysis_alt_with_unit(unit: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("İrtifa ({unit})"),
+        Lang::En => format!("Altitude ({unit})"),
+    }
+}
+
+/// Plot groundspeed tooltip with unit.
+pub fn analysis_groundspeed_with_unit(unit: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Yer hızı ({unit})"),
+        Lang::En => format!("Groundspeed ({unit})"),
+    }
+}
+
+/// Plot speed legend label with unit.
+pub fn analysis_speed_with_unit(unit: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Hız ({unit})"),
+        Lang::En => format!("Speed ({unit})"),
+    }
+}
+
+/// Plot chip tooltip with series limit.
+pub fn analysis_plot_series_tip(tip: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{tip} (en fazla 4 seri)"),
+        Lang::En => format!("{tip} (max 4 series)"),
+    }
+}
+
+/// Log list fetch error in Analysis logs tab.
+pub fn analysis_log_list_error(err: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Tr => format!("Log listesi alınamadı: {err}"),
+        Lang::En => format!("Failed to fetch log list: {err}"),
+    }
+}
+
+/// Log download progress header in Analysis logs tab.
+pub fn analysis_log_downloading(id: u16, pct: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Log #{id} indiriliyor: {pct:.1}%"),
+        Lang::En => format!("Downloading log #{id}: {pct:.1}%"),
+    }
+}
+
+/// Log download error in Analysis logs tab.
+pub fn analysis_download_error(err: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Tr => format!("İndirme hatası: {err}"),
+        Lang::En => format!("Download error: {err}"),
+    }
+}
+
+/// Cached SITL version badge text.
+pub fn sim_ready_version(ver: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Hazır · {ver}"),
+        Lang::En => format!("Ready · {ver}"),
+    }
+}
+
+/// Unsupported vehicle selector label.
+pub fn sim_vehicle_coming_soon(kind: SimVehicleType) -> String {
+    let name = sim_vehicle_label(kind);
+    match current_lang() {
+        Lang::Tr => format!("{name} (yakında)"),
+        Lang::En => format!("{name} (soon)"),
+    }
+}
+
+/// Downloaded MB text when total size is unknown.
+pub fn sim_mb_downloaded(mb: f64) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{mb:.1} MB indirildi"),
+        Lang::En => format!("{mb:.1} MB downloaded"),
+    }
+}
+
+/// Running simulation status line.
+pub fn sim_running_detail(
+    ver: &str,
+    h: u64,
+    m: u64,
+    s: u64,
+    tcp_port: u16,
+    udp_port: Option<u16>,
+    lan_clients: usize,
+) -> String {
+    match current_lang() {
+        Lang::Tr => {
+            let share_info = match udp_port {
+                Some(p) => format!(" · UDP:{p} ({lan_clients} istemci)"),
+                None => format!(" · TCP:{tcp_port}"),
+            };
+            format!("Çalışıyor · {ver} · {h:02}:{m:02}:{s:02}{share_info}")
+        }
+        Lang::En => {
+            let share_info = match udp_port {
+                Some(p) => {
+                    let noun = if lan_clients == 1 {
+                        "client"
+                    } else {
+                        "clients"
+                    };
+                    format!(" · UDP:{p} ({lan_clients} {noun})")
+                }
+                None => format!(" · TCP:{tcp_port}"),
+            };
+            format!("Running · {ver} · {h:02}:{m:02}:{s:02}{share_info}")
+        }
+    }
+}
+
+/// Selected coordinates readout in Simulation map picker modal.
+pub fn sim_picked_coords(lat: f64, lon: f64) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Seçilen: {lat:.6}, {lon:.6}"),
+        Lang::En => format!("Selected: {lat:.6}, {lon:.6}"),
+    }
+}
+
+/// Waiting dependencies detail for a plugin.
+pub fn plugin_waiting_deps(deps: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Beklenen bağımlılıklar: {deps}"),
+        Lang::En => format!("Waiting for dependencies: {deps}"),
+    }
+}
+
+/// Missing dependencies detail for a plugin.
+pub fn plugin_missing_deps(deps: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Eksik bağımlılıklar: {deps}"),
+        Lang::En => format!("Missing dependencies: {deps}"),
+    }
+}
+
+/// Connected clients group header in Remote Access detail.
+pub fn remote_connected_clients(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Bağlı kullanıcılar ({count}/8)"),
+        Lang::En => format!("Connected clients ({count}/8)"),
+    }
+}
+
+/// Connected duration string for a Remote Access client.
+pub fn remote_connected_duration(secs: u64) -> String {
+    match current_lang() {
+        Lang::Tr => {
+            if secs < 60 {
+                format!("{secs} sn'dir bağlı")
+            } else if secs < 3600 {
+                format!("{} dk'dır bağlı", secs / 60)
+            } else {
+                format!("{} sa {} dk'dır bağlı", secs / 3600, (secs / 60) % 60)
+            }
+        }
+        Lang::En => {
+            if secs < 60 {
+                format!("Connected {secs}s")
+            } else if secs < 3600 {
+                format!("Connected {}m", secs / 60)
+            } else {
+                format!("Connected {}h {}m", secs / 3600, (secs / 60) % 60)
+            }
+        }
+    }
+}
+
+/// Error message when Remote Access fails to start.
+pub fn remote_start_failed(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Uzaktan erişim başlatılamadı: {err}"),
+        Lang::En => format!("Failed to start remote access: {err}"),
+    }
+}
+
+/// Formats estimated mission flight time on the Plan page.
+pub fn plan_flight_time(time_s: f64) -> String {
+    match current_lang() {
+        Lang::Tr => {
+            if time_s < 60.0 {
+                format!("{time_s:.0} sn")
+            } else {
+                let mins = (time_s / 60.0).floor() as u64;
+                let secs = (time_s % 60.0).round() as u64;
+                format!("{mins} dk {secs} sn")
+            }
+        }
+        Lang::En => {
+            if time_s < 60.0 {
+                format!("{time_s:.0} s")
+            } else {
+                let mins = (time_s / 60.0).floor() as u64;
+                let secs = (time_s % 60.0).round() as u64;
+                format!("{mins} min {secs} s")
+            }
+        }
+    }
+}
+
+/// Toast for a successful mission command outcome on the Plan page.
+pub fn plan_outcome_success(name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{name} başarılı"),
+        Lang::En => format!("{name} succeeded"),
+    }
+}
+
+/// Error toast when parsing a `.plan` mission file fails.
+pub fn plan_file_parse_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Görev dosyası okunamadı: {err}"),
+        Lang::En => format!("Failed to parse mission file: {err}"),
+    }
+}
+
+/// Error toast when opening a file fails on the Plan page.
+pub fn plan_file_open_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Dosya açılamadı: {err}"),
+        Lang::En => format!("Failed to open file: {err}"),
+    }
+}
+
+/// Error toast when saving a `.plan` file fails.
+pub fn plan_file_save_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Kayıt başarısız: {err}"),
+        Lang::En => format!("Failed to save: {err}"),
+    }
+}
+
+/// Error toast when serializing a mission plan fails.
+pub fn plan_build_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Plan oluşturulamadı: {err}"),
+        Lang::En => format!("Failed to build plan: {err}"),
+    }
+}
+
+/// Status text when reading the vehicle's mission fails.
+pub fn plan_read_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Araçtaki görev okunamadı: {err}"),
+        Lang::En => format!("Failed to read vehicle mission: {err}"),
+    }
+}
+
+/// Waypoint/rally point count string on the Plan page (`"{count} nokta"` / `"{count} pt(s)"`).
+pub fn plan_point_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} nokta"),
+        Lang::En => {
+            if count == 1 {
+                "1 point".to_string()
+            } else {
+                format!("{count} points")
+            }
+        }
+    }
+}
+
+/// Total mission item count badge in Plan summary.
+pub fn plan_item_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} öğe"),
+        Lang::En => {
+            if count == 1 {
+                "1 item".to_string()
+            } else {
+                format!("{count} items")
+            }
+        }
+    }
+}
+
+/// Selected waypoint details header in Plan page.
+pub fn plan_point_details(seq: u16) -> String {
+    match current_lang() {
+        Lang::Tr => format!("#{seq} nokta detayları"),
+        Lang::En => format!("Waypoint #{seq} details"),
+    }
+}
+
+/// Defined geofence count label in Plan page.
+pub fn plan_fence_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} sınır"),
+        Lang::En => {
+            if count == 1 {
+                "1 boundary".to_string()
+            } else {
+                format!("{count} boundaries")
+            }
+        }
+    }
+}
+
+/// Fence polygon row label in Plan page.
+pub fn plan_fence_poly_item(pts: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Çokgen ({pts} köşe)"),
+        Lang::En => format!("Polygon ({pts} vertices)"),
+    }
+}
+
+/// Fence circle row label in Plan page.
+pub fn plan_fence_circle_item(radius: f64) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Çember (R={radius:.0}m)"),
+        Lang::En => format!("Circle (R={radius:.0}m)"),
+    }
+}
+
+/// Failsafe summary banner text on the Parameters page.
+pub fn params_failsafe_summary(danger: usize, warn: usize, total: usize) -> String {
+    match current_lang() {
+        Lang::Tr => match (danger, warn) {
+            (d, w) if d > 0 && w > 0 => format!("Failsafe: {d} kritik, {w} dikkat"),
+            (d, 0) if d > 0 => format!("Failsafe: {d} kritik"),
+            (0, w) if w > 0 => format!("Failsafe: {w} dikkat"),
+            _ => format!("Failsafe: {total} bildirim"),
+        },
+        Lang::En => match (danger, warn) {
+            (d, w) if d > 0 && w > 0 => format!("Failsafe: {d} critical, {w} caution"),
+            (d, 0) if d > 0 => format!("Failsafe: {d} critical"),
+            (0, w) if w > 0 => format!("Failsafe: {w} caution"),
+            _ => format!("Failsafe: {total} notices"),
+        },
+    }
+}
+
+/// Toast when `.param` file values are loaded as drafts.
+pub fn params_loaded_drafts_toast(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} parametre taslak olarak yüklendi"),
+        Lang::En => {
+            if count == 1 {
+                "1 parameter loaded as draft".to_string()
+            } else {
+                format!("{count} parameters loaded as drafts")
+            }
+        }
+    }
+}
+
+/// Toast when parsing a `.param` file fails.
+pub fn params_parse_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Ayrıştırma hatası: {err}"),
+        Lang::En => format!("Parse error: {err}"),
+    }
+}
+
+/// Toast when parameters are exported to a `.param` file.
+pub fn params_saved_toast(path: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Parametreler kaydedildi: {path}"),
+        Lang::En => format!("Parameters saved: {path}"),
+    }
+}
+
+/// Toast when saving a `.param` file fails.
+pub fn params_save_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Kaydetme hatası: {err}"),
+        Lang::En => format!("Save error: {err}"),
+    }
+}
+
+/// Title for the `.param` diff comparison modal.
+pub fn params_compare_title(path: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Karşılaştırma: {path}"),
+        Lang::En => format!("Compare: {path}"),
+    }
+}
+
+/// Pending changes count label in the bottom bar on the Parameters page.
+pub fn params_dirty_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} değişiklik yazılmadı"),
+        Lang::En => {
+            if count == 1 {
+                "1 pending change".to_string()
+            } else {
+                format!("{count} pending changes")
+            }
+        }
+    }
+}
+
+/// Progress bar text while downloading parameters from the vehicle.
+pub fn params_pulling_progress(received: u16, total: u16) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Parametreler indiriliyor… {received} / {total}"),
+        Lang::En => format!("Downloading parameters… {received} / {total}"),
+    }
+}
+
+/// Label for an enum parameter value not present in metadata options.
+pub fn params_unknown_enum(val: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{val} (listede yok)"),
+        Lang::En => format!("{val} (not listed)"),
+    }
+}
+
+/// Hover tooltip when parameter write verification fails with value mismatch.
+pub fn params_write_mismatch_tip(req: &str, actual: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Değer uyuşmadı! İstenen: {req}, Araçtaki: {actual}"),
+        Lang::En => format!("Value mismatch! Requested: {req}, Vehicle: {actual}"),
+    }
+}
+
+/// Header text inside the review pending parameter changes modal.
+pub fn params_review_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Araca yazılmayı bekleyen {count} parametre değişikliği:"),
+        Lang::En => {
+            if count == 1 {
+                "1 parameter change waiting to be written to the vehicle:".to_string()
+            } else {
+                format!("{count} parameter changes waiting to be written to the vehicle:")
+            }
+        }
+    }
+}
+
+/// Summary count in the `.param` diff comparison modal.
+pub fn params_diff_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Toplam {count} farklı parametre bulundu"),
+        Lang::En => {
+            if count == 1 {
+                "1 differing parameter found".to_string()
+            } else {
+                format!("{count} differing parameters found")
+            }
+        }
+    }
+}
+
+/// Apply button label in the `.param` diff comparison modal.
+pub fn params_diff_apply_btn(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Seçilenleri uygula ({count})"),
+        Lang::En => format!("Apply selected ({count})"),
+    }
+}
+
+/// Localized title for a `SetupStep`.
+pub fn setup_step_title(step: SetupStep) -> &'static str {
+    match step {
+        SetupStep::Firmware => t(Key::SetupStepTitleFirmware),
+        SetupStep::Frame => t(Key::SetupStepTitleFrame),
+        SetupStep::Accel => t(Key::SetupStepTitleAccel),
+        SetupStep::Level => t(Key::SetupStepTitleLevel),
+        SetupStep::Compass => t(Key::SetupStepTitleCompass),
+        SetupStep::Rc => t(Key::SetupStepTitleRc),
+        SetupStep::FlightModes => t(Key::SetupStepTitleFlightModes),
+        SetupStep::Battery => t(Key::SetupStepTitleBattery),
+        SetupStep::Failsafe => t(Key::SetupStepTitleFailsafe),
+        SetupStep::MotorTest => t(Key::SetupStepTitleMotorTest),
+        SetupStep::Esc => t(Key::SetupStepTitleEsc),
+    }
+}
+
+/// Localized description for a `SetupStep`.
+pub fn setup_step_desc(step: SetupStep) -> &'static str {
+    match step {
+        SetupStep::Firmware => t(Key::SetupStepDescFirmware),
+        SetupStep::Frame => t(Key::SetupStepDescFrame),
+        SetupStep::Accel => t(Key::SetupStepDescAccel),
+        SetupStep::Level => t(Key::SetupStepDescLevel),
+        SetupStep::Compass => t(Key::SetupStepDescCompass),
+        SetupStep::Rc => t(Key::SetupStepDescRc),
+        SetupStep::FlightModes => t(Key::SetupStepDescFlightModes),
+        SetupStep::Battery => t(Key::SetupStepDescBattery),
+        SetupStep::Failsafe => t(Key::SetupStepDescFailsafe),
+        SetupStep::MotorTest => t(Key::SetupStepDescMotorTest),
+        SetupStep::Esc => t(Key::SetupStepDescEsc),
+    }
+}
+
+/// Localized label for a `FlashStage`.
+pub fn flash_stage_label(stage: FlashStage) -> &'static str {
+    match stage {
+        FlashStage::Detecting => t(Key::SetupFlashDetecting),
+        FlashStage::Erasing => t(Key::SetupFlashErasing),
+        FlashStage::Programming => t(Key::SetupFlashProgramming),
+        FlashStage::Verifying => t(Key::SetupFlashVerifying),
+        FlashStage::Rebooting => t(Key::SetupFlashRebooting),
+        FlashStage::Done => t(Key::SetupFlashDone),
+        FlashStage::Failed => t(Key::SetupFlashFailed),
+    }
+}
+
+/// Step counter text in Setup wizard bottom navigation bar.
+pub fn setup_step_counter(step: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Adım {step} / 11"),
+        Lang::En => format!("Step {step} / 11"),
+    }
+}
+
+/// Flashing stage prefix label in Setup Firmware step.
+pub fn setup_fw_stage(stage_label: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Aşama: {stage_label}"),
+        Lang::En => format!("Stage: {stage_label}"),
+    }
+}
+
+/// Quiet summary notice in Setup Frame step.
+pub fn setup_frame_notice(class_name: &str, type_name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!(
+            "Seçili düzen: {class_name} {type_name}. Motor yönlerini pervane takmadan önce kontrol edin."
+        ),
+        Lang::En => format!(
+            "Selected layout: {class_name} {type_name}. Verify motor directions before mounting propellers."
+        ),
+    }
+}
+
+/// Confirm position button label in Setup Accel step.
+pub fn setup_accel_confirm_pos(pos: u32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Pozisyonu onayla (#{pos})"),
+        Lang::En => format!("Confirm position (#{pos})"),
+    }
+}
+
+/// Per-compass progress row label in Setup Compass step.
+pub fn setup_compass_id(id: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Pusula #{id}:"),
+        Lang::En => format!("Compass #{id}:"),
+    }
+}
+
+/// Active flight mode slot readout in Setup Flight Modes step.
+pub fn setup_fm_active_slot(slot_str: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Aktif yuva: {slot_str}"),
+        Lang::En => format!("Active slot: {slot_str}"),
+    }
+}
+
+/// Flight mode slot row label in Setup Flight Modes step.
+pub fn setup_fm_slot_label(slot: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Yuva {slot}:"),
+        Lang::En => format!("Slot {slot}:"),
+    }
+}
+
+/// Failsafe issues warning banner text in Setup Failsafe step.
+pub fn setup_fs_warnings_banner(lines: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Failsafe uyarıları:\n{lines}"),
+        Lang::En => format!("Failsafe warnings:\n{lines}"),
+    }
+}
+
+/// Motor testing active status text in Setup Motor Test step.
+pub fn setup_motor_testing(motor: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Motor {motor} test ediliyor..."),
+        Lang::En => format!("Testing motor {motor}..."),
+    }
+}
+
+/// Motor test completed status text in Setup Motor Test step.
+pub fn setup_motor_completed(motor: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Motor {motor} testi başarıyla tamamlandı."),
+        Lang::En => format!("Motor {motor} test completed successfully."),
+    }
+}
+
+/// Motor test failed status text in Setup Motor Test step.
+pub fn setup_motor_failed(motor: u8, reason: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Motor {motor} testi başarısız: {reason}"),
+        Lang::En => format!("Motor {motor} test failed: {reason}"),
+    }
+}
+
+/// Motor test start button and dialog title in Setup Motor Test step.
+pub fn setup_motor_start_btn(motor: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Motor {motor} testini başlat"),
+        Lang::En => format!("Start motor {motor} test"),
+    }
+}
+
+/// Motor test confirmation description in Setup Motor Test step.
+pub fn setup_motor_confirm_desc(motor: u8, throttle: f32, dur: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!(
+            "Motor {motor} %{throttle:.0} gazla {dur:.1} saniye boyunca dönecektir. Araçtan uzak durun."
+        ),
+        Lang::En => format!(
+            "Motor {motor} will spin at {throttle:.0}% throttle for {dur:.1} seconds. Stand clear of the vehicle."
+        ),
+    }
+}
+
+/// Failsafe diagram summary with geofence enabled in illustrations.
+pub fn setup_ill_fs_summary_fence(thr: i32, alt_max: i32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Gaz <= {thr}  |  Maks {alt_max} m"),
+        Lang::En => format!("Thr <= {thr}  |  Max {alt_max} m"),
+    }
+}
+
+/// Failsafe diagram throttle threshold summary in illustrations.
+pub fn setup_ill_fs_summary_thr(thr: i32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Gaz esigi: {thr} µs"),
+        Lang::En => format!("Thr threshold: {thr} µs"),
+    }
+}
+
+/// Firmware board illustration flashing percentage caption.
+pub fn setup_ill_flashing_pct(pct: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Yazılıyor %{pct}"),
+        Lang::En => format!("Flashing {pct}%"),
+    }
+}
+
+/// Flight modes diagram channel header in illustrations.
+pub fn setup_ill_ch_switch_range(ch: i32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("CH{ch} anahtar aralığı"),
+        Lang::En => format!("CH{ch} switch range"),
+    }
+}
+
+/// Flight modes diagram active mode caption in illustrations.
+pub fn setup_ill_active_mode(name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Aktif mod: {name}"),
+        Lang::En => format!("Active mode: {name}"),
     }
 }
 

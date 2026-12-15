@@ -16,6 +16,7 @@ use lunar_app::params::{
 };
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, BadgeTone, ModalResult, ModalSpec, ModalTone, non_neg};
@@ -304,12 +305,12 @@ fn render_top_section(
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("Parametreler")
+                    RichText::new(i18n::t(Key::ParamsTitle))
                         .font(theme::font_page_title())
                         .color(colors.fg),
                 );
                 ui.label(
-                    RichText::new("Araç yapılandırma parametrelerini görüntüleyin ve düzenleyin")
+                    RichText::new(i18n::t(Key::ParamsSubtitle))
                         .font(theme::font_body())
                         .color(colors.fg_muted),
                 );
@@ -347,7 +348,7 @@ fn render_failsafe_panel(
             colors,
             BadgeTone::Muted,
             icons::INFO,
-            "Failsafe durumu bilinmiyor — araç bağlı değil.",
+            i18n::t(Key::ParamsFailsafeDisconnected),
         );
         return;
     }
@@ -366,7 +367,7 @@ fn render_failsafe_panel(
             colors,
             BadgeTone::Info,
             icons::INFO,
-            "Failsafe durumu bilinmiyor — parametreler araçtan tam indirilince kontrol edilir.",
+            i18n::t(Key::ParamsFailsafeIncomplete),
         );
         return;
     }
@@ -377,7 +378,7 @@ fn render_failsafe_panel(
             colors,
             BadgeTone::Ok,
             icons::CHECK,
-            "Tüm kritik failsafe parametreleri doğru yapılandırılmış.",
+            i18n::t(Key::ParamsFailsafeOk),
         );
         return;
     }
@@ -400,12 +401,8 @@ fn render_failsafe_panel(
     };
     let (tone_col, bg) = tone.colors(colors);
 
-    let summary = match (danger_count, warn_count) {
-        (d, w) if d > 0 && w > 0 => format!("Failsafe: {d} kritik, {w} dikkat"),
-        (d, 0) if d > 0 => format!("Failsafe: {d} kritik"),
-        (0, w) if w > 0 => format!("Failsafe: {w} dikkat"),
-        _ => format!("Failsafe: {} bildirim", snapshot.failsafe_issues.len()),
-    };
+    let summary =
+        i18n::params_failsafe_summary(danger_count, warn_count, snapshot.failsafe_issues.len());
 
     Frame::NONE
         .fill(bg)
@@ -434,9 +431,9 @@ fn render_failsafe_panel(
                     );
 
                     let toggle_label = if state.failsafe_collapsed {
-                        "Göster"
+                        i18n::t(Key::ParamsFailsafeShow)
                     } else {
-                        "Gizle"
+                        i18n::t(Key::ParamsFailsafeHide)
                     };
                     let toggle_btn = egui::Button::new(
                         RichText::new(toggle_label)
@@ -467,9 +464,15 @@ fn render_failsafe_panel(
                                 ui.horizontal_wrapped(|ui| {
                                     ui.spacing_mut().item_spacing = vec2(8.0, 2.0);
                                     let (badge, b_col) = match issue.severity {
-                                        FailsafeSeverity::Danger => ("Kritik", colors.danger),
-                                        FailsafeSeverity::Warn => ("Dikkat", colors.warn),
-                                        FailsafeSeverity::Info => ("Bilgi", colors.info),
+                                        FailsafeSeverity::Danger => {
+                                            (i18n::t(Key::InstStatusCrit), colors.danger)
+                                        }
+                                        FailsafeSeverity::Warn => {
+                                            (i18n::t(Key::InstStatusWarn), colors.warn)
+                                        }
+                                        FailsafeSeverity::Info => {
+                                            (i18n::t(Key::MessagesFilterInfo), colors.info)
+                                        }
                                     };
                                     ui.label(
                                         RichText::new(badge)
@@ -487,7 +490,7 @@ fn render_failsafe_panel(
                                             .color(colors.fg_muted),
                                     );
                                     let goto_btn = egui::Button::new(
-                                        RichText::new("Parametreye git")
+                                        RichText::new(i18n::t(Key::ParamsGotoParam))
                                             .font(FontId::new(11.5, theme::semibold()))
                                             .color(colors.info),
                                     )
@@ -525,21 +528,27 @@ fn render_toolbar(
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
 
         let is_pulling = matches!(snapshot.param_pull_status, ParamPullStatus::Pulling { .. });
-        if shared::ghost_button_enabled(ui, colors, icons::DOWNLOAD, "Yeniden indir", !is_pulling)
-            .on_hover_text("Tüm parametreleri araçtan tekrar çek")
-            .clicked()
+        if shared::ghost_button_enabled(
+            ui,
+            colors,
+            icons::DOWNLOAD,
+            i18n::t(Key::ParamsRefreshBtn),
+            !is_pulling,
+        )
+        .on_hover_text(i18n::t(Key::ParamsRefreshTooltip))
+        .clicked()
         {
             session.pull_params();
         }
 
-        if shared::ghost_button(ui, colors, icons::FOLDER_OPEN, "Dosyadan yükle (.param)")
-            .on_hover_text("Bir .param dosyasındaki değerleri taslak olarak yükle")
+        if shared::ghost_button(ui, colors, icons::FOLDER_OPEN, i18n::t(Key::ParamsLoadBtn))
+            .on_hover_text(i18n::t(Key::ParamsLoadTooltip))
             .clicked()
         {
             if snapshot.params.is_empty() {
-                state.set_toast("Önce araçtan parametreleri indirin", true);
+                state.set_toast(i18n::t(Key::ParamsDownloadFirstToast), true);
             } else if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Parametre Dosyası", &["param"])
+                .add_filter(i18n::t(Key::ParamsFileFilter), &["param"])
                 .pick_file()
             {
                 match std::fs::read_to_string(&path) {
@@ -562,27 +571,24 @@ fn render_toolbar(
                                 }
                             }
                             if loaded == 0 {
-                                state.set_toast("Dosyadaki tüm parametreler araçla aynı", false);
+                                state.set_toast(i18n::t(Key::ParamsFileNoDiffToast), false);
                             } else {
-                                state.set_toast(
-                                    format!("{loaded} parametre taslak olarak yüklendi"),
-                                    false,
-                                );
+                                state.set_toast(i18n::params_loaded_drafts_toast(loaded), false);
                             }
                         }
                         Err(e) => {
-                            state.set_toast(format!("Ayrıştırma hatası: {e}"), true);
+                            state.set_toast(i18n::params_parse_err(&e.to_string()), true);
                         }
                     },
                     Err(e) => {
-                        state.set_toast(format!("Dosya okunamadı: {e}"), true);
+                        state.set_toast(i18n::editor_file_read_error(&e.to_string()), true);
                     }
                 }
             }
         }
 
-        if shared::ghost_button(ui, colors, icons::SAVE, "Kaydet (.param)")
-            .on_hover_text("Mevcut parametreleri .param dosyası olarak dışa aktar")
+        if shared::ghost_button(ui, colors, icons::SAVE, i18n::t(Key::ParamsSaveBtn))
+            .on_hover_text(i18n::t(Key::ParamsSaveTooltip))
             .clicked()
         {
             let floats: HashMap<String, f64> = snapshot
@@ -591,9 +597,9 @@ fn render_toolbar(
                 .map(|p| (p.name.clone(), p.value))
                 .collect();
             if floats.is_empty() {
-                state.set_toast("Dışa aktarılacak parametre bulunamadı", true);
+                state.set_toast(i18n::t(Key::ParamsNoneToExportToast), true);
             } else if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Parametre Dosyası", &["param"])
+                .add_filter(i18n::t(Key::ParamsFileFilter), &["param"])
                 .set_file_name("parameters.param")
                 .save_file()
             {
@@ -601,22 +607,22 @@ fn render_toolbar(
                 match std::fs::write(&path, content) {
                     Ok(()) => {
                         state.set_toast(
-                            format!("Parametreler kaydedildi: {}", path.display()),
+                            i18n::params_saved_toast(&path.display().to_string()),
                             false,
                         );
                     }
                     Err(e) => {
-                        state.set_toast(format!("Kaydetme hatası: {e}"), true);
+                        state.set_toast(i18n::params_save_err(&e.to_string()), true);
                     }
                 }
             }
         }
 
-        if shared::ghost_button(ui, colors, icons::COMPARE, "Karşılaştır")
-            .on_hover_text("Aracı bir .param dosyası ile karşılaştır")
+        if shared::ghost_button(ui, colors, icons::COMPARE, i18n::t(Key::ParamsCompareBtn))
+            .on_hover_text(i18n::t(Key::ParamsCompareTooltip))
             .clicked()
             && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Parametre Dosyası", &["param"])
+                .add_filter(i18n::t(Key::ParamsFileFilter), &["param"])
                 .pick_file()
         {
             match std::fs::read_to_string(&path) {
@@ -631,18 +637,18 @@ fn render_toolbar(
                         let selected_names: HashSet<String> =
                             diffs.iter().map(|d| d.name.clone()).collect();
                         state.diff_dialog = Some(DiffDialogState {
-                            title: format!("Karşılaştırma: {}", path.display()),
+                            title: i18n::params_compare_title(&path.display().to_string()),
                             diffs,
                             selected_names,
                             confirm_critical: false,
                         });
                     }
                     Err(e) => {
-                        state.set_toast(format!("Ayrıştırma hatası: {e}"), true);
+                        state.set_toast(i18n::params_parse_err(&e.to_string()), true);
                     }
                 },
                 Err(e) => {
-                    state.set_toast(format!("Dosya okunamadı: {e}"), true);
+                    state.set_toast(i18n::editor_file_read_error(&e.to_string()), true);
                 }
             }
         }
@@ -681,7 +687,7 @@ fn render_group_sidebar(
                             .frame(false)
                             .desired_width(search_w)
                             .hint_text(
-                                RichText::new("Ara…")
+                                RichText::new(i18n::t(Key::ParamsSearchHint))
                                     .font(theme::font_body())
                                     .color(colors.fg_muted),
                             )
@@ -702,7 +708,11 @@ fn render_group_sidebar(
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE)
                         .min_size(vec2(18.0, 18.0));
-                        if ui.add(clear_btn).on_hover_text("Aramayı temizle").clicked() {
+                        if ui
+                            .add(clear_btn)
+                            .on_hover_text(i18n::t(Key::AnalysisClearSearch))
+                            .clicked()
+                        {
                             state.search_query.clear();
                         }
                     }
@@ -728,10 +738,26 @@ fn render_group_sidebar(
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
 
                 let top_entries = [
-                    (ParamSidebarSelection::All, "Tümü", total_count),
-                    (ParamSidebarSelection::Changed, "Değişenler", changed_count),
-                    (ParamSidebarSelection::Favorites, "Favoriler", fav_count),
-                    (ParamSidebarSelection::Protected, "Korumalı", prot_count),
+                    (
+                        ParamSidebarSelection::All,
+                        i18n::t(Key::MessagesFilterAll),
+                        total_count,
+                    ),
+                    (
+                        ParamSidebarSelection::Changed,
+                        i18n::t(Key::ParamsGroupChanged),
+                        changed_count,
+                    ),
+                    (
+                        ParamSidebarSelection::Favorites,
+                        i18n::t(Key::ParamsGroupFavorites),
+                        fav_count,
+                    ),
+                    (
+                        ParamSidebarSelection::Protected,
+                        i18n::t(Key::ParamsGroupProtected),
+                        prot_count,
+                    ),
                 ];
 
                 for (sel, label, count) in top_entries {
@@ -859,7 +885,7 @@ fn render_pending_changes_bar(
                     .circle_filled(dot_rect.center(), 4.0, colors.accent);
 
                 ui.label(
-                    RichText::new(format!("{dirty_count} değişiklik yazılmadı"))
+                    RichText::new(i18n::params_dirty_count(dirty_count))
                         .font(theme::font_body_semibold())
                         .color(colors.fg),
                 );
@@ -868,7 +894,9 @@ fn render_pending_changes_bar(
                     ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
                     if !state.is_writing {
-                        if shared::primary_button(ui, colors, "Araca yaz").clicked() {
+                        if shared::primary_button(ui, colors, i18n::t(Key::ParamsWriteBtn))
+                            .clicked()
+                        {
                             if has_protected_dirty {
                                 state.show_confirm_critical = true;
                             } else {
@@ -877,7 +905,7 @@ fn render_pending_changes_bar(
                         }
                     } else {
                         let disabled_btn = egui::Button::new(
-                            RichText::new("Yazılıyor…")
+                            RichText::new(i18n::t(Key::ParamsWritingBtn))
                                 .color(colors.fg_muted.gamma_multiply(0.55))
                                 .font(theme::font_body_semibold()),
                         )
@@ -888,14 +916,16 @@ fn render_pending_changes_bar(
                         ui.add_enabled(false, disabled_btn);
                     }
 
-                    if shared::secondary_button(ui, colors, "Vazgeç").clicked() {
+                    if shared::secondary_button(ui, colors, i18n::t(Key::ConfirmCancel)).clicked() {
                         state.draft_values.clear();
                         state.draft_text.clear();
                         state.show_review_dialog = false;
                         state.show_confirm_critical = false;
                     }
 
-                    if shared::ghost_button(ui, colors, icons::EYE, "Gözden geçir").clicked() {
+                    if shared::ghost_button(ui, colors, icons::EYE, i18n::t(Key::ParamsReviewBtn))
+                        .clicked()
+                    {
                         state.show_review_dialog = true;
                     }
                 });
@@ -919,7 +949,7 @@ fn render_table_area(
             } else {
                 0.1
             };
-            let prog_text = format!("Parametreler indiriliyor… {received} / {total}");
+            let prog_text = i18n::params_pulling_progress(received, total);
             ui.add_space(4.0);
             ui.add(ProgressBar::new(progress).text(prog_text).animate(true));
             ui.add_space(6.0);
@@ -930,7 +960,7 @@ fn render_table_area(
                 ui,
                 colors,
                 Some(icons::DISCONNECT),
-                "Bağlı araç yok. Parametreleri görüntülemek için lütfen araca bağlanın.",
+                i18n::t(Key::ParamsEmptyDisconnected),
                 None,
                 None,
             );
@@ -942,7 +972,7 @@ fn render_table_area(
                 ui,
                 colors,
                 Some(icons::PARAMS),
-                "Henüz parametre indirilmedi. 'Yeniden indir' butonuna tıklayın.",
+                i18n::t(Key::ParamsEmptyNoParams),
                 None,
                 None,
             );
@@ -962,7 +992,7 @@ fn render_table_area(
                 ui,
                 colors,
                 Some(icons::SEARCH),
-                "Arama veya filtre kriterine uygun parametre bulunamadı.",
+                i18n::t(Key::ParamsEmptyNoMatch),
                 None,
                 None,
             );
@@ -1011,7 +1041,7 @@ fn render_table_area(
                 header.col(|ui| {
                     draw_header_border(ui);
                     ui.label(
-                        RichText::new("Ad")
+                        RichText::new(i18n::t(Key::AnalysisSortName))
                             .font(header_font.clone())
                             .color(colors.fg_muted),
                     );
@@ -1019,7 +1049,7 @@ fn render_table_area(
                 header.col(|ui| {
                     draw_header_border(ui);
                     ui.label(
-                        RichText::new("Değer")
+                        RichText::new(i18n::t(Key::ParamsColValue))
                             .font(header_font.clone())
                             .color(colors.fg_muted),
                     );
@@ -1027,7 +1057,7 @@ fn render_table_area(
                 header.col(|ui| {
                     draw_header_border(ui);
                     ui.label(
-                        RichText::new("Birim")
+                        RichText::new(i18n::t(Key::ParamsColUnits))
                             .font(header_font.clone())
                             .color(colors.fg_muted),
                     );
@@ -1037,7 +1067,7 @@ fn render_table_area(
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new("Aralık")
+                            RichText::new(i18n::t(Key::ParamsColRange))
                                 .font(header_font.clone())
                                 .color(colors.fg_muted),
                         );
@@ -1046,7 +1076,7 @@ fn render_table_area(
                 header.col(|ui| {
                     draw_header_border(ui);
                     ui.label(
-                        RichText::new("Açıklama")
+                        RichText::new(i18n::t(Key::ParamsColDesc))
                             .font(header_font.clone())
                             .color(colors.fg_muted),
                     );
@@ -1112,9 +1142,9 @@ fn render_table_area(
                         shared::paint_star(ui.painter(), star_rect.center(), 5.5, is_fav, star_col);
                         if star_resp
                             .on_hover_text(if is_fav {
-                                "Favorilerden çıkar"
+                                i18n::t(Key::ParamsUnfavTooltip)
                             } else {
-                                "Favorilere ekle"
+                                i18n::t(Key::ParamsFavTooltip)
                             })
                             .clicked()
                         {
@@ -1127,9 +1157,7 @@ fn render_table_area(
 
                         if param.is_protected {
                             ui.label(RichText::new(icons::LOCK).size(12.0).color(colors.warn))
-                                .on_hover_text(
-                                    "Kritik parametre: değiştirmek için onay gereklidir.",
-                                );
+                                .on_hover_text(i18n::t(Key::ParamsProtectedTooltip));
                         }
 
                         let label_col = if is_dirty { colors.accent } else { colors.fg };
@@ -1158,10 +1186,9 @@ fn render_table_area(
                             {
                                 Some((_, desc)) => desc.as_str(),
                                 None => {
-                                    unknown_label = format!(
-                                        "{} (listede yok)",
-                                        format_param_value(effective_val as f32)
-                                    );
+                                    unknown_label = i18n::params_unknown_enum(&format_param_value(
+                                        effective_val as f32,
+                                    ));
                                     unknown_label.as_str()
                                 }
                             };
@@ -1257,7 +1284,7 @@ fn render_table_area(
                             .min_size(vec2(20.0, 20.0));
                             if ui
                                 .add(undo_btn)
-                                .on_hover_text("Değişikliği geri al")
+                                .on_hover_text(i18n::t(Key::ParamsRevertTooltip))
                                 .clicked()
                             {
                                 state.draft_values.remove(&param_name);
@@ -1271,13 +1298,12 @@ fn render_table_area(
                                     ui.label(
                                         RichText::new(icons::CHECK).size(12.0).color(colors.ok),
                                     )
-                                    .on_hover_text("Araç tarafından doğrulandı ve kaydedildi.");
+                                    .on_hover_text(i18n::t(Key::ParamsWriteOkTooltip));
                                 }
                                 ParamWriteStatus::Mismatch { requested, actual } => {
-                                    let tip = format!(
-                                        "Değer uyuşmadı! İstenen: {}, Araçtaki: {}",
-                                        format_param_value(*requested as f32),
-                                        format_param_value(*actual as f32),
+                                    let tip = i18n::params_write_mismatch_tip(
+                                        &format_param_value(*requested as f32),
+                                        &format_param_value(*actual as f32),
                                     );
                                     ui.label(
                                         RichText::new(icons::WARNING)
@@ -1290,7 +1316,7 @@ fn render_table_area(
                                     ui.label(
                                         RichText::new(icons::CLOCK).size(12.0).color(colors.danger),
                                     )
-                                    .on_hover_text("Zaman aşımı: araç yanıt vermedi.");
+                                    .on_hover_text(i18n::t(Key::ParamsWriteTimeoutTooltip));
                                 }
                                 ParamWriteStatus::Error(e) => {
                                     ui.label(
@@ -1356,9 +1382,9 @@ fn write_drafts_to_vehicle(
     let client = session.param_client();
     let Some(pc) = client else {
         if session.snapshot().status == SessionStatus::Connected {
-            state.set_toast("Bu işlem için yetkiniz yok", true);
+            state.set_toast(i18n::t(Key::FlyPermissionDenied), true);
         } else {
-            state.set_toast("Bağlı araç yok", true);
+            state.set_toast(i18n::t(Key::FlyNoVehicleConnected), true);
         }
         return;
     };
@@ -1394,7 +1420,7 @@ fn write_drafts_to_vehicle(
     state.draft_values.clear();
     state.draft_text.clear();
     state.is_writing = false;
-    state.set_toast("Değişiklikler araca gönderildi.", false);
+    state.set_toast(i18n::t(Key::ParamsSentToast), false);
 }
 
 fn render_review_dialog(
@@ -1424,21 +1450,18 @@ fn render_review_dialog(
         colors,
         &ModalSpec {
             id: Id::new("params_review_changes_modal"),
-            title: "Bekleyen değişiklikleri gözden geçir",
+            title: i18n::t(Key::ParamsReviewModalTitle),
             width: 500.0,
             tone: ModalTone::Neutral,
-            action_label: Some("Araca yaz"),
+            action_label: Some(i18n::t(Key::ParamsWriteBtn)),
             action_enabled: !items.is_empty() && !state.is_writing,
             allow_enter_confirm: false,
         },
         |ui| {
             ui.label(
-                RichText::new(format!(
-                    "Araca yazılmayı bekleyen {} parametre değişikliği:",
-                    items.len()
-                ))
-                .font(theme::font_body())
-                .color(colors.fg_muted),
+                RichText::new(i18n::params_review_count(items.len()))
+                    .font(theme::font_body())
+                    .color(colors.fg_muted),
             );
             ui.add_space(8.0);
 
@@ -1467,7 +1490,11 @@ fn render_review_dialog(
                                 .fill(Color32::TRANSPARENT)
                                 .stroke(Stroke::NONE)
                                 .min_size(vec2(20.0, 20.0));
-                                if ui.add(undo_btn).on_hover_text("Taslağı geri al").clicked() {
+                                if ui
+                                    .add(undo_btn)
+                                    .on_hover_text(i18n::t(Key::ParamsRevertDraftTooltip))
+                                    .clicked()
+                                {
                                     remove_name = Some(name.clone());
                                 }
 
@@ -1528,7 +1555,7 @@ fn render_confirm_critical_dialog(
     let mut close = false;
     let mut confirmed = false;
 
-    egui::Window::new("Kritik Parametre Onayı")
+    egui::Window::new(i18n::t(Key::ParamsCritWindowTitle))
         .id(Id::new("confirm_critical_params_modal"))
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .resizable(false)
@@ -1544,7 +1571,7 @@ fn render_confirm_critical_dialog(
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(icons::LOCK).size(18.0).color(colors.danger));
                             ui.label(
-                                RichText::new("Kritik Parametre Değişikliği")
+                                RichText::new(i18n::t(Key::ParamsCritHeading))
                                     .font(FontId::new(16.0, theme::semibold()))
                                     .color(colors.danger),
                             );
@@ -1552,11 +1579,9 @@ fn render_confirm_critical_dialog(
 
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new(
-                                "Değiştirilmek istenen parametreler arasında uçuş güvenliğini doğrudan etkileyen kritik ayarlar bulunmaktadır:",
-                            )
-                            .font(theme::font_body())
-                            .color(colors.fg),
+                            RichText::new(i18n::t(Key::ParamsCritDesc))
+                                .font(theme::font_body())
+                                .color(colors.fg),
                         );
 
                         ui.add_space(6.0);
@@ -1580,12 +1605,19 @@ fn render_confirm_critical_dialog(
 
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
-                            if shared::danger_button(ui, colors, "Onaylıyorum ve Yaz").clicked() {
+                            if shared::danger_button(
+                                ui,
+                                colors,
+                                i18n::t(Key::ParamsCritConfirmWrite),
+                            )
+                            .clicked()
+                            {
                                 confirmed = true;
                                 close = true;
                             }
 
-                            if shared::secondary_button(ui, colors, "İptal").clicked() {
+                            if shared::secondary_button(ui, colors, i18n::t(Key::Cancel)).clicked()
+                            {
                                 close = true;
                             }
                         });
@@ -1620,23 +1652,30 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new(format!(
-                                    "Toplam {} farklı parametre bulundu",
-                                    diff_state.diffs.len()
-                                ))
-                                .font(theme::font_body())
-                                .color(colors.fg_muted),
+                                RichText::new(i18n::params_diff_count(diff_state.diffs.len()))
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
                             );
 
                             ui.add_space(6.0);
 
                             ui.horizontal(|ui| {
-                                if shared::secondary_button(ui, colors, "Tümünü seç").clicked()
+                                if shared::secondary_button(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::ParamsDiffSelectAll),
+                                )
+                                .clicked()
                                 {
                                     diff_state.selected_names =
                                         diff_state.diffs.iter().map(|d| d.name.clone()).collect();
                                 }
-                                if shared::secondary_button(ui, colors, "Seçimi kaldır").clicked()
+                                if shared::secondary_button(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::ParamsDiffClearSel),
+                                )
+                                .clicked()
                                 {
                                     diff_state.selected_names.clear();
                                 }
@@ -1677,7 +1716,9 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                                             let cur_str = diff
                                                 .current_value
                                                 .map(|v| format_param_value(v as f32))
-                                                .unwrap_or_else(|| "Yok".to_string());
+                                                .unwrap_or_else(|| {
+                                                    i18n::t(Key::ParamsDiffMissingValue).to_string()
+                                                });
                                             let file_str =
                                                 format_param_value(diff.file_value as f32);
                                             ui.label(
@@ -1708,7 +1749,7 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                             if has_protected {
                                 ui.checkbox(
                                     &mut diff_state.confirm_critical,
-                                    RichText::new("Kritik parametreleri yazmayı onayla")
+                                    RichText::new(i18n::t(Key::ParamsDiffConfirmCritical))
                                         .font(theme::font_meta())
                                         .color(colors.warn),
                                 );
@@ -1717,7 +1758,7 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 let n = diff_state.selected_names.len();
-                                let btn_label = format!("Seçilenleri uygula ({n})");
+                                let btn_label = i18n::params_diff_apply_btn(n);
                                 let can_apply =
                                     n > 0 && (!has_protected || diff_state.confirm_critical);
 
@@ -1738,7 +1779,9 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                                     ui.add_enabled(false, disabled_btn);
                                 }
 
-                                if shared::secondary_button(ui, colors, "Kapat").clicked() {
+                                if shared::secondary_button(ui, colors, i18n::t(Key::Close))
+                                    .clicked()
+                                {
                                     close = true;
                                 }
                             });
@@ -1760,7 +1803,7 @@ fn render_diff_dialog(ctx: &egui::Context, state: &mut ParametersPageState, colo
                     );
                 }
             }
-            state.set_toast("Seçilen parametreler taslak olarak eklendi", false);
+            state.set_toast(i18n::t(Key::ParamsDiffAppliedToast), false);
         }
     } else if close {
         state.diff_dialog = None;

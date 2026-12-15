@@ -12,6 +12,7 @@ use egui::{
 use lunar_app::plugins::{PluginDetail, PluginManager, PluginState};
 use lunar_app::session::Session;
 
+use crate::i18n::{self, Key, Lang};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
@@ -49,10 +50,14 @@ pub enum RiskLevel {
 
 impl RiskLevel {
     pub fn label(&self) -> &'static str {
+        self.label_for(i18n::current_lang())
+    }
+
+    pub fn label_for(&self, lang: Lang) -> &'static str {
         match self {
-            Self::Low => "Düşük",
-            Self::Medium => "Orta",
-            Self::High => "Yüksek",
+            Self::Low => i18n::t_for(Key::RiskLow, lang),
+            Self::Medium => i18n::t_for(Key::RiskMedium, lang),
+            Self::High => i18n::t_for(Key::RiskHigh, lang),
         }
     }
 
@@ -71,29 +76,27 @@ pub struct PermissionPresentation {
     pub risk: RiskLevel,
 }
 
-/// Maps an existing plugin permission string to an icon, Turkish description, and risk level.
+/// Maps an existing plugin permission string to an icon, localized description, and risk level.
 pub fn permission_presentation(perm: &str) -> PermissionPresentation {
     match perm {
         "telemetry_read" => PermissionPresentation {
             icon: icons::ACTIVITY,
-            sentence: "Telemetri verilerini okuyabilir".to_string(),
+            sentence: i18n::t(Key::PermTelemetryRead).to_string(),
             risk: RiskLevel::Low,
         },
         "param_read" => PermissionPresentation {
             icon: icons::SLIDERS,
-            sentence: "Araç parametrelerini okuyabilir".to_string(),
+            sentence: i18n::t(Key::PermParamRead).to_string(),
             risk: RiskLevel::Low,
         },
         "vehicle_command" => PermissionPresentation {
             icon: icons::SHIELD_WARNING,
-            sentence: "Araca güvenli uçuş komutu gönderebilir (RTL, İniş, Duraklat, GUIDED git)"
-                .to_string(),
+            sentence: i18n::t(Key::PermVehicleCommand).to_string(),
             risk: RiskLevel::High,
         },
         "param_write" => PermissionPresentation {
             icon: icons::SHIELD_WARNING,
-            sentence: "Araç parametrelerini değiştirebilir (korumalı parametreler hariç)"
-                .to_string(),
+            sentence: i18n::t(Key::PermParamWrite).to_string(),
             risk: RiskLevel::High,
         },
         other => {
@@ -199,7 +202,7 @@ struct PluginStateInfo {
 fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) -> PluginStateInfo {
     match state_opt {
         Some(PluginState::Running) => PluginStateInfo {
-            badge_text: "Çalışıyor",
+            badge_text: i18n::t(Key::PluginStateRunning),
             tone: BadgeTone::Ok,
             detail_text: None,
             is_error: false,
@@ -207,7 +210,7 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
             can_stop: true,
         },
         Some(PluginState::Starting) => PluginStateInfo {
-            badge_text: "Başlatılıyor",
+            badge_text: i18n::t(Key::PluginStateStarting),
             tone: BadgeTone::Warn,
             detail_text: None,
             is_error: false,
@@ -215,19 +218,19 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
             can_stop: true,
         },
         Some(PluginState::Waiting(deps)) => PluginStateInfo {
-            badge_text: "Bekliyor",
+            badge_text: i18n::t(Key::PluginStateStarting),
             tone: BadgeTone::Warn,
             detail_text: if deps.is_empty() {
                 None
             } else {
-                Some(format!("Beklenen bağımlılıklar: {}", deps.join(", ")))
+                Some(i18n::plugin_waiting_deps(&deps.join(", ")))
             },
             is_error: false,
             can_start: false,
             can_stop: true,
         },
         Some(PluginState::Ready) => PluginStateInfo {
-            badge_text: "Hazır",
+            badge_text: i18n::t(Key::PluginStateReady),
             tone: BadgeTone::Muted,
             detail_text: None,
             is_error: false,
@@ -235,7 +238,7 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
             can_stop: false,
         },
         Some(PluginState::Crashed(reason)) => PluginStateInfo {
-            badge_text: "Çöktü",
+            badge_text: i18n::t(Key::PluginStateCrashed),
             tone: BadgeTone::Danger,
             detail_text: Some(reason.clone()),
             is_error: true,
@@ -243,7 +246,7 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
             can_stop: false,
         },
         Some(PluginState::Error(err)) => PluginStateInfo {
-            badge_text: "Hata",
+            badge_text: i18n::t(Key::PluginStateError),
             tone: BadgeTone::Danger,
             detail_text: Some(err.clone()),
             is_error: true,
@@ -251,7 +254,7 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
             can_stop: false,
         },
         Some(PluginState::Disabled) => PluginStateInfo {
-            badge_text: "Kapalı",
+            badge_text: i18n::t(Key::PluginStateDisabled),
             tone: BadgeTone::Muted,
             detail_text: None,
             is_error: false,
@@ -259,9 +262,9 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
             can_stop: false,
         },
         Some(PluginState::MissingDeps(deps)) => PluginStateInfo {
-            badge_text: "Eksik bağımlılık",
+            badge_text: i18n::t(Key::PluginStateMissingDeps),
             tone: BadgeTone::Warn,
-            detail_text: Some(format!("Eksik bağımlılıklar: {}", deps.join(", "))),
+            detail_text: Some(i18n::plugin_missing_deps(&deps.join(", "))),
             is_error: false,
             can_start: false,
             can_stop: false,
@@ -269,7 +272,7 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
         None => {
             if is_enabled {
                 PluginStateInfo {
-                    badge_text: "Hazır",
+                    badge_text: i18n::t(Key::PluginStateReady),
                     tone: BadgeTone::Muted,
                     detail_text: None,
                     is_error: false,
@@ -278,7 +281,7 @@ fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) 
                 }
             } else {
                 PluginStateInfo {
-                    badge_text: "Kapalı",
+                    badge_text: i18n::t(Key::PluginStateDisabled),
                     tone: BadgeTone::Muted,
                     detail_text: None,
                     is_error: false,
@@ -477,16 +480,14 @@ pub fn render_plugins_page(
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("Eklentiler")
+                    RichText::new(i18n::t(Key::PluginsTitle))
                         .font(theme::font_page_title())
                         .color(colors.fg),
                 );
                 ui.label(
-                    RichText::new(
-                        "Uzantı ve eklenti paketlerini yönetin, izinleri ve bağımlılıkları inceleyin",
-                    )
-                    .font(theme::font_body())
-                    .color(colors.fg_muted),
+                    RichText::new(i18n::t(Key::PluginsSubtitle))
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
                 );
             });
 
@@ -513,7 +514,7 @@ pub fn render_plugins_page(
                                     .frame(false)
                                     .desired_width(150.0)
                                     .hint_text(
-                                        RichText::new("Eklenti ara...")
+                                        RichText::new(i18n::t(Key::PluginsSearchHint))
                                             .font(theme::font_body())
                                             .color(colors.fg_muted),
                                     )
@@ -528,10 +529,10 @@ pub fn render_plugins_page(
                     colors,
                     &mut state.filter,
                     &[
-                        (PluginFilter::All, "Tümü"),
-                        (PluginFilter::Running, "Çalışan"),
-                        (PluginFilter::Error, "Hata"),
-                        (PluginFilter::Stopped, "Durdurulmuş"),
+                        (PluginFilter::All, i18n::t(Key::MessagesFilterAll)),
+                        (PluginFilter::Running, i18n::t(Key::PluginsFilterRunning)),
+                        (PluginFilter::Error, i18n::t(Key::PluginsFilterError)),
+                        (PluginFilter::Stopped, i18n::t(Key::PluginsFilterStopped)),
                     ],
                 );
             });
@@ -572,6 +573,7 @@ pub fn render_plugins_page(
                                     // Section: Yerleşik
                                     let remote_matches_q = q.is_empty()
                                         || "uzaktan erişim".contains(&q)
+                                        || "remote access".contains(&q)
                                         || "remote".contains(&q)
                                         || "hotspot".contains(&q);
                                     let remote_matches_f = match state.filter {
@@ -589,24 +591,28 @@ pub fn render_plugins_page(
                                         ui.add_space(4.0);
                                         ui.horizontal(|ui| {
                                             ui.add_space(10.0);
-                                            shared::setting_group_label(ui, colors, "Yerleşik");
+                                            shared::setting_group_label(
+                                                ui,
+                                                colors,
+                                                i18n::t(Key::PluginsGroupBuiltIn),
+                                            );
                                         });
                                         ui.add_space(4.0);
 
                                         let (r_status, r_tone) = if remote.is_starting() {
-                                            ("Başlatılıyor", BadgeTone::Warn)
+                                            (i18n::t(Key::PluginStateStarting), BadgeTone::Warn)
                                         } else if remote.is_running() {
-                                            ("Açık", BadgeTone::Ok)
+                                            (i18n::t(Key::RemoteOn), BadgeTone::Ok)
                                         } else {
-                                            ("Kapalı", BadgeTone::Muted)
+                                            (i18n::t(Key::RemoteOff), BadgeTone::Muted)
                                         };
                                         if render_list_row(
                                             ui,
                                             colors,
                                             REMOTE_ACCESS_TILE_ID,
-                                            "Uzaktan erişim",
+                                            i18n::t(Key::RemoteTitle),
                                             None,
-                                            "Hotspot ve yerel ağ üzerinden erişim",
+                                            i18n::t(Key::RemoteShortDesc),
                                             r_status,
                                             r_tone,
                                             state.selected_remote,
@@ -626,7 +632,7 @@ pub fn render_plugins_page(
                                         shared::setting_group_label(
                                             ui,
                                             colors,
-                                            "Kurulu eklentiler",
+                                            i18n::t(Key::PluginsGroupInstalled),
                                         );
                                     });
                                     ui.add_space(4.0);
@@ -664,29 +670,25 @@ pub fn render_plugins_page(
                                             );
                                             ui.add_space(8.0);
                                             ui.label(
-                                                RichText::new("Kurulu eklenti bulunmuyor.")
+                                                RichText::new(i18n::t(Key::PluginsNoneInstalled))
                                                     .font(theme::font_body_semibold())
                                                     .color(colors.fg),
                                             );
                                             ui.add_space(4.0);
                                             ui.add(
                                                 egui::Label::new(
-                                                    RichText::new(
-                                                        "Geliştirici kılavuzu: docs/PLUGINS.md",
-                                                    )
-                                                    .font(FontId::new(12.0, theme::mono()))
-                                                    .color(colors.info),
+                                                    RichText::new(i18n::t(Key::PluginsDevGuide))
+                                                        .font(FontId::new(12.0, theme::mono()))
+                                                        .color(colors.info),
                                                 )
                                                 .wrap(),
                                             );
                                             ui.add_space(2.0);
                                             ui.add(
                                                 egui::Label::new(
-                                                    RichText::new(
-                                                        "Arama yolları: plugins/ veya ~/.lunaruav/plugins/",
-                                                    )
-                                                    .font(theme::font_meta())
-                                                    .color(colors.fg_muted),
+                                                    RichText::new(i18n::t(Key::PluginsSearchPaths))
+                                                        .font(theme::font_meta())
+                                                        .color(colors.fg_muted),
                                                 )
                                                 .wrap(),
                                             );
@@ -697,7 +699,7 @@ pub fn render_plugins_page(
                                             ui,
                                             colors,
                                             Some(icons::SEARCH),
-                                            "Filtreyle eşleşen eklenti bulunamadı.",
+                                            i18n::t(Key::PluginsNoMatch),
                                             None,
                                             None,
                                         );
@@ -730,8 +732,7 @@ pub fn render_plugins_page(
                                             .clicked()
                                             {
                                                 state.selected_remote = false;
-                                                state.selected_plugin_id =
-                                                    Some(plugin.id.clone());
+                                                state.selected_plugin_id = Some(plugin.id.clone());
                                             }
                                         }
                                     }
@@ -757,31 +758,21 @@ pub fn render_plugins_page(
 
                             if state.selected_remote {
                                 render_remote_access_detail(
-                                    ui,
-                                    state,
-                                    remote,
-                                    session,
-                                    user_store,
-                                    colors,
+                                    ui, state, remote, session, user_store, colors,
                                 );
                             } else if let Some(sel_id) = state.selected_plugin_id.clone() {
                                 if let Some(plugin) =
                                     state.plugins.iter().find(|p| p.id == sel_id).cloned()
                                 {
                                     render_plugin_details(
-                                        ui,
-                                        state,
-                                        &plugin,
-                                        manager,
-                                        session,
-                                        colors,
+                                        ui, state, &plugin, manager, session, colors,
                                     );
                                 } else {
                                     shared::empty_state(
                                         ui,
                                         colors,
                                         Some(icons::PLUGINS),
-                                        "Eklenti seçilmedi",
+                                        i18n::t(Key::PluginsNoneSelected),
                                         None,
                                         None,
                                     );
@@ -791,8 +782,8 @@ pub fn render_plugins_page(
                                     ui,
                                     colors,
                                     Some(icons::PLUGINS),
-                                    "Kurulu eklenti bulunmuyor.",
-                                    Some("Geliştirici kılavuzu: docs/PLUGINS.md"),
+                                    i18n::t(Key::PluginsNoneInstalled),
+                                    Some(i18n::t(Key::PluginsDevGuide)),
                                     None,
                                 );
                             } else {
@@ -800,7 +791,7 @@ pub fn render_plugins_page(
                                     ui,
                                     colors,
                                     Some(icons::PLUGINS),
-                                    "Ayrıntıları görüntülemek için soldan bir eklenti seçin.",
+                                    i18n::t(Key::PluginsSelectPrompt),
                                     None,
                                     None,
                                 );
@@ -843,11 +834,11 @@ fn render_remote_access_detail(
     let is_running = remote.is_running();
 
     let (status_text, status_tone) = if is_starting {
-        ("Başlatılıyor…", BadgeTone::Warn)
+        (i18n::t(Key::RemoteStarting), BadgeTone::Warn)
     } else if is_running {
-        ("Açık", BadgeTone::Ok)
+        (i18n::t(Key::RemoteOn), BadgeTone::Ok)
     } else {
-        ("Kapalı", BadgeTone::Muted)
+        (i18n::t(Key::RemoteOff), BadgeTone::Muted)
     };
 
     // Header: 48 px tile + title + badges + description on left; Aç/Kapat action on right
@@ -860,7 +851,7 @@ fn render_remote_access_detail(
             ui,
             colors,
             REMOTE_ACCESS_TILE_ID,
-            "Uzaktan erişim",
+            i18n::t(Key::RemoteTitle),
             48.0,
             10,
         );
@@ -872,20 +863,23 @@ fn render_remote_access_detail(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                 ui.label(
-                    RichText::new("Uzaktan erişim")
+                    RichText::new(i18n::t(Key::RemoteTitle))
                         .font(FontId::new(18.0, theme::semibold()))
                         .color(colors.fg),
                 );
-                shared::status_badge(ui, colors, BadgeTone::Muted, "Yerleşik");
+                shared::status_badge(
+                    ui,
+                    colors,
+                    BadgeTone::Muted,
+                    i18n::t(Key::PluginsGroupBuiltIn),
+                );
                 shared::status_badge(ui, colors, status_tone, status_text);
             });
             ui.add(
                 egui::Label::new(
-                    RichText::new(
-                        "Hotspot ve aynı yerel ağdaki cihazlar kullanıcı adı ve şifreyle bağlanır.",
-                    )
-                    .font(theme::font_body())
-                    .color(colors.fg_muted),
+                    RichText::new(i18n::t(Key::RemoteDetailDesc))
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
                 )
                 .wrap(),
             );
@@ -895,11 +889,11 @@ fn render_remote_access_detail(
             let enabled = is_admin && !is_starting;
             let resp = if !enabled {
                 let btn_label = if is_starting {
-                    "Başlatılıyor…"
+                    i18n::t(Key::RemoteStarting)
                 } else if is_running {
-                    "Kapat"
+                    i18n::t(Key::RemoteTurnOff)
                 } else {
-                    "Aç"
+                    i18n::t(Key::RemoteTurnOn)
                 };
                 let disabled_btn = egui::Button::new(
                     RichText::new(btn_label)
@@ -912,13 +906,21 @@ fn render_remote_access_detail(
                 .min_size(vec2(72.0, 32.0));
                 ui.add_enabled(false, disabled_btn)
             } else if is_running {
-                shared::danger_button(ui, colors, format!("{} Kapat", icons::STOP))
+                shared::danger_button(
+                    ui,
+                    colors,
+                    format!("{} {}", icons::STOP, i18n::t(Key::RemoteTurnOff)),
+                )
             } else {
-                shared::primary_button(ui, colors, format!("{} Aç", icons::PLAY))
+                shared::primary_button(
+                    ui,
+                    colors,
+                    format!("{} {}", icons::PLAY, i18n::t(Key::RemoteTurnOn)),
+                )
             };
 
             if !is_admin {
-                resp.clone().on_hover_text("Yalnız Yönetici");
+                resp.clone().on_hover_text(i18n::t(Key::RemoteAdminOnly));
             }
 
             if resp.clicked() {
@@ -944,7 +946,7 @@ fn render_remote_access_detail(
             colors,
             BadgeTone::Warn,
             icons::WARNING,
-            "Önce Ayarlar > Kullanıcılar'dan bir Yönetici hesabı oluşturun. Uzaktan erişim açılınca bu hesapla giriş yapılır.",
+            i18n::t(Key::RemoteCreateAdminNotice),
         );
         ui.add_space(10.0);
     } else if !is_running
@@ -964,7 +966,7 @@ fn render_remote_access_detail(
         .show(ui, |ui| {
             ui.set_width(non_neg(ui.available_width()));
 
-            shared::setting_group_label(ui, colors, "Erişim adresleri");
+            shared::setting_group_label(ui, colors, i18n::t(Key::RemoteAccessAddresses));
             ui.add_space(4.0);
             shared::hairline_divider(ui, colors);
 
@@ -973,7 +975,7 @@ fn render_remote_access_detail(
                 if addrs.is_empty() {
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Ulaşılabilir ağ adresi bulunamadı.")
+                        RichText::new(i18n::t(Key::RemoteNoAddressFound))
                             .font(theme::font_body())
                             .color(colors.fg_muted),
                     );
@@ -997,8 +999,11 @@ fn render_remote_access_detail(
                                         .copied_toast
                                         .as_ref()
                                         .is_some_and(|(k, _)| k == &url_copy);
-                                    let copy_lbl =
-                                        if is_copied { "Kopyalandı" } else { "Kopyala" };
+                                    let copy_lbl = if is_copied {
+                                        i18n::t(Key::MessagesCopied)
+                                    } else {
+                                        i18n::t(Key::MessagesCopy)
+                                    };
                                     if shared::ghost_button(ui, colors, icons::COPY, copy_lbl)
                                         .clicked()
                                     {
@@ -1013,7 +1018,7 @@ fn render_remote_access_detail(
             } else {
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("Sunucu başlatıldığında yerel ağ adresleri burada görünür.")
+                    RichText::new(i18n::t(Key::RemoteServerStoppedHint))
                         .font(theme::font_body())
                         .color(colors.fg_muted),
                 );
@@ -1023,18 +1028,14 @@ fn render_remote_access_detail(
 
             ui.add_space(14.0);
             let clients = remote.clients();
-            shared::setting_group_label(
-                ui,
-                colors,
-                &format!("Bağlı kullanıcılar ({}/8)", clients.len()),
-            );
+            shared::setting_group_label(ui, colors, &i18n::remote_connected_clients(clients.len()));
             ui.add_space(4.0);
             shared::hairline_divider(ui, colors);
 
             if !is_running || clients.is_empty() {
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("Bağlı kullanıcı yok.")
+                    RichText::new(i18n::t(Key::RemoteNoClients))
                         .font(theme::font_body())
                         .color(colors.fg_muted),
                 );
@@ -1042,19 +1043,13 @@ fn render_remote_access_detail(
                 shared::hairline_divider(ui, colors);
             } else {
                 for client in &clients {
-                    let role_label = client.role.label();
+                    let role_label = i18n::role_label(client.role);
                     let peer_ip = client.peer.ip().to_string();
                     let secs = std::time::SystemTime::now()
                         .duration_since(client.connected_at)
                         .map(|d| d.as_secs())
                         .unwrap_or(0);
-                    let time_str = if secs < 60 {
-                        format!("{secs} sn'dir bağlı")
-                    } else if secs < 3600 {
-                        format!("{} dk'dır bağlı", secs / 60)
-                    } else {
-                        format!("{} sa {} dk'dır bağlı", secs / 3600, (secs / 60) % 60)
-                    };
+                    let time_str = i18n::remote_connected_duration(secs);
 
                     shared::definition_row(ui, colors, &client.username, 140.0, |ui| {
                         ui.horizontal(|ui| {
@@ -1083,7 +1078,7 @@ fn render_remote_access_detail(
                 colors,
                 BadgeTone::Info,
                 icons::LOCK,
-                "Açılınca kullanıcı girişi zorunlu olur. Windows güvenlik duvarı izin sorabilir.",
+                i18n::t(Key::RemoteFirewallNotice),
             );
         });
 }
@@ -1137,7 +1132,13 @@ fn render_plugin_details(
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if state_info.can_stop {
-                if shared::danger_button(ui, colors, format!("{} Durdur", icons::STOP)).clicked() {
+                if shared::danger_button(
+                    ui,
+                    colors,
+                    format!("{} {}", icons::STOP, i18n::t(Key::PluginsStopBtn)),
+                )
+                .clicked()
+                {
                     match manager.stop(session, &plugin.id) {
                         Ok(()) => {
                             state.action_errors.remove(&plugin.id);
@@ -1150,7 +1151,12 @@ fn render_plugin_details(
                     }
                 }
             } else if state_info.can_start {
-                if shared::primary_button(ui, colors, format!("{} Başlat", icons::PLAY)).clicked()
+                if shared::primary_button(
+                    ui,
+                    colors,
+                    format!("{} {}", icons::PLAY, i18n::t(Key::PluginsStartBtn)),
+                )
+                .clicked()
                 {
                     match manager.start(session, &plugin.id) {
                         Ok(()) => {
@@ -1165,7 +1171,7 @@ fn render_plugin_details(
                 }
             } else {
                 let disabled_btn = egui::Button::new(
-                    RichText::new(format!("{} Başlat", icons::PLAY))
+                    RichText::new(format!("{} {}", icons::PLAY, i18n::t(Key::PluginsStartBtn)))
                         .font(theme::font_body())
                         .color(colors.fg_muted.gamma_multiply(0.55)),
                 )
@@ -1174,9 +1180,9 @@ fn render_plugin_details(
                 .corner_radius(CornerRadius::same(6))
                 .min_size(vec2(0.0, 32.0));
                 let reason = if !plugin.enabled {
-                    "Eklenti devre dışı"
+                    i18n::t(Key::PluginsDisabledReason)
                 } else {
-                    "Eksik bağımlılıklar nedeniyle başlatılamıyor"
+                    i18n::t(Key::PluginsMissingDepsReason)
                 };
                 ui.add_enabled(false, disabled_btn).on_hover_text(reason);
             }
@@ -1205,10 +1211,16 @@ fn render_plugin_details(
         colors,
         &mut state.detail_tab,
         &[
-            (PluginDetailTab::General, "Genel"),
-            (PluginDetailTab::Permissions, "İzinler"),
-            (PluginDetailTab::Dependencies, "Bağımlılıklar"),
-            (PluginDetailTab::Logs, "Günlük"),
+            (PluginDetailTab::General, i18n::t(Key::SettingsTabGeneral)),
+            (
+                PluginDetailTab::Permissions,
+                i18n::t(Key::PluginsTabPermissions),
+            ),
+            (
+                PluginDetailTab::Dependencies,
+                i18n::t(Key::PluginsTabDependencies),
+            ),
+            (PluginDetailTab::Logs, i18n::t(Key::PluginsTabLogs)),
         ],
     );
     ui.add_space(12.0);
@@ -1224,7 +1236,7 @@ fn render_plugin_details(
                     shared::hairline_divider(ui, colors);
 
                     let dev_text = if plugin.authors.is_empty() {
-                        "Belirtilmemiş".to_string()
+                        i18n::t(Key::PluginsDevNotSpecified).to_string()
                     } else {
                         plugin.authors.join(", ")
                     };
@@ -1233,15 +1245,21 @@ fn render_plugin_details(
                     } else {
                         colors.fg
                     };
-                    shared::definition_row(ui, colors, "Geliştirici", 130.0, |ui| {
-                        ui.label(
-                            RichText::new(dev_text)
-                                .font(theme::font_body())
-                                .color(dev_col),
-                        );
-                    });
+                    shared::definition_row(
+                        ui,
+                        colors,
+                        i18n::t(Key::PluginsFieldDeveloper),
+                        130.0,
+                        |ui| {
+                            ui.label(
+                                RichText::new(dev_text)
+                                    .font(theme::font_body())
+                                    .color(dev_col),
+                            );
+                        },
+                    );
 
-                    shared::definition_row(ui, colors, "Kimlik", 130.0, |ui| {
+                    shared::definition_row(ui, colors, i18n::t(Key::PluginsFieldId), 130.0, |ui| {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(&plugin.id)
@@ -1252,70 +1270,93 @@ fn render_plugin_details(
                         );
                     });
 
-                    shared::definition_row(ui, colors, "Konum", 130.0, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let copy_key = format!("path:{}", plugin.id);
-                                let is_copied = state
-                                    .copied_toast
-                                    .as_ref()
-                                    .is_some_and(|(k, _)| k == &copy_key);
-                                let lbl = if is_copied { "Kopyalandı" } else { "Kopyala" };
-                                if shared::ghost_button(ui, colors, icons::COPY, lbl).clicked() {
-                                    ui.ctx().copy_text(plugin.path.clone());
-                                    state.copied_toast = Some((copy_key, Instant::now()));
-                                }
+                    shared::definition_row(
+                        ui,
+                        colors,
+                        i18n::t(Key::PluginsFieldLocation),
+                        130.0,
+                        |ui| {
+                            ui.horizontal(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let copy_key = format!("path:{}", plugin.id);
+                                    let is_copied = state
+                                        .copied_toast
+                                        .as_ref()
+                                        .is_some_and(|(k, _)| k == &copy_key);
+                                    let lbl = if is_copied {
+                                        i18n::t(Key::MessagesCopied)
+                                    } else {
+                                        i18n::t(Key::MessagesCopy)
+                                    };
+                                    if shared::ghost_button(ui, colors, icons::COPY, lbl).clicked()
+                                    {
+                                        ui.ctx().copy_text(plugin.path.clone());
+                                        state.copied_toast = Some((copy_key, Instant::now()));
+                                    }
 
-                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(&plugin.path)
-                                                .font(FontId::new(12.0, theme::mono()))
-                                                .color(colors.fg),
-                                        )
-                                        .wrap(),
-                                    );
-                                });
-                            });
-                        });
-                    });
-
-                    shared::definition_row(ui, colors, "Etkinleştirme", 130.0, |ui| {
-                        let (en_text, en_tone) = if plugin.enabled {
-                            ("Açık", BadgeTone::Ok)
-                        } else {
-                            ("Kapalı", BadgeTone::Muted)
-                        };
-                        shared::status_badge(ui, colors, en_tone, en_text);
-                    });
-
-                    shared::definition_row(ui, colors, "Yetenekler", 130.0, |ui| {
-                        if plugin.capabilities.is_empty() {
-                            ui.label(
-                                RichText::new("Tanımlanmış yetenek yok.")
-                                    .font(theme::font_body())
-                                    .color(colors.fg_muted),
-                            );
-                        } else {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                                for cap in &plugin.capabilities {
-                                    Frame::NONE
-                                        .fill(colors.surface2)
-                                        .stroke(Stroke::new(1.0_f32, colors.border))
-                                        .corner_radius(CornerRadius::same(4))
-                                        .inner_margin(Margin::symmetric(8, 3))
-                                        .show(ui, |ui| {
-                                            ui.label(
-                                                RichText::new(cap)
+                                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&plugin.path)
                                                     .font(FontId::new(12.0, theme::mono()))
                                                     .color(colors.fg),
-                                            );
-                                        });
-                                }
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                });
                             });
-                        }
-                    });
+                        },
+                    );
+
+                    shared::definition_row(
+                        ui,
+                        colors,
+                        i18n::t(Key::PluginsFieldEnabled),
+                        130.0,
+                        |ui| {
+                            let (en_text, en_tone) = if plugin.enabled {
+                                (i18n::t(Key::RemoteOn), BadgeTone::Ok)
+                            } else {
+                                (i18n::t(Key::RemoteOff), BadgeTone::Muted)
+                            };
+                            shared::status_badge(ui, colors, en_tone, en_text);
+                        },
+                    );
+
+                    shared::definition_row(
+                        ui,
+                        colors,
+                        i18n::t(Key::PluginsFieldCapabilities),
+                        130.0,
+                        |ui| {
+                            if plugin.capabilities.is_empty() {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::PluginsNoCapabilities))
+                                        .font(theme::font_body())
+                                        .color(colors.fg_muted),
+                                );
+                            } else {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                    for cap in &plugin.capabilities {
+                                        Frame::NONE
+                                            .fill(colors.surface2)
+                                            .stroke(Stroke::new(1.0_f32, colors.border))
+                                            .corner_radius(CornerRadius::same(4))
+                                            .inner_margin(Margin::symmetric(8, 3))
+                                            .show(ui, |ui| {
+                                                ui.label(
+                                                    RichText::new(cap)
+                                                        .font(FontId::new(12.0, theme::mono()))
+                                                        .color(colors.fg),
+                                                );
+                                            });
+                                    }
+                                });
+                            }
+                        },
+                    );
                 });
         }
         PluginDetailTab::Permissions => {
@@ -1330,7 +1371,7 @@ fn render_plugin_details(
                             ui,
                             colors,
                             Some(icons::SHIELD_CHECK),
-                            "Özel bir izin talep edilmedi.",
+                            i18n::t(Key::PluginsNoPermissions),
                             None,
                             None,
                         );
@@ -1386,14 +1427,14 @@ fn render_plugin_details(
                 .show(ui, |ui| {
                     ui.set_width(non_neg(ui.available_width()));
 
-                    shared::setting_group_label(ui, colors, "Bu eklentinin ihtiyaçları");
+                    shared::setting_group_label(ui, colors, i18n::t(Key::PluginsDepsNeeds));
                     ui.add_space(4.0);
                     shared::hairline_divider(ui, colors);
 
                     if plugin.dependencies.is_empty() {
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new("Bu eklenti başka bir eklentiye ihtiyaç duymuyor.")
+                            RichText::new(i18n::t(Key::PluginsDepsNoNeeds))
                                 .font(theme::font_body())
                                 .color(colors.fg_muted),
                         );
@@ -1413,14 +1454,14 @@ fn render_plugin_details(
 
                     ui.add_space(18.0);
 
-                    shared::setting_group_label(ui, colors, "Buna bağımlı olanlar");
+                    shared::setting_group_label(ui, colors, i18n::t(Key::PluginsDepsDependents));
                     ui.add_space(4.0);
                     shared::hairline_divider(ui, colors);
 
                     if plugin.dependents.is_empty() {
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new("Bu eklentiye bağımlı başka eklenti yok.")
+                            RichText::new(i18n::t(Key::PluginsDepsNoDependents))
                                 .font(theme::font_body())
                                 .color(colors.fg_muted),
                         );
@@ -1451,7 +1492,7 @@ fn render_plugin_details(
             ui.horizontal(|ui| {
                 ui.set_width(non_neg(ui.available_width()));
                 ui.label(
-                    RichText::new("Standart hata çıktısı (son 200 satır)")
+                    RichText::new(i18n::t(Key::PluginsLogsHeader))
                         .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
@@ -1463,13 +1504,20 @@ fn render_plugin_details(
                         .copied_toast
                         .as_ref()
                         .is_some_and(|(k, _)| k == &copy_key);
-                    let copy_lbl = if is_copied { "Kopyalandı" } else { "Kopyala" };
+                    let copy_lbl = if is_copied {
+                        i18n::t(Key::MessagesCopied)
+                    } else {
+                        i18n::t(Key::MessagesCopy)
+                    };
                     if shared::ghost_button(ui, colors, icons::COPY, copy_lbl).clicked() {
                         ui.ctx().copy_text(log_text.clone());
                         state.copied_toast = Some((copy_key, Instant::now()));
                     }
 
-                    ui.checkbox(&mut state.log_auto_scroll, "Otomatik kaydır");
+                    ui.checkbox(
+                        &mut state.log_auto_scroll,
+                        i18n::t(Key::PluginsLogsAutoScroll),
+                    );
                 });
             });
             ui.add_space(8.0);
@@ -1492,7 +1540,7 @@ fn render_plugin_details(
                             ui.set_width(non_neg(ui.available_width()));
                             if log_text.trim().is_empty() {
                                 ui.label(
-                                    RichText::new("Bu eklenti henüz günlük çıktısı üretmedi.")
+                                    RichText::new(i18n::t(Key::PluginsLogsEmpty))
                                         .font(theme::font_body())
                                         .color(colors.fg_muted),
                                 );
@@ -1527,7 +1575,7 @@ fn render_dependency_row(
             let info = resolve_plugin_state_info(Some(st), p.enabled);
             (p.name.as_str(), info.badge_text, info.tone)
         }
-        None => (dep_id, "Bulunamadı", BadgeTone::Danger),
+        None => (dep_id, i18n::t(Key::PluginsDepNotFound), BadgeTone::Danger),
     };
     let dot_col = tone_dot_color(tone, colors);
 
@@ -1573,21 +1621,21 @@ mod tests {
     fn test_permission_presentation_risk() {
         let tel = permission_presentation("telemetry_read");
         assert_eq!(tel.risk, RiskLevel::Low);
-        assert_eq!(tel.risk.label(), "Düşük");
+        assert_eq!(tel.risk.label_for(Lang::Tr), "Düşük");
 
         let pr = permission_presentation("param_read");
         assert_eq!(pr.risk, RiskLevel::Low);
 
         let cmd = permission_presentation("vehicle_command");
         assert_eq!(cmd.risk, RiskLevel::High);
-        assert_eq!(cmd.risk.label(), "Yüksek");
+        assert_eq!(cmd.risk.label_for(Lang::Tr), "Yüksek");
 
         let pw = permission_presentation("param_write");
         assert_eq!(pw.risk, RiskLevel::High);
 
         let custom = permission_presentation("ui_notify");
         assert_eq!(custom.risk, RiskLevel::Medium);
-        assert_eq!(custom.risk.label(), "Orta");
+        assert_eq!(custom.risk.label_for(Lang::Tr), "Orta");
     }
 
     #[test]

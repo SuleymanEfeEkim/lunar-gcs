@@ -14,6 +14,7 @@ use lunar_app::layout::{DashboardView, NormRect, WidgetKind};
 use lunar_app::session::SessionSnapshot;
 use lunar_app::settings::{AppSettings, FlyLayoutProfile};
 
+use crate::i18n::{self, Key};
 use crate::pages::fly::{EventLogFilter, FlyPageState};
 use crate::theme::{self, ThemeColors};
 use crate::video::{VideoStatus, VideoView};
@@ -173,8 +174,8 @@ pub fn render_dashboard(
                         render_inactive_placeholder(
                             ui,
                             rect,
-                            widget.kind.label_tr(),
-                            "Video ayarlardan etkinleştirilmedi",
+                            i18n::widget_kind_label(widget.kind),
+                            i18n::t(Key::DashVideoDisabledHint),
                             ctx.colors,
                         );
                     }
@@ -197,8 +198,8 @@ pub fn render_dashboard(
                         render_inactive_placeholder(
                             ui,
                             rect,
-                            widget.kind.label_tr(),
-                            "TEKNOFEST düzen profilinde görünür",
+                            i18n::widget_kind_label(widget.kind),
+                            i18n::t(Key::DashTeknofestHint),
                             ctx.colors,
                         );
                     }
@@ -213,8 +214,8 @@ pub fn render_dashboard(
                         render_inactive_placeholder(
                             ui,
                             rect,
-                            widget.kind.label_tr(),
-                            "Test uçuşu düzen profilinde görünür",
+                            i18n::widget_kind_label(widget.kind),
+                            i18n::t(Key::DashTestFlightHint),
                             ctx.colors,
                         );
                     }
@@ -229,8 +230,8 @@ pub fn render_dashboard(
                         render_inactive_placeholder(
                             ui,
                             rect,
-                            widget.kind.label_tr(),
-                            "Test uçuşu düzen profilinde görünür",
+                            i18n::widget_kind_label(widget.kind),
+                            i18n::t(Key::DashTestFlightHint),
                             ctx.colors,
                         );
                     }
@@ -399,10 +400,10 @@ fn render_fullscreen_video_in_rect(
         );
     } else {
         let msg = match &status {
-            VideoStatus::Waiting => "Video bekleniyor…",
-            VideoStatus::Stalled => "Video durdu",
-            VideoStatus::Error(e) => &format!("Video hatası: {e}"),
-            _ => "Video kapalı",
+            VideoStatus::Waiting => i18n::t(Key::SettingsVideoWaiting).to_string(),
+            VideoStatus::Stalled => i18n::t(Key::SettingsVideoStalled).to_string(),
+            VideoStatus::Error(e) => i18n::dash_video_error(e),
+            _ => i18n::t(Key::DashVideoOff).to_string(),
         };
         ui.painter().text(
             alloc_rect.center(),
@@ -451,7 +452,7 @@ fn render_video_widget(
                         vec2(60.0, 22.0),
                     );
                     let btn = egui::Button::new(
-                        RichText::new("Küçült")
+                        RichText::new(i18n::t(Key::DashVideoShrink))
                             .size(11.0)
                             .strong()
                             .color(colors.fg_on_solid),
@@ -527,10 +528,10 @@ fn render_video_widget(
                         );
                     } else {
                         let msg = match &status {
-                            VideoStatus::Waiting => "Video bekleniyor…",
-                            VideoStatus::Stalled => "Video durdu",
-                            VideoStatus::Error(e) => &format!("Video hatası: {e}"),
-                            _ => "Video kapalı",
+                            VideoStatus::Waiting => i18n::t(Key::SettingsVideoWaiting).to_string(),
+                            VideoStatus::Stalled => i18n::t(Key::SettingsVideoStalled).to_string(),
+                            VideoStatus::Error(e) => i18n::dash_video_error(e),
+                            _ => i18n::t(Key::DashVideoOff).to_string(),
                         };
                         ui.painter().text(
                             v_rect.center(),
@@ -546,7 +547,7 @@ fn render_video_widget(
                         vec2(60.0, 22.0),
                     );
                     let btn = egui::Button::new(
-                        RichText::new("Büyüt")
+                        RichText::new(i18n::t(Key::DashVideoExpand))
                             .size(11.0)
                             .strong()
                             .color(colors.fg_on_solid),
@@ -583,7 +584,7 @@ fn render_teknofest_widget(
                     ui.set_width(inner_w);
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new("Teknofest görevi")
+                            RichText::new(i18n::t(Key::DashTeknofestTitle))
                                 .font(theme::font_card_title())
                                 .color(colors.fg_muted),
                         );
@@ -625,7 +626,7 @@ fn render_teknofest_widget(
                         if total_wp > 0 {
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new("Hedef Nokta:")
+                                    RichText::new(i18n::t(Key::DashTargetWaypoint))
                                         .size(12.0)
                                         .color(colors.fg_muted),
                                 );
@@ -645,7 +646,7 @@ fn render_teknofest_widget(
                                 .unwrap_or_else(|| "—".to_string());
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new("Kalan Mesafe:")
+                                    RichText::new(i18n::t(Key::DashRemainingDist))
                                         .size(12.0)
                                         .color(colors.fg_muted),
                                 );
@@ -658,7 +659,7 @@ fn render_teknofest_widget(
                             ui.add(egui::ProgressBar::new(pct).show_percentage());
                         } else {
                             ui.label(
-                                RichText::new("Araçta yüklü görev bulunmuyor")
+                                RichText::new(i18n::t(Key::DashNoMissionUploaded))
                                     .size(12.0)
                                     .color(colors.fg_muted),
                             );
@@ -691,7 +692,7 @@ fn render_test_flight_telemetry_widget(
                     ui.set_width(inner_w);
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new("Test uçuşu telemetrisi")
+                            RichText::new(i18n::t(Key::DashTestTelemetryTitle))
                                 .font(theme::font_card_title())
                                 .color(colors.fg_muted),
                         );
@@ -699,7 +700,7 @@ fn render_test_flight_telemetry_widget(
 
                         // EKF
                         ui.label(
-                            RichText::new("EKF & Titreşim")
+                            RichText::new(i18n::t(Key::DashEkfVibration))
                                 .size(12.0)
                                 .strong()
                                 .color(colors.fg_muted),
@@ -710,16 +711,16 @@ fn render_test_flight_telemetry_widget(
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(if ekf_ok {
-                                    "EKF Normal"
+                                    i18n::t(Key::DashEkfNormal)
                                 } else {
-                                    "EKF Uyarısı"
+                                    i18n::t(Key::DashEkfWarning)
                                 })
                                 .size(12.0)
                                 .color(ekf_color),
                             );
                             if let Some(var) = snapshot.telemetry.ekf_variance_max {
                                 ui.label(
-                                    RichText::new(format!("Varyans: {var:.2}"))
+                                    RichText::new(i18n::dash_ekf_variance(var))
                                         .size(12.0)
                                         .color(colors.fg_muted),
                                 );
@@ -729,7 +730,7 @@ fn render_test_flight_telemetry_widget(
                         ui.separator();
                         // GPS
                         ui.label(
-                            RichText::new("GPS Durumu")
+                            RichText::new(i18n::t(Key::DashGpsStatus))
                                 .size(12.0)
                                 .strong()
                                 .color(colors.fg_muted),
@@ -746,7 +747,7 @@ fn render_test_flight_telemetry_widget(
                             .map(|h| format!(" · HDOP: {h:.2}"))
                             .unwrap_or_default();
                         ui.label(
-                            RichText::new(format!("Fix: {fix} · Uydu: {sats}{hdop_str}"))
+                            RichText::new(i18n::dash_gps_status_line(fix, &sats, &hdop_str))
                                 .size(12.0)
                                 .color(colors.fg),
                         );
@@ -754,7 +755,7 @@ fn render_test_flight_telemetry_widget(
                         ui.separator();
                         // Link
                         ui.label(
-                            RichText::new("Bağlantı İstatistikleri")
+                            RichText::new(i18n::t(Key::DashLinkStats))
                                 .size(12.0)
                                 .strong()
                                 .color(colors.fg_muted),
@@ -770,7 +771,7 @@ fn render_test_flight_telemetry_widget(
                             };
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(format!("Kayıp: {loss_pct:.1}%"))
+                                    RichText::new(i18n::dash_loss_pct(loss_pct))
                                         .size(12.0)
                                         .color(loss_color),
                                 );
@@ -784,13 +785,17 @@ fn render_test_flight_telemetry_widget(
                                 );
                             });
                         } else {
-                            ui.label(RichText::new("Veri yok").size(12.0).color(colors.fg_muted));
+                            ui.label(
+                                RichText::new(i18n::t(Key::NoData))
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            );
                         }
 
                         ui.separator();
                         // Batarya
                         ui.label(
-                            RichText::new("Güç")
+                            RichText::new(i18n::t(Key::DashPower))
                                 .size(12.0)
                                 .strong()
                                 .color(colors.fg_muted),
@@ -839,17 +844,17 @@ fn render_test_flight_log_widget(
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Olay Kaydı")
+                        RichText::new(i18n::t(Key::DashEventLogTitle))
                             .font(theme::font_card_title())
                             .color(colors.fg_muted),
                     );
                     ui.add_space(8.0);
 
                     let chips = [
-                        (EventLogFilter::All, "Hepsi"),
-                        (EventLogFilter::Critical, "Kritik"),
-                        (EventLogFilter::Warning, "Uyarı"),
-                        (EventLogFilter::Info, "Bilgi"),
+                        (EventLogFilter::All, i18n::t(Key::DashLogFilterAll)),
+                        (EventLogFilter::Critical, i18n::t(Key::MessagesFilterCrit)),
+                        (EventLogFilter::Warning, i18n::t(Key::MessagesFilterWarn)),
+                        (EventLogFilter::Info, i18n::t(Key::MessagesFilterInfo)),
                     ];
                     for (flt, label) in chips {
                         let is_active = state.event_log_filter == flt;
@@ -911,7 +916,11 @@ fn render_test_flight_log_widget(
                             });
                         }
                         if count == 0 {
-                            ui.label(RichText::new("Kayıt yok").size(11.0).color(colors.fg_muted));
+                            ui.label(
+                                RichText::new(i18n::t(Key::DashNoEvents))
+                                    .size(11.0)
+                                    .color(colors.fg_muted),
+                            );
                         }
                     });
             });

@@ -384,5 +384,798 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsChangePwConfirmLabel => "Yeni şifre (tekrar)",
         Key::SettingsChangePwConfirmDesc => "Doğrulamak için şifreyi yeniden yazın",
         Key::SettingsChangePwSuccess => "Şifre başarıyla güncellendi.",
+
+        // Navigation
+        Key::NavFly => "Uçuş",
+        Key::NavFlyHint => "Uçuş ekranı ve harita",
+        Key::NavPlan => "Plan",
+        Key::NavPlanHint => "Görev ve rota planlama",
+        Key::NavSetup => "Kurulum",
+        Key::NavSetupHint => "Araç kalibrasyonu ve donanım kurulumu",
+        Key::NavParams => "Param.",
+        Key::NavParamsHint => "Araç parametreleri",
+        Key::NavAnalysis => "Analiz",
+        Key::NavAnalysisHint => "MAVLink mesaj inceleyici ve grafik",
+        Key::NavSimulation => "Simülasyon",
+        Key::NavSimulationHint => "Yerleşik ArduPilot SITL simülasyonu",
+        Key::NavPlugins => "Eklenti",
+        Key::NavPluginsHint => "Yüklü eklentiler",
+        Key::NavSettingsHint => "Uygulama ayarları",
+
+        // Map view
+        Key::MapZoomOut => "Uzaklaştır",
+        Key::MapZoomIn => "Yakınlaştır",
+        Key::MapCenter => "Ortala",
+        Key::MapCenterTooltip => "Haritayı araca ortala",
+        Key::MapNoVehiclePos => "Araç konumu yok",
+
+        // Fly page & widgets
+        Key::FlyModeFallback => "Mod",
+        Key::FlyConnectFirst => "Önce araca bağlanın",
+        Key::FlySendingCommand => "Komut gönderiliyor…",
+        Key::FlyNotArmed => "Araç arm değil",
+        Key::FlyVehicleTitle => "Araç",
+        Key::FlyExpand => "Genişlet",
+        Key::FlyCollapse => "Daralt",
+        Key::FlyStatusLabel => "Durum",
+        Key::FlyPositionLabel => "Konum",
+        Key::FlyArm => "Arm",
+        Key::FlyDisarm => "Disarm",
+        Key::FlyTakeoff => "Kalkış",
+        Key::FlyMission => "Görev",
+        Key::FlySelectModeTooltip => "Uçuş modunu seçin",
+        Key::FlyToolsArmBtn => "ARM",
+        Key::FlyToolsArmHint => "Arm / Disarm",
+        Key::FlyToolsTakeoffHint => "Kalkış",
+        Key::FlyToolsLandHint => "İniş",
+        Key::FlyToolsRtlHint => "RTL (Eve dönüş)",
+        Key::FlyToolsMissionHint => "Görev başlat",
+        Key::FlyToolsPauseHint => "Duraklat (Brake)",
+        Key::FlyToolsModeHint => "Uçuş modu değiştir",
+        Key::FlyToolsN2Tooltip => "Komutlar bir sonraki aşamada (N2)",
+        Key::FlyArmedLayoutSaved => "Araç arm edildi; düzen kaydedildi",
+        Key::FlyStartMissionTitle => "Görevi Başlat",
+        Key::FlyAccepted => "Kabul edildi",
+        Key::FlyArmVehicleTitle => "Aracı Arm Et",
+        Key::FlyArmVehicleConsequence => {
+            "Motorlar dönmeye başlayacak ve araç uçuşa hazır hale gelecek."
+        }
+        Key::FlyLayoutSaved => "Düzen kaydedildi",
+        Key::FlyDisarmAirTitle => "Uçuş Sırasında Disarm",
+        Key::FlyDisarmAirConsequence => {
+            "DİKKAT: Araç havadayken motorlar durdurulacak! Araç düşebilir."
+        }
+        Key::FlyDisarmConsequence => "Motorlar durdurulacak.",
+        Key::FlyTakeoffTitle => "Kalkış Yap",
+        Key::FlyTakeoffConsequence => {
+            "Araç hedeflenen irtifaya tırmanacak ve Loiter/Guided modunda bekleyecek."
+        }
+        Key::FlyLandConsequence => "Araç bulunduğu noktaya iniş yapacak.",
+        Key::FlyRtlTitle => "RTL (Eve Dönüş)",
+        Key::FlyRtlConsequence => "Araç kalkış noktasına (Home) dönecek ve iniş yapacak.",
+        Key::FlyMissionCheckCmd => "Görev Kontrolü",
+        Key::FlyCheckingMissionToast => "Araçtaki görev kontrol ediliyor…",
+        Key::FlyPermissionDenied => "Bu işlem için yetkiniz yok",
+        Key::FlyNoVehicleConnected => "Bağlı araç yok",
+        Key::FlyPauseTitle => "Aracı Duraklat (BRAKE)",
+        Key::FlyPauseConsequence => {
+            "Araç olduğu yerde duracak ve pozisyonunu koruyacak (BRAKE modu)."
+        }
+        Key::FlyModeCmd => "Mod",
+        Key::FlyGotoRequiresGuided => {
+            "Buraya git için araç GUIDED modunda ve havada olmalı (Kalkış: GUIDED -> Arm -> Kalkış)."
+        }
+        Key::FlyGotoTitle => "Buraya Git",
+        Key::FlyDiffMissionTitle => "Araçtaki görev farklı",
+        Key::FlyDiffMissionDesc => {
+            "Araçtaki görev ile plan sayfasındaki taslağınız birbirinden farklı:"
+        }
+        Key::FlyDiffOnVehicle => "Araçta:",
+        Key::FlyDiffInDraft => "Taslakta:",
+        Key::FlyDiffWhichPrompt => "Hangi görevi başlatmak istersiniz?",
+        Key::FlyDiffUploadAndStart => "Taslağı yükle ve başlat",
+        Key::FlyDiffStartVehicle => "Araçtakini başlat",
+        Key::FlyStartMissionCmd => "Görev Başlat",
+        Key::FlyVehicleMissionUnknown => "Araçtaki görev bilinmiyor",
+        Key::FlyDraftNotUploaded => "Plan taslağı araca yüklenmedi",
+        Key::FlyCannotEditArmed => "Araç arm durumundayken düzenlenemez",
+        Key::FlyEditScreenTooltip => "Ekranı düzenle",
+
+        // Instrument panel
+        Key::InstAttitudeTitle => "Yapay ufuk",
+        Key::InstCompassTitle => "Pusula",
+        Key::InstFlightDisplayTitle => "Uçuş Göstergesi",
+        Key::InstRelAltitude => "Bağıl irtifa",
+        Key::InstGroundspeed => "Yer hızı",
+        Key::InstHomeDistance => "Home mesafesi",
+        Key::InstFlightTime => "Uçuş süresi",
+        Key::InstClimbRate => "Tırmanma",
+        Key::InstSystemHealthTitle => "Sistem Sağlığı",
+        Key::InstStatusWarn => "Dikkat",
+        Key::InstStatusCrit => "Kritik",
+        Key::InstMessagesTitle => "Mesajlar",
+        Key::InstOpenMessagesTooltip => "Mesajlar ve güvenlik uyarıları penceresini aç",
+        Key::InstNoMessages => "Henüz mesaj yok.",
+        Key::InstCompassNorth => "K",
+        Key::InstCompassEast => "D",
+        Key::InstCompassSouth => "G",
+        Key::InstCompassWest => "B",
+
+        // Dashboard & Editor
+        Key::DashVideoDisabledHint => "Video ayarlardan etkinleştirilmedi",
+        Key::DashTeknofestHint => "TEKNOFEST düzen profilinde görünür",
+        Key::DashTestFlightHint => "Test uçuşu düzen profilinde görünür",
+        Key::DashVideoOff => "Video kapalı",
+        Key::DashVideoShrink => "Küçült",
+        Key::DashVideoExpand => "Büyüt",
+        Key::DashTeknofestTitle => "Teknofest görevi",
+        Key::DashTargetWaypoint => "Hedef Nokta:",
+        Key::DashRemainingDist => "Kalan Mesafe:",
+        Key::DashNoMissionUploaded => "Araçta yüklü görev bulunmuyor",
+        Key::DashTestTelemetryTitle => "Test uçuşu telemetrisi",
+        Key::DashEkfVibration => "EKF & Titreşim",
+        Key::DashEkfNormal => "EKF Normal",
+        Key::DashEkfWarning => "EKF Uyarısı",
+        Key::DashGpsStatus => "GPS Durumu",
+        Key::DashLinkStats => "Bağlantı İstatistikleri",
+        Key::DashPower => "Güç",
+        Key::DashEventLogTitle => "Olay Kaydı",
+        Key::DashLogFilterAll => "Hepsi",
+        Key::DashNoEvents => "Kayıt yok",
+        Key::WidgetMap => "Harita",
+        Key::WidgetVehicle => "Araç",
+        Key::WidgetAttitude => "Yapay ufuk",
+        Key::WidgetCompass => "Pusula",
+        Key::WidgetFlightValues => "Uçuş göstergesi",
+        Key::WidgetSystemHealth => "Sistem sağlığı",
+        Key::WidgetMessages => "Mesajlar",
+        Key::WidgetVideo => "Video",
+        Key::WidgetTeknofestMission => "Teknofest görevi",
+        Key::WidgetTestFlightTelemetry => "Test uçuşu telemetrisi",
+        Key::WidgetTestFlightLog => "Test uçuşu günlüğü",
+        Key::KpiLabelMode => "Mod",
+        Key::KpiLabelBattery => "Batarya",
+        Key::KpiLabelGps => "GPS",
+        Key::KpiLabelEkf => "EKF",
+        Key::KpiLabelLink => "Link",
+        Key::KpiLabelAltSpeed => "İrtifa·Hız",
+        Key::EditorTitle => "Ekranı düzenle",
+        Key::EditorResetTitle => "Varsayılana Dön",
+        Key::EditorResetConsequence => {
+            "Tüm görünümler ve üst şerit kartları fabrika varsayılanına sıfırlanacak."
+        }
+        Key::EditorDone => "Bitti",
+        Key::EditorDefaultRestored => "Varsayılan düzen geri yüklendi",
+        Key::EditorViewsHeader => "Görünümler",
+        Key::EditorViewNew => "Yeni",
+        Key::EditorViewDuplicate => "Çoğalt",
+        Key::EditorViewRename => "Adlandır",
+        Key::EditorMinOneView => "En az bir görünüm kalmalıdır",
+        Key::EditorDeleteViewTitle => "Görünümü Sil",
+        Key::EditorExport => "Dışa aktar",
+        Key::EditorDefaultExportFile => "gorunum.json",
+        Key::EditorJsonFilter => "JSON Düzeni",
+        Key::EditorImport => "İçe aktar",
+        Key::EditorViewImported => "Görünüm içe aktarıldı",
+        Key::EditorActiveWidgets => "Bu görünümdeki widget'lar",
+        Key::EditorProtectedTooltip => "Harita ve Araç kaldırılamaz",
+        Key::EditorMapBgTooltip => "Harita arka planda kalır",
+        Key::EditorAlreadyFrontTooltip => "Zaten en önde",
+        Key::EditorBringFrontTooltip => "Öne getir",
+        Key::EditorAddHeader => "Ekle",
+        Key::EditorKpiCardsHeader => "Üst şerit kartları",
+        Key::EditorMinOneKpi => "En az bir kart seçili kalmalıdır",
+        Key::EditorMoveDown => "Aşağı taşı",
+        Key::EditorMoveUp => "Yukarı taşı",
+
+        // Analysis
+        Key::AnalysisTitle => "Analiz",
+        Key::AnalysisSubtitle => {
+            "MAVLink mesaj inceleme, canlı telemetri grafikleri ve uçuş kayıtları"
+        }
+        Key::AnalysisTabInspector => "MAVLink denetleyici",
+        Key::AnalysisTabPlot => "Canlı grafik",
+        Key::AnalysisTabLogs => "Uçuş kayıtları",
+        Key::AnalysisSearchPlaceholder => "Mesaj adı veya ID ara…",
+        Key::AnalysisClearSearch => "Aramayı temizle",
+        Key::AnalysisSortName => "Ad",
+        Key::AnalysisInspectorDisconnected => {
+            "Araç bağlı değil. MAVLink mesajları bağlandığınızda burada listelenir."
+        }
+        Key::AnalysisInspectorEmpty => "Henüz MAVLink mesajı alınmadı.",
+        Key::AnalysisInspectorNoMatch => "Aramayla eşleşen mesaj bulunamadı.",
+        Key::AnalysisInspectorSelectPrompt => {
+            "Ayrıntıları görmek için soldan bir MAVLink mesajı seçin."
+        }
+        Key::AnalysisSilentBadge => "Sessiz (>5 s)",
+        Key::AnalysisRateLabel => "Oran",
+        Key::AnalysisTotalLabel => "Toplam",
+        Key::AnalysisLastReceivedLabel => "Son alınan",
+        Key::AnalysisRateHistoryTitle => "Hız geçmişi (son 20 örnek)",
+        Key::AnalysisNoDecodedFields => "Bu mesaj için çözümlenmiş alan verisi yok.",
+        Key::AnalysisLatestFieldsTitle => "Son alınan mesaj alanları",
+        Key::AnalysisPlotAltShort => "İrtifa",
+        Key::AnalysisPlotSpeedShort => "Hız",
+        Key::AnalysisPlotClimbShort => "Tırmanma",
+        Key::AnalysisPlotRollShort => "Roll",
+        Key::AnalysisPlotPitchShort => "Pitch",
+        Key::AnalysisPlotBatteryShort => "Batarya",
+        Key::AnalysisPlotLossShort => "Kayıp",
+        Key::AnalysisPlotAltLabel => "İrtifa (m)",
+        Key::AnalysisPlotSpeedLabel => "Yer hızı (m/s)",
+        Key::AnalysisPlotClimbLabel => "Tırmanma (m/s)",
+        Key::AnalysisPlotRollLabel => "Roll (°)",
+        Key::AnalysisPlotPitchLabel => "Pitch (°)",
+        Key::AnalysisPlotBatteryLabel => "Batarya (V)",
+        Key::AnalysisPlotLossLabel => "Paket kaybı (%)",
+        Key::AnalysisPlotClear => "Temizle",
+        Key::AnalysisPlotResume => "Devam et",
+        Key::AnalysisPlotPause => "Duraklat",
+        Key::AnalysisPlotPausedEmpty => {
+            "Canlı grafik duraklatıldı — telemetri çizimini sürdürmek için devam edin."
+        }
+        Key::AnalysisPlotDisconnectedEmpty => {
+            "Canlı telemetri grafiğini görüntülemek için araca bağlanın."
+        }
+        Key::AnalysisPlotWaitingEmpty => "Araçtan canlı telemetri örnekleri bekleniyor.",
+        Key::AnalysisPlotXAxis => "Son 60 saniye (s)",
+        Key::AnalysisRuntimeUnavailable => "Tokio çalışma zamanı bulunamadı",
+        Key::AnalysisLogsListing => "Listeleniyor…",
+        Key::AnalysisLogsFetchBtn => "Log listesini al",
+        Key::AnalysisLogsSaveFolder => "Kayıt klasörü:",
+        Key::AnalysisLogsPickFolder => "Klasör seç…",
+        Key::AnalysisLogsCancelDownload => "İptal et",
+        Key::AnalysisLogsDisconnected => "Uçuş kayıtlarını listelemek için araca bağlanın.",
+        Key::AnalysisLogsFetching => "Uçuş kayıtları araçtan alınıyor…",
+        Key::AnalysisLogsEmptyPrompt => "Araçtaki uçuş kayıtlarını görmek için log listesini alın.",
+        Key::AnalysisLogsColId => "Log ID",
+        Key::AnalysisLogsColSize => "Boyut",
+        Key::AnalysisLogsColTimestamp => "Zaman damgası",
+        Key::AnalysisLogsColAction => "İşlem",
+        Key::AnalysisLogsDownloading => "İndiriliyor…",
+        Key::AnalysisLogsDownload => "İndir",
+
+        // Simulation
+        Key::SimErrLatNan => "Enlem geçerli bir sayı olmalı",
+        Key::SimErrLonNan => "Boylam geçerli bir sayı olmalı",
+        Key::SimErrAltNan => "İrtifa geçerli bir sayı olmalı",
+        Key::SimErrHeadingNan => "Yön açısı geçerli bir sayı olmalı",
+        Key::SimErrPortRange => "Port 1 ile 65535 arasında olmalı",
+        Key::SimErrLatRange => "Enlem -90 ile 90 arasında olmalı",
+        Key::SimErrLonRange => "Boylam -180 ile 180 arasında olmalı",
+        Key::SimErrAltRange => "İrtifa -500 ile 10000 m arasında olmalı",
+        Key::SimErrHeadingInvalid => "Yön açısı geçerli olmalı",
+        Key::SimTitle => "Simülasyon",
+        Key::SimSubtitle => {
+            "ArduPilot SITL sanal aracını başlatın ve yerel ağdaki ekip arkadaşlarınızla paylaşın"
+        }
+        Key::SimSetupTitle => "Simülasyon kur",
+        Key::SimVehicleTypeLabel => "Araç tipi",
+        Key::SimFrameLabel => "Çerçeve",
+        Key::SimChannelLabel => "Sürüm",
+        Key::SimChannelStable => "Kararlı",
+        Key::SimChannelDev => "Geliştirici",
+        Key::SimLockedWhileRunning => "Simülasyon çalışırken değiştirilemez",
+        Key::SimReadyCached => "Hazır (önbellekte)",
+        Key::SimDownloadOnLaunch => "İlk başlatmada indirilir",
+        Key::SimStartLocationLabel => "Başlangıç konumu",
+        Key::SimLatLabel => "Enlem",
+        Key::SimLonLabel => "Boylam",
+        Key::SimAltLabel => "İrtifa (m)",
+        Key::SimHeadingLabel => "Yön (°)",
+        Key::SimPickFromMap => "Haritadan seç",
+        Key::SimPresetTeknofest => "Teknofest alanı",
+        Key::SimPresetMapCenter => "Mevcut harita merkezi",
+        Key::SimSpeedupLabel => "Hız çarpanı",
+        Key::SimLanShareLabel => "Ağda paylaş",
+        Key::SimUdpPortLabel => "UDP Port",
+        Key::SimEnableLanShareFirst => "Önce Ağda paylaş'ı açın",
+        Key::SimLanFirewallNotice => {
+            "Ağda paylaş açıldığında Windows güvenlik duvarı ağ izni sorabilir."
+        }
+        Key::SimStartBtn => "Simülasyonu başlat",
+        Key::SimStoppingBtn => "Durduruluyor…",
+        Key::SimStoppingTooltip => "SITL kapatılıyor",
+        Key::SimStopBtn => "Durdur",
+        Key::SimResetBtn => "Sıfırla",
+        Key::SimStopFirstTooltip => "Önce simülasyonu durdurun",
+        Key::SimNoEepromTooltip => "Sıfırlanacak EEPROM verisi yok",
+        Key::SimResetEepromTooltip => "Kayıtlı SITL parametrelerini (EEPROM) sil",
+        Key::SimEepromResetNotice => {
+            "EEPROM sıfırlandı; sonraki başlatmada varsayılan parametreler yüklenir."
+        }
+        Key::SimCopterOnlyTooltip => "Yakında — şimdilik yalnızca Copter destekleniyor",
+        Key::SimStatusError => "Hata",
+        Key::SimStatusErrorDetail => "Simülasyon başlatılamadı veya durdu",
+        Key::SimStatusReady => "Hazır",
+        Key::SimStatusIdleDetail => "Simülasyon çalışmıyor",
+        Key::SimStatusDownloading => "İndiriliyor",
+        Key::SimStatusStarting => "Başlatılıyor",
+        Key::SimStatusStartingDetail => "ArduCopter SITL açılıyor, bağlantı bekleniyor…",
+        Key::SimStatusUnknownVersion => "sürüm bilinmiyor",
+        Key::SimStatusRunning => "Çalışıyor",
+        Key::SimStatusStopping => "Durduruluyor",
+        Key::SimStatusStoppingDetail => "SITL kapatılıyor…",
+        Key::SimStatusCardTitle => "Durum ve bağlantı",
+        Key::SimConnAddressesLabel => "Bağlantı adresleri",
+        Key::SimLinkThisGcs => "Bu GCS",
+        Key::SimLinkSitlTcp => "SITL TCP",
+        Key::SimNoLanIpFound => "Yerel ağ IPv4 adresi bulunamadı",
+        Key::SimLinkLan => "Yerel ağ",
+        Key::SimLogTitle => "Simülasyon günlüğü",
+        Key::SimLogEmptyTooltip => "Günlük henüz boş",
+        Key::SimLogEmptyHint => "Simülasyon başlatıldığında SITL çıktısı burada görünür.",
+        Key::SimPickerModalTitle => "Haritadan başlangıç konumu seç",
+        Key::SimPickerConfirmBtn => "Konumu seç",
+        Key::SimPickerInstructions => {
+            "Haritada bir noktaya tıklayarak aracın başlangıç koordinatını belirleyin."
+        }
+
+        // Plugins & Remote Access
+        Key::RiskLow => "Düşük",
+        Key::RiskMedium => "Orta",
+        Key::RiskHigh => "Yüksek",
+        Key::PermTelemetryRead => "Telemetri verilerini okuyabilir",
+        Key::PermParamRead => "Araç parametrelerini okuyabilir",
+        Key::PermVehicleCommand => {
+            "Araca güvenli uçuş komutu gönderebilir (RTL, İniş, Duraklat, GUIDED git)"
+        }
+        Key::PermParamWrite => "Araç parametrelerini değiştirebilir (korumalı parametreler hariç)",
+        Key::PluginStateRunning => "Çalışıyor",
+        Key::PluginStateStarting => "Başlatılıyor",
+        Key::PluginStateReady => "Hazır",
+        Key::PluginStateCrashed => "Çöktü",
+        Key::PluginStateError => "Hata",
+        Key::PluginStateDisabled => "Kapalı",
+        Key::PluginStateMissingDeps => "Eksik bağımlılık",
+        Key::PluginsTitle => "Eklentiler",
+        Key::PluginsSubtitle => {
+            "Uzantı ve eklenti paketlerini yönetin, izinleri ve bağımlılıkları inceleyin"
+        }
+        Key::PluginsSearchHint => "Eklenti ara...",
+        Key::PluginsFilterRunning => "Çalışan",
+        Key::PluginsFilterError => "Hata",
+        Key::PluginsFilterStopped => "Durdurulmuş",
+        Key::PluginsGroupBuiltIn => "Yerleşik",
+        Key::PluginsGroupInstalled => "Kurulu eklentiler",
+        Key::PluginsNoneInstalled => "Kurulu eklenti bulunmuyor.",
+        Key::PluginsDevGuide => "Geliştirici kılavuzu: docs/PLUGINS.md",
+        Key::PluginsSearchPaths => "Arama yolları: plugins/ veya ~/.lunaruav/plugins/",
+        Key::PluginsNoMatch => "Filtreyle eşleşen eklenti bulunamadı.",
+        Key::PluginsNoneSelected => "Eklenti seçilmedi",
+        Key::PluginsSelectPrompt => "Ayrıntıları görüntülemek için soldan bir eklenti seçin.",
+        Key::PluginsTabPermissions => "İzinler",
+        Key::PluginsTabDependencies => "Bağımlılıklar",
+        Key::PluginsTabLogs => "Günlük",
+        Key::PluginsStopBtn => "Durdur",
+        Key::PluginsStartBtn => "Başlat",
+        Key::PluginsDisabledReason => "Eklenti devre dışı",
+        Key::PluginsMissingDepsReason => "Eksik bağımlılıklar nedeniyle başlatılamıyor",
+        Key::PluginsDevNotSpecified => "Belirtilmemiş",
+        Key::PluginsFieldDeveloper => "Geliştirici",
+        Key::PluginsFieldId => "Kimlik",
+        Key::PluginsFieldLocation => "Konum",
+        Key::PluginsFieldEnabled => "Etkinleştirme",
+        Key::PluginsFieldCapabilities => "Yetenekler",
+        Key::PluginsNoCapabilities => "Tanımlanmış yetenek yok.",
+        Key::PluginsNoPermissions => "Özel bir izin talep edilmedi.",
+        Key::PluginsDepsNeeds => "Bu eklentinin ihtiyaçları",
+        Key::PluginsDepsNoNeeds => "Bu eklenti başka bir eklentiye ihtiyaç duymuyor.",
+        Key::PluginsDepsDependents => "Buna bağımlı olanlar",
+        Key::PluginsDepsNoDependents => "Bu eklentiye bağımlı başka eklenti yok.",
+        Key::PluginsLogsHeader => "Standart hata çıktısı (son 200 satır)",
+        Key::PluginsLogsAutoScroll => "Otomatik kaydır",
+        Key::PluginsLogsEmpty => "Bu eklenti henüz günlük çıktısı üretmedi.",
+        Key::PluginsDepNotFound => "Bulunamadı",
+        Key::RemoteStarting => "Başlatılıyor…",
+        Key::RemoteOn => "Açık",
+        Key::RemoteOff => "Kapalı",
+        Key::RemoteTitle => "Uzaktan erişim",
+        Key::RemoteShortDesc => "Hotspot ve yerel ağ üzerinden erişim",
+        Key::RemoteDetailDesc => {
+            "Hotspot ve aynı yerel ağdaki cihazlar kullanıcı adı ve şifreyle bağlanır."
+        }
+        Key::RemoteTurnOff => "Kapat",
+        Key::RemoteTurnOn => "Aç",
+        Key::RemoteAdminOnly => "Yalnız Yönetici",
+        Key::RemoteCreateAdminNotice => {
+            "Önce Ayarlar > Kullanıcılar'dan bir Yönetici hesabı oluşturun. Uzaktan erişim açılınca bu hesapla giriş yapılır."
+        }
+        Key::RemoteAccessAddresses => "Erişim adresleri",
+        Key::RemoteNoAddressFound => "Ulaşılabilir ağ adresi bulunamadı.",
+        Key::RemoteServerStoppedHint => "Sunucu başlatıldığında yerel ağ adresleri burada görünür.",
+        Key::RemoteNoClients => "Bağlı kullanıcı yok.",
+        Key::RemoteFirewallNotice => {
+            "Açılınca kullanıcı girişi zorunlu olur. Windows güvenlik duvarı izin sorabilir."
+        }
+        Key::RemoteHotspot => "Hotspot",
+        Key::RemoteLocalNetwork => "Yerel ağ",
+        Key::RemoteAdminRequired => "Bu işlem için Yönetici yetkisi gerekir",
+        Key::RemoteNoRuntime => "Çalışma zamanı yok",
+        Key::RemoteStoppedAuthDisabled => {
+            "Kullanıcı girişi kapatıldığı için uzaktan erişim durduruldu"
+        }
+        Key::RemoteServerTaskClosed => "Uzaktan erişim başlatılamadı: sunucu görevi kapandı",
+
+        // Plan
+        Key::PlanCmdWaypoint => "Hedef Nokta (WAYPOINT)",
+        Key::PlanCmdTakeoff => "Kalkış (TAKEOFF)",
+        Key::PlanCmdLand => "İniş (LAND)",
+        Key::PlanCmdRtl => "Eve Dön (RTL)",
+        Key::PlanCmdLoiterTime => "Loiter Süre (LOITER_TIME)",
+        Key::PlanCmdChangeSpeed => "Hız Değiştir (DO_CHANGE_SPEED)",
+        Key::PlanCmdSetRoi => "Kamera Odağı (DO_SET_ROI)",
+        Key::PlanCmdJump => "Komuta Atla (DO_JUMP)",
+        Key::PlanCmdOther => "Diğer",
+        Key::PlanTabMission => "Görev",
+        Key::PlanTabFence => "Geofence",
+        Key::PlanTabRally => "Rally",
+        Key::PlanDefaultAltLabel => "Varsayılan irtifa:",
+        Key::PlanOpenBtn => "Aç (.plan)",
+        Key::PlanFileLoaded => "Görev dosyası yüklendi",
+        Key::PlanSaveBtn => "Kaydet (.plan)",
+        Key::PlanFileSaved => "Görev dosyası kaydedildi",
+        Key::PlanDownloadBtn => "İndir",
+        Key::PlanReadingToast => "Araçtan görev okunuyor…",
+        Key::PlanUploadBtn => "Yükle",
+        Key::PlanUploadingToast => "Görev araca yükleniyor…",
+        Key::PlanClearBtn => "Temizle",
+        Key::PlanReadingStatus => "Araçtaki görev okunuyor…",
+        Key::PlanReadAgainBtn => "Tekrar oku",
+        Key::PlanUnknown => "Bilinmiyor",
+        Key::PlanDraftLabel => "Taslak:",
+        Key::PlanDraftEmpty => "taslak boş",
+        Key::PlanMatchesVehicle => "araçtakiyle aynı",
+        Key::PlanNotUploaded => "yüklenmedi",
+        Key::PlanOpenVehicleMission => "Araçtaki görevi düzenlemek için aç",
+        Key::PlanUploading => "Yükleniyor",
+        Key::PlanDownloading => "İndiriliyor",
+        Key::PlanSummaryTitle => "Görev özeti",
+        Key::PlanDistanceLabel => "Mesafe",
+        Key::PlanEstTimeLabel => "Tahmini süre",
+        Key::PlanWaypointListTitle => "Waypoint listesi",
+        Key::PlanNoWaypointsTitle => "Henüz waypoint eklenmedi.",
+        Key::PlanNoWaypointsHint => "Haritaya tıklayarak yeni rota noktaları ekleyin.",
+        Key::PlanCommandLabel => "Komut",
+        Key::PlanAltitudeLabel => "İrtifa (m):",
+        Key::PlanFenceToolsTitle => "Geofence sınır araçları",
+        Key::PlanFencePolygon => "Çokgen (Polygon)",
+        Key::PlanFenceCircle => "Çember (Circle)",
+        Key::PlanFenceInclusion => "Dahil et (içeride kal)",
+        Key::PlanFenceExclusion => "Hariç tut (uzak dur)",
+        Key::PlanFencePolyHint => {
+            "Çokgen için: Haritaya tıklayarak köşe noktalarını belirleyin. Kapatmak için ilk noktaya tıklayın."
+        }
+        Key::PlanFenceCircleHint => {
+            "Çember için: Haritada merkeze tıklayın, ardından yarıçap için ikinci bir noktaya tıklayın."
+        }
+        Key::PlanFenceDefinedTitle => "Tanımlı sınırlar",
+        Key::PlanFenceTagIncl => "Dahil",
+        Key::PlanFenceTagExcl => "Hariç",
+        Key::PlanFenceClearAll => "Tüm sınırları temizle",
+        Key::PlanRallyTitle => "Acil iniş / rally noktaları",
+        Key::PlanRallyHint => {
+            "Haritaya tıklayarak acil durum toplanma veya iniş noktaları belirleyin."
+        }
+        Key::PlanRallyDefinedTitle => "Tanımlı rally noktaları",
+        Key::PlanRallyClearAll => "Tüm rally noktalarını temizle",
+        Key::PlanDangerDialogTitle => "Görev Doğrulama Hatası",
+        Key::PlanDangerDialogDesc => {
+            "Görev aşağıdaki kritik güvenlik hataları nedeniyle yüklenemez:"
+        }
+        Key::PlanWarnDialogTitle => "Görev Uyarısı",
+        Key::PlanWarnDialogDesc => {
+            "Görev aşağıdaki uyarıları içeriyor. Yine de yüklemek istiyor musunuz?"
+        }
+        Key::PlanClearDialogTitle => "Görevi Temizle",
+        Key::PlanClearDialogDesc => "Araçtaki tüm görev ve rota noktaları silinecek. Emin misiniz?",
+        Key::PlanClearingToast => "Araçtaki görev temizleniyor…",
+
+        // Parameters
+        Key::ParamsTitle => "Parametreler",
+        Key::ParamsSubtitle => "Araç yapılandırma parametrelerini görüntüleyin ve düzenleyin",
+        Key::ParamsFailsafeDisconnected => "Failsafe durumu bilinmiyor — araç bağlı değil.",
+        Key::ParamsFailsafeIncomplete => {
+            "Failsafe durumu bilinmiyor — parametreler araçtan tam indirilince kontrol edilir."
+        }
+        Key::ParamsFailsafeOk => "Tüm kritik failsafe parametreleri doğru yapılandırılmış.",
+        Key::ParamsFailsafeShow => "Göster",
+        Key::ParamsFailsafeHide => "Gizle",
+        Key::ParamsGotoParam => "Parametreye git",
+        Key::ParamsRefreshBtn => "Yeniden indir",
+        Key::ParamsRefreshTooltip => "Tüm parametreleri araçtan tekrar çek",
+        Key::ParamsLoadBtn => "Dosyadan yükle (.param)",
+        Key::ParamsLoadTooltip => "Bir .param dosyasındaki değerleri taslak olarak yükle",
+        Key::ParamsDownloadFirstToast => "Önce araçtan parametreleri indirin",
+        Key::ParamsFileFilter => "Parametre Dosyası",
+        Key::ParamsFileNoDiffToast => "Dosyadaki tüm parametreler araçla aynı",
+        Key::ParamsSaveBtn => "Kaydet (.param)",
+        Key::ParamsSaveTooltip => "Mevcut parametreleri .param dosyası olarak dışa aktar",
+        Key::ParamsNoneToExportToast => "Dışa aktarılacak parametre bulunamadı",
+        Key::ParamsCompareBtn => "Karşılaştır",
+        Key::ParamsCompareTooltip => "Aracı bir .param dosyası ile karşılaştır",
+        Key::ParamsSearchHint => "Ara…",
+        Key::ParamsGroupChanged => "Değişenler",
+        Key::ParamsGroupFavorites => "Favoriler",
+        Key::ParamsGroupProtected => "Korumalı",
+        Key::ParamsWriteBtn => "Araca yaz",
+        Key::ParamsWritingBtn => "Yazılıyor…",
+        Key::ParamsReviewBtn => "Gözden geçir",
+        Key::ParamsEmptyDisconnected => {
+            "Bağlı araç yok. Parametreleri görüntülemek için lütfen araca bağlanın."
+        }
+        Key::ParamsEmptyNoParams => {
+            "Henüz parametre indirilmedi. 'Yeniden indir' butonuna tıklayın."
+        }
+        Key::ParamsEmptyNoMatch => "Arama veya filtre kriterine uygun parametre bulunamadı.",
+        Key::ParamsColValue => "Değer",
+        Key::ParamsColUnits => "Birim",
+        Key::ParamsColRange => "Aralık",
+        Key::ParamsColDesc => "Açıklama",
+        Key::ParamsUnfavTooltip => "Favorilerden çıkar",
+        Key::ParamsFavTooltip => "Favorilere ekle",
+        Key::ParamsProtectedTooltip => "Kritik parametre: değiştirmek için onay gereklidir.",
+        Key::ParamsRevertTooltip => "Değişikliği geri al",
+        Key::ParamsWriteOkTooltip => "Araç tarafından doğrulandı ve kaydedildi.",
+        Key::ParamsWriteTimeoutTooltip => "Zaman aşımı: araç yanıt vermedi.",
+        Key::ParamsSentToast => "Değişiklikler araca gönderildi.",
+        Key::ParamsReviewModalTitle => "Bekleyen değişiklikleri gözden geçir",
+        Key::ParamsRevertDraftTooltip => "Taslağı geri al",
+        Key::ParamsCritWindowTitle => "Kritik Parametre Onayı",
+        Key::ParamsCritHeading => "Kritik Parametre Değişikliği",
+        Key::ParamsCritDesc => {
+            "Değiştirilmek istenen parametreler arasında uçuş güvenliğini doğrudan etkileyen kritik ayarlar bulunmaktadır:"
+        }
+        Key::ParamsCritConfirmWrite => "Onaylıyorum ve Yaz",
+        Key::ParamsDiffSelectAll => "Tümünü seç",
+        Key::ParamsDiffClearSel => "Seçimi kaldır",
+        Key::ParamsDiffMissingValue => "Yok",
+        Key::ParamsDiffConfirmCritical => "Kritik parametreleri yazmayı onayla",
+        Key::ParamsDiffAppliedToast => "Seçilen parametreler taslak olarak eklendi",
+
+        // Setup & Illustrations
+        Key::SetupStepTitleFirmware => "Firmware",
+        Key::SetupStepTitleFrame => "Çerçeve",
+        Key::SetupStepTitleAccel => "İvmeölçer",
+        Key::SetupStepTitleLevel => "Seviye & sensörler",
+        Key::SetupStepTitleCompass => "Pusula",
+        Key::SetupStepTitleRc => "Kumanda",
+        Key::SetupStepTitleFlightModes => "Uçuş modları",
+        Key::SetupStepTitleBattery => "Güç & batarya",
+        Key::SetupStepTitleFailsafe => "Failsafe",
+        Key::SetupStepTitleMotorTest => "Motor testi",
+        Key::SetupStepTitleEsc => "ESC",
+        Key::SetupStepDescFirmware => "Otopilot kartına ArduPilot yazılımını yükleyin",
+        Key::SetupStepDescFrame => "Gövde sınıfı ve motor yerleşimini belirleyin",
+        Key::SetupStepDescAccel => "6 eksenli ivmeölçer oryantasyon kalibrasyonu",
+        Key::SetupStepDescLevel => "Yatay ufuk, jiroskop ve barometre sıfırlaması",
+        Key::SetupStepDescCompass => "Dahili ve harici pusula manyetik kalibrasyonu",
+        Key::SetupStepDescRc => "Kumanda kanalları, sınır değerler ve yön ayarları",
+        Key::SetupStepDescFlightModes => "Kanal 5/mod anahtarı uçuş modu atamaları",
+        Key::SetupStepDescBattery => "Batarya monitörü, kapasite ve voltaj çarpanı",
+        Key::SetupStepDescFailsafe => "Sinyal ve güç kaybı güvenlik eylemleri",
+        Key::SetupStepDescMotorTest => "Motor yönlerini ve dönüş sırasını güvenle test edin",
+        Key::SetupStepDescEsc => "Elektronik hız kontrolcüsü (ESC) gaz aralığı kalibrasyonu",
+        Key::SetupFlashDetecting => "Kart algılanıyor...",
+        Key::SetupFlashErasing => "Flaş siliniyor...",
+        Key::SetupFlashProgramming => "Yazılıyor...",
+        Key::SetupFlashVerifying => "Doğrulanıyor...",
+        Key::SetupFlashRebooting => "Yeniden başlatılıyor...",
+        Key::SetupFlashDone => "Tamamlandı",
+        Key::SetupFlashFailed => "Başarısız",
+        Key::SetupDisconnectedNotice => {
+            "Araç bağlı değil — ayarları görüntülemek ve kalibrasyon yapmak için araca bağlanın."
+        }
+        Key::SetupSidebarTitle => "Kurulum adımları",
+        Key::SetupStatusCompleted => "Tamamlandı",
+        Key::SetupStatusWaitingHardware => "Donanım bekliyor",
+        Key::SetupStatusPending => "Bekliyor",
+        Key::SetupNavBack => "Geri",
+        Key::SetupNavNext => "İleri",
+        Key::SetupPropellerBanner => {
+            "Dikkat: Pervaneleri mutlaka sökün! Bu işlem sırasında motorlar aniden dönebilir."
+        }
+        Key::SetupCustom => "Özel",
+        Key::SetupUnknownMode => "Bilinmeyen",
+        Key::SetupSecondsUnit => "sn",
+        Key::SetupFwExperimentalNotice => "Firmware yükleme gerçek kartta henüz denenmedi.",
+        Key::SetupFwInstr1 => "Pervaneleri sökün ve bataryayı çıkarın.",
+        Key::SetupFwInstr2 => "Otopilot kartını USB kablosuyla bilgisayara bağlayın.",
+        Key::SetupFwInstr3 => "Kart algılandığında sürümü veya özel .apj dosyasını seçin.",
+        Key::SetupFwInstr4 => "Firmware yükle butonuna basın ve işlem bitene kadar bekleyin.",
+        Key::SetupFwDetectedBoard => "Algılanan otopilot kartı",
+        Key::SetupFwCurrentLink => "Mevcut bağlantı",
+        Key::SetupFwNoBoard => "Bağlı kart algılanamadı. USB kablosunu kontrol edin.",
+        Key::SetupFwRefresh => "Yenile",
+        Key::SetupFwReleaseTitle => "Yüklenecek sürüm",
+        Key::SetupFwOptOfficial => "Resmi sürüm (Official)",
+        Key::SetupFwOptBeta => "Beta sürüm",
+        Key::SetupFwOptDev => "Geliştirici (Dev)",
+        Key::SetupFwOptCustom => "Özel .apj dosyası",
+        Key::SetupFwFilePath => "Dosya yolu:",
+        Key::SetupFwFileHint => "C:\\yol\\arducopter.apj",
+        Key::SetupFwUsbOnlyWarn => {
+            "Telemetri veya kablosuz bağlantı üzerinden firmware yüklenemez. Kartı USB kablo ile bağlayın."
+        }
+        Key::SetupFwFlashBtn => "Firmware yükle",
+        Key::SetupFwFlashConfirmDesc => {
+            "Otopilota yeni firmware yazılacak. Kart bootloader moduna geçecek ve mevcut bağlantı kesilecektir."
+        }
+        Key::SetupFwErrNoBoard => "Kart algılanmadı, firmware yüklenmedi",
+        Key::SetupFrameInstr1 => "Aracınızın kol sayısına göre çerçeve sınıfını seçin.",
+        Key::SetupFrameInstr2 => {
+            "Kol yerleşimine uygun çerçeve tipini (X, Plus, V veya H) belirleyin."
+        }
+        Key::SetupFrameInstr3 => {
+            "Şemadaki motor numaralarını ve dönüş yönlerini doğrulayıp kaydedin."
+        }
+        Key::SetupFrameClassLabel => "Çerçeve sınıfı (FRAME_CLASS)",
+        Key::SetupFrameTypeLabel => "Çerçeve tipi (FRAME_TYPE)",
+        Key::SetupFrameQuad => "Quad (4 motor)",
+        Key::SetupFrameHexa => "Hexa (6 motor)",
+        Key::SetupFrameOcta => "Octa (8 motor)",
+        Key::SetupFrameOctaQuad => "OctaQuad (8 motor koaksiyel)",
+        Key::SetupFrameY6 => "Y6 (6 motor Y-tipi)",
+        Key::SetupFrameSaveBtn => "Çerçeve parametrelerini kaydet",
+        Key::SetupFrameSavedFeedback => "Parametreler otopilota gönderildi.",
+        Key::SetupAccelInstr1 => "İvmeölçer kalibrasyonunu başlat butonuna basın.",
+        Key::SetupAccelInstr2 => {
+            "Aracı şemada turuncuyla gösterilen pozisyona getirip sabit tutun."
+        }
+        Key::SetupAccelInstr3 => "Her pozisyon için Pozisyonu onayla butonuna basın.",
+        Key::SetupAccelInstr4 => "Altı pozisyon tamamlandığında sonuç mesajını kontrol edin.",
+        Key::SetupAccelStartBtn => "İvmeölçer kalibrasyonunu başlat",
+        Key::SetupLevelInstr1 => "Aracı tamamen düz ve titreşimsiz bir zemine yerleştirin.",
+        Key::SetupLevelInstr2 => "Seviye kalibrasyonuyla yatay ufku sıfırlayın.",
+        Key::SetupLevelInstr3 => "Gerekirse jiroskop ve barometre kalibrasyonunu da çalıştırın.",
+        Key::SetupLevelTitle => "Yapay ufuk / seviye",
+        Key::SetupLevelDesc => "Aracı düz ve hareketsiz zemine koyun.",
+        Key::SetupLevelBtn => "Seviyeyi kalibre et",
+        Key::SetupGyroTitle => "Jiroskop (Gyro)",
+        Key::SetupGyroDesc => "Aracı hareketsiz tutarak sıfır ofsetlerini alır.",
+        Key::SetupGyroBtn => "Jiroskop kalibre et",
+        Key::SetupBaroTitle => "Barometre",
+        Key::SetupBaroDesc => "Hava akımı olmayan ortamda zemin irtifasını sıfırlar.",
+        Key::SetupBaroBtn => "Barometre kalibre et",
+        Key::SetupCompassInstr1 => "Metal nesnelerden ve güç kablolarından uzak bir alana geçin.",
+        Key::SetupCompassInstr2 => "Pusula kalibrasyonunu başlat butonuna basın.",
+        Key::SetupCompassInstr3 => "Aracı tüm eksenlerde (yaw, pitch, roll) yavaşça döndürün.",
+        Key::SetupCompassInstr4 => {
+            "İlerleme tamamlandığında kalibrasyonu kabul edip otopilotu yeniden başlatın."
+        }
+        Key::SetupCompassProgressTitle => "Kalibrasyon ilerlemesi",
+        Key::SetupCompassRebootDesc => {
+            "Yeni pusula ofsetlerinin etkinleşmesi için otopilotu yeniden başlatın."
+        }
+        Key::SetupCompassRebootBtn => "Otopilotu yeniden başlat",
+        Key::SetupCompassStartBtn => "Pusula kalibrasyonunu başlat",
+        Key::SetupCompassRunningMsg => "Pusula kalibrasyonu devam ediyor... Aracı döndürün.",
+        Key::SetupCompassAcceptBtn => "Kalibrasyonu kabul et",
+        Key::SetupCompassAcceptTitle => "Pusula kalibrasyonunu kabul et",
+        Key::SetupCompassAcceptDesc => {
+            "Yeni pusula ofsetleri kaydedilecek. Değişikliklerin geçerli olması için otopilotun yeniden başlatılması gerekecektir."
+        }
+        Key::SetupCompassSuccessMsg => "Pusula kalibrasyonu başarıyla tamamlandı.",
+        Key::SetupRcInstr1 => "Vericiyi açın ve alıcının otopilota bağlı olduğundan emin olun.",
+        Key::SetupRcInstr2 => {
+            "Çubuk kalibrasyonu başlatıp tüm çubukları ve anahtarları uçlara sürün."
+        }
+        Key::SetupRcInstr3 => {
+            "Çubukları ortaya (gazı en alta) getirip trim ve kalibrasyonu tamamlayın."
+        }
+        Key::SetupRcInstr4 => "Gerekirse ters kanalları işaretleyip parametreleri kaydedin.",
+        Key::SetupRcCh3Throttle => "CH3 (Gaz)",
+        Key::SetupRcReversed => "Ters",
+        Key::SetupRcStartCalBtn => "Çubuk kalibrasyonu başlat",
+        Key::SetupRcSaveTrimBtn => "Trim noktalarını kaydet",
+        Key::SetupRcFinishCalBtn => "Kalibrasyonu tamamla",
+        Key::SetupRcMapTitle => "RCMAP çubuk kanal eşlemeleri",
+        Key::SetupRcSaveBtn => "Kumanda parametrelerini kaydet",
+        Key::SetupRcSaveConfirmDesc => {
+            "RCMAP, yön terslemeleri ve çubuk limitleri otopilota yazılacak. Kontrol yönlerini mutlaka fiziki olarak kontrol edin."
+        }
+        Key::SetupFmInstr1 => "Kumandadaki uçuş modu anahtarının bağlı olduğu kanalı seçin.",
+        Key::SetupFmInstr2 => {
+            "Anahtarı konumlar arasında geçirerek şemada aktif yuvayı kontrol edin."
+        }
+        Key::SetupFmInstr3 => "Her yuva için istediğiniz uçuş modunu seçip kaydedin.",
+        Key::SetupFmChannelLabel => "Uçuş modu kanalı (FLTMODE_CH):",
+        Key::SetupFmSlotActive => "Aktif",
+        Key::SetupFmSaveBtn => "Uçuş modlarını kaydet",
+        Key::SetupFmSavedFeedback => "Uçuş modları kaydedildi.",
+        Key::SetupBattInstr1 => {
+            "Güç modülünü batarya ile otopilot arasına bağlayıp izleme tipini seçin."
+        }
+        Key::SetupBattInstr2 => "Kullandığınız pilin nominal kapasitesini (mAh) girin.",
+        Key::SetupBattInstr3 => "Gerçek voltajı multimetreyle ölçüp voltaj çarpanını hesaplayın.",
+        Key::SetupBattInstr4 => "Batarya parametrelerini otopilota kaydedin.",
+        Key::SetupBattMonitorLabel => "İzleme tipi (BATT_MONITOR):",
+        Key::SetupBattDisabled => "Devre dışı (0)",
+        Key::SetupBattVoltOnly => "Sadece gerilim (3)",
+        Key::SetupBattVoltCurr => "Gerilim ve akım (4)",
+        Key::SetupBattCapacityLabel => "Kapasite (BATT_CAPACITY mAh):",
+        Key::SetupBattVoltMultLabel => "Gerilim çarpanı (BATT_VOLT_MULT):",
+        Key::SetupBattAmpPerVltLabel => "Akım çarpanı (BATT_AMP_PERVLT):",
+        Key::SetupBattMeasuredLabel => "Voltmetre ile ölçülen gerilim:",
+        Key::SetupBattMeasuredHint => "Örn. 12.58",
+        Key::SetupBattCalcBtn => "Çarpanı hesapla",
+        Key::SetupBattSaveBtn => "Batarya parametrelerini kaydet",
+        Key::SetupBattSavedFeedback => "Batarya parametreleri kaydedildi.",
+        Key::SetupFsActionDisabled => "Devre dışı",
+        Key::SetupFsActionRtlLand => "RTL / İniş",
+        Key::SetupFsInstr1 => {
+            "Kumanda veya yer istasyonu bağlantısı kesildiğinde uygulanacak failsafe'i açın."
+        }
+        Key::SetupFsInstr2 => "Düşük ve kritik batarya gerilim eşiklerini pilinize göre ayarlayın.",
+        Key::SetupFsInstr3 => {
+            "Gerekirse coğrafi çit ile maksimum irtifa sınırını belirleyip kaydedin."
+        }
+        Key::SetupFsThrEnableLabel => "Gaz failsafe (FS_THR_ENABLE):",
+        Key::SetupFsEnabledRtl => "Etkin (RTL)",
+        Key::SetupFsEnabled1 => "Etkin (1)",
+        Key::SetupFsThrValLabel => "Gaz eşik PWM (FS_THR_VALUE):",
+        Key::SetupFsGcsEnableLabel => "GCS failsafe (FS_GCS_ENABLE):",
+        Key::SetupFsLowVoltLabel => "Düşük batarya gerilimi (V):",
+        Key::SetupFsCritVoltLabel => "Kritik batarya gerilimi (V):",
+        Key::SetupFsFenceEnableLabel => "Coğrafi çit (FENCE_ENABLE):",
+        Key::SetupFsMaxAltLabel => "Maksimum irtifa (m):",
+        Key::SetupFsSaveBtn => "Failsafe parametrelerini kaydet",
+        Key::SetupFsSavedFeedback => "Failsafe parametreleri kaydedildi.",
+        Key::SetupMotorInstr1 => "Test öncesinde tüm pervaneleri mutlaka sökün.",
+        Key::SetupMotorInstr2 => "Araç disarm durumundayken test etmek istediğiniz motoru seçin.",
+        Key::SetupMotorInstr3 => "Düşük bir gaz yüzdesi ve kısa bir süre belirleyin.",
+        Key::SetupMotorInstr4 => "Testi başlatıp motor sırasının şemayla eşleştiğini doğrulayın.",
+        Key::SetupMotorArmedErr => {
+            "Araç ARM durumunda. Motor testi yapabilmek için önce disarm edin."
+        }
+        Key::SetupMotorSelectLabel => "Test edilecek motor",
+        Key::SetupMotorThrottleLabel => "Gaz yüzdesi (Maks %20):",
+        Key::SetupMotorDurationLabel => "Süre (Maks 5 sn):",
+        Key::SetupEscInstr1 => "Pervaneleri mutlaka sökün ve bataryayı çıkarın.",
+        Key::SetupEscInstr2 => "ESC kalibrasyonunu başlat butonuna basın (ESC_CALIBRATION=3).",
+        Key::SetupEscInstr3 => "USB kablosunu çıkarın ve bataryayı takın.",
+        Key::SetupEscInstr4 => {
+            "LED'ler kırmızı-mavi yanıp söndüğünde bataryayı çıkarıp tekrar takın."
+        }
+        Key::SetupEscInstr5 => "Gaz çubuğunu en aşağı çekip onay bip seslerini dinleyin.",
+        Key::SetupEscExperimentalNotice => "ESC kalibrasyonu gerçek kartta henüz denenmedi.",
+        Key::SetupEscArmedErr => "Araç ARM durumunda. İşlem için önce disarm edin.",
+        Key::SetupEscStartBtn => "ESC kalibrasyonunu başlat",
+        Key::SetupEscConfirmTitle => "ESC kalibrasyonu",
+        Key::SetupEscConfirmDesc => {
+            "ESC_CALIBRATION parametresi 3 olarak ayarlanacak ve sonraki açılışta motorlar maksimum gaz sinyali alabilir."
+        }
+        Key::SetupIllFront => "Ön",
+        Key::SetupIllPoseLevelTitle => "Düz",
+        Key::SetupIllPoseLevelHint => "Düz zemine koyun",
+        Key::SetupIllPoseLeftTitle => "Sol yan",
+        Key::SetupIllPoseLeftHint => "90° sola yatırın",
+        Key::SetupIllPoseRightTitle => "Sağ yan",
+        Key::SetupIllPoseRightHint => "90° sağa yatırın",
+        Key::SetupIllPoseNoseDownTitle => "Burun aşağı",
+        Key::SetupIllPoseNoseDownHint => "Burnu yere dik tutun",
+        Key::SetupIllPoseNoseUpTitle => "Burun yukarı",
+        Key::SetupIllPoseNoseUpHint => "Burnu göğe dik tutun",
+        Key::SetupIllPoseBackTitle => "Sırtüstü",
+        Key::SetupIllPoseBackHint => "Ters çevirip koyun",
+        Key::SetupIllPoseFallbackTitle => "Pozisyon",
+        Key::SetupIllCalibDone => "Kalibrasyon tamamlandı",
+        Key::SetupIllThrottleYaw => "Gaz / Yaw",
+        Key::SetupIllWaitingLiveChannel => "Canlı kanal bekleniyor",
+        Key::SetupIllLevel => "Seviye",
+        Key::SetupIllPowerModule => "Güç modülü",
+        Key::SetupIllMonitoringOn => "İzleme etkin",
+        Key::SetupIllMonitoringOff => "İzleme devre dışı",
+        Key::SetupIllFsRcLoss => "RC kaybı",
+        Key::SetupIllFsGcsLoss => "GCS kaybı",
+        Key::SetupIllFsGeofence => "Coğrafi çit",
+        Key::SetupIllFsWait => "Bekle",
+        Key::SetupIllBootloaderConnected => "Bootloader bağlı",
+        Key::SetupIllUsbReady => "USB bağlantısı hazır",
+        Key::SetupIllConnectUsb => "USB kablosunu bağlayın",
+        Key::SetupIllWaitingSwitch => "Anahtar konumu bekleniyor",
+        Key::SetupIllEscHigh => "Tam gaz",
+        Key::SetupIllEscLow => "Alt",
+        Key::SetupIllNoProps => "Pervanesiz",
     }
 }

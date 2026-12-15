@@ -7,6 +7,7 @@ use egui::{
 };
 use lunar_app::layout::{KpiKind, LayoutStore, NormRect, WidgetKind};
 
+use crate::i18n::{self, Key as I18nKey};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
@@ -112,7 +113,7 @@ pub fn render_edit_canvas_overlay(
                     draw_name_chip(
                         ui.painter(),
                         rect,
-                        kind.label_tr(),
+                        i18n::widget_kind_label(kind),
                         colors.surface,
                         colors.fg_muted,
                         Some(colors.accent.gamma_multiply(0.6)),
@@ -198,7 +199,7 @@ pub fn render_edit_canvas_overlay(
                 draw_name_chip(
                     &painter,
                     rect,
-                    kind.label_tr(),
+                    i18n::widget_kind_label(kind),
                     colors.accent,
                     colors.accent_fg,
                     None,
@@ -314,7 +315,7 @@ pub fn render_editor_panel(
                 ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                 ui.label(RichText::new(icons::PENCIL).size(14.0).color(colors.accent));
                 ui.label(
-                    RichText::new("Ekranı düzenle")
+                    RichText::new(i18n::t(I18nKey::EditorTitle))
                         .font(FontId::new(14.0, theme::semibold()))
                         .color(colors.fg),
                 );
@@ -345,21 +346,21 @@ pub fn render_editor_panel(
             // Pinned bottom footer: "Varsayılana dön" and primary "Bitti"
             ui.horizontal(|ui| {
                 ui.set_width(inner_w);
-                if shared::secondary_button(ui, colors, "Varsayılana dön")
+                if shared::secondary_button(ui, colors, i18n::t(I18nKey::ActionResetLayout))
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .clicked()
                 {
                     state.pending_delete_view = None;
                     state.confirm_dialog.open(
                         "reset_layout",
-                        "Varsayılana Dön",
-                        "Tüm görünümler ve üst şerit kartları fabrika varsayılanına sıfırlanacak.",
+                        i18n::t(I18nKey::EditorResetTitle),
+                        i18n::t(I18nKey::EditorResetConsequence),
                         false,
                     );
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if shared::primary_button(ui, colors, "Bitti")
+                    if shared::primary_button(ui, colors, i18n::t(I18nKey::EditorDone))
                         .on_hover_cursor(CursorIcon::PointingHand)
                         .clicked()
                     {
@@ -391,7 +392,7 @@ pub fn render_editor_panel(
                 state.selected_widget_id = None;
                 state.renaming_view = None;
                 state.import_error = None;
-                outcome.toast = Some((false, "Varsayılan düzen geri yüklendi".to_string()));
+                outcome.toast = Some((false, i18n::t(I18nKey::EditorDefaultRestored).to_string()));
             }
             _ => {}
         },
@@ -413,7 +414,7 @@ fn render_views_section(
     colors: &ThemeColors,
 ) {
     ui.label(
-        RichText::new("Görünümler")
+        RichText::new(i18n::t(I18nKey::EditorViewsHeader))
             .font(theme::font_body_semibold())
             .color(colors.fg),
     );
@@ -461,8 +462,15 @@ fn render_views_section(
                             } else if ui.input(|i| i.key_pressed(Key::Escape)) {
                                 cancel_rename = true;
                             }
-                            if mini_icon_btn(ui, colors, icons::CHECK, "Kaydet", true, colors.ok)
-                                .clicked()
+                            if mini_icon_btn(
+                                ui,
+                                colors,
+                                icons::CHECK,
+                                i18n::t(I18nKey::Save),
+                                true,
+                                colors.ok,
+                            )
+                            .clicked()
                             {
                                 commit_rename = Some((idx, state.rename_buf.clone()));
                             }
@@ -470,7 +478,7 @@ fn render_views_section(
                                 ui,
                                 colors,
                                 icons::CLOSE,
-                                "İptal",
+                                i18n::t(I18nKey::Cancel),
                                 true,
                                 colors.fg_muted,
                             )
@@ -547,20 +555,47 @@ fn render_views_section(
         ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
-            if compact_action_btn(ui, colors, btn_w, icons::PLUS, "Yeni", true, None).clicked() {
-                let name = format!("Görünüm {}", layout_store.views.len() + 1);
+            if compact_action_btn(
+                ui,
+                colors,
+                btn_w,
+                icons::PLUS,
+                i18n::t(I18nKey::EditorViewNew),
+                true,
+                None,
+            )
+            .clicked()
+            {
+                let name = i18n::editor_new_view_name(layout_store.views.len() + 1);
                 layout_store.add_view(name);
                 state.selected_widget_id = None;
                 state.import_error = None;
             }
-            if compact_action_btn(ui, colors, btn_w, icons::COPY, "Çoğalt", true, None).clicked()
+            if compact_action_btn(
+                ui,
+                colors,
+                btn_w,
+                icons::COPY,
+                i18n::t(I18nKey::EditorViewDuplicate),
+                true,
+                None,
+            )
+            .clicked()
             {
                 let _ = layout_store.duplicate_view(layout_store.active);
                 state.selected_widget_id = None;
                 state.import_error = None;
             }
-            if compact_action_btn(ui, colors, btn_w, icons::PENCIL, "Adlandır", true, None)
-                .clicked()
+            if compact_action_btn(
+                ui,
+                colors,
+                btn_w,
+                icons::PENCIL,
+                i18n::t(I18nKey::EditorViewRename),
+                true,
+                None,
+            )
+            .clicked()
             {
                 let cur = layout_store.active;
                 state.renaming_view = Some(cur);
@@ -575,10 +610,18 @@ fn render_views_section(
             let del_hint = if can_delete {
                 None
             } else {
-                Some("En az bir görünüm kalmalıdır")
+                Some(i18n::t(I18nKey::EditorMinOneView))
             };
-            if compact_action_btn(ui, colors, btn_w, icons::TRASH, "Sil", can_delete, del_hint)
-                .clicked()
+            if compact_action_btn(
+                ui,
+                colors,
+                btn_w,
+                icons::TRASH,
+                i18n::t(I18nKey::Delete),
+                can_delete,
+                del_hint,
+            )
+            .clicked()
                 && can_delete
             {
                 let cur = layout_store.active;
@@ -586,14 +629,22 @@ fn render_views_section(
                 state.pending_delete_view = Some(cur);
                 state.confirm_dialog.open(
                     "delete_view",
-                    "Görünümü Sil",
-                    format!("\"{vname}\" görünümü silinecek."),
+                    i18n::t(I18nKey::EditorDeleteViewTitle),
+                    i18n::editor_delete_view_consequence(&vname),
                     false,
                 );
             }
 
-            if compact_action_btn(ui, colors, btn_w, icons::DOWNLOAD, "Dışa aktar", true, None)
-                .clicked()
+            if compact_action_btn(
+                ui,
+                colors,
+                btn_w,
+                icons::DOWNLOAD,
+                i18n::t(I18nKey::EditorExport),
+                true,
+                None,
+            )
+            .clicked()
             {
                 let active_name = layout_store.active_view().name.clone();
                 let safe_stem: String = active_name
@@ -607,12 +658,12 @@ fn render_views_section(
                     })
                     .collect();
                 let default_file = if safe_stem.is_empty() {
-                    "gorunum.json".to_string()
+                    i18n::t(I18nKey::EditorDefaultExportFile).to_string()
                 } else {
                     format!("{safe_stem}.json")
                 };
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("JSON Düzeni", &["json"])
+                    .add_filter(i18n::t(I18nKey::EditorJsonFilter), &["json"])
                     .set_file_name(default_file)
                     .save_file()
                 {
@@ -621,20 +672,29 @@ fn render_views_section(
                         Ok(()) => {
                             outcome.toast = Some((
                                 false,
-                                format!("Görünüm dışa aktarıldı: {}", path.display()),
+                                i18n::editor_view_exported(&path.display().to_string()),
                             ));
                         }
                         Err(err) => {
-                            outcome.toast = Some((true, format!("Dışa aktarma hatası: {err}")));
+                            outcome.toast =
+                                Some((true, i18n::editor_export_error(&err.to_string())));
                         }
                     }
                 }
             }
 
-            if compact_action_btn(ui, colors, btn_w, icons::UPLOAD, "İçe aktar", true, None)
-                .clicked()
+            if compact_action_btn(
+                ui,
+                colors,
+                btn_w,
+                icons::UPLOAD,
+                i18n::t(I18nKey::EditorImport),
+                true,
+                None,
+            )
+            .clicked()
                 && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("JSON Düzeni", &["json"])
+                    .add_filter(i18n::t(I18nKey::EditorJsonFilter), &["json"])
                     .pick_file()
             {
                 match std::fs::read_to_string(&path) {
@@ -642,14 +702,15 @@ fn render_views_section(
                         Ok(_) => {
                             state.import_error = None;
                             state.selected_widget_id = None;
-                            outcome.toast = Some((false, "Görünüm içe aktarıldı".to_string()));
+                            outcome.toast =
+                                Some((false, i18n::t(I18nKey::EditorViewImported).to_string()));
                         }
                         Err(err) => {
                             state.import_error = Some(err.to_string());
                         }
                     },
                     Err(err) => {
-                        state.import_error = Some(format!("Dosya okunamadı: {err}"));
+                        state.import_error = Some(i18n::editor_file_read_error(&err.to_string()));
                     }
                 }
             }
@@ -669,7 +730,7 @@ fn render_active_widgets_section(
     colors: &ThemeColors,
 ) {
     ui.label(
-        RichText::new("Bu görünümdeki widget'lar")
+        RichText::new(i18n::t(I18nKey::EditorActiveWidgets))
             .font(theme::font_body_semibold())
             .color(colors.fg),
     );
@@ -717,7 +778,7 @@ fn render_active_widgets_section(
                         let lbl = ui.add_sized(
                             vec2(label_w, 22.0),
                             egui::Label::new(
-                                RichText::new(kind.label_tr())
+                                RichText::new(i18n::widget_kind_label(kind))
                                     .font(theme::font_body())
                                     .color(colors.fg),
                             )
@@ -732,9 +793,9 @@ fn render_active_widgets_section(
                             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
                             let can_remove = !kind.is_protected();
                             let del_tip = if can_remove {
-                                "Sil"
+                                i18n::t(I18nKey::Delete)
                             } else {
-                                "Harita ve Araç kaldırılamaz"
+                                i18n::t(I18nKey::EditorProtectedTooltip)
                             };
                             if mini_icon_btn(
                                 ui,
@@ -752,11 +813,11 @@ fn render_active_widgets_section(
 
                             let can_bring_front = kind != WidgetKind::Map && front_id != Some(id);
                             let front_tip = if kind == WidgetKind::Map {
-                                "Harita arka planda kalır"
+                                i18n::t(I18nKey::EditorMapBgTooltip)
                             } else if front_id == Some(id) {
-                                "Zaten en önde"
+                                i18n::t(I18nKey::EditorAlreadyFrontTooltip)
                             } else {
-                                "Öne getir"
+                                i18n::t(I18nKey::EditorBringFrontTooltip)
                             };
                             if mini_icon_btn(
                                 ui,
@@ -797,7 +858,7 @@ fn render_catalog_section(
     colors: &ThemeColors,
 ) {
     ui.label(
-        RichText::new("Ekle")
+        RichText::new(i18n::t(I18nKey::EditorAddHeader))
             .font(theme::font_body_semibold())
             .color(colors.fg),
     );
@@ -809,8 +870,14 @@ fn render_catalog_section(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                 for &kind in row {
-                    if catalog_tile(ui, colors, tile_w, widget_kind_icon(kind), kind.label_tr())
-                        .clicked()
+                    if catalog_tile(
+                        ui,
+                        colors,
+                        tile_w,
+                        widget_kind_icon(kind),
+                        i18n::widget_kind_label(kind),
+                    )
+                    .clicked()
                     {
                         let id = layout_store.add_widget(kind);
                         state.selected_widget_id = Some(id);
@@ -828,7 +895,7 @@ fn render_kpi_section(
     colors: &ThemeColors,
 ) {
     ui.label(
-        RichText::new("Üst şerit kartları")
+        RichText::new(i18n::t(I18nKey::EditorKpiCardsHeader))
             .font(theme::font_body_semibold())
             .color(colors.fg),
     );
@@ -863,14 +930,14 @@ fn render_kpi_section(
                         let chk_resp = if can_uncheck {
                             chk_resp.on_hover_cursor(CursorIcon::PointingHand)
                         } else {
-                            chk_resp.on_disabled_hover_text("En az bir kart seçili kalmalıdır")
+                            chk_resp.on_disabled_hover_text(i18n::t(I18nKey::EditorMinOneKpi))
                         };
                         if chk_resp.changed() && can_uncheck {
                             toggle_kind = Some(kind);
                         }
 
                         ui.label(
-                            RichText::new(kind.label_tr())
+                            RichText::new(i18n::kpi_kind_label(kind))
                                 .font(theme::font_body())
                                 .color(colors.fg),
                         );
@@ -882,7 +949,7 @@ fn render_kpi_section(
                                 ui,
                                 colors,
                                 icons::ARROW_DOWN,
-                                "Aşağı taşı",
+                                i18n::t(I18nKey::EditorMoveDown),
                                 can_down,
                                 colors.fg,
                             )
@@ -897,7 +964,7 @@ fn render_kpi_section(
                                 ui,
                                 colors,
                                 icons::ARROW_UP,
-                                "Yukarı taşı",
+                                i18n::t(I18nKey::EditorMoveUp),
                                 can_up,
                                 colors.fg,
                             )
@@ -929,7 +996,7 @@ fn render_kpi_section(
                             toggle_kind = Some(kind);
                         }
                         ui.label(
-                            RichText::new(kind.label_tr())
+                            RichText::new(i18n::kpi_kind_label(kind))
                                 .font(theme::font_body())
                                 .color(colors.fg_muted),
                         );

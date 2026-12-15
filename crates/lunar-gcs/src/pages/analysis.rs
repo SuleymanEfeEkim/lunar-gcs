@@ -16,6 +16,7 @@ use lunar_app::settings::AppSettings;
 use lunar_core::connection::MessageRateStat;
 use lunar_core::logs::LogEntry;
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, BadgeTone, non_neg};
@@ -62,27 +63,27 @@ impl PlotField {
         PlotField::Loss,
     ];
 
-    pub fn short_label_tr(&self) -> &'static str {
+    pub fn short_label(&self) -> &'static str {
         match self {
-            Self::Alt => "İrtifa",
-            Self::Speed => "Hız",
-            Self::Climb => "Tırmanma",
-            Self::Roll => "Roll",
-            Self::Pitch => "Pitch",
-            Self::Battery => "Batarya",
-            Self::Loss => "Kayıp",
+            Self::Alt => i18n::t(Key::AnalysisPlotAltShort),
+            Self::Speed => i18n::t(Key::AnalysisPlotSpeedShort),
+            Self::Climb => i18n::t(Key::AnalysisPlotClimbShort),
+            Self::Roll => i18n::t(Key::AnalysisPlotRollShort),
+            Self::Pitch => i18n::t(Key::AnalysisPlotPitchShort),
+            Self::Battery => i18n::t(Key::AnalysisPlotBatteryShort),
+            Self::Loss => i18n::t(Key::AnalysisPlotLossShort),
         }
     }
 
-    pub fn label_tr(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
-            Self::Alt => "İrtifa (m)",
-            Self::Speed => "Yer hızı (m/s)",
-            Self::Climb => "Tırmanma (m/s)",
-            Self::Roll => "Roll (°)",
-            Self::Pitch => "Pitch (°)",
-            Self::Battery => "Batarya (V)",
-            Self::Loss => "Paket kaybı (%)",
+            Self::Alt => i18n::t(Key::AnalysisPlotAltLabel),
+            Self::Speed => i18n::t(Key::AnalysisPlotSpeedLabel),
+            Self::Climb => i18n::t(Key::AnalysisPlotClimbLabel),
+            Self::Roll => i18n::t(Key::AnalysisPlotRollLabel),
+            Self::Pitch => i18n::t(Key::AnalysisPlotPitchLabel),
+            Self::Battery => i18n::t(Key::AnalysisPlotBatteryLabel),
+            Self::Loss => i18n::t(Key::AnalysisPlotLossLabel),
         }
     }
 
@@ -441,16 +442,14 @@ pub fn render_analysis_page(
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("Analiz")
+                    RichText::new(i18n::t(Key::AnalysisTitle))
                         .font(theme::font_page_title())
                         .color(colors.fg),
                 );
                 ui.label(
-                    RichText::new(
-                        "MAVLink mesaj inceleme, canlı telemetri grafikleri ve uçuş kayıtları",
-                    )
-                    .font(theme::font_body())
-                    .color(colors.fg_muted),
+                    RichText::new(i18n::t(Key::AnalysisSubtitle))
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
                 );
             });
 
@@ -462,9 +461,9 @@ pub fn render_analysis_page(
         });
 
         let tabs = [
-            (AnalysisTab::Inspector, "MAVLink denetleyici"),
-            (AnalysisTab::Plot, "Canlı grafik"),
-            (AnalysisTab::Logs, "Uçuş kayıtları"),
+            (AnalysisTab::Inspector, i18n::t(Key::AnalysisTabInspector)),
+            (AnalysisTab::Plot, i18n::t(Key::AnalysisTabPlot)),
+            (AnalysisTab::Logs, i18n::t(Key::AnalysisTabLogs)),
         ];
         shared::tab_bar(ui, colors, &mut state.active_tab, &tabs);
 
@@ -561,7 +560,7 @@ fn render_inspector_tab(
                                     .frame(false)
                                     .desired_width(sw)
                                     .hint_text(
-                                        RichText::new("Mesaj adı veya ID ara…")
+                                        RichText::new(i18n::t(Key::AnalysisSearchPlaceholder))
                                             .font(theme::font_body())
                                             .color(colors.fg_muted),
                                     )
@@ -576,7 +575,11 @@ fn render_inspector_tab(
                                 .fill(Color32::TRANSPARENT)
                                 .stroke(Stroke::NONE)
                                 .min_size(vec2(18.0, 18.0));
-                                if ui.add(clear_btn).on_hover_text("Aramayı temizle").clicked() {
+                                if ui
+                                    .add(clear_btn)
+                                    .on_hover_text(i18n::t(Key::AnalysisClearSearch))
+                                    .clicked()
+                                {
                                     state.inspector_filter.clear();
                                 }
                             }
@@ -588,7 +591,7 @@ fn render_inspector_tab(
                 // Count + sort by Name / Hz
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!("{} / {} mesaj", filtered_stats.len(), stats.len()))
+                        RichText::new(i18n::analysis_msg_count(filtered_stats.len(), stats.len()))
                             .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
@@ -606,7 +609,7 @@ fn render_inspector_tab(
                         render_sort_chip(
                             ui,
                             colors,
-                            "Ad",
+                            i18n::t(Key::AnalysisSortName),
                             InspectorSort::Name,
                             &mut state.inspector_sort,
                             &mut state.inspector_sort_asc,
@@ -619,9 +622,9 @@ fn render_inspector_tab(
 
                 if stats.is_empty() {
                     let msg = if snapshot.status != SessionStatus::Connected {
-                        "Araç bağlı değil. MAVLink mesajları bağlandığınızda burada listelenir."
+                        i18n::t(Key::AnalysisInspectorDisconnected)
                     } else {
-                        "Henüz MAVLink mesajı alınmadı."
+                        i18n::t(Key::AnalysisInspectorEmpty)
                     };
                     shared::empty_state(ui, colors, Some(icons::ANALYSIS), msg, None, None);
                     return;
@@ -632,7 +635,7 @@ fn render_inspector_tab(
                         ui,
                         colors,
                         Some(icons::SEARCH),
-                        "Aramayla eşleşen mesaj bulunamadı.",
+                        i18n::t(Key::AnalysisInspectorNoMatch),
                         None,
                         None,
                     );
@@ -679,7 +682,7 @@ fn render_inspector_tab(
                         ui,
                         colors,
                         Some(icons::ANALYSIS),
-                        "Ayrıntıları görmek için soldan bir MAVLink mesajı seçin.",
+                        i18n::t(Key::AnalysisInspectorSelectPrompt),
                         None,
                         None,
                     );
@@ -881,7 +884,12 @@ fn render_inspector_detail(
                 .color(colors.fg_muted),
         );
         if is_stale {
-            shared::status_badge(ui, colors, BadgeTone::Muted, "Sessiz (>5 s)");
+            shared::status_badge(
+                ui,
+                colors,
+                BadgeTone::Muted,
+                i18n::t(Key::AnalysisSilentBadge),
+            );
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -890,8 +898,12 @@ fn render_inspector_detail(
                 state.selected_msg_id = None;
             }
             if !msg.last_json.trim().is_empty()
-                && shared::secondary_button(ui, colors, format!("{} Kopyala", icons::COPY))
-                    .clicked()
+                && shared::secondary_button(
+                    ui,
+                    colors,
+                    format!("{} {}", icons::COPY, i18n::t(Key::MessagesCopy)),
+                )
+                .clicked()
             {
                 let copy_text = match serde_json::from_str::<serde_json::Value>(&msg.last_json) {
                     Ok(v) => {
@@ -901,7 +913,7 @@ fn render_inspector_detail(
                 };
                 ui.ctx().copy_text(copy_text);
                 state.copy_toast = Some((
-                    format!("'{}' panoya kopyalandı", display_name),
+                    i18n::analysis_copied_to_clipboard(&display_name),
                     Instant::now(),
                 ));
             }
@@ -923,15 +935,21 @@ fn render_inspector_detail(
                 detail_counter(
                     ui,
                     colors,
-                    "Oran",
+                    i18n::t(Key::AnalysisRateLabel),
                     &format!("{:.1} Hz", msg.rate_hz),
                     if is_stale { colors.fg_muted } else { colors.fg },
                 );
-                detail_counter(ui, colors, "Toplam", &msg.count.to_string(), colors.fg);
                 detail_counter(
                     ui,
                     colors,
-                    "Son alınan",
+                    i18n::t(Key::AnalysisTotalLabel),
+                    &msg.count.to_string(),
+                    colors.fg,
+                );
+                detail_counter(
+                    ui,
+                    colors,
+                    i18n::t(Key::AnalysisLastReceivedLabel),
                     &format_age(msg.last_received_ms_ago),
                     if is_stale { colors.fg_muted } else { colors.fg },
                 );
@@ -958,7 +976,7 @@ fn render_inspector_detail(
             ui.set_width(non_neg(ui.available_width()));
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Hız geçmişi (son 20 örnek)")
+                    RichText::new(i18n::t(Key::AnalysisRateHistoryTitle))
                         .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
@@ -969,7 +987,7 @@ fn render_inspector_detail(
                         .filter(|v| v.is_finite())
                         .fold(0.0_f32, f32::max);
                     ui.label(
-                        RichText::new(format!("Tepe: {:.1} Hz", peak))
+                        RichText::new(i18n::analysis_peak_hz(peak))
                             .font(FontId::new(11.5, theme::mono()))
                             .color(colors.fg_muted),
                     );
@@ -993,7 +1011,7 @@ fn render_inspector_detail(
             ui,
             colors,
             None,
-            "Bu mesaj için çözümlenmiş alan verisi yok.",
+            i18n::t(Key::AnalysisNoDecodedFields),
             None,
             None,
         );
@@ -1001,7 +1019,7 @@ fn render_inspector_detail(
     }
 
     ui.label(
-        RichText::new("Son alınan mesaj alanları")
+        RichText::new(i18n::t(Key::AnalysisLatestFieldsTitle))
             .font(theme::font_meta())
             .color(colors.fg_muted),
     );
@@ -1088,7 +1106,7 @@ fn format_age(ms: u64) -> String {
     } else if ms < 60_000 {
         format!("{:.1} s", ms as f64 / 1_000.0)
     } else {
-        format!("{} dk", ms / 60_000)
+        i18n::analysis_age_min(ms / 60_000)
     }
 }
 
@@ -1121,13 +1139,15 @@ fn render_plot_tab(
             };
 
             let tip = match field {
-                PlotField::Alt => format!("İrtifa ({})", settings.alt_unit.as_str()),
-                PlotField::Speed => format!("Yer hızı ({})", settings.speed_unit.as_str()),
-                _ => field.label_tr().to_string(),
+                PlotField::Alt => i18n::analysis_alt_with_unit(settings.alt_unit.as_str()),
+                PlotField::Speed => {
+                    i18n::analysis_groundspeed_with_unit(settings.speed_unit.as_str())
+                }
+                _ => field.label().to_string(),
             };
 
             let btn = egui::Button::new(
-                RichText::new(field.short_label_tr())
+                RichText::new(field.short_label())
                     .font(if is_selected {
                         theme::font_body_semibold()
                     } else {
@@ -1146,7 +1166,7 @@ fn render_plot_tab(
 
             if ui
                 .add(btn)
-                .on_hover_text(format!("{tip} (en fazla 4 seri)"))
+                .on_hover_text(i18n::analysis_plot_series_tip(&tip))
                 .clicked()
             {
                 if is_selected {
@@ -1162,14 +1182,14 @@ fn render_plot_tab(
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
-            if shared::secondary_button(ui, colors, "Temizle").clicked() {
+            if shared::secondary_button(ui, colors, i18n::t(Key::AnalysisPlotClear)).clicked() {
                 state.plot_samples.clear();
             }
 
             let pause_label = if state.plot_paused {
-                format!("{} Devam et", icons::PLAY)
+                format!("{} {}", icons::PLAY, i18n::t(Key::AnalysisPlotResume))
             } else {
-                format!("{} Duraklat", icons::PAUSE)
+                format!("{} {}", icons::PAUSE, i18n::t(Key::AnalysisPlotPause))
             };
             if shared::secondary_button(ui, colors, pause_label).clicked() {
                 state.plot_paused = !state.plot_paused;
@@ -1190,9 +1210,9 @@ fn render_plot_tab(
                     ui,
                     colors,
                     Some(icons::ANALYSIS),
-                    "Canlı grafik duraklatıldı — telemetri çizimini sürdürmek için devam edin.",
+                    i18n::t(Key::AnalysisPlotPausedEmpty),
                     None,
-                    Some("Devam et"),
+                    Some(i18n::t(Key::AnalysisPlotResume)),
                 ) && resp.clicked()
                 {
                     state.plot_paused = false;
@@ -1202,7 +1222,7 @@ fn render_plot_tab(
                     ui,
                     colors,
                     Some(icons::DISCONNECT),
-                    "Canlı telemetri grafiğini görüntülemek için araca bağlanın.",
+                    i18n::t(Key::AnalysisPlotDisconnectedEmpty),
                     None,
                     None,
                 );
@@ -1211,7 +1231,7 @@ fn render_plot_tab(
                     ui,
                     colors,
                     Some(icons::ANALYSIS),
-                    "Araçtan canlı telemetri örnekleri bekleniyor.",
+                    i18n::t(Key::AnalysisPlotWaitingEmpty),
                     None,
                     None,
                 );
@@ -1222,7 +1242,7 @@ fn render_plot_tab(
         let now = Instant::now();
         let plot = Plot::new("analysis_live_plot")
             .legend(Legend::default())
-            .x_axis_label("Son 60 saniye (s)")
+            .x_axis_label(i18n::t(Key::AnalysisPlotXAxis))
             .show_x(true)
             .show_y(true)
             .include_y(0.0)
@@ -1255,9 +1275,11 @@ fn render_plot_tab(
                 }
 
                 let label = match field {
-                    PlotField::Alt => format!("İrtifa ({})", settings.alt_unit.as_str()),
-                    PlotField::Speed => format!("Hız ({})", settings.speed_unit.as_str()),
-                    _ => field.label_tr().to_string(),
+                    PlotField::Alt => i18n::analysis_alt_with_unit(settings.alt_unit.as_str()),
+                    PlotField::Speed => {
+                        i18n::analysis_speed_with_unit(settings.speed_unit.as_str())
+                    }
+                    _ => field.label().to_string(),
                 };
 
                 let line = Line::new(label, PlotPoints::new(pts))
@@ -1278,6 +1300,7 @@ fn trigger_logs_fetch(state: &mut AnalysisPageState, session: &Session) {
     state.logs_error = None;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     state.logs_rx = Some(rx);
+    let lang = i18n::current_lang();
 
     if let Some(rt) = session.rt_handle() {
         let log_client = session.log_client();
@@ -1285,15 +1308,15 @@ fn trigger_logs_fetch(state: &mut AnalysisPageState, session: &Session) {
             let res = if let Some(c) = log_client {
                 c.list_logs()
                     .await
-                    .map_err(|e| format!("Log listesi alınamadı: {e}"))
+                    .map_err(|e| i18n::analysis_log_list_error(&e.to_string(), lang))
             } else {
-                Err("Bağlı araç yok".to_string())
+                Err(i18n::t_for(Key::FlyNoVehicleConnected, lang).to_string())
             };
             let _ = tx.send(res);
         });
     } else {
         state.logs_fetching = false;
-        state.logs_error = Some("Tokio çalışma zamanı bulunamadı".to_string());
+        state.logs_error = Some(i18n::t(Key::AnalysisRuntimeUnavailable).to_string());
     }
 }
 
@@ -1311,9 +1334,9 @@ fn render_logs_tab(
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
         let btn_label = if state.logs_fetching {
-            "Listeleniyor…"
+            i18n::t(Key::AnalysisLogsListing)
         } else {
-            "Log listesini al"
+            i18n::t(Key::AnalysisLogsFetchBtn)
         };
         let fetch_clicked = if is_connected && !state.logs_fetching {
             shared::primary_button(ui, colors, btn_label).clicked()
@@ -1338,7 +1361,7 @@ fn render_logs_tab(
         }
 
         ui.label(
-            RichText::new("Kayıt klasörü:")
+            RichText::new(i18n::t(Key::AnalysisLogsSaveFolder))
                 .font(theme::font_meta())
                 .color(colors.fg_muted),
         );
@@ -1362,7 +1385,7 @@ fn render_logs_tab(
                 });
             });
 
-        if shared::secondary_button(ui, colors, "Klasör seç…").clicked()
+        if shared::secondary_button(ui, colors, i18n::t(Key::AnalysisLogsPickFolder)).clicked()
             && let Some(folder) = rfd::FileDialog::new()
                 .set_directory(&state.dest_folder)
                 .pick_folder()
@@ -1381,7 +1404,7 @@ fn render_logs_tab(
         shared::card_frame(colors).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("Log #{} indiriliyor: {:.1}%", prog.id, prog.pct))
+                    RichText::new(i18n::analysis_log_downloading(prog.id, prog.pct))
                         .font(theme::font_body_semibold())
                         .color(colors.accent),
                 );
@@ -1395,7 +1418,8 @@ fn render_logs_tab(
                 );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if shared::danger_button(ui, colors, "İptal et").clicked()
+                    if shared::danger_button(ui, colors, i18n::t(Key::AnalysisLogsCancelDownload))
+                        .clicked()
                         && let Some(rt) = session.rt_handle()
                     {
                         let log_client = session.log_client();
@@ -1431,7 +1455,7 @@ fn render_logs_tab(
                     ui,
                     colors,
                     Some(icons::DISCONNECT),
-                    "Uçuş kayıtlarını listelemek için araca bağlanın.",
+                    i18n::t(Key::AnalysisLogsDisconnected),
                     None,
                     None,
                 );
@@ -1440,7 +1464,7 @@ fn render_logs_tab(
                     ui,
                     colors,
                     Some(icons::FOLDER),
-                    "Uçuş kayıtları araçtan alınıyor…",
+                    i18n::t(Key::AnalysisLogsFetching),
                     None,
                     None,
                 );
@@ -1448,9 +1472,9 @@ fn render_logs_tab(
                 ui,
                 colors,
                 Some(icons::FOLDER),
-                "Araçtaki uçuş kayıtlarını görmek için log listesini alın.",
+                i18n::t(Key::AnalysisLogsEmptyPrompt),
                 None,
-                Some("Log listesini al"),
+                Some(i18n::t(Key::AnalysisLogsFetchBtn)),
             ) && resp.clicked()
             {
                 trigger_logs_fetch(state, session);
@@ -1487,7 +1511,7 @@ fn render_logs_tab(
                 header.col(|ui| {
                     draw_border(ui);
                     ui.label(
-                        RichText::new("Log ID")
+                        RichText::new(i18n::t(Key::AnalysisLogsColId))
                             .font(header_font.clone())
                             .color(colors.fg_muted),
                     );
@@ -1497,7 +1521,7 @@ fn render_logs_tab(
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(12.0);
                         ui.label(
-                            RichText::new("Boyut")
+                            RichText::new(i18n::t(Key::AnalysisLogsColSize))
                                 .font(header_font.clone())
                                 .color(colors.fg_muted),
                         );
@@ -1506,7 +1530,7 @@ fn render_logs_tab(
                 header.col(|ui| {
                     draw_border(ui);
                     ui.label(
-                        RichText::new("Zaman damgası")
+                        RichText::new(i18n::t(Key::AnalysisLogsColTimestamp))
                             .font(header_font.clone())
                             .color(colors.fg_muted),
                     );
@@ -1515,7 +1539,7 @@ fn render_logs_tab(
                     draw_border(ui);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("İşlem")
+                            RichText::new(i18n::t(Key::AnalysisLogsColAction))
                                 .font(header_font.clone())
                                 .color(colors.fg_muted),
                         );
@@ -1584,9 +1608,9 @@ fn render_logs_tab(
                         paint_hover(ui);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let btn_text = if is_downloading {
-                                "İndiriliyor…"
+                                i18n::t(Key::AnalysisLogsDownloading)
                             } else {
-                                "İndir"
+                                i18n::t(Key::AnalysisLogsDownload)
                             };
                             let btn_clicked = if is_downloading {
                                 ui.add_enabled(
@@ -1615,6 +1639,7 @@ fn render_logs_tab(
 
                                 let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
                                 state.download_rx = Some(rx);
+                                let lang = i18n::current_lang();
 
                                 if let Some(rt) = session.rt_handle() {
                                     let log_client = session.log_client();
@@ -1622,9 +1647,15 @@ fn render_logs_tab(
                                         let res = if let Some(c) = log_client {
                                             c.start_download(log_id, log_size, dest_file)
                                                 .await
-                                                .map_err(|e| format!("İndirme hatası: {e}"))
+                                                .map_err(|e| {
+                                                    i18n::analysis_download_error(
+                                                        &e.to_string(),
+                                                        lang,
+                                                    )
+                                                })
                                         } else {
-                                            Err("Bağlı araç yok".to_string())
+                                            Err(i18n::t_for(Key::FlyNoVehicleConnected, lang)
+                                                .to_string())
                                         };
                                         let _ = tx.send(res);
                                     });

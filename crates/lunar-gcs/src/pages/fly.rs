@@ -10,6 +10,7 @@ use lunar_app::layout::{LayoutStore, WidgetKind};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::AppSettings;
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::video::VideoView;
@@ -156,7 +157,7 @@ pub fn render_fly_page(
         if let Err(err) = layout_store.save() {
             state.add_toast(true, err.to_string());
         } else {
-            state.add_toast(false, "Araç arm edildi; düzen kaydedildi");
+            state.add_toast(false, i18n::t(Key::FlyArmedLayoutSaved));
         }
     }
     if state.edit_mode {
@@ -186,10 +187,8 @@ pub fn render_fly_page(
                 session.set_vehicle_mission(items);
                 state.confirm_dialog.open(
                     "start_mission",
-                    "Görevi Başlat",
-                    format!(
-                        "Araçta kayıtlı {vehicle_count} noktalı görev başlatılır. Araç otonom olarak rotayı takip edecek."
-                    ),
+                    i18n::t(Key::FlyStartMissionTitle),
+                    i18n::fly_start_mission_consequence(vehicle_count),
                     true,
                 );
             }
@@ -210,7 +209,7 @@ pub fn render_fly_page(
         state.active_command = None;
         match outcome.result {
             Ok(()) => {
-                state.add_toast(false, "Kabul edildi");
+                state.add_toast(false, i18n::t(Key::FlyAccepted));
             }
             Err(e) => {
                 state.add_toast(true, e.message_tr.clone());
@@ -228,8 +227,8 @@ pub fn render_fly_page(
                     };
                     state.confirm_dialog.open(
                         "arm",
-                        "Aracı Arm Et",
-                        "Motorlar dönmeye başlayacak ve araç uçuşa hazır hale gelecek.",
+                        i18n::t(Key::FlyArmVehicleTitle),
+                        i18n::t(Key::FlyArmVehicleConsequence),
                         true,
                     );
                     state.confirm_dialog.propeller_warning = true;
@@ -299,7 +298,7 @@ pub fn render_fly_page(
                     Ok(()) => {
                         state.edit_mode = false;
                         state.editor_state.reset_transient();
-                        state.add_toast(false, "Düzen kaydedildi");
+                        state.add_toast(false, i18n::t(Key::FlyLayoutSaved));
                     }
                     Err(err) => {
                         state.add_toast(true, err.to_string());
@@ -328,8 +327,8 @@ pub fn render_fly_page(
                 let blockers = session.arm_blockers().unwrap_or_default();
                 state.confirm_dialog.open(
                     "arm",
-                    "Aracı Arm Et",
-                    "Motorlar dönmeye başlayacak ve araç uçuşa hazır hale gelecek.",
+                    i18n::t(Key::FlyArmVehicleTitle),
+                    i18n::t(Key::FlyArmVehicleConsequence),
                     true,
                 );
                 state.confirm_dialog.propeller_warning = true;
@@ -340,21 +339,24 @@ pub fn render_fly_page(
                 if alt > 1.0 {
                     state.confirm_dialog.open(
                         "disarm",
-                        "Uçuş Sırasında Disarm",
-                        "DİKKAT: Araç havadayken motorlar durdurulacak! Araç düşebilir.",
+                        i18n::t(Key::FlyDisarmAirTitle),
+                        i18n::t(Key::FlyDisarmAirConsequence),
                         true,
                     );
                 } else {
-                    state
-                        .confirm_dialog
-                        .open("disarm", "Disarm", "Motorlar durdurulacak.", false);
+                    state.confirm_dialog.open(
+                        "disarm",
+                        i18n::t(Key::FlyDisarm),
+                        i18n::t(Key::FlyDisarmConsequence),
+                        false,
+                    );
                 }
             }
             FlyToolAction::Takeoff => {
                 state.confirm_dialog.open(
                     "takeoff",
-                    "Kalkış Yap",
-                    "Araç hedeflenen irtifaya tırmanacak ve Loiter/Guided modunda bekleyecek.",
+                    i18n::t(Key::FlyTakeoffTitle),
+                    i18n::t(Key::FlyTakeoffConsequence),
                     true,
                 );
                 state.confirm_dialog.has_altitude = true;
@@ -363,16 +365,16 @@ pub fn render_fly_page(
             FlyToolAction::Land => {
                 state.confirm_dialog.open(
                     "land",
-                    "İniş",
-                    "Araç bulunduğu noktaya iniş yapacak.",
+                    i18n::t(Key::ActionLand),
+                    i18n::t(Key::FlyLandConsequence),
                     false,
                 );
             }
             FlyToolAction::Rtl => {
                 state.confirm_dialog.open(
                     "rtl",
-                    "RTL (Eve Dönüş)",
-                    "Araç kalkış noktasına (Home) dönecek ve iniş yapacak.",
+                    i18n::t(Key::FlyRtlTitle),
+                    i18n::t(Key::FlyRtlConsequence),
                     false,
                 );
             }
@@ -382,8 +384,8 @@ pub fn render_fly_page(
                 if let Some(mc) = session.mission_client_for_start() {
                     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
                     state.guard_rx = Some(rx);
-                    state.active_command = Some("Görev Kontrolü".to_string());
-                    state.add_toast(false, "Araçtaki görev kontrol ediliyor…");
+                    state.active_command = Some(i18n::t(Key::FlyMissionCheckCmd).to_string());
+                    state.add_toast(false, i18n::t(Key::FlyCheckingMissionToast));
 
                     if let Some(handle) = session.runtime_handle() {
                         handle.spawn(async move {
@@ -413,16 +415,16 @@ pub fn render_fly_page(
                         });
                     }
                 } else if session.snapshot().status == SessionStatus::Connected {
-                    state.add_toast(true, "Bu işlem için yetkiniz yok");
+                    state.add_toast(true, i18n::t(Key::FlyPermissionDenied));
                 } else {
-                    state.add_toast(true, "Bağlı araç yok");
+                    state.add_toast(true, i18n::t(Key::FlyNoVehicleConnected));
                 }
             }
             FlyToolAction::Pause => {
                 state.confirm_dialog.open(
                     "pause",
-                    "Aracı Duraklat (BRAKE)",
-                    "Araç olduğu yerde duracak ve pozisyonunu koruyacak (BRAKE modu).",
+                    i18n::t(Key::FlyPauseTitle),
+                    i18n::t(Key::FlyPauseConsequence),
                     false,
                 );
             }
@@ -443,7 +445,7 @@ pub fn render_fly_page(
             current_mode,
             colors,
         ) {
-            state.active_command = Some("Mod".to_string());
+            state.active_command = Some(i18n::t(Key::FlyModeCmd).to_string());
             session.send_set_mode(new_mode);
         }
     }
@@ -474,40 +476,48 @@ pub fn render_fly_page(
                         ui.set_width(220.0);
                         if !is_guided {
                             ui.label(
-                                RichText::new(
-                                    "Buraya git için araç GUIDED modunda ve havada olmalı (Kalkış: GUIDED -> Arm -> Kalkış).",
-                                )
-                                .size(12.0)
-                                .color(colors.warn),
+                                RichText::new(i18n::t(Key::FlyGotoRequiresGuided))
+                                    .size(12.0)
+                                    .color(colors.warn),
                             );
                             ui.add_space(4.0);
                         }
 
-                        let btn_label = format!("Buraya git (irtifa {default_alt:.0} m)");
-                        let btn = egui::Button::new(
-                            RichText::new(&btn_label)
-                                .size(13.0)
-                                .strong()
-                                .color(if is_guided { colors.info } else { colors.fg_muted }),
-                        )
-                        .min_size(vec2(crate::widgets::shared::non_neg(ui.available_width()), 36.0));
+                        let btn_label = i18n::fly_goto_btn_label(default_alt);
+                        let btn =
+                            egui::Button::new(RichText::new(&btn_label).size(13.0).strong().color(
+                                if is_guided {
+                                    colors.info
+                                } else {
+                                    colors.fg_muted
+                                },
+                            ))
+                            .min_size(vec2(
+                                crate::widgets::shared::non_neg(ui.available_width()),
+                                36.0,
+                            ));
 
                         if ui.add_enabled(is_guided, btn).clicked() {
                             state.goto_menu = None;
                             state.pending_goto_target = Some((lat, lon));
                             state.confirm_dialog.open(
                                 "goto",
-                                "Buraya Git",
-                                format!(
-                                    "Araç belirlenen konuma gidecek: Enlem {lat:.6}, Boylam {lon:.6}, İrtifa {default_alt:.0} m"
-                                ),
+                                i18n::t(Key::FlyGotoTitle),
+                                i18n::fly_goto_consequence(lat, lon, default_alt),
                                 true,
                             );
                             state.confirm_dialog.has_altitude = true;
                             state.confirm_dialog.altitude = default_alt;
                         }
 
-                        if ui.button(RichText::new("İptal").size(12.0).color(colors.fg_muted)).clicked() {
+                        if ui
+                            .button(
+                                RichText::new(i18n::t(Key::Cancel))
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            )
+                            .clicked()
+                        {
                             state.goto_menu = None;
                         }
                     });
@@ -569,7 +579,7 @@ pub fn render_fly_page(
                     .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
             });
 
-        egui::Window::new("Araçtaki görev farklı")
+        egui::Window::new(i18n::t(Key::FlyDiffMissionTitle))
             .id(Id::new("diff_dialog_window"))
             .order(Order::Foreground)
             .collapsible(false)
@@ -589,7 +599,7 @@ pub fn render_fly_page(
 
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Araçtaki görev farklı")
+                        RichText::new(i18n::t(Key::FlyDiffMissionTitle))
                             .size(18.0)
                             .strong()
                             .color(colors.fg),
@@ -610,11 +620,9 @@ pub fn render_fly_page(
 
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new(
-                        "Araçtaki görev ile plan sayfasındaki taslağınız birbirinden farklı:",
-                    )
-                    .size(14.0)
-                    .color(colors.fg_muted),
+                    RichText::new(i18n::t(Key::FlyDiffMissionDesc))
+                        .size(14.0)
+                        .color(colors.fg_muted),
                 );
 
                 ui.add_space(8.0);
@@ -625,9 +633,13 @@ pub fn render_fly_page(
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Araçta:").size(13.0).color(colors.fg_muted));
                             ui.label(
-                                RichText::new(format!("{} nokta", state.diff_dialog_counts.1))
+                                RichText::new(i18n::t(Key::FlyDiffOnVehicle))
+                                    .size(13.0)
+                                    .color(colors.fg_muted),
+                            );
+                            ui.label(
+                                RichText::new(i18n::fly_waypoint_count(state.diff_dialog_counts.1))
                                     .size(13.0)
                                     .strong()
                                     .color(colors.fg),
@@ -635,9 +647,13 @@ pub fn render_fly_page(
                         });
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Taslakta:").size(13.0).color(colors.fg_muted));
                             ui.label(
-                                RichText::new(format!("{} nokta", state.diff_dialog_counts.0))
+                                RichText::new(i18n::t(Key::FlyDiffInDraft))
+                                    .size(13.0)
+                                    .color(colors.fg_muted),
+                            );
+                            ui.label(
+                                RichText::new(i18n::fly_waypoint_count(state.diff_dialog_counts.0))
                                     .size(13.0)
                                     .strong()
                                     .color(colors.warn),
@@ -647,7 +663,7 @@ pub fn render_fly_page(
 
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("Hangi görevi başlatmak istersiniz?")
+                    RichText::new(i18n::t(Key::FlyDiffWhichPrompt))
                         .size(13.0)
                         .color(colors.fg),
                 );
@@ -658,7 +674,7 @@ pub fn render_fly_page(
 
                     // 1. Taslağı yükle ve başlat
                     let btn_upload_start = egui::Button::new(
-                        RichText::new("Taslağı yükle ve başlat")
+                        RichText::new(i18n::t(Key::FlyDiffUploadAndStart))
                             .size(14.0)
                             .strong()
                             .color(colors.fg_on_solid),
@@ -671,13 +687,13 @@ pub fn render_fly_page(
 
                     if ui.add(btn_upload_start).clicked() {
                         state.diff_dialog_open = false;
-                        state.active_command = Some("Görev Başlat".to_string());
+                        state.active_command = Some(i18n::t(Key::FlyStartMissionCmd).to_string());
                         session.upload_and_start_mission();
                     }
 
                     // 2. Araçtakini başlat
                     let btn_start_vehicle = egui::Button::new(
-                        RichText::new("Araçtakini başlat")
+                        RichText::new(i18n::t(Key::FlyDiffStartVehicle))
                             .size(14.0)
                             .strong()
                             .color(colors.info),
@@ -691,18 +707,21 @@ pub fn render_fly_page(
 
                     if ui.add(btn_start_vehicle).clicked() {
                         state.diff_dialog_open = false;
-                        state.active_command = Some("Görev Başlat".to_string());
+                        state.active_command = Some(i18n::t(Key::FlyStartMissionCmd).to_string());
                         session.send_start_mission();
                     }
 
                     // 3. İptal
-                    let btn_cancel =
-                        egui::Button::new(RichText::new("İptal").size(13.0).color(colors.fg_muted))
-                            .fill(Color32::TRANSPARENT)
-                            .min_size(vec2(
-                                crate::widgets::shared::non_neg(ui.available_width()),
-                                32.0,
-                            ));
+                    let btn_cancel = egui::Button::new(
+                        RichText::new(i18n::t(Key::Cancel))
+                            .size(13.0)
+                            .color(colors.fg_muted),
+                    )
+                    .fill(Color32::TRANSPARENT)
+                    .min_size(vec2(
+                        crate::widgets::shared::non_neg(ui.available_width()),
+                        32.0,
+                    ));
 
                     if ui.add(btn_cancel).clicked() {
                         state.diff_dialog_open = false;
@@ -767,7 +786,7 @@ pub fn render_fly_page(
                             .inner_margin(Margin::symmetric(10, 5))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new("Araçtaki görev bilinmiyor")
+                                    RichText::new(i18n::t(Key::FlyVehicleMissionUnknown))
                                         .font(theme::font_meta())
                                         .color(colors.fg_muted),
                                 );
@@ -783,8 +802,9 @@ pub fn render_fly_page(
                                 if ui
                                     .button(
                                         RichText::new(format!(
-                                            "{} Plan taslağı araca yüklenmedi",
-                                            icons::WARNING
+                                            "{} {}",
+                                            icons::WARNING,
+                                            i18n::t(Key::FlyDraftNotUploaded)
                                         ))
                                         .font(theme::font_meta())
                                         .color(colors.accent_fg),
@@ -803,12 +823,12 @@ pub fn render_fly_page(
                         .inner;
                     let edit_btn = if is_armed {
                         edit_btn
-                            .on_disabled_hover_text("Araç arm durumundayken düzenlenemez")
-                            .on_hover_text("Araç arm durumundayken düzenlenemez")
+                            .on_disabled_hover_text(i18n::t(Key::FlyCannotEditArmed))
+                            .on_hover_text(i18n::t(Key::FlyCannotEditArmed))
                     } else {
                         edit_btn
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("Ekranı düzenle")
+                            .on_hover_text(i18n::t(Key::FlyEditScreenTooltip))
                     };
                     if edit_btn.clicked() && !is_armed {
                         state.edit_mode = true;

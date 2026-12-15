@@ -382,5 +382,788 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsChangePwConfirmLabel => "Confirm new password",
         Key::SettingsChangePwConfirmDesc => "Re-enter the password to verify",
         Key::SettingsChangePwSuccess => "Password updated successfully.",
+
+        // Navigation
+        Key::NavFly => "Fly",
+        Key::NavFlyHint => "Fly screen and map",
+        Key::NavPlan => "Plan",
+        Key::NavPlanHint => "Mission and route planning",
+        Key::NavSetup => "Setup",
+        Key::NavSetupHint => "Vehicle calibration and hardware setup",
+        Key::NavParams => "Params",
+        Key::NavParamsHint => "Vehicle parameters",
+        Key::NavAnalysis => "Analysis",
+        Key::NavAnalysisHint => "MAVLink message inspector and plots",
+        Key::NavSimulation => "Simulation",
+        Key::NavSimulationHint => "Built-in ArduPilot SITL simulation",
+        Key::NavPlugins => "Plugins",
+        Key::NavPluginsHint => "Installed plugins",
+        Key::NavSettingsHint => "Application settings",
+
+        // Map view
+        Key::MapZoomOut => "Zoom out",
+        Key::MapZoomIn => "Zoom in",
+        Key::MapCenter => "Center",
+        Key::MapCenterTooltip => "Center map on vehicle",
+        Key::MapNoVehiclePos => "No vehicle position",
+
+        // Fly page & widgets
+        Key::FlyModeFallback => "Mode",
+        Key::FlyConnectFirst => "Connect to vehicle first",
+        Key::FlySendingCommand => "Sending command…",
+        Key::FlyNotArmed => "Vehicle is not armed",
+        Key::FlyVehicleTitle => "Vehicle",
+        Key::FlyExpand => "Expand",
+        Key::FlyCollapse => "Collapse",
+        Key::FlyStatusLabel => "Status",
+        Key::FlyPositionLabel => "Position",
+        Key::FlyArm => "Arm",
+        Key::FlyDisarm => "Disarm",
+        Key::FlyTakeoff => "Takeoff",
+        Key::FlyMission => "Mission",
+        Key::FlySelectModeTooltip => "Select flight mode",
+        Key::FlyToolsArmBtn => "ARM",
+        Key::FlyToolsArmHint => "Arm / Disarm",
+        Key::FlyToolsTakeoffHint => "Takeoff",
+        Key::FlyToolsLandHint => "Land",
+        Key::FlyToolsRtlHint => "RTL (Return to launch)",
+        Key::FlyToolsMissionHint => "Start mission",
+        Key::FlyToolsPauseHint => "Pause (Brake)",
+        Key::FlyToolsModeHint => "Change flight mode",
+        Key::FlyToolsN2Tooltip => "Commands in next stage (N2)",
+        Key::FlyArmedLayoutSaved => "Vehicle armed; layout saved",
+        Key::FlyStartMissionTitle => "Start Mission",
+        Key::FlyAccepted => "Accepted",
+        Key::FlyArmVehicleTitle => "Arm Vehicle",
+        Key::FlyArmVehicleConsequence => {
+            "Motors will start spinning and the vehicle will be ready to fly."
+        }
+        Key::FlyLayoutSaved => "Layout saved",
+        Key::FlyDisarmAirTitle => "Disarm in Flight",
+        Key::FlyDisarmAirConsequence => {
+            "CAUTION: Motors will stop while the vehicle is airborne! The vehicle may crash."
+        }
+        Key::FlyDisarmConsequence => "Motors will stop.",
+        Key::FlyTakeoffTitle => "Takeoff",
+        Key::FlyTakeoffConsequence => {
+            "Vehicle will climb to target altitude and hold in Loiter/Guided mode."
+        }
+        Key::FlyLandConsequence => "Vehicle will land at its current position.",
+        Key::FlyRtlTitle => "RTL (Return to Launch)",
+        Key::FlyRtlConsequence => "Vehicle will return to the Home position and land.",
+        Key::FlyMissionCheckCmd => "Mission Check",
+        Key::FlyCheckingMissionToast => "Checking mission on vehicle…",
+        Key::FlyPermissionDenied => "You do not have permission for this action",
+        Key::FlyNoVehicleConnected => "No vehicle connected",
+        Key::FlyPauseTitle => "Pause Vehicle (BRAKE)",
+        Key::FlyPauseConsequence => "Vehicle will stop in place and hold position (BRAKE mode).",
+        Key::FlyModeCmd => "Mode",
+        Key::FlyGotoRequiresGuided => {
+            "For Go here, the vehicle must be in GUIDED mode and airborne (Takeoff: GUIDED -> Arm -> Takeoff)."
+        }
+        Key::FlyGotoTitle => "Go Here",
+        Key::FlyDiffMissionTitle => "Vehicle mission differs",
+        Key::FlyDiffMissionDesc => {
+            "The mission on the vehicle differs from your draft on the Plan page:"
+        }
+        Key::FlyDiffOnVehicle => "On vehicle:",
+        Key::FlyDiffInDraft => "In draft:",
+        Key::FlyDiffWhichPrompt => "Which mission would you like to start?",
+        Key::FlyDiffUploadAndStart => "Upload draft and start",
+        Key::FlyDiffStartVehicle => "Start vehicle mission",
+        Key::FlyStartMissionCmd => "Start Mission",
+        Key::FlyVehicleMissionUnknown => "Vehicle mission unknown",
+        Key::FlyDraftNotUploaded => "Plan draft not uploaded to vehicle",
+        Key::FlyCannotEditArmed => "Cannot edit while vehicle is armed",
+        Key::FlyEditScreenTooltip => "Edit screen",
+
+        // Instrument panel
+        Key::InstAttitudeTitle => "Attitude",
+        Key::InstCompassTitle => "Compass",
+        Key::InstFlightDisplayTitle => "Flight Display",
+        Key::InstRelAltitude => "Rel. altitude",
+        Key::InstGroundspeed => "Groundspeed",
+        Key::InstHomeDistance => "Home distance",
+        Key::InstFlightTime => "Flight time",
+        Key::InstClimbRate => "Climb rate",
+        Key::InstSystemHealthTitle => "System Health",
+        Key::InstStatusWarn => "Caution",
+        Key::InstStatusCrit => "Critical",
+        Key::InstMessagesTitle => "Messages",
+        Key::InstOpenMessagesTooltip => "Open messages and security alerts window",
+        Key::InstNoMessages => "No messages yet.",
+        Key::InstCompassNorth => "N",
+        Key::InstCompassEast => "E",
+        Key::InstCompassSouth => "S",
+        Key::InstCompassWest => "W",
+
+        // Dashboard & Editor
+        Key::DashVideoDisabledHint => "Video is not enabled in Settings",
+        Key::DashTeknofestHint => "Visible in TEKNOFEST layout profile",
+        Key::DashTestFlightHint => "Visible in Test flight layout profile",
+        Key::DashVideoOff => "Video off",
+        Key::DashVideoShrink => "Minimize",
+        Key::DashVideoExpand => "Expand",
+        Key::DashTeknofestTitle => "Teknofest mission",
+        Key::DashTargetWaypoint => "Target Waypoint:",
+        Key::DashRemainingDist => "Remaining Distance:",
+        Key::DashNoMissionUploaded => "No mission uploaded on vehicle",
+        Key::DashTestTelemetryTitle => "Test flight telemetry",
+        Key::DashEkfVibration => "EKF & Vibration",
+        Key::DashEkfNormal => "EKF Normal",
+        Key::DashEkfWarning => "EKF Warning",
+        Key::DashGpsStatus => "GPS Status",
+        Key::DashLinkStats => "Link Statistics",
+        Key::DashPower => "Power",
+        Key::DashEventLogTitle => "Event Log",
+        Key::DashLogFilterAll => "All",
+        Key::DashNoEvents => "No events",
+        Key::WidgetMap => "Map",
+        Key::WidgetVehicle => "Vehicle",
+        Key::WidgetAttitude => "Attitude",
+        Key::WidgetCompass => "Compass",
+        Key::WidgetFlightValues => "Flight display",
+        Key::WidgetSystemHealth => "System health",
+        Key::WidgetMessages => "Messages",
+        Key::WidgetVideo => "Video",
+        Key::WidgetTeknofestMission => "Teknofest mission",
+        Key::WidgetTestFlightTelemetry => "Test flight telemetry",
+        Key::WidgetTestFlightLog => "Test flight log",
+        Key::KpiLabelMode => "Mode",
+        Key::KpiLabelBattery => "Battery",
+        Key::KpiLabelGps => "GPS",
+        Key::KpiLabelEkf => "EKF",
+        Key::KpiLabelLink => "Link",
+        Key::KpiLabelAltSpeed => "Alt·Speed",
+        Key::EditorTitle => "Edit screen",
+        Key::EditorResetTitle => "Reset to Default",
+        Key::EditorResetConsequence => {
+            "All views and top strip cards will be reset to factory defaults."
+        }
+        Key::EditorDone => "Done",
+        Key::EditorDefaultRestored => "Default layout restored",
+        Key::EditorViewsHeader => "Views",
+        Key::EditorViewNew => "New",
+        Key::EditorViewDuplicate => "Clone",
+        Key::EditorViewRename => "Rename",
+        Key::EditorMinOneView => "At least one view must remain",
+        Key::EditorDeleteViewTitle => "Delete View",
+        Key::EditorExport => "Export",
+        Key::EditorDefaultExportFile => "view.json",
+        Key::EditorJsonFilter => "JSON Layout",
+        Key::EditorImport => "Import",
+        Key::EditorViewImported => "View imported",
+        Key::EditorActiveWidgets => "Widgets in this view",
+        Key::EditorProtectedTooltip => "Map and Vehicle cannot be removed",
+        Key::EditorMapBgTooltip => "Map stays in the background",
+        Key::EditorAlreadyFrontTooltip => "Already in front",
+        Key::EditorBringFrontTooltip => "Bring to front",
+        Key::EditorAddHeader => "Add",
+        Key::EditorKpiCardsHeader => "Top strip cards",
+        Key::EditorMinOneKpi => "At least one card must remain selected",
+        Key::EditorMoveDown => "Move down",
+        Key::EditorMoveUp => "Move up",
+
+        // Analysis
+        Key::AnalysisTitle => "Analysis",
+        Key::AnalysisSubtitle => "MAVLink message inspector, live telemetry plots, and flight logs",
+        Key::AnalysisTabInspector => "MAVLink inspector",
+        Key::AnalysisTabPlot => "Live plot",
+        Key::AnalysisTabLogs => "Flight logs",
+        Key::AnalysisSearchPlaceholder => "Search message name or ID…",
+        Key::AnalysisClearSearch => "Clear search",
+        Key::AnalysisSortName => "Name",
+        Key::AnalysisInspectorDisconnected => {
+            "Vehicle not connected. MAVLink messages will appear here once connected."
+        }
+        Key::AnalysisInspectorEmpty => "No MAVLink messages received yet.",
+        Key::AnalysisInspectorNoMatch => "No messages match the search.",
+        Key::AnalysisInspectorSelectPrompt => {
+            "Select a MAVLink message on the left to inspect details."
+        }
+        Key::AnalysisSilentBadge => "Silent (>5 s)",
+        Key::AnalysisRateLabel => "Rate",
+        Key::AnalysisTotalLabel => "Total",
+        Key::AnalysisLastReceivedLabel => "Last received",
+        Key::AnalysisRateHistoryTitle => "Rate history (last 20 samples)",
+        Key::AnalysisNoDecodedFields => "No decoded field data for this message.",
+        Key::AnalysisLatestFieldsTitle => "Latest message fields",
+        Key::AnalysisPlotAltShort => "Alt",
+        Key::AnalysisPlotSpeedShort => "Speed",
+        Key::AnalysisPlotClimbShort => "Climb",
+        Key::AnalysisPlotRollShort => "Roll",
+        Key::AnalysisPlotPitchShort => "Pitch",
+        Key::AnalysisPlotBatteryShort => "Battery",
+        Key::AnalysisPlotLossShort => "Loss",
+        Key::AnalysisPlotAltLabel => "Altitude (m)",
+        Key::AnalysisPlotSpeedLabel => "Groundspeed (m/s)",
+        Key::AnalysisPlotClimbLabel => "Climb rate (m/s)",
+        Key::AnalysisPlotRollLabel => "Roll (°)",
+        Key::AnalysisPlotPitchLabel => "Pitch (°)",
+        Key::AnalysisPlotBatteryLabel => "Battery (V)",
+        Key::AnalysisPlotLossLabel => "Packet loss (%)",
+        Key::AnalysisPlotClear => "Clear",
+        Key::AnalysisPlotResume => "Resume",
+        Key::AnalysisPlotPause => "Pause",
+        Key::AnalysisPlotPausedEmpty => "Live plot paused — resume to continue plotting telemetry.",
+        Key::AnalysisPlotDisconnectedEmpty => "Connect to a vehicle to view live telemetry plots.",
+        Key::AnalysisPlotWaitingEmpty => "Waiting for live telemetry samples from vehicle.",
+        Key::AnalysisPlotXAxis => "Last 60 seconds (s)",
+        Key::AnalysisRuntimeUnavailable => "Tokio runtime unavailable",
+        Key::AnalysisLogsListing => "Listing…",
+        Key::AnalysisLogsFetchBtn => "Fetch log list",
+        Key::AnalysisLogsSaveFolder => "Save folder:",
+        Key::AnalysisLogsPickFolder => "Choose folder…",
+        Key::AnalysisLogsCancelDownload => "Cancel",
+        Key::AnalysisLogsDisconnected => "Connect to a vehicle to list flight logs.",
+        Key::AnalysisLogsFetching => "Fetching flight logs from vehicle…",
+        Key::AnalysisLogsEmptyPrompt => "Fetch the log list to view flight logs on the vehicle.",
+        Key::AnalysisLogsColId => "Log ID",
+        Key::AnalysisLogsColSize => "Size",
+        Key::AnalysisLogsColTimestamp => "Timestamp",
+        Key::AnalysisLogsColAction => "Action",
+        Key::AnalysisLogsDownloading => "Downloading…",
+        Key::AnalysisLogsDownload => "Download",
+
+        // Simulation
+        Key::SimErrLatNan => "Latitude must be a valid number",
+        Key::SimErrLonNan => "Longitude must be a valid number",
+        Key::SimErrAltNan => "Altitude must be a valid number",
+        Key::SimErrHeadingNan => "Heading must be a valid number",
+        Key::SimErrPortRange => "Port must be between 1 and 65535",
+        Key::SimErrLatRange => "Latitude must be between -90 and 90",
+        Key::SimErrLonRange => "Longitude must be between -180 and 180",
+        Key::SimErrAltRange => "Altitude must be between -500 and 10000 m",
+        Key::SimErrHeadingInvalid => "Heading must be valid",
+        Key::SimTitle => "Simulation",
+        Key::SimSubtitle => {
+            "Launch an ArduPilot SITL virtual vehicle and share it with teammates on your local network"
+        }
+        Key::SimSetupTitle => "Setup simulation",
+        Key::SimVehicleTypeLabel => "Vehicle type",
+        Key::SimFrameLabel => "Frame",
+        Key::SimChannelLabel => "Release",
+        Key::SimChannelStable => "Stable",
+        Key::SimChannelDev => "Dev",
+        Key::SimLockedWhileRunning => "Cannot be changed while simulation is running",
+        Key::SimReadyCached => "Ready (cached)",
+        Key::SimDownloadOnLaunch => "Downloaded on first launch",
+        Key::SimStartLocationLabel => "Starting location",
+        Key::SimLatLabel => "Latitude",
+        Key::SimLonLabel => "Longitude",
+        Key::SimAltLabel => "Altitude (m)",
+        Key::SimHeadingLabel => "Heading (°)",
+        Key::SimPickFromMap => "Pick on map",
+        Key::SimPresetTeknofest => "Teknofest field",
+        Key::SimPresetMapCenter => "Current map center",
+        Key::SimSpeedupLabel => "Speedup",
+        Key::SimLanShareLabel => "Share on LAN",
+        Key::SimUdpPortLabel => "UDP Port",
+        Key::SimEnableLanShareFirst => "Enable Share on LAN first",
+        Key::SimLanFirewallNotice => {
+            "When LAN sharing is enabled, Windows Firewall may ask for network permission."
+        }
+        Key::SimStartBtn => "Start simulation",
+        Key::SimStoppingBtn => "Stopping…",
+        Key::SimStoppingTooltip => "Stopping SITL",
+        Key::SimStopBtn => "Stop",
+        Key::SimResetBtn => "Reset",
+        Key::SimStopFirstTooltip => "Stop the simulation first",
+        Key::SimNoEepromTooltip => "No EEPROM data to reset",
+        Key::SimResetEepromTooltip => "Delete saved SITL parameters (EEPROM)",
+        Key::SimEepromResetNotice => "EEPROM reset; default parameters will load on next launch.",
+        Key::SimCopterOnlyTooltip => "Coming soon — only Copter is supported for now",
+        Key::SimStatusError => "Error",
+        Key::SimStatusErrorDetail => "Simulation failed to start or stopped",
+        Key::SimStatusReady => "Ready",
+        Key::SimStatusIdleDetail => "Simulation is not running",
+        Key::SimStatusDownloading => "Downloading",
+        Key::SimStatusStarting => "Starting",
+        Key::SimStatusStartingDetail => "Launching ArduCopter SITL, waiting for connection…",
+        Key::SimStatusUnknownVersion => "unknown version",
+        Key::SimStatusRunning => "Running",
+        Key::SimStatusStopping => "Stopping",
+        Key::SimStatusStoppingDetail => "Stopping SITL…",
+        Key::SimStatusCardTitle => "Status & connection",
+        Key::SimConnAddressesLabel => "Connection addresses",
+        Key::SimLinkThisGcs => "This GCS",
+        Key::SimLinkSitlTcp => "SITL TCP",
+        Key::SimNoLanIpFound => "No LAN IPv4 address found",
+        Key::SimLinkLan => "Local network",
+        Key::SimLogTitle => "Simulation log",
+        Key::SimLogEmptyTooltip => "Log is empty",
+        Key::SimLogEmptyHint => "SITL output will appear here when simulation starts.",
+        Key::SimPickerModalTitle => "Pick starting location on map",
+        Key::SimPickerConfirmBtn => "Select location",
+        Key::SimPickerInstructions => {
+            "Click a point on the map to set the vehicle's starting coordinates."
+        }
+
+        // Plugins & Remote Access
+        Key::RiskLow => "Low",
+        Key::RiskMedium => "Medium",
+        Key::RiskHigh => "High",
+        Key::PermTelemetryRead => "Can read telemetry data",
+        Key::PermParamRead => "Can read vehicle parameters",
+        Key::PermVehicleCommand => {
+            "Can send safe flight commands to the vehicle (RTL, Land, Pause, GUIDED goto)"
+        }
+        Key::PermParamWrite => "Can modify vehicle parameters (excluding protected parameters)",
+        Key::PluginStateRunning => "Running",
+        Key::PluginStateStarting => "Starting",
+        Key::PluginStateReady => "Ready",
+        Key::PluginStateCrashed => "Crashed",
+        Key::PluginStateError => "Error",
+        Key::PluginStateDisabled => "Disabled",
+        Key::PluginStateMissingDeps => "Missing deps",
+        Key::PluginsTitle => "Plugins",
+        Key::PluginsSubtitle => {
+            "Manage extension and plugin packages, inspect permissions and dependencies"
+        }
+        Key::PluginsSearchHint => "Search plugins...",
+        Key::PluginsFilterRunning => "Running",
+        Key::PluginsFilterError => "Error",
+        Key::PluginsFilterStopped => "Stopped",
+        Key::PluginsGroupBuiltIn => "Built-in",
+        Key::PluginsGroupInstalled => "Installed plugins",
+        Key::PluginsNoneInstalled => "No plugins installed.",
+        Key::PluginsDevGuide => "Developer guide: docs/PLUGINS.md",
+        Key::PluginsSearchPaths => "Search paths: plugins/ or ~/.lunaruav/plugins/",
+        Key::PluginsNoMatch => "No plugins match the filter.",
+        Key::PluginsNoneSelected => "No plugin selected",
+        Key::PluginsSelectPrompt => "Select a plugin on the left to view details.",
+        Key::PluginsTabPermissions => "Permissions",
+        Key::PluginsTabDependencies => "Dependencies",
+        Key::PluginsTabLogs => "Logs",
+        Key::PluginsStopBtn => "Stop",
+        Key::PluginsStartBtn => "Start",
+        Key::PluginsDisabledReason => "Plugin disabled",
+        Key::PluginsMissingDepsReason => "Cannot start due to missing dependencies",
+        Key::PluginsDevNotSpecified => "Not specified",
+        Key::PluginsFieldDeveloper => "Developer",
+        Key::PluginsFieldId => "ID",
+        Key::PluginsFieldLocation => "Location",
+        Key::PluginsFieldEnabled => "Enabled",
+        Key::PluginsFieldCapabilities => "Capabilities",
+        Key::PluginsNoCapabilities => "No capabilities defined.",
+        Key::PluginsNoPermissions => "No special permissions requested.",
+        Key::PluginsDepsNeeds => "Required by this plugin",
+        Key::PluginsDepsNoNeeds => "This plugin has no dependencies.",
+        Key::PluginsDepsDependents => "Dependent plugins",
+        Key::PluginsDepsNoDependents => "No other plugins depend on this plugin.",
+        Key::PluginsLogsHeader => "Standard error output (last 200 lines)",
+        Key::PluginsLogsAutoScroll => "Auto-scroll",
+        Key::PluginsLogsEmpty => "This plugin has not produced any log output yet.",
+        Key::PluginsDepNotFound => "Not found",
+        Key::RemoteStarting => "Starting…",
+        Key::RemoteOn => "On",
+        Key::RemoteOff => "Off",
+        Key::RemoteTitle => "Remote access",
+        Key::RemoteShortDesc => "Access over hotspot and local network",
+        Key::RemoteDetailDesc => {
+            "Devices on the hotspot and local network connect with username and password."
+        }
+        Key::RemoteTurnOff => "Turn off",
+        Key::RemoteTurnOn => "Turn on",
+        Key::RemoteAdminOnly => "Admin only",
+        Key::RemoteCreateAdminNotice => {
+            "Create an Admin account in Settings > Users first. That account is used to sign in when remote access is enabled."
+        }
+        Key::RemoteAccessAddresses => "Access addresses",
+        Key::RemoteNoAddressFound => "No reachable network address found.",
+        Key::RemoteServerStoppedHint => {
+            "Local network addresses will appear here when the server starts."
+        }
+        Key::RemoteNoClients => "No connected clients.",
+        Key::RemoteFirewallNotice => {
+            "User sign-in is required when enabled. Windows Firewall may ask for permission."
+        }
+        Key::RemoteHotspot => "Hotspot",
+        Key::RemoteLocalNetwork => "Local network",
+        Key::RemoteAdminRequired => "Administrator permission required for this action",
+        Key::RemoteNoRuntime => "Runtime unavailable",
+        Key::RemoteStoppedAuthDisabled => "Remote access stopped because user login was disabled",
+        Key::RemoteServerTaskClosed => "Failed to start remote access: server task closed",
+
+        // Plan
+        Key::PlanCmdWaypoint => "Waypoint (WAYPOINT)",
+        Key::PlanCmdTakeoff => "Takeoff (TAKEOFF)",
+        Key::PlanCmdLand => "Land (LAND)",
+        Key::PlanCmdRtl => "Return to Launch (RTL)",
+        Key::PlanCmdLoiterTime => "Loiter Time (LOITER_TIME)",
+        Key::PlanCmdChangeSpeed => "Change Speed (DO_CHANGE_SPEED)",
+        Key::PlanCmdSetRoi => "Set ROI (DO_SET_ROI)",
+        Key::PlanCmdJump => "Jump to Command (DO_JUMP)",
+        Key::PlanCmdOther => "Other",
+        Key::PlanTabMission => "Mission",
+        Key::PlanTabFence => "Geofence",
+        Key::PlanTabRally => "Rally",
+        Key::PlanDefaultAltLabel => "Default alt:",
+        Key::PlanOpenBtn => "Open (.plan)",
+        Key::PlanFileLoaded => "Mission file loaded",
+        Key::PlanSaveBtn => "Save (.plan)",
+        Key::PlanFileSaved => "Mission file saved",
+        Key::PlanDownloadBtn => "Download",
+        Key::PlanReadingToast => "Reading mission from vehicle…",
+        Key::PlanUploadBtn => "Upload",
+        Key::PlanUploadingToast => "Uploading mission to vehicle…",
+        Key::PlanClearBtn => "Clear",
+        Key::PlanReadingStatus => "Reading vehicle mission…",
+        Key::PlanReadAgainBtn => "Read again",
+        Key::PlanUnknown => "Unknown",
+        Key::PlanDraftLabel => "Draft:",
+        Key::PlanDraftEmpty => "draft empty",
+        Key::PlanMatchesVehicle => "matches vehicle",
+        Key::PlanNotUploaded => "not uploaded",
+        Key::PlanOpenVehicleMission => "Open vehicle mission to edit",
+        Key::PlanUploading => "Uploading",
+        Key::PlanDownloading => "Downloading",
+        Key::PlanSummaryTitle => "Mission summary",
+        Key::PlanDistanceLabel => "Distance",
+        Key::PlanEstTimeLabel => "Est. time",
+        Key::PlanWaypointListTitle => "Waypoint list",
+        Key::PlanNoWaypointsTitle => "No waypoints added yet.",
+        Key::PlanNoWaypointsHint => "Click on the map to add route waypoints.",
+        Key::PlanCommandLabel => "Command",
+        Key::PlanAltitudeLabel => "Altitude (m):",
+        Key::PlanFenceToolsTitle => "Geofence boundary tools",
+        Key::PlanFencePolygon => "Polygon",
+        Key::PlanFenceCircle => "Circle",
+        Key::PlanFenceInclusion => "Inclusion (stay inside)",
+        Key::PlanFenceExclusion => "Exclusion (keep out)",
+        Key::PlanFencePolyHint => {
+            "For polygon: Click on the map to place vertices. Click the first point to close."
+        }
+        Key::PlanFenceCircleHint => {
+            "For circle: Click the center on the map, then click a second point for the radius."
+        }
+        Key::PlanFenceDefinedTitle => "Defined boundaries",
+        Key::PlanFenceTagIncl => "Incl.",
+        Key::PlanFenceTagExcl => "Excl.",
+        Key::PlanFenceClearAll => "Clear all boundaries",
+        Key::PlanRallyTitle => "Emergency landing / rally points",
+        Key::PlanRallyHint => "Click on the map to place emergency rally or landing points.",
+        Key::PlanRallyDefinedTitle => "Defined rally points",
+        Key::PlanRallyClearAll => "Clear all rally points",
+        Key::PlanDangerDialogTitle => "Mission Validation Error",
+        Key::PlanDangerDialogDesc => {
+            "Mission cannot be uploaded due to the following critical safety errors:"
+        }
+        Key::PlanWarnDialogTitle => "Mission Warning",
+        Key::PlanWarnDialogDesc => "The mission contains the following warnings. Upload anyway?",
+        Key::PlanClearDialogTitle => "Clear Mission",
+        Key::PlanClearDialogDesc => {
+            "All mission items and waypoints on the vehicle will be cleared. Are you sure?"
+        }
+        Key::PlanClearingToast => "Clearing vehicle mission…",
+
+        // Parameters
+        Key::ParamsTitle => "Parameters",
+        Key::ParamsSubtitle => "View and edit vehicle configuration parameters",
+        Key::ParamsFailsafeDisconnected => "Failsafe status unknown — vehicle not connected.",
+        Key::ParamsFailsafeIncomplete => {
+            "Failsafe status unknown — checked once all parameters are downloaded from the vehicle."
+        }
+        Key::ParamsFailsafeOk => "All critical failsafe parameters are properly configured.",
+        Key::ParamsFailsafeShow => "Show",
+        Key::ParamsFailsafeHide => "Hide",
+        Key::ParamsGotoParam => "Go to parameter",
+        Key::ParamsRefreshBtn => "Refresh",
+        Key::ParamsRefreshTooltip => "Fetch all parameters from the vehicle again",
+        Key::ParamsLoadBtn => "Load from file (.param)",
+        Key::ParamsLoadTooltip => "Load values from a .param file as draft changes",
+        Key::ParamsDownloadFirstToast => "Download parameters from the vehicle first",
+        Key::ParamsFileFilter => "Parameter File",
+        Key::ParamsFileNoDiffToast => "All parameters in the file match the vehicle",
+        Key::ParamsSaveBtn => "Save (.param)",
+        Key::ParamsSaveTooltip => "Export current parameters as a .param file",
+        Key::ParamsNoneToExportToast => "No parameters available to export",
+        Key::ParamsCompareBtn => "Compare",
+        Key::ParamsCompareTooltip => "Compare vehicle parameters against a .param file",
+        Key::ParamsSearchHint => "Search…",
+        Key::ParamsGroupChanged => "Modified",
+        Key::ParamsGroupFavorites => "Favorites",
+        Key::ParamsGroupProtected => "Protected",
+        Key::ParamsWriteBtn => "Write to vehicle",
+        Key::ParamsWritingBtn => "Writing…",
+        Key::ParamsReviewBtn => "Review",
+        Key::ParamsEmptyDisconnected => {
+            "No vehicle connected. Connect to a vehicle to view parameters."
+        }
+        Key::ParamsEmptyNoParams => "No parameters downloaded yet. Click 'Refresh'.",
+        Key::ParamsEmptyNoMatch => "No parameters match the search or filter.",
+        Key::ParamsColValue => "Value",
+        Key::ParamsColUnits => "Units",
+        Key::ParamsColRange => "Range",
+        Key::ParamsColDesc => "Description",
+        Key::ParamsUnfavTooltip => "Remove from favorites",
+        Key::ParamsFavTooltip => "Add to favorites",
+        Key::ParamsProtectedTooltip => "Critical parameter: confirmation required to modify.",
+        Key::ParamsRevertTooltip => "Revert change",
+        Key::ParamsWriteOkTooltip => "Verified and saved by the vehicle.",
+        Key::ParamsWriteTimeoutTooltip => "Timeout: vehicle did not respond.",
+        Key::ParamsSentToast => "Changes sent to vehicle.",
+        Key::ParamsReviewModalTitle => "Review pending changes",
+        Key::ParamsRevertDraftTooltip => "Revert draft",
+        Key::ParamsCritWindowTitle => "Critical Parameter Confirmation",
+        Key::ParamsCritHeading => "Critical Parameter Change",
+        Key::ParamsCritDesc => {
+            "The requested changes include critical settings that directly affect flight safety:"
+        }
+        Key::ParamsCritConfirmWrite => "Confirm and Write",
+        Key::ParamsDiffSelectAll => "Select all",
+        Key::ParamsDiffClearSel => "Clear selection",
+        Key::ParamsDiffMissingValue => "None",
+        Key::ParamsDiffConfirmCritical => "Confirm writing critical parameters",
+        Key::ParamsDiffAppliedToast => "Selected parameters added as drafts",
+
+        // Setup & Illustrations
+        Key::SetupStepTitleFirmware => "Firmware",
+        Key::SetupStepTitleFrame => "Frame",
+        Key::SetupStepTitleAccel => "Accelerometer",
+        Key::SetupStepTitleLevel => "Level & sensors",
+        Key::SetupStepTitleCompass => "Compass",
+        Key::SetupStepTitleRc => "Radio (RC)",
+        Key::SetupStepTitleFlightModes => "Flight modes",
+        Key::SetupStepTitleBattery => "Power & battery",
+        Key::SetupStepTitleFailsafe => "Failsafe",
+        Key::SetupStepTitleMotorTest => "Motor test",
+        Key::SetupStepTitleEsc => "ESC",
+        Key::SetupStepDescFirmware => "Flash ArduPilot firmware onto the autopilot board",
+        Key::SetupStepDescFrame => "Select airframe class and motor layout",
+        Key::SetupStepDescAccel => "6-axis accelerometer orientation calibration",
+        Key::SetupStepDescLevel => "Level horizon, gyroscope, and barometer zeroing",
+        Key::SetupStepDescCompass => "Internal and external compass magnetic calibration",
+        Key::SetupStepDescRc => "RC channels, endpoints, and channel reverse settings",
+        Key::SetupStepDescFlightModes => "Channel 5 / mode switch flight mode assignments",
+        Key::SetupStepDescBattery => "Battery monitor, capacity, and voltage multiplier",
+        Key::SetupStepDescFailsafe => "Radio, GCS, and battery loss safety actions",
+        Key::SetupStepDescMotorTest => "Safely test motor direction and spin order",
+        Key::SetupStepDescEsc => "Electronic speed controller (ESC) throttle range calibration",
+        Key::SetupFlashDetecting => "Detecting board...",
+        Key::SetupFlashErasing => "Erasing flash...",
+        Key::SetupFlashProgramming => "Programming...",
+        Key::SetupFlashVerifying => "Verifying...",
+        Key::SetupFlashRebooting => "Rebooting...",
+        Key::SetupFlashDone => "Done",
+        Key::SetupFlashFailed => "Failed",
+        Key::SetupDisconnectedNotice => {
+            "Vehicle not connected — connect to the vehicle to view settings and calibrate."
+        }
+        Key::SetupSidebarTitle => "Setup steps",
+        Key::SetupStatusCompleted => "Completed",
+        Key::SetupStatusWaitingHardware => "Waiting hardware",
+        Key::SetupStatusPending => "Pending",
+        Key::SetupNavBack => "Back",
+        Key::SetupNavNext => "Next",
+        Key::SetupPropellerBanner => {
+            "Caution: Remove all propellers! Motors may spin unexpectedly during this procedure."
+        }
+        Key::SetupCustom => "Custom",
+        Key::SetupUnknownMode => "Unknown",
+        Key::SetupSecondsUnit => "s",
+        Key::SetupFwExperimentalNotice => {
+            "Firmware flashing has not been tested on physical hardware yet."
+        }
+        Key::SetupFwInstr1 => "Remove propellers and disconnect the battery.",
+        Key::SetupFwInstr2 => "Connect the flight controller to the computer via USB cable.",
+        Key::SetupFwInstr3 => "When the board is detected, choose a release or custom .apj file.",
+        Key::SetupFwInstr4 => "Click Flash firmware and wait until the process completes.",
+        Key::SetupFwDetectedBoard => "Detected flight controller",
+        Key::SetupFwCurrentLink => "Current link",
+        Key::SetupFwNoBoard => "No connected board detected. Check the USB cable.",
+        Key::SetupFwRefresh => "Refresh",
+        Key::SetupFwReleaseTitle => "Release to flash",
+        Key::SetupFwOptOfficial => "Official release",
+        Key::SetupFwOptBeta => "Beta release",
+        Key::SetupFwOptDev => "Developer (Dev)",
+        Key::SetupFwOptCustom => "Custom .apj file",
+        Key::SetupFwFilePath => "File path:",
+        Key::SetupFwFileHint => "C:\\path\\arducopter.apj",
+        Key::SetupFwUsbOnlyWarn => {
+            "Cannot flash firmware over telemetry or wireless link. Connect the board via USB cable."
+        }
+        Key::SetupFwFlashBtn => "Flash firmware",
+        Key::SetupFwFlashConfirmDesc => {
+            "New firmware will be written to the autopilot. The board will enter bootloader mode and the current connection will be closed."
+        }
+        Key::SetupFwErrNoBoard => "No board detected, firmware not flashed",
+        Key::SetupFrameInstr1 => "Select the frame class matching your vehicle's arm count.",
+        Key::SetupFrameInstr2 => {
+            "Choose the frame type (X, Plus, V, or H) matching the arm layout."
+        }
+        Key::SetupFrameInstr3 => {
+            "Verify motor numbers and spin directions in the diagram, then save."
+        }
+        Key::SetupFrameClassLabel => "Frame class (FRAME_CLASS)",
+        Key::SetupFrameTypeLabel => "Frame type (FRAME_TYPE)",
+        Key::SetupFrameQuad => "Quad (4 motors)",
+        Key::SetupFrameHexa => "Hexa (6 motors)",
+        Key::SetupFrameOcta => "Octa (8 motors)",
+        Key::SetupFrameOctaQuad => "OctaQuad (8 motors coaxial)",
+        Key::SetupFrameY6 => "Y6 (6 motors Y-frame)",
+        Key::SetupFrameSaveBtn => "Save frame parameters",
+        Key::SetupFrameSavedFeedback => "Parameters sent to autopilot.",
+        Key::SetupAccelInstr1 => "Click Start accelerometer calibration.",
+        Key::SetupAccelInstr2 => {
+            "Place the vehicle in the orientation highlighted in orange and hold steady."
+        }
+        Key::SetupAccelInstr3 => "Click Confirm position for each orientation.",
+        Key::SetupAccelInstr4 => "Check the result message once all six positions are complete.",
+        Key::SetupAccelStartBtn => "Start accelerometer calibration",
+        Key::SetupLevelInstr1 => "Place the vehicle on a completely level, vibration-free surface.",
+        Key::SetupLevelInstr2 => "Zero the level horizon with level calibration.",
+        Key::SetupLevelInstr3 => "Run gyroscope and barometer calibrations if needed.",
+        Key::SetupLevelTitle => "Level horizon",
+        Key::SetupLevelDesc => "Place the vehicle level and keep it still.",
+        Key::SetupLevelBtn => "Calibrate level",
+        Key::SetupGyroTitle => "Gyroscope (Gyro)",
+        Key::SetupGyroDesc => "Captures zero offsets while holding the vehicle still.",
+        Key::SetupGyroBtn => "Calibrate gyro",
+        Key::SetupBaroTitle => "Barometer",
+        Key::SetupBaroDesc => "Zeros ground altitude in a draft-free environment.",
+        Key::SetupBaroBtn => "Calibrate barometer",
+        Key::SetupCompassInstr1 => "Move away from metal objects and power cables.",
+        Key::SetupCompassInstr2 => "Click Start compass calibration.",
+        Key::SetupCompassInstr3 => "Slowly rotate the vehicle around all axes (yaw, pitch, roll).",
+        Key::SetupCompassInstr4 => {
+            "Once complete, accept the calibration and reboot the autopilot."
+        }
+        Key::SetupCompassProgressTitle => "Calibration progress",
+        Key::SetupCompassRebootDesc => {
+            "Reboot the autopilot for the new compass offsets to take effect."
+        }
+        Key::SetupCompassRebootBtn => "Reboot autopilot",
+        Key::SetupCompassStartBtn => "Start compass calibration",
+        Key::SetupCompassRunningMsg => "Compass calibration in progress... Rotate the vehicle.",
+        Key::SetupCompassAcceptBtn => "Accept calibration",
+        Key::SetupCompassAcceptTitle => "Accept compass calibration",
+        Key::SetupCompassAcceptDesc => {
+            "New compass offsets will be saved. An autopilot reboot will be required for changes to take effect."
+        }
+        Key::SetupCompassSuccessMsg => "Compass calibration completed successfully.",
+        Key::SetupRcInstr1 => {
+            "Turn on the transmitter and ensure the receiver is connected to the autopilot."
+        }
+        Key::SetupRcInstr2 => {
+            "Start stick calibration and move all sticks and switches to their extremes."
+        }
+        Key::SetupRcInstr3 => {
+            "Center the sticks (throttle at minimum) and complete trim and calibration."
+        }
+        Key::SetupRcInstr4 => "Check reversed channels if needed and save parameters.",
+        Key::SetupRcCh3Throttle => "CH3 (Throttle)",
+        Key::SetupRcReversed => "Reverse",
+        Key::SetupRcStartCalBtn => "Start stick calibration",
+        Key::SetupRcSaveTrimBtn => "Save trim points",
+        Key::SetupRcFinishCalBtn => "Finish calibration",
+        Key::SetupRcMapTitle => "RCMAP stick channel mappings",
+        Key::SetupRcSaveBtn => "Save RC parameters",
+        Key::SetupRcSaveConfirmDesc => {
+            "RCMAP, channel reversals, and stick limits will be written to the autopilot. Physically verify all control axis directions."
+        }
+        Key::SetupFmInstr1 => "Select the RC channel assigned to your flight mode switch.",
+        Key::SetupFmInstr2 => {
+            "Toggle the switch through its positions and verify the active slot in the diagram."
+        }
+        Key::SetupFmInstr3 => "Select the desired flight mode for each slot and save.",
+        Key::SetupFmChannelLabel => "Flight mode channel (FLTMODE_CH):",
+        Key::SetupFmSlotActive => "Active",
+        Key::SetupFmSaveBtn => "Save flight modes",
+        Key::SetupFmSavedFeedback => "Flight modes saved.",
+        Key::SetupBattInstr1 => {
+            "Connect the power module between the battery and autopilot and select the monitor type."
+        }
+        Key::SetupBattInstr2 => "Enter the nominal capacity (mAh) of your battery.",
+        Key::SetupBattInstr3 => {
+            "Measure actual voltage with a multimeter and calculate the voltage multiplier."
+        }
+        Key::SetupBattInstr4 => "Save battery parameters to the autopilot.",
+        Key::SetupBattMonitorLabel => "Monitor type (BATT_MONITOR):",
+        Key::SetupBattDisabled => "Disabled (0)",
+        Key::SetupBattVoltOnly => "Voltage only (3)",
+        Key::SetupBattVoltCurr => "Voltage and current (4)",
+        Key::SetupBattCapacityLabel => "Capacity (BATT_CAPACITY mAh):",
+        Key::SetupBattVoltMultLabel => "Voltage multiplier (BATT_VOLT_MULT):",
+        Key::SetupBattAmpPerVltLabel => "Amps per volt (BATT_AMP_PERVLT):",
+        Key::SetupBattMeasuredLabel => "Measured voltage (voltmeter):",
+        Key::SetupBattMeasuredHint => "e.g. 12.58",
+        Key::SetupBattCalcBtn => "Calculate multiplier",
+        Key::SetupBattSaveBtn => "Save battery parameters",
+        Key::SetupBattSavedFeedback => "Battery parameters saved.",
+        Key::SetupFsActionDisabled => "Disabled",
+        Key::SetupFsActionRtlLand => "RTL / Land",
+        Key::SetupFsInstr1 => "Enable failsafe actions for radio or ground station link loss.",
+        Key::SetupFsInstr2 => "Set low and critical battery voltage thresholds for your battery.",
+        Key::SetupFsInstr3 => "Set the geofence maximum altitude limit if needed and save.",
+        Key::SetupFsThrEnableLabel => "Throttle failsafe (FS_THR_ENABLE):",
+        Key::SetupFsEnabledRtl => "Enabled (RTL)",
+        Key::SetupFsEnabled1 => "Enabled (1)",
+        Key::SetupFsThrValLabel => "Throttle threshold PWM (FS_THR_VALUE):",
+        Key::SetupFsGcsEnableLabel => "GCS failsafe (FS_GCS_ENABLE):",
+        Key::SetupFsLowVoltLabel => "Low battery voltage (V):",
+        Key::SetupFsCritVoltLabel => "Critical battery voltage (V):",
+        Key::SetupFsFenceEnableLabel => "Geofence (FENCE_ENABLE):",
+        Key::SetupFsMaxAltLabel => "Maximum altitude (m):",
+        Key::SetupFsSaveBtn => "Save failsafe parameters",
+        Key::SetupFsSavedFeedback => "Failsafe parameters saved.",
+        Key::SetupMotorInstr1 => "Remove all propellers before testing.",
+        Key::SetupMotorInstr2 => "While the vehicle is disarmed, select the motor to test.",
+        Key::SetupMotorInstr3 => "Set a low throttle percentage and short duration.",
+        Key::SetupMotorInstr4 => {
+            "Start the test and verify that the motor order matches the diagram."
+        }
+        Key::SetupMotorArmedErr => "Vehicle is ARMED. Disarm first before running motor test.",
+        Key::SetupMotorSelectLabel => "Motor to test",
+        Key::SetupMotorThrottleLabel => "Throttle % (Max 20%):",
+        Key::SetupMotorDurationLabel => "Duration (Max 5 s):",
+        Key::SetupEscInstr1 => "Remove all propellers and disconnect the battery.",
+        Key::SetupEscInstr2 => "Click Start ESC calibration (ESC_CALIBRATION=3).",
+        Key::SetupEscInstr3 => "Unplug the USB cable and connect the battery.",
+        Key::SetupEscInstr4 => "When LEDs flash red-blue, unplug and reconnect the battery.",
+        Key::SetupEscInstr5 => {
+            "Lower the throttle stick all the way down and listen for the confirmation beeps."
+        }
+        Key::SetupEscExperimentalNotice => {
+            "ESC calibration has not been tested on physical hardware yet."
+        }
+        Key::SetupEscArmedErr => "Vehicle is ARMED. Disarm first before proceeding.",
+        Key::SetupEscStartBtn => "Start ESC calibration",
+        Key::SetupEscConfirmTitle => "ESC calibration",
+        Key::SetupEscConfirmDesc => {
+            "ESC_CALIBRATION will be set to 3 and motors may receive maximum throttle signal on next boot."
+        }
+        Key::SetupIllFront => "Front",
+        Key::SetupIllPoseLevelTitle => "Level",
+        Key::SetupIllPoseLevelHint => "Place on a level surface",
+        Key::SetupIllPoseLeftTitle => "Left side",
+        Key::SetupIllPoseLeftHint => "Tilt 90° to the left",
+        Key::SetupIllPoseRightTitle => "Right side",
+        Key::SetupIllPoseRightHint => "Tilt 90° to the right",
+        Key::SetupIllPoseNoseDownTitle => "Nose down",
+        Key::SetupIllPoseNoseDownHint => "Point nose straight down",
+        Key::SetupIllPoseNoseUpTitle => "Nose up",
+        Key::SetupIllPoseNoseUpHint => "Point nose straight up",
+        Key::SetupIllPoseBackTitle => "On back",
+        Key::SetupIllPoseBackHint => "Flip upside down",
+        Key::SetupIllPoseFallbackTitle => "Position",
+        Key::SetupIllCalibDone => "Calibration complete",
+        Key::SetupIllThrottleYaw => "Throttle / Yaw",
+        Key::SetupIllWaitingLiveChannel => "Waiting for live channel",
+        Key::SetupIllLevel => "Level",
+        Key::SetupIllPowerModule => "Power module",
+        Key::SetupIllMonitoringOn => "Monitoring active",
+        Key::SetupIllMonitoringOff => "Monitoring disabled",
+        Key::SetupIllFsRcLoss => "RC loss",
+        Key::SetupIllFsGcsLoss => "GCS loss",
+        Key::SetupIllFsGeofence => "Geofence",
+        Key::SetupIllFsWait => "Wait",
+        Key::SetupIllBootloaderConnected => "Bootloader connected",
+        Key::SetupIllUsbReady => "USB link ready",
+        Key::SetupIllConnectUsb => "Connect USB cable",
+        Key::SetupIllWaitingSwitch => "Waiting for switch position",
+        Key::SetupIllEscHigh => "High",
+        Key::SetupIllEscLow => "Low",
+        Key::SetupIllNoProps => "No props",
     }
 }

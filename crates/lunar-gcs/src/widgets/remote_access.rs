@@ -7,6 +7,8 @@ use lunar_app::auth::{Permission, Role, UserStore, allows};
 use lunar_app::session::Session;
 use lunar_remote::{ClientInfo, RemoteConfig, RemoteError, RemoteServer};
 
+use crate::i18n::{self, Key, Lang};
+
 /// Represents an accessible remote URL endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteAddress {
@@ -23,6 +25,11 @@ pub fn can_toggle(actor: Option<&(String, Role)>) -> bool {
 
 /// Classifies IP addresses into Hotspot or Local Network addresses, filtering out loopbacks.
 pub fn classify_addresses(ips: &[IpAddr], port: u16) -> Vec<RemoteAddress> {
+    classify_addresses_for(ips, port, i18n::current_lang())
+}
+
+/// Classifies IP addresses with labels in an explicit language.
+pub fn classify_addresses_for(ips: &[IpAddr], port: u16, lang: Lang) -> Vec<RemoteAddress> {
     let mut hotspot = Vec::new();
     let mut local = Vec::new();
 
@@ -36,9 +43,9 @@ pub fn classify_addresses(ips: &[IpAddr], port: u16) -> Vec<RemoteAddress> {
                 let is_hotspot = octets[0] == 192 && octets[1] == 168 && octets[2] == 137;
                 let addr = RemoteAddress {
                     label: if is_hotspot {
-                        "Hotspot".to_string()
+                        i18n::t_for(Key::RemoteHotspot, lang).to_string()
                     } else {
-                        "Yerel ağ".to_string()
+                        i18n::t_for(Key::RemoteLocalNetwork, lang).to_string()
                     },
                     url: format!("http://{v4}:{port}"),
                 };
@@ -102,7 +109,7 @@ impl RemoteAccess {
         users: &Arc<std::sync::Mutex<UserStore>>,
     ) -> Result<(), String> {
         if !can_toggle(session.actor().as_ref()) {
-            let err = "Bu işlem için Yönetici yetkisi gerekir".to_string();
+            let err = i18n::t(Key::RemoteAdminRequired).to_string();
             self.last_error = Some(err.clone());
             return Err(err);
         }
@@ -118,7 +125,7 @@ impl RemoteAccess {
         }
 
         let Some(handle) = session.runtime_handle() else {
-            let err = "Çalışma zamanı yok".to_string();
+            let err = i18n::t(Key::RemoteNoRuntime).to_string();
             self.last_error = Some(err.clone());
             return Err(err);
         };
@@ -143,7 +150,7 @@ impl RemoteAccess {
     /// Stops the remote server if authorized as AppAdmin.
     pub fn stop(&mut self, session: &Session) {
         if !can_toggle(session.actor().as_ref()) {
-            self.last_error = Some("Bu işlem için Yönetici yetkisi gerekir".to_string());
+            self.last_error = Some(i18n::t(Key::RemoteAdminRequired).to_string());
             return;
         }
 
@@ -203,10 +210,7 @@ impl RemoteAccess {
                                 server.stop().await;
                             });
                         }
-                        self.last_error = Some(
-                            "Kullanıcı girişi kapatıldığı için uzaktan erişim durduruldu"
-                                .to_string(),
-                        );
+                        self.last_error = Some(i18n::t(Key::RemoteStoppedAuthDisabled).to_string());
                     } else {
                         tracing::info!(
                             "Uzaktan erişim sunucusu başlatıldı: {}",
@@ -219,7 +223,7 @@ impl RemoteAccess {
                     }
                 }
                 Ok(Err(err)) => {
-                    let msg = format!("Uzaktan erişim başlatılamadı: {err}");
+                    let msg = i18n::remote_start_failed(&err.to_string());
                     tracing::error!("{msg}");
                     self.last_error = Some(msg);
                 }
@@ -227,7 +231,7 @@ impl RemoteAccess {
                     self.pending_start = Some(rx);
                 }
                 Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                    let msg = "Uzaktan erişim başlatılamadı: sunucu görevi kapandı".to_string();
+                    let msg = i18n::t(Key::RemoteServerTaskClosed).to_string();
                     tracing::error!("{msg}");
                     self.last_error = Some(msg);
                 }
@@ -244,8 +248,7 @@ impl RemoteAccess {
                 }
             }
             self.addresses.clear();
-            self.last_error =
-                Some("Kullanıcı girişi kapatıldığı için uzaktan erişim durduruldu".to_string());
+            self.last_error = Some(i18n::t(Key::RemoteStoppedAuthDisabled).to_string());
         }
     }
 
@@ -297,7 +300,7 @@ mod tests {
             IpAddr::from([192, 168, 1, 20]),
             IpAddr::from([192, 168, 137, 1]),
         ];
-        let classified = classify_addresses(&ips, 8640);
+        let classified = classify_addresses_for(&ips, 8640, Lang::Tr);
 
         // Loopback is filtered out
         assert_eq!(classified.len(), 2);
@@ -352,7 +355,11 @@ mod tests {
         let res = remote.start(&session, &users);
 
         assert!(res.is_err());
-        assert_eq!(res.unwrap_err(), "Bu işlem için Yönetici yetkisi gerekir");
+        let err = res.unwrap_err();
+        assert!(
+            err == "Bu işlem için Yönetici yetkisi gerekir"
+                || err == i18n::t_for(Key::RemoteAdminRequired, Lang::En)
+        );
         assert!(!remote.is_running());
         assert!(!remote.is_starting());
 

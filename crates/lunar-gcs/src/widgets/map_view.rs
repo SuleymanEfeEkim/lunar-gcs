@@ -10,6 +10,7 @@ use walkers::{
     HttpOptions, HttpTiles, Map, MapMemory, Plugin, Position, Projector, TileId, lat_lon,
 };
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 
@@ -558,7 +559,7 @@ pub fn render_map_overlays(
                             if ui
                                 .add(minus_btn)
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text("Uzaklaştır")
+                                .on_hover_text(i18n::t(Key::MapZoomOut))
                                 .clicked()
                             {
                                 let _ = state
@@ -577,7 +578,7 @@ pub fn render_map_overlays(
                             if ui
                                 .add(plus_btn)
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text("Yakınlaştır")
+                                .on_hover_text(i18n::t(Key::MapZoomIn))
                                 .clicked()
                             {
                                 let _ = state
@@ -613,7 +614,7 @@ pub fn render_map_overlays(
                                 center_icon_color,
                             );
                             let text_g = ui.painter().layout_no_wrap(
-                                "Ortala".to_string(),
+                                i18n::t(Key::MapCenter).to_string(),
                                 text_font,
                                 center_text_color,
                             );
@@ -663,9 +664,9 @@ pub fn render_map_overlays(
                             let center_resp = if can_center {
                                 center_resp
                                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text("Haritayı araca ortala")
+                                    .on_hover_text(i18n::t(Key::MapCenterTooltip))
                             } else {
-                                center_resp.on_disabled_hover_text("Araç konumu yok")
+                                center_resp.on_disabled_hover_text(i18n::t(Key::MapNoVehiclePos))
                             };
                             if center_resp.clicked()
                                 && let Some(pos) = center_target
@@ -692,10 +693,20 @@ pub fn render_map_overlays(
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
-                            if map_layer_segment(ui, "Uydu", state.is_satellite, colors) {
+                            if map_layer_segment(
+                                ui,
+                                i18n::t(Key::SettingsMapLayerSatellite),
+                                state.is_satellite,
+                                colors,
+                            ) {
                                 state.is_satellite = true;
                             }
-                            if map_layer_segment(ui, "Sokak", !state.is_satellite, colors) {
+                            if map_layer_segment(
+                                ui,
+                                i18n::t(Key::SettingsMapLayerStreet),
+                                !state.is_satellite,
+                                colors,
+                            ) {
                                 state.is_satellite = false;
                             }
                         });
