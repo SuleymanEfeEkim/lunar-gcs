@@ -68,6 +68,8 @@ pub struct CliArgs {
     pub video: Option<String>,
     /// Theme override for this run only (`--theme light|dark`), e.g. for screenshots.
     pub theme: Option<ThemeSetting>,
+    /// Language override for this run only (`--lang tr|en`), e.g. for screenshots.
+    pub lang: Option<lunar_app::settings::Language>,
 }
 
 impl Default for CliArgs {
@@ -81,6 +83,7 @@ impl Default for CliArgs {
             login: None,
             video: None,
             theme: None,
+            lang: None,
         }
     }
 }
@@ -195,6 +198,16 @@ where
                 Some("dark") => Some(ThemeSetting::Dark),
                 _ => None,
             };
+        } else if arg_str == "--lang" {
+            result.lang = match iter
+                .next()
+                .map(|v| v.as_ref().to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("tr") => Some(lunar_app::settings::Language::Tr),
+                Some("en") => Some(lunar_app::settings::Language::En),
+                _ => None,
+            };
         }
     }
 
@@ -248,6 +261,9 @@ impl LunarGcsApp {
             let mut s = AppSettings::load();
             if let Some(t) = cli.theme {
                 s.theme = t;
+            }
+            if let Some(l) = cli.lang {
+                s.language = l;
             }
             s
         };

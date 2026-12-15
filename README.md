@@ -167,6 +167,9 @@
 # Masaüstü uygulamasını derle ve başlat
 cargo run --release -p lunar-gcs
 
+# Bu çalıştırma için dil / tema / bağlantı seçimi (ayarları değiştirmez)
+cargo run --release -p lunar-gcs -- --lang en --theme light --connect tcp:127.0.0.1:5760
+
 # Komut satırı aracını çalıştır (örnek: UDP 14550 dinle)
 cargo run -p lunar-cli -- udp:0.0.0.0:14550
 ```
@@ -355,6 +358,9 @@ An 11-step setup wizard paired with state-reactive vector illustrations:
 ```bash
 # Build and launch the desktop GCS
 cargo run --release -p lunar-gcs
+
+# Pick language / theme / link for this run only (settings are not changed)
+cargo run --release -p lunar-gcs -- --lang tr --theme dark --connect tcp:127.0.0.1:5760
 
 # Run the headless CLI tool (e.g., listen on UDP 14550)
 cargo run -p lunar-cli -- udp:0.0.0.0:14550

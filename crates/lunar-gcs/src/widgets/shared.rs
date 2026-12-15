@@ -1430,6 +1430,44 @@ pub fn initials_tile(
     }
 }
 
+/// Round icon button with an exact square size (the glyph's line height can't stretch it),
+/// so it lines up with 32 px header pills.
+pub fn round_icon_button(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    icon: &str,
+    icon_color: Color32,
+    fill: Color32,
+    size: f32,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let stroke_color = if response.hovered() {
+            colors.fg_muted
+        } else {
+            colors.border
+        };
+        let painter = ui.painter();
+        painter.circle(
+            rect.center(),
+            size / 2.0 - 0.5,
+            fill,
+            Stroke::new(1.0_f32, stroke_color),
+        );
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            icon,
+            FontId::new(15.0, egui::FontFamily::Proportional),
+            icon_color,
+        );
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

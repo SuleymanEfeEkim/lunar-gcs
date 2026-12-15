@@ -112,24 +112,18 @@ pub fn render_connection_bar(
 
     if is_active {
         // Disconnect button (first in right_to_left layout, so it appears on the right)
-        let btn_disconnect = if density == BarDensity::Tight {
-            egui::Button::new(
-                RichText::new(icons::DISCONNECT)
-                    .size(15.0)
-                    .color(colors.danger),
-            )
-            .min_size(vec2(32.0, 32.0))
-        } else {
+        // Compact mode draws a fixed 32x32 round icon button (see below).
+        let btn_disconnect = (density != BarDensity::Tight).then(|| {
             egui::Button::new(
                 RichText::new(i18n::t(Key::ConnDisconnect))
                     .font(theme::font_body_semibold())
                     .color(colors.danger),
             )
             .min_size(vec2(0.0, 32.0))
-        }
-        .fill(colors.danger_bg)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(255));
+            .fill(colors.danger_bg)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(255))
+        });
 
         let disconnect_tooltip = if density == BarDensity::Tight {
             i18n::t(Key::ConnDisconnect)
@@ -137,11 +131,18 @@ pub fn render_connection_bar(
             i18n::t(Key::ConnDisconnectTooltip)
         };
 
-        if ui
-            .add(btn_disconnect)
-            .on_hover_text(disconnect_tooltip)
-            .clicked()
-        {
+        let disconnect_resp = match btn_disconnect {
+            Some(btn) => ui.add(btn),
+            None => shared::round_icon_button(
+                ui,
+                colors,
+                icons::DISCONNECT,
+                colors.danger,
+                colors.danger_bg,
+                32.0,
+            ),
+        };
+        if disconnect_resp.on_hover_text(disconnect_tooltip).clicked() {
             let armed = snapshot.telemetry.armed == Some(true);
             let consequence = if armed {
                 i18n::t(Key::ConnDisconnectArmedConsequence)
@@ -177,29 +178,38 @@ pub fn render_connection_bar(
             format!("{}:{}", state.selected_port_key, state.baud)
         };
 
-        let link_label_text = if density == BarDensity::Full {
-            active_link_text.as_str()
+        if density != BarDensity::Full {
+            // Compact: a 32x32 circle like the other header icon buttons (info only).
+            shared::round_icon_button(
+                ui,
+                colors,
+                icons::CONNECT,
+                colors.fg_muted,
+                colors.surface,
+                32.0,
+            )
+            .on_hover_text(&active_link_text);
         } else {
-            icons::CONNECT
-        };
+            let link_label_text = active_link_text.as_str();
 
-        let frame_resp = Frame::NONE
-            .fill(colors.surface)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(255))
-            .inner_margin(Margin::symmetric(12, 0))
-            .show(ui, |ui| {
-                ui.set_height(30.0);
-                ui.horizontal_centered(|ui| {
-                    ui.label(
-                        RichText::new(link_label_text)
-                            .font(theme::font_meta())
-                            .color(colors.fg_muted),
-                    );
+            let frame_resp = Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(255))
+                .inner_margin(Margin::symmetric(12, 0))
+                .show(ui, |ui| {
+                    ui.set_height(30.0);
+                    ui.horizontal_centered(|ui| {
+                        ui.label(
+                            RichText::new(link_label_text)
+                                .font(theme::font_meta())
+                                .color(colors.fg_muted),
+                        );
+                    });
                 });
-            });
 
-        frame_resp.response.on_hover_text(&active_link_text);
+            frame_resp.response.on_hover_text(&active_link_text);
+        }
     } else {
         // Idle / Disconnected controls in reversed order for right_to_left layout:
         // 1. Connect button (first in right_to_left, so appears on the right)
@@ -261,13 +271,10 @@ pub fn render_connection_bar(
                 )
             };
 
-            let lock_btn = egui::Button::new(RichText::new(btn_icon).size(15.0).color(btn_color))
-                .fill(btn_bg)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(255))
-                .min_size(vec2(32.0, 32.0));
+            let lock_resp =
+                shared::round_icon_button(ui, colors, btn_icon, btn_color, btn_bg, 32.0);
 
-            if ui.add(lock_btn).on_hover_text(tooltip).clicked() {
+            if lock_resp.on_hover_text(tooltip).clicked() {
                 state.signing_enabled = !state.signing_enabled;
             }
         }
