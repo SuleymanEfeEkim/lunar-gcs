@@ -3,6 +3,7 @@ pub mod connection_bar;
 pub mod dashboard;
 pub mod dashboard_editor;
 pub mod fly_tools;
+pub mod illustrations;
 pub mod instrument_panel;
 pub mod login_screen;
 pub mod map_view;

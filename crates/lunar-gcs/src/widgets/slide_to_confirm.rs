@@ -5,7 +5,7 @@
 
 use egui::{Align2, CornerRadius, FontId, Key, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
 
 const HANDLE_SIZE: f32 = 44.0;
 const CONFIRM_THRESHOLD: f32 = 0.95;
@@ -116,10 +116,10 @@ pub fn render_slide_to_confirm(
 
     // 3. Render track background
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(4), colors.surface2);
+    painter.rect_filled(rect, CornerRadius::same(6), colors.surface2);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(4),
+        CornerRadius::same(6),
         Stroke::new(
             if response.has_focus() && !disabled {
                 2.0_f32
@@ -127,7 +127,7 @@ pub fn render_slide_to_confirm(
                 1.0_f32
             },
             if response.has_focus() && !disabled {
-                colors.info
+                colors.accent
             } else {
                 colors.border
             },
@@ -137,17 +137,20 @@ pub fn render_slide_to_confirm(
 
     // 4. Render filled progress bar
     let fill_color = match tone {
-        SlideTone::Info => colors.info,
+        SlideTone::Info => colors.accent,
         SlideTone::Danger => colors.danger_solid,
     };
 
     let filled_width = (HANDLE_SIZE + state.progress * (rect.width() - HANDLE_SIZE)).max(0.0);
     let fill_rect = Rect::from_min_size(rect.min, vec2(filled_width, HANDLE_SIZE));
-    painter.rect_filled(fill_rect, CornerRadius::same(4), fill_color);
+    painter.rect_filled(fill_rect, CornerRadius::same(6), fill_color);
 
     // 5. Render label text centered
     let text_color = if state.progress > 0.45 {
-        colors.fg_on_solid
+        match tone {
+            SlideTone::Info => colors.accent_fg,
+            SlideTone::Danger => colors.fg_on_solid,
+        }
     } else if disabled {
         colors.fg_muted
     } else {
@@ -158,7 +161,7 @@ pub fn render_slide_to_confirm(
         rect.center(),
         Align2::CENTER_CENTER,
         label,
-        FontId::new(14.0, egui::FontFamily::Proportional),
+        theme::font_body_semibold(),
         text_color,
     );
 
@@ -174,10 +177,10 @@ pub fn render_slide_to_confirm(
     } else {
         colors.surface
     };
-    painter.rect_filled(handle_rect, CornerRadius::same(4), handle_fill);
+    painter.rect_filled(handle_rect, CornerRadius::same(6), handle_fill);
     painter.rect_stroke(
         handle_rect,
-        CornerRadius::same(4),
+        CornerRadius::same(6),
         Stroke::new(1.0_f32, colors.border),
         egui::StrokeKind::Outside,
     );
@@ -186,7 +189,10 @@ pub fn render_slide_to_confirm(
     let icon_color = if disabled {
         colors.fg_muted
     } else {
-        colors.info
+        match tone {
+            SlideTone::Info => colors.accent,
+            SlideTone::Danger => colors.danger_solid,
+        }
     };
     painter.text(
         handle_rect.center(),

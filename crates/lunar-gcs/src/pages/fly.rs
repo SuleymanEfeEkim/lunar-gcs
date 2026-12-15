@@ -241,6 +241,7 @@ pub fn render_fly_page(
 
     // 2. Render dashboard from the active layout view (split for editor panel when editing)
     let full_rect = ui.available_rect_before_wrap();
+    shared::set_header_bottom(ui.ctx(), full_rect.min.y);
     let (editor_panel_rect, content_rect) = if state.edit_mode {
         let panel_w = 260.0_f32.min(shared::non_neg(full_rect.width() * 0.4));
         let gap = 8.0_f32;
@@ -448,12 +449,20 @@ pub fn render_fly_page(
     }
 
     // 6. Right-click "Buraya git" Context Menu
+    if state.show_messages_window
+        || shared::is_drawer_open(ui.ctx())
+        || state.confirm_dialog.is_open
+        || state.diff_dialog_open
+        || shared::is_modal_open(ui.ctx())
+    {
+        state.goto_menu = None;
+    }
     if let Some((pos, lat, lon, default_alt)) = state.goto_menu {
         let is_guided = snapshot.telemetry.custom_mode == Some(4)
             || snapshot.telemetry.mode_name == Some("GUIDED");
 
         Area::new(Id::new("goto_context_menu_area"))
-            .order(Order::Foreground)
+            .order(Order::Middle)
             .fixed_pos(pos)
             .show(ui.ctx(), |ui| {
                 Frame::NONE
@@ -703,7 +712,12 @@ pub fn render_fly_page(
     }
 
     // 7.6. Floating top-right overlay over map (under KPI strip): Mission chips + "Ekranı düzenle" pencil button
-    if !state.edit_mode {
+    let hide_map_chips = state.show_messages_window
+        || shared::is_drawer_open(ui.ctx())
+        || state.confirm_dialog.is_open
+        || state.diff_dialog_open
+        || shared::is_modal_open(ui.ctx());
+    if !state.edit_mode && !hide_map_chips {
         let is_draft_different = !snapshot.mission_draft.items.is_empty()
             && !lunar_app::missions_equal(
                 Some(&snapshot.mission_draft.items),
@@ -740,7 +754,7 @@ pub fn render_fly_page(
             240,
         );
         Area::new(Id::new("fly_map_mission_chips_area"))
-            .order(Order::Foreground)
+            .order(Order::Middle)
             .anchor(Align2::RIGHT_TOP, chip_offset)
             .show(ui.ctx(), |ui| {
                 ui.horizontal(|ui| {

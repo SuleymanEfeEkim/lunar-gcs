@@ -13,11 +13,9 @@
 //! 10. Motor testi (Motor test with safety caps)
 //! 11. ESC kalibrasyonu
 
-use std::f32::consts::PI;
-
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, RichText,
-    Sense, Stroke, Ui, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, RichText, Sense,
+    Stroke, Ui, Vec2, vec2,
 };
 use lunar_app::{
     CalibStatus, CompassCalUiStatus, MotorTestUiStatus, Session, SessionSnapshot, SessionStatus,
@@ -27,6 +25,10 @@ use lunar_app::{
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::illustrations::{
+    self, BatteryMonitorState, FailsafeFlowState, FirmwareBoardState, FlightModesState,
+    FrameDiagramState, LevelBoardState, RcSticksState,
+};
 use crate::widgets::shared::{self, BadgeTone, callout, non_neg};
 
 const COPTER_MODES: &[(i32, &str)] = &[
@@ -116,6 +118,7 @@ pub struct SetupPageState {
 
     // Navigation and stream state
     pub last_stream_step: Option<SetupStep>,
+    pub last_stepper_step: Option<SetupStep>,
 }
 
 impl Default for SetupPageState {
@@ -176,6 +179,7 @@ impl Default for SetupPageState {
             motor_test_duration: 2.0,
 
             last_stream_step: None,
+            last_stepper_step: None,
         }
     }
 }
@@ -241,8 +245,8 @@ pub fn render_setup_page(
         .frame(Frame::NONE.fill(colors.bg))
         .show_inside(ui, |ui| {
             if is_narrow {
-                // Narrow mode (<1100px): top combo box for step selection
-                render_narrow_step_selector(ui, state, snapshot, colors);
+                // Narrow mode (<1100px): compact horizontal stepper at the top
+                render_horizontal_stepper(ui, state, snapshot, colors);
                 ui.add_space(8.0);
             }
 
@@ -255,14 +259,28 @@ pub fn render_setup_page(
                     .id_salt("setup_step_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        render_step_header(ui, state.active_step, colors);
+                        render_step_header(ui, state.active_step, snapshot, colors);
                         ui.add_space(12.0);
 
-                        // Disconnected warning (informational for all steps except firmware)
+                        // Disconnected warning (avoid stacking when the step has a primary warning callout)
                         if snapshot.status != SessionStatus::Connected
                             && state.active_step != SetupStep::Firmware
                         {
-                            render_disconnected_banner(ui, colors);
+                            let step_has_primary_callout = matches!(
+                                state.active_step,
+                                SetupStep::MotorTest | SetupStep::Esc
+                            ) || (state.active_step == SetupStep::Failsafe
+                                && !snapshot.failsafe_issues.is_empty());
+
+                            if step_has_primary_callout {
+                                render_quiet_notice(
+                                    ui,
+                                    "Araç bağlı değil — ayarları görüntülemek ve kalibrasyon yapmak için araca bağlanın.",
+                                    colors,
+                                );
+                            } else {
+                                render_disconnected_banner(ui, colors);
+                            }
                             ui.add_space(10.0);
                         }
 
@@ -429,76 +447,314 @@ fn render_wizard_sidebar(
     });
 }
 
-fn render_narrow_step_selector(
+fn render_horizontal_stepper(
     ui: &mut Ui,
     state: &mut SetupPageState,
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-        ui.label(
-            RichText::new("Adım:")
-                .font(theme::font_body_semibold())
-                .color(colors.fg_muted),
-        );
+    let step_changed = state.last_stepper_step != Some(state.active_step);
+    state.last_stepper_step = Some(state.active_step);
 
-        let current_title = format!(
-            "{}. {}",
-            state.active_step.index() + 1,
-            state.active_step.title_tr()
-        );
+    Frame::NONE
+        .fill(colors.surface)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            egui::ScrollArea::horizontal()
+                .id_salt("setup_horizontal_stepper")
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+                        for (i, step) in SetupStep::ALL.iter().copied().enumerate() {
+                            let is_active = state.active_step == step;
+                            let is_completed = snapshot.setup.is_step_completed(step);
 
-        ui.scope(|ui| {
-            ui.style_mut().spacing.interact_size.y = 32.0;
-            ui.style_mut().visuals.widgets.inactive.bg_fill = colors.surface2;
-            ui.style_mut().visuals.widgets.inactive.weak_bg_fill = colors.surface2;
-            ui.style_mut().visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
-            ui.style_mut().visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
-            ui.style_mut().visuals.widgets.open.corner_radius = CornerRadius::same(8);
+                            let label = step.title_tr();
+                            let font = if is_active {
+                                theme::font_body_semibold()
+                            } else {
+                                theme::font_body()
+                            };
+                            let text_col = if is_active {
+                                colors.accent
+                            } else if is_completed {
+                                colors.fg
+                            } else {
+                                colors.fg_muted
+                            };
 
-            egui::ComboBox::from_id_salt("setup_step_combo")
-                .width(260.0)
-                .selected_text(
-                    RichText::new(current_title)
-                        .font(theme::font_body_semibold())
-                        .color(colors.fg),
-                )
-                .show_ui(ui, |ui| {
-                    for step in SetupStep::ALL {
-                        let completed = snapshot.setup.is_step_completed(step);
-                        let label = if completed {
-                            format!("{} {}. {}", icons::CHECK, step.index() + 1, step.title_tr())
-                        } else {
-                            format!("{}. {}", step.index() + 1, step.title_tr())
-                        };
+                            let label_w = ui
+                                .painter()
+                                .layout_no_wrap(
+                                    label.to_string(),
+                                    theme::font_body_semibold(),
+                                    text_col,
+                                )
+                                .size()
+                                .x;
+                            let pill_w = 8.0 + 20.0 + 6.0 + label_w + 10.0;
+                            let (pill_rect, resp) =
+                                ui.allocate_exact_size(vec2(pill_w, 30.0), Sense::click());
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
 
-                        let is_selected = state.active_step == step;
-                        if ui
-                            .selectable_value(&mut state.active_step, step, label)
-                            .clicked()
-                            && !is_selected
-                        {
-                            // Active step changed
+                            if ui.is_rect_visible(pill_rect) {
+                                let hovered = resp.hovered();
+                                let pill_bg = if is_active {
+                                    colors.accent.gamma_multiply(0.14)
+                                } else if hovered {
+                                    colors.surface_hover
+                                } else {
+                                    Color32::TRANSPARENT
+                                };
+                                let pill_stroke = if is_active {
+                                    Stroke::new(1.0_f32, colors.accent.gamma_multiply(0.5))
+                                } else {
+                                    Stroke::NONE
+                                };
+                                ui.painter().rect(
+                                    pill_rect,
+                                    CornerRadius::same(255),
+                                    pill_bg,
+                                    pill_stroke,
+                                    egui::StrokeKind::Inside,
+                                );
+
+                                let dot_center =
+                                    Pos2::new(pill_rect.min.x + 18.0, pill_rect.center().y);
+                                let (dot_bg, dot_fg) = if is_active {
+                                    (colors.accent, colors.accent_fg)
+                                } else if is_completed {
+                                    (colors.ok, colors.fg_on_solid)
+                                } else {
+                                    (colors.surface2, colors.fg_muted)
+                                };
+                                ui.painter().circle_filled(dot_center, 9.5, dot_bg);
+                                if is_completed {
+                                    ui.painter().text(
+                                        dot_center,
+                                        Align2::CENTER_CENTER,
+                                        icons::CHECK,
+                                        FontId::proportional(10.0),
+                                        dot_fg,
+                                    );
+                                } else {
+                                    ui.painter().text(
+                                        dot_center,
+                                        Align2::CENTER_CENTER,
+                                        format!("{}", i + 1),
+                                        FontId::new(10.0, theme::mono()),
+                                        dot_fg,
+                                    );
+                                }
+
+                                let galley =
+                                    ui.painter()
+                                        .layout_no_wrap(label.to_string(), font, text_col);
+                                let text_pos = Pos2::new(
+                                    pill_rect.min.x + 33.0,
+                                    pill_rect.center().y - galley.size().y * 0.5,
+                                );
+                                ui.painter().galley(text_pos, galley, text_col);
+                            }
+
+                            if resp.clicked() {
+                                state.active_step = step;
+                            }
+                            if step_changed && is_active {
+                                resp.scroll_to_me(Some(Align::Center));
+                            }
+
+                            if i + 1 < SetupStep::ALL.len() {
+                                let (conn_rect, _) =
+                                    ui.allocate_exact_size(vec2(12.0, 30.0), Sense::hover());
+                                if ui.is_rect_visible(conn_rect) {
+                                    let line_col = if is_completed {
+                                        colors.ok
+                                    } else {
+                                        colors.border
+                                    };
+                                    ui.painter().line_segment(
+                                        [
+                                            Pos2::new(conn_rect.min.x, conn_rect.center().y),
+                                            Pos2::new(conn_rect.max.x, conn_rect.center().y),
+                                        ],
+                                        Stroke::new(1.5_f32, line_col),
+                                    );
+                                }
+                            }
                         }
-                    }
+                    });
                 });
+        });
+}
+
+fn render_step_header(
+    ui: &mut Ui,
+    step: SetupStep,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    let (pill_tone, pill_label) = if snapshot.setup.is_step_completed(step) {
+        (BadgeTone::Ok, "Tamamlandı")
+    } else if matches!(step, SetupStep::Firmware | SetupStep::Esc) {
+        (BadgeTone::Warn, "Donanım bekliyor")
+    } else {
+        (BadgeTone::Muted, "Bekliyor")
+    };
+
+    ui.horizontal(|ui| {
+        ui.set_width(non_neg(ui.available_width()));
+
+        // Left: step number chip (accent soft) + title 18 semibold + one-line description
+        let (chip_rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+        if ui.is_rect_visible(chip_rect) {
+            ui.painter().rect(
+                chip_rect,
+                CornerRadius::same(8),
+                colors.accent.gamma_multiply(0.16),
+                Stroke::new(1.0_f32, colors.accent.gamma_multiply(0.35)),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().text(
+                chip_rect.center(),
+                Align2::CENTER_CENTER,
+                format!("{}", step.index() + 1),
+                FontId::new(13.0, theme::mono()),
+                colors.accent,
+            );
+        }
+
+        ui.add_space(6.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+            ui.label(
+                RichText::new(step.title_tr())
+                    .font(theme::font_page_title())
+                    .color(colors.fg),
+            );
+            ui.label(
+                RichText::new(step.desc_tr())
+                    .font(theme::font_body())
+                    .color(colors.fg_muted),
+            );
+        });
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            shared::status_badge(ui, colors, pill_tone, pill_label);
         });
     });
 }
 
-fn render_step_header(ui: &mut Ui, step: SetupStep, colors: &ThemeColors) {
+fn render_step_two_columns(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    instructions: &[&str],
+    draw_illustration: impl FnOnce(&mut Ui, Vec2),
+    render_controls: impl FnOnce(&mut Ui),
+) {
+    let avail_w = non_neg(ui.available_width());
+    if avail_w >= 900.0 {
+        let left_w = 320.0_f32;
+        let gap = 16.0_f32;
+        let right_w = non_neg(avail_w - left_w - gap);
+
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+
+            ui.allocate_ui_with_layout(vec2(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(left_w);
+                render_illustration_card(ui, colors, vec2(left_w - 24.0, 224.0), draw_illustration);
+            });
+
+            ui.allocate_ui_with_layout(vec2(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(right_w);
+                render_numbered_instructions(ui, colors, instructions);
+                ui.add_space(12.0);
+                render_controls(ui);
+            });
+        });
+    } else {
+        let ill_w = non_neg(avail_w - 24.0).clamp(180.0, 320.0);
+        render_illustration_card(ui, colors, vec2(ill_w, 168.0), draw_illustration);
+        ui.add_space(10.0);
+        render_numbered_instructions(ui, colors, instructions);
+        ui.add_space(10.0);
+        render_controls(ui);
+    }
+}
+
+fn render_illustration_card(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    canvas_size: Vec2,
+    draw_illustration: impl FnOnce(&mut Ui, Vec2),
+) {
+    Frame::NONE
+        .fill(colors.surface2)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.vertical_centered(|ui| {
+                draw_illustration(ui, canvas_size);
+            });
+        });
+}
+
+fn render_numbered_instructions(ui: &mut Ui, colors: &ThemeColors, instructions: &[&str]) {
     ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+        for (idx, text) in instructions.iter().enumerate() {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                let (num_rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                if ui.is_rect_visible(num_rect) {
+                    ui.painter().circle_filled(
+                        num_rect.center(),
+                        9.5,
+                        colors.accent.gamma_multiply(0.14),
+                    );
+                    ui.painter().text(
+                        num_rect.center(),
+                        Align2::CENTER_CENTER,
+                        format!("{}", idx + 1),
+                        FontId::new(10.5, theme::mono()),
+                        colors.accent,
+                    );
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(*text)
+                            .font(theme::font_body())
+                            .color(colors.fg),
+                    )
+                    .wrap(),
+                );
+            });
+        }
+    });
+}
+
+fn render_quiet_notice(ui: &mut Ui, text: &str, colors: &ThemeColors) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
         ui.label(
-            RichText::new(format!("{}. {}", step.index() + 1, step.title_tr()))
-                .font(theme::font_page_title())
-                .color(colors.fg),
-        );
-        ui.add_space(2.0);
-        ui.label(
-            RichText::new(step.desc_tr())
-                .font(theme::font_body())
+            RichText::new(icons::INFO)
+                .font(theme::font_meta())
                 .color(colors.fg_muted),
+        );
+        ui.add(
+            egui::Label::new(
+                RichText::new(text)
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            )
+            .wrap(),
         );
     });
 }
@@ -571,127 +827,192 @@ fn render_firmware_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
+    let detected_board_id = snapshot
+        .setup
+        .detected_board
+        .as_ref()
+        .map(|b| b.board_id)
+        .filter(|&id| id != 0);
+    let board_detected = snapshot.setup.detected_board.is_some();
+    let is_bootloader = snapshot
+        .setup
+        .detected_board
+        .as_ref()
+        .is_some_and(|b| b.is_bootloader);
+
+    let ill_state = FirmwareBoardState {
+        board_detected,
+        is_bootloader,
+        is_flashing: snapshot.setup.is_flashing,
+        flash_fraction: snapshot.setup.flash_progress.as_ref().map(|p| p.fraction),
+    };
+
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
-        ui.add_space(8.0);
 
-        // Hardware pending warning
-        render_hardware_pending_notice(ui, "Firmware yükleme donanım bekliyor — gerçek kartta henüz denenmedi.", colors);
-
-        // Propeller warning banner
+        // One prominent callout (propeller warning); secondary info as quiet muted text.
         render_propeller_warning_banner(ui, colors);
+        render_quiet_notice(
+            ui,
+            "Firmware yükleme gerçek kartta henüz denenmedi.",
+            colors,
+        );
 
-        // Non-USB warning
-        if snapshot.status == SessionStatus::Connected && !snapshot.is_usb_link {
-            callout(
-                ui,
-                colors,
-                BadgeTone::Danger,
-                icons::SHIELD_WARNING,
-                "Telemetri veya kablosuz bağlantı üzerinden firmware yüklenemez. Kartı USB kablo ile bağlayın.",
-            );
-        }
+        let instructions = [
+            "Pervaneleri sökün ve bataryayı çıkarın.",
+            "Otopilot kartını USB kablosuyla bilgisayara bağlayın.",
+            "Kart algılandığında sürümü veya özel .apj dosyasını seçin.",
+            "Firmware yükle butonuna basın ve işlem bitene kadar bekleyin.",
+        ];
 
-        // Board detection card
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(icons::CPU).size(18.0).color(colors.accent));
-                    ui.add_space(6.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Algılanan otopilot kartı").size(13.0).strong().color(colors.fg));
-                        if let Some(board) = &snapshot.setup.detected_board {
-                            let port_str = board.port.as_deref().unwrap_or("Mevcut bağlantı");
-                            let mode_str = if board.is_bootloader { "Bootloader" } else { "Otopilot" };
-                            ui.label(
-                                RichText::new(format!("{} — {} ({})", board.name, port_str, mode_str))
-                                    .size(12.0)
-                                    .color(colors.ok),
-                            );
-                        } else {
-                            ui.label(
-                                RichText::new("Bağlı kart algılanamadı. USB kablosunu kontrol edin.")
-                                    .size(12.0)
-                                    .color(colors.fg_muted),
-                            );
-                        }
+        render_step_two_columns(
+            ui,
+            colors,
+            &instructions,
+            |ui, size| {
+                illustrations::draw_firmware_board(ui, size, colors, &ill_state);
+            },
+            |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+                    // Board detection card
+                    Frame::NONE
+                        .fill(colors.surface2)
+                        .stroke(Stroke::new(1.0_f32, colors.border))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(non_neg(ui.available_width()));
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(icons::CPU).size(18.0).color(colors.accent));
+                                ui.add_space(6.0);
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new("Algılanan otopilot kartı")
+                                            .size(13.0)
+                                            .strong()
+                                            .color(colors.fg),
+                                    );
+                                    if let Some(board) = &snapshot.setup.detected_board {
+                                        let port_str =
+                                            board.port.as_deref().unwrap_or("Mevcut bağlantı");
+                                        let mode_str = if board.is_bootloader {
+                                            "Bootloader"
+                                        } else {
+                                            "Otopilot"
+                                        };
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} — {} ({})",
+                                                board.name, port_str, mode_str
+                                            ))
+                                            .size(12.0)
+                                            .color(colors.ok),
+                                        );
+                                    } else {
+                                        ui.label(
+                                            RichText::new(
+                                                "Bağlı kart algılanamadı. USB kablosunu kontrol edin.",
+                                            )
+                                            .size(12.0)
+                                            .color(colors.fg_muted),
+                                        );
+                                    }
+                                });
+
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if shared::secondary_button(
+                                        ui,
+                                        colors,
+                                        format!("{} Yenile", icons::REFRESH),
+                                    )
+                                    .clicked()
+                                    {
+                                        session.setup_detect_board();
+                                        let target_id = snapshot
+                                            .setup
+                                            .detected_board
+                                            .as_ref()
+                                            .map(|b| b.board_id);
+                                        session.setup_fetch_manifest(target_id);
+                                    }
+                                });
+                            });
+                        });
+
+                    // Release Options
+                    ui.label(
+                        RichText::new("Yüklenecek sürüm")
+                            .size(13.0)
+                            .strong()
+                            .color(colors.fg),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(14.0, 6.0);
+                        ui.radio_value(&mut state.firmware_option, 0, "Resmi sürüm (Official)");
+                        ui.radio_value(&mut state.firmware_option, 1, "Beta sürüm");
+                        ui.radio_value(&mut state.firmware_option, 2, "Geliştirici (Dev)");
+                        ui.radio_value(&mut state.firmware_option, 3, "Özel .apj dosyası");
                     });
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if shared::secondary_button(
-                            ui,
-                            colors,
-                            format!("{} Yenile", icons::REFRESH),
-                        )
-                        .clicked()
-                        {
-                            session.setup_detect_board();
-                            let target_id = snapshot.setup.detected_board.as_ref().map(|b| b.board_id);
-                            session.setup_fetch_manifest(target_id);
-                        }
-                    });
+                    if state.firmware_option == 3 {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Dosya yolu:").size(12.0).color(colors.fg));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.custom_firmware_path)
+                                    .hint_text("C:\\yol\\arducopter.apj"),
+                            );
+                        });
+                    }
+
+                    // Flashing progress
+                    if let Some(prog) = &snapshot.setup.flash_progress {
+                        render_flash_progress(ui, prog, colors);
+                    }
+
+                    if snapshot.status == SessionStatus::Connected && !snapshot.is_usb_link {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(
+                                    "Telemetri veya kablosuz bağlantı üzerinden firmware yüklenemez. Kartı USB kablo ile bağlayın.",
+                                )
+                                .font(theme::font_meta())
+                                .color(colors.danger),
+                            )
+                            .wrap(),
+                        );
+                    }
+
+                    // Action button
+                    let is_armed = snapshot.telemetry.armed == Some(true);
+                    let has_board = detected_board_id.is_some();
+                    let can_flash = has_board
+                        && !is_armed
+                        && (state.firmware_option == 3 && !state.custom_firmware_path.is_empty()
+                            || state.firmware_option < 3);
+
+                    if danger_button_enabled(ui, colors, "Firmware yükle", can_flash).clicked() {
+                        state.firmware_error = None;
+                        state.confirm_dialog.open(
+                            "flash_firmware",
+                            "Firmware yükle",
+                            "Otopilota yeni firmware yazılacak. Kart bootloader moduna geçecek ve mevcut bağlantı kesilecektir.",
+                            true,
+                        );
+                        state.confirm_dialog.propeller_warning = true;
+                    }
+
+                    if let Some(err) = state
+                        .firmware_error
+                        .as_deref()
+                        .or(snapshot.setup.firmware_error.as_deref())
+                    {
+                        ui.label(RichText::new(err).size(12.0).color(colors.danger));
+                    }
                 });
-            });
-
-        // Release Options
-        ui.label(RichText::new("Yüklenecek sürüm").size(13.0).strong().color(colors.fg));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(16.0, 0.0);
-            ui.radio_value(&mut state.firmware_option, 0, "Resmi sürüm (Official)");
-            ui.radio_value(&mut state.firmware_option, 1, "Beta sürüm");
-            ui.radio_value(&mut state.firmware_option, 2, "Geliştirici (Dev)");
-            ui.radio_value(&mut state.firmware_option, 3, "Özel .apj dosyası");
-        });
-
-        if state.firmware_option == 3 {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Dosya yolu:").size(12.0).color(colors.fg));
-                ui.add(egui::TextEdit::singleline(&mut state.custom_firmware_path).hint_text("C:\\yol\\arducopter.apj"));
-            });
-        }
-
-        // Flashing progress
-        if let Some(prog) = &snapshot.setup.flash_progress {
-            render_flash_progress(ui, prog, colors);
-        }
-
-        // Action button
-        let detected_board_id = snapshot
-            .setup
-            .detected_board
-            .as_ref()
-            .map(|b| b.board_id)
-            .filter(|&id| id != 0);
-
-        let is_armed = snapshot.telemetry.armed == Some(true);
-        let has_board = detected_board_id.is_some();
-        let can_flash = has_board
-            && !is_armed
-            && (state.firmware_option == 3 && !state.custom_firmware_path.is_empty()
-                || state.firmware_option < 3);
-
-        if danger_button_enabled(ui, colors, "Firmware yükle", can_flash).clicked() {
-            state.firmware_error = None;
-            state.confirm_dialog.open(
-                "flash_firmware",
-                "Firmware yükle",
-                "Otopilota yeni firmware yazılacak. Kart bootloader moduna geçecek ve mevcut bağlantı kesilecektir.",
-                true,
-            );
-            state.confirm_dialog.propeller_warning = true;
-        }
-
-        if let Some(err) = state
-            .firmware_error
-            .as_deref()
-            .or(snapshot.setup.firmware_error.as_deref())
-        {
-            ui.label(RichText::new(err).size(12.0).color(colors.danger));
-        }
+            },
+        );
     });
 }
 
@@ -733,101 +1054,112 @@ fn render_frame_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+    let instructions = [
+        "Aracınızın kol sayısına göre çerçeve sınıfını seçin.",
+        "Kol yerleşimine uygun çerçeve tipini (X, Plus, V veya H) belirleyin.",
+        "Şemadaki motor numaralarını ve dönüş yönlerini doğrulayıp kaydedin.",
+    ];
+    let frame_state = FrameDiagramState {
+        frame_class: state.frame_class,
+        frame_type: state.frame_type,
+        highlight_motor: None,
+        highlight_frame: true,
+    };
 
-        ui.horizontal(|ui| {
-            // Frame Class selector
+    render_step_two_columns(
+        ui,
+        colors,
+        &instructions,
+        |ui, size| {
+            illustrations::draw_frame_diagram(ui, size, colors, &frame_state);
+        },
+        |ui| {
             ui.vertical(|ui| {
-                ui.label(
-                    RichText::new("Çerçeve sınıfı (FRAME_CLASS)")
-                        .size(13.0)
-                        .strong()
-                        .color(colors.fg),
-                );
-                egui::ComboBox::from_id_salt("frame_class_combo")
-                    .selected_text(frame_class_name(state.frame_class))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut state.frame_class, 1, "Quad (4 motor)");
-                        ui.selectable_value(&mut state.frame_class, 2, "Hexa (6 motor)");
-                        ui.selectable_value(&mut state.frame_class, 3, "Octa (8 motor)");
-                        ui.selectable_value(
-                            &mut state.frame_class,
-                            4,
-                            "OctaQuad (8 motor koaksiyel)",
+                ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(20.0, 8.0);
+
+                    // Frame Class selector
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("Çerçeve sınıfı (FRAME_CLASS)")
+                                .size(13.0)
+                                .strong()
+                                .color(colors.fg),
                         );
-                        ui.selectable_value(&mut state.frame_class, 5, "Y6 (6 motor Y-tipi)");
+                        egui::ComboBox::from_id_salt("frame_class_combo")
+                            .selected_text(frame_class_name(state.frame_class))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut state.frame_class, 1, "Quad (4 motor)");
+                                ui.selectable_value(&mut state.frame_class, 2, "Hexa (6 motor)");
+                                ui.selectable_value(&mut state.frame_class, 3, "Octa (8 motor)");
+                                ui.selectable_value(
+                                    &mut state.frame_class,
+                                    4,
+                                    "OctaQuad (8 motor koaksiyel)",
+                                );
+                                ui.selectable_value(
+                                    &mut state.frame_class,
+                                    5,
+                                    "Y6 (6 motor Y-tipi)",
+                                );
+                            });
                     });
-            });
 
-            ui.add_space(20.0);
+                    // Frame Type selector
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("Çerçeve tipi (FRAME_TYPE)")
+                                .size(13.0)
+                                .strong()
+                                .color(colors.fg),
+                        );
+                        egui::ComboBox::from_id_salt("frame_type_combo")
+                            .selected_text(frame_type_name(state.frame_type))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut state.frame_type, 1, "X");
+                                ui.selectable_value(&mut state.frame_type, 0, "Plus +");
+                                ui.selectable_value(&mut state.frame_type, 2, "V");
+                                ui.selectable_value(&mut state.frame_type, 3, "H");
+                            });
+                    });
+                });
 
-            // Frame Type selector
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new("Çerçeve tipi (FRAME_TYPE)")
-                        .size(13.0)
-                        .strong()
-                        .color(colors.fg),
+                render_quiet_notice(
+                    ui,
+                    &format!(
+                        "Seçili düzen: {} {}. Motor yönlerini pervane takmadan önce kontrol edin.",
+                        frame_class_name(state.frame_class),
+                        frame_type_name(state.frame_type)
+                    ),
+                    colors,
                 );
-                egui::ComboBox::from_id_salt("frame_type_combo")
-                    .selected_text(frame_type_name(state.frame_type))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut state.frame_type, 1, "X");
-                        ui.selectable_value(&mut state.frame_type, 0, "Plus +");
-                        ui.selectable_value(&mut state.frame_type, 2, "V");
-                        ui.selectable_value(&mut state.frame_type, 3, "H");
-                    });
-            });
-        });
 
-        // Visual Painter Diagram of the selected frame
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(16))
-            .show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} {} Motor Düzeni",
-                            frame_class_name(state.frame_class),
-                            frame_type_name(state.frame_type)
-                        ))
-                        .size(13.0)
-                        .strong()
-                        .color(colors.fg),
-                    );
-                    ui.add_space(8.0);
-
-                    let (rect, _) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::hover());
-                    draw_frame_diagram(
-                        ui.painter(),
-                        rect,
-                        state.frame_class,
-                        state.frame_type,
+                // Save button & feedback
+                ui.horizontal(|ui| {
+                    let connected = snapshot.status == SessionStatus::Connected;
+                    if primary_button_enabled(
+                        ui,
                         colors,
-                    );
+                        "Çerçeve parametrelerini kaydet",
+                        connected,
+                    )
+                    .on_disabled_hover_text("Önce araca bağlanın")
+                    .clicked()
+                    {
+                        session.setup_write_frame(state.frame_class, state.frame_type);
+                        state.frame_save_feedback =
+                            Some("Parametreler otopilota gönderildi.".to_string());
+                    }
+
+                    if let Some(fb) = &state.frame_save_feedback {
+                        ui.label(RichText::new(fb).size(12.0).color(colors.ok));
+                    }
                 });
             });
-
-        // Save button & feedback
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            if primary_button_enabled(ui, colors, "Çerçeve parametrelerini kaydet", connected)
-                .on_disabled_hover_text("Önce araca bağlanın")
-                .clicked()
-            {
-                session.setup_write_frame(state.frame_class, state.frame_type);
-                state.frame_save_feedback = Some("Parametreler otopilota gönderildi.".to_string());
-            }
-
-            if let Some(fb) = &state.frame_save_feedback {
-                ui.label(RichText::new(fb).size(12.0).color(colors.ok));
-            }
-        });
-    });
+        },
+    );
 }
 
 fn frame_class_name(class: i32) -> &'static str {
@@ -851,103 +1183,6 @@ fn frame_type_name(ftype: i32) -> &'static str {
     }
 }
 
-fn draw_frame_diagram(
-    painter: &egui::Painter,
-    rect: Rect,
-    frame_class: i32,
-    frame_type: i32,
-    colors: &ThemeColors,
-) {
-    let center = rect.center();
-    let radius = (rect.width().min(rect.height()) * 0.42).max(0.0);
-
-    // Background circle
-    painter.circle_stroke(center, radius, Stroke::new(1.0_f32, colors.border));
-
-    // Center body
-    painter.circle_filled(center, 18.0, colors.surface2);
-    painter.circle_stroke(center, 18.0, Stroke::new(1.5_f32, colors.border));
-
-    // Forward direction arrow pointing UP
-    let arrow_top = Pos2::new(center.x, center.y - 14.0);
-    painter.arrow(
-        Pos2::new(center.x, center.y + 4.0),
-        vec2(0.0, -18.0),
-        Stroke::new(2.5_f32, colors.info),
-    );
-    painter.text(
-        arrow_top,
-        Align2::CENTER_BOTTOM,
-        "ÖN",
-        FontId::proportional(10.0),
-        colors.info,
-    );
-
-    // Motor positions: (x_offset, y_offset, motor_number, is_ccw)
-    let motors: Vec<(f32, f32, u8, bool)> = match (frame_class, frame_type) {
-        // Quad X: 1: FR (CCW), 2: RL (CCW), 3: FL (CW), 4: RR (CW)
-        (1, 1) | (_, 1) => vec![
-            (0.707, -0.707, 1, true),   // Front Right
-            (-0.707, 0.707, 2, true),   // Rear Left
-            (-0.707, -0.707, 3, false), // Front Left
-            (0.707, 0.707, 4, false),   // Rear Right
-        ],
-        // Quad Plus: 1: Front (CCW), 2: Rear (CCW), 3: Left (CW), 4: Right (CW)
-        (1, 0) | (_, 0) => vec![
-            (0.0, -1.0, 1, true),  // Front
-            (0.0, 1.0, 2, true),   // Rear
-            (-1.0, 0.0, 3, false), // Left
-            (1.0, 0.0, 4, false),  // Right
-        ],
-        // Hexa X: 6 motors
-        (2, _) => {
-            let mut list = Vec::new();
-            for i in 0..6 {
-                let angle = (i as f32) * (PI / 3.0) - (PI / 6.0);
-                list.push((angle.cos(), angle.sin(), (i + 1) as u8, i % 2 == 0));
-            }
-            list
-        }
-        _ => vec![
-            (0.707, -0.707, 1, true),
-            (-0.707, 0.707, 2, true),
-            (-0.707, -0.707, 3, false),
-            (0.707, 0.707, 4, false),
-        ],
-    };
-
-    for (dx, dy, num, is_ccw) in motors {
-        let pos = Pos2::new(center.x + dx * radius, center.y + dy * radius);
-
-        // Arm
-        painter.line_segment([center, pos], Stroke::new(2.0_f32, colors.fg_muted));
-
-        // Motor circle
-        let motor_color = if is_ccw { colors.info } else { colors.ok };
-        painter.circle_filled(pos, 14.0, colors.surface);
-        painter.circle_stroke(pos, 14.0, Stroke::new(2.0_f32, motor_color));
-
-        // Motor number
-        painter.text(
-            pos,
-            Align2::CENTER_CENTER,
-            format!("{num}"),
-            FontId::proportional(11.0),
-            colors.fg,
-        );
-
-        // Rotation indicator text
-        let rot_str = if is_ccw { "CCW" } else { "CW" };
-        painter.text(
-            Pos2::new(pos.x, pos.y + 16.0),
-            Align2::CENTER_TOP,
-            rot_str,
-            FontId::proportional(8.0),
-            motor_color,
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Step 3: Accel (6-position)
 // ---------------------------------------------------------------------------
@@ -958,285 +1193,90 @@ fn render_accel_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+    let instructions = [
+        "İvmeölçer kalibrasyonunu başlat butonuna basın.",
+        "Aracı şemada turuncuyla gösterilen pozisyona getirip sabit tutun.",
+        "Her pozisyon için Pozisyonu onayla butonuna basın.",
+        "Altı pozisyon tamamlandığında sonuç mesajını kontrol edin.",
+    ];
+    let current_pos = snapshot.setup.accel_pos.unwrap_or(1);
 
-        // Instructions
-        ui.label(
-            RichText::new("Aracı belirtilen 6 pozisyona sırayla getirin ve her pozisyonda sabit tutarak Pozisyonu Onayla butonuna basın.")
-                .size(12.0)
-                .color(colors.fg),
-        );
-
-        // Vehicle live message
-        if let Some(msg) = &snapshot.setup.accel_message {
-            callout(ui, colors, BadgeTone::Info, icons::INFO, msg);
-        }
-
-        // 6 Position Cards in a 3-column grid
-        let current_pos = snapshot.setup.accel_pos.unwrap_or(1);
-        for row in [1..=3_u32, 4..=6_u32] {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                for pos in row {
-                    let is_active = snapshot.setup.accel_status == CalibStatus::Running
-                        && snapshot.setup.accel_pos == Some(pos);
-                    let is_done = (snapshot
-                        .setup
-                        .accel_pos
-                        .is_some_and(|p| p > pos)
-                        && snapshot.setup.accel_status == CalibStatus::Running)
-                        || snapshot.setup.accel_status == CalibStatus::Success;
-
-                    render_accel_position_card(ui, pos, is_active, is_done, colors);
-                }
-            });
-            ui.add_space(12.0);
-        }
-
-        // Controls
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            match snapshot.setup.accel_status {
-                CalibStatus::Idle | CalibStatus::Failed | CalibStatus::Success => {
-                    if primary_button_enabled(
-                        ui,
-                        colors,
-                        "İvmeölçer kalibrasyonunu başlat",
-                        connected,
-                    )
-                    .on_disabled_hover_text("Önce araca bağlanın")
-                    .clicked()
-                    {
-                        session.setup_start_accel();
-                    }
-                }
-                CalibStatus::Running => {
-                    if primary_button_enabled(
-                        ui,
-                        colors,
-                        &format!("Pozisyonu onayla (#{current_pos})"),
-                        connected,
-                    )
-                    .on_disabled_hover_text("Önce araca bağlanın")
-                    .clicked()
-                    {
-                        session.setup_send_accel_pos(current_pos);
-                    }
-
-                    if secondary_button_enabled(ui, colors, "İptal", true)
-                        .on_disabled_hover_text("Önce araca bağlanın")
-                        .clicked()
-                    {
-                        session.setup_cancel_accel();
-                    }
-                }
-            }
-        });
-    });
-}
-
-fn render_accel_position_card(
-    ui: &mut Ui,
-    pos: u32,
-    is_active: bool,
-    is_done: bool,
-    colors: &ThemeColors,
-) {
-    let (title, subtitle) = match pos {
-        1 => ("Düz", "Seviye üzerinde"),
-        2 => ("Sol yan", "90 derece sola yatık"),
-        3 => ("Sağ yan", "90 derece sağa yatık"),
-        4 => ("Burun aşağı", "90 derece aşağı doğru"),
-        5 => ("Burun yukarı", "90 derece yukarı doğru"),
-        6 => ("Sırtüstü", "Ters çevrilmiş"),
-        _ => ("Pozisyon", ""),
-    };
-
-    let bg = colors.surface2;
-    let stroke = if is_active {
-        Stroke::new(1.5_f32, colors.accent)
-    } else if is_done {
-        Stroke::new(1.0_f32, colors.ok)
-    } else {
-        Stroke::new(1.0_f32, colors.border)
-    };
-
-    Frame::NONE
-        .fill(bg)
-        .stroke(stroke)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(10))
-        .show(ui, |ui| {
-            ui.set_width(160.0);
-            ui.set_height(110.0);
+    render_step_two_columns(
+        ui,
+        colors,
+        &instructions,
+        |ui, size| {
+            illustrations::draw_accel_poses_overview(
+                ui,
+                size,
+                colors,
+                snapshot.setup.accel_pos,
+                snapshot.setup.accel_status,
+            );
+        },
+        |ui| {
             ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("#{pos}"))
-                            .size(11.0)
-                            .color(colors.fg_muted),
+                ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+
+                // Vehicle live message
+                if let Some(msg) = &snapshot.setup.accel_message {
+                    let msg_col = match snapshot.setup.accel_status {
+                        CalibStatus::Success => colors.ok,
+                        CalibStatus::Failed => colors.danger,
+                        _ => colors.info,
+                    };
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(msg)
+                                .font(theme::font_body_semibold())
+                                .color(msg_col),
+                        )
+                        .wrap(),
                     );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if is_done {
-                            ui.label(RichText::new(icons::CHECK).size(13.0).color(colors.ok));
-                        } else if is_active {
-                            ui.label(
-                                RichText::new("Bekleniyor")
-                                    .size(10.0)
-                                    .strong()
-                                    .color(colors.accent),
-                            );
+                }
+
+                // Controls
+                ui.horizontal(|ui| {
+                    let connected = snapshot.status == SessionStatus::Connected;
+                    match snapshot.setup.accel_status {
+                        CalibStatus::Idle | CalibStatus::Failed | CalibStatus::Success => {
+                            if primary_button_enabled(
+                                ui,
+                                colors,
+                                "İvmeölçer kalibrasyonunu başlat",
+                                connected,
+                            )
+                            .on_disabled_hover_text("Önce araca bağlanın")
+                            .clicked()
+                            {
+                                session.setup_start_accel();
+                            }
                         }
-                    });
+                        CalibStatus::Running => {
+                            if primary_button_enabled(
+                                ui,
+                                colors,
+                                &format!("Pozisyonu onayla (#{current_pos})"),
+                                connected,
+                            )
+                            .on_disabled_hover_text("Önce araca bağlanın")
+                            .clicked()
+                            {
+                                session.setup_send_accel_pos(current_pos);
+                            }
+
+                            if secondary_button_enabled(ui, colors, "İptal", true)
+                                .on_disabled_hover_text("Önce araca bağlanın")
+                                .clicked()
+                            {
+                                session.setup_cancel_accel();
+                            }
+                        }
+                    }
                 });
-
-                ui.add_space(4.0);
-                // Position drawing
-                let (rect, _) = ui
-                    .allocate_exact_size(vec2(non_neg(ui.available_width()), 44.0), Sense::hover());
-                draw_accel_card_diagram(ui.painter(), rect, pos, is_active, colors);
-
-                ui.add_space(4.0);
-                ui.label(RichText::new(title).size(12.0).strong().color(colors.fg));
-                ui.label(RichText::new(subtitle).size(10.0).color(colors.fg_muted));
             });
-        });
-}
-
-fn draw_accel_card_diagram(
-    painter: &egui::Painter,
-    rect: Rect,
-    pos: u32,
-    is_active: bool,
-    colors: &ThemeColors,
-) {
-    let center = rect.center();
-    let col = if is_active {
-        colors.accent
-    } else {
-        colors.fg_muted
-    };
-
-    match pos {
-        1 => {
-            // Level: horizontal drone
-            painter.line_segment(
-                [
-                    Pos2::new(center.x - 24.0, center.y),
-                    Pos2::new(center.x + 24.0, center.y),
-                ],
-                Stroke::new(2.5_f32, col),
-            );
-            painter.circle_filled(center, 4.0, col);
-            painter.line_segment(
-                [
-                    Pos2::new(center.x - 24.0, center.y - 4.0),
-                    Pos2::new(center.x - 24.0, center.y + 4.0),
-                ],
-                Stroke::new(2.0_f32, col),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(center.x + 24.0, center.y - 4.0),
-                    Pos2::new(center.x + 24.0, center.y + 4.0),
-                ],
-                Stroke::new(2.0_f32, col),
-            );
-        }
-        2 => {
-            // Left side tilted
-            painter.line_segment(
-                [
-                    Pos2::new(center.x, center.y - 18.0),
-                    Pos2::new(center.x, center.y + 18.0),
-                ],
-                Stroke::new(2.5_f32, col),
-            );
-            painter.circle_filled(center, 4.0, col);
-            painter.line_segment(
-                [
-                    Pos2::new(center.x - 4.0, center.y - 18.0),
-                    Pos2::new(center.x + 4.0, center.y - 18.0),
-                ],
-                Stroke::new(2.0_f32, col),
-            );
-        }
-        3 => {
-            // Right side tilted
-            painter.line_segment(
-                [
-                    Pos2::new(center.x, center.y - 18.0),
-                    Pos2::new(center.x, center.y + 18.0),
-                ],
-                Stroke::new(2.5_f32, col),
-            );
-            painter.circle_filled(center, 4.0, col);
-            painter.line_segment(
-                [
-                    Pos2::new(center.x - 4.0, center.y + 18.0),
-                    Pos2::new(center.x + 4.0, center.y + 18.0),
-                ],
-                Stroke::new(2.0_f32, col),
-            );
-        }
-        4 => {
-            // Nose down (arrow pointing down)
-            painter.line_segment(
-                [
-                    Pos2::new(center.x, center.y - 16.0),
-                    Pos2::new(center.x, center.y + 16.0),
-                ],
-                Stroke::new(2.5_f32, col),
-            );
-            painter.arrow(
-                Pos2::new(center.x, center.y),
-                vec2(0.0, 16.0),
-                Stroke::new(2.0_f32, col),
-            );
-        }
-        5 => {
-            // Nose up (arrow pointing up)
-            painter.line_segment(
-                [
-                    Pos2::new(center.x, center.y - 16.0),
-                    Pos2::new(center.x, center.y + 16.0),
-                ],
-                Stroke::new(2.5_f32, col),
-            );
-            painter.arrow(
-                Pos2::new(center.x, center.y),
-                vec2(0.0, -16.0),
-                Stroke::new(2.0_f32, col),
-            );
-        }
-        6 => {
-            // Back: inverted horizontal drone
-            painter.line_segment(
-                [
-                    Pos2::new(center.x - 24.0, center.y),
-                    Pos2::new(center.x + 24.0, center.y),
-                ],
-                Stroke::new(2.5_f32, col),
-            );
-            painter.circle_filled(center, 4.0, col);
-            painter.line_segment(
-                [
-                    Pos2::new(center.x - 24.0, center.y + 4.0),
-                    Pos2::new(center.x - 24.0, center.y - 4.0),
-                ],
-                Stroke::new(2.0_f32, col),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(center.x + 24.0, center.y + 4.0),
-                    Pos2::new(center.x + 24.0, center.y - 4.0),
-                ],
-                Stroke::new(2.0_f32, col),
-            );
-        }
-        _ => {}
-    }
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1250,145 +1290,138 @@ fn render_level_step(
     colors: &ThemeColors,
 ) {
     let connected = snapshot.status == SessionStatus::Connected;
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 14.0);
+    let roll_deg = if connected {
+        snapshot.telemetry.roll_deg
+    } else {
+        None
+    };
+    let level_state = LevelBoardState {
+        roll_deg,
+        level_status: snapshot.setup.level_status,
+        gyro_status: snapshot.setup.gyro_status,
+        baro_status: snapshot.setup.baro_status,
+    };
+    let instructions = [
+        "Aracı tamamen düz ve titreşimsiz bir zemine yerleştirin.",
+        "Seviye kalibrasyonuyla yatay ufku sıfırlayın.",
+        "Gerekirse jiroskop ve barometre kalibrasyonunu da çalıştırın.",
+    ];
 
-        // 1. Level horizon card
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(14))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(60.0, 60.0), Sense::hover());
-                    draw_artificial_horizon(ui.painter(), rect, colors);
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Yapay ufuk / seviye kalibrasyonu")
-                                .size(14.0)
-                                .strong()
-                                .color(colors.fg),
-                        );
-                        ui.label(
-                            RichText::new("Aracı tamamen düz ve hareketsiz bir zemine koyun.")
-                                .size(12.0)
-                                .color(colors.fg_muted),
-                        );
-                        if let Some(msg) = &snapshot.setup.level_message {
-                            ui.label(RichText::new(msg).size(11.0).color(colors.info));
-                        }
-                    });
+    render_step_two_columns(
+        ui,
+        colors,
+        &instructions,
+        |ui, size| {
+            illustrations::draw_level_board(ui, size, colors, &level_state);
+        },
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if primary_button_enabled(ui, colors, "Seviyeyi kalibre et", connected)
-                            .on_disabled_hover_text("Önce araca bağlanın")
-                            .clicked()
-                        {
-                            session.setup_calibrate_level();
-                        }
-                    });
-                });
+                render_sensor_cal_row(
+                    ui,
+                    colors,
+                    icons::SLIDERS,
+                    "Yapay ufuk / seviye",
+                    "Aracı düz ve hareketsiz zemine koyun.",
+                    snapshot.setup.level_message.as_deref(),
+                    "Seviyeyi kalibre et",
+                    true,
+                    connected,
+                    || session.setup_calibrate_level(),
+                );
+
+                render_sensor_cal_row(
+                    ui,
+                    colors,
+                    icons::COMPASS,
+                    "Jiroskop (Gyro)",
+                    "Aracı hareketsiz tutarak sıfır ofsetlerini alır.",
+                    snapshot.setup.gyro_message.as_deref(),
+                    "Jiroskop kalibre et",
+                    false,
+                    connected,
+                    || session.setup_calibrate_gyro(),
+                );
+
+                render_sensor_cal_row(
+                    ui,
+                    colors,
+                    icons::GAUGE,
+                    "Barometre",
+                    "Hava akımı olmayan ortamda zemin irtifasını sıfırlar.",
+                    snapshot.setup.baro_message.as_deref(),
+                    "Barometre kalibre et",
+                    false,
+                    connected,
+                    || session.setup_calibrate_baro(),
+                );
             });
-
-        // 2. Gyro card
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(14))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(icons::COMPASS)
-                            .size(20.0)
-                            .color(colors.accent),
-                    );
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Jiroskop (Gyro) kalibrasyonu")
-                                .size(14.0)
-                                .strong()
-                                .color(colors.fg),
-                        );
-                        ui.label(
-                            RichText::new(
-                                "Aracı tamamen hareketsiz tutun. Sıfır ofsetleri hesaplanacaktır.",
-                            )
-                            .size(12.0)
-                            .color(colors.fg_muted),
-                        );
-                        if let Some(msg) = &snapshot.setup.gyro_message {
-                            ui.label(RichText::new(msg).size(11.0).color(colors.info));
-                        }
-                    });
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if secondary_button_enabled(ui, colors, "Jiroskop kalibre et", connected)
-                            .on_disabled_hover_text("Önce araca bağlanın")
-                            .clicked()
-                        {
-                            session.setup_calibrate_gyro();
-                        }
-                    });
-                });
-            });
-
-        // 3. Baro card
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(14))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(icons::GAUGE).size(20.0).color(colors.accent));
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Barometre kalibrasyonu")
-                                .size(14.0)
-                                .strong()
-                                .color(colors.fg),
-                        );
-                        ui.label(
-                            RichText::new("Hava akımı olmayan ortamda zemin irtifasını sıfırlar.")
-                                .size(12.0)
-                                .color(colors.fg_muted),
-                        );
-                        if let Some(msg) = &snapshot.setup.baro_message {
-                            ui.label(RichText::new(msg).size(11.0).color(colors.info));
-                        }
-                    });
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if secondary_button_enabled(ui, colors, "Barometre kalibre et", connected)
-                            .on_disabled_hover_text("Önce araca bağlanın")
-                            .clicked()
-                        {
-                            session.setup_calibrate_baro();
-                        }
-                    });
-                });
-            });
-    });
+        },
+    );
 }
 
-fn draw_artificial_horizon(painter: &egui::Painter, rect: Rect, colors: &ThemeColors) {
-    let center = rect.center();
-    let r = (rect.width().min(rect.height()) * 0.45).max(0.0);
+#[allow(clippy::too_many_arguments)]
+fn render_sensor_cal_row(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    icon: &str,
+    title: &str,
+    desc: &str,
+    message: Option<&str>,
+    button_label: &str,
+    is_primary: bool,
+    connected: bool,
+    on_click: impl FnOnce(),
+) {
+    Frame::NONE
+        .fill(colors.surface2)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            let row_w = non_neg(ui.available_width());
+            ui.set_width(row_w);
+            ui.horizontal(|ui| {
+                let text_w = non_neg(row_w - 190.0).max(120.0);
+                ui.allocate_ui_with_layout(
+                    vec2(text_w, 0.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(icon).size(18.0).color(colors.accent));
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(title).size(13.0).strong().color(colors.fg));
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(desc).size(12.0).color(colors.fg_muted),
+                                )
+                                .wrap(),
+                            );
+                            if let Some(msg) = message {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(msg).size(11.0).color(colors.info),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        });
+                    },
+                );
 
-    painter.circle_stroke(center, r, Stroke::new(1.5_f32, colors.border));
-    painter.line_segment(
-        [
-            Pos2::new(center.x - r + 4.0, center.y),
-            Pos2::new(center.x + r - 4.0, center.y),
-        ],
-        Stroke::new(2.0_f32, colors.info),
-    );
-    painter.circle_filled(center, 3.0, colors.info);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let resp = if is_primary {
+                        primary_button_enabled(ui, colors, button_label, connected)
+                    } else {
+                        secondary_button_enabled(ui, colors, button_label, connected)
+                    };
+                    if resp.on_disabled_hover_text("Önce araca bağlanın").clicked() {
+                        on_click();
+                    }
+                });
+            });
+        });
 }
 
 // ---------------------------------------------------------------------------
@@ -1402,124 +1435,180 @@ fn render_compass_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+    let real_progress = if snapshot.setup.compass_progress.is_empty() {
+        None
+    } else {
+        let sum: f32 = snapshot
+            .setup
+            .compass_progress
+            .values()
+            .map(|p| (p.pct as f32) / 100.0)
+            .sum();
+        Some((sum / snapshot.setup.compass_progress.len() as f32).clamp(0.0, 1.0))
+    };
 
-        ui.label(
-            RichText::new("Aracı manyetik metal ve elektrik kaynaklarından uzak bir alanda her eksende yavaşça döndürün.")
-                .size(12.0)
-                .color(colors.fg),
-        );
+    let instructions = [
+        "Metal nesnelerden ve güç kablolarından uzak bir alana geçin.",
+        "Pusula kalibrasyonunu başlat butonuna basın.",
+        "Aracı tüm eksenlerde (yaw, pitch, roll) yavaşça döndürün.",
+        "İlerleme tamamlandığında kalibrasyonu kabul edip otopilotu yeniden başlatın.",
+    ];
 
-        // Per-compass progress bars
-        if !snapshot.setup.compass_progress.is_empty() {
-            ui.label(RichText::new("Kalibrasyon ilerlemesi").size(13.0).strong().color(colors.fg));
+    render_step_two_columns(
+        ui,
+        colors,
+        &instructions,
+        |ui, size| {
+            illustrations::draw_compass_dance(
+                ui,
+                size,
+                colors,
+                real_progress,
+                snapshot.setup.compass_status,
+            );
+        },
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
 
-            let mut sorted_ids: Vec<u8> = snapshot.setup.compass_progress.keys().copied().collect();
-            sorted_ids.sort();
+                // Per-compass progress bars
+                if !snapshot.setup.compass_progress.is_empty() {
+                    ui.label(
+                        RichText::new("Kalibrasyon ilerlemesi")
+                            .size(13.0)
+                            .strong()
+                            .color(colors.fg),
+                    );
 
-            for id in sorted_ids {
-                if let Some(prog) = snapshot.setup.compass_progress.get(&id) {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Pusula #{id}:")).size(12.0).color(colors.fg));
-                        ui.add(egui::ProgressBar::new((prog.pct as f32) / 100.0).text(format!("{} %", prog.pct)));
-                    });
+                    let mut sorted_ids: Vec<u8> =
+                        snapshot.setup.compass_progress.keys().copied().collect();
+                    sorted_ids.sort();
+
+                    for id in sorted_ids {
+                        if let Some(prog) = snapshot.setup.compass_progress.get(&id) {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("Pusula #{id}:"))
+                                        .size(12.0)
+                                        .color(colors.fg),
+                                );
+                                ui.add(
+                                    egui::ProgressBar::new((prog.pct as f32) / 100.0)
+                                        .text(format!("{} %", prog.pct)),
+                                );
+                            });
+                        }
+                    }
                 }
-            }
-        }
 
-        // Reboot required banner
-        if snapshot.setup.compass_reboot_required {
-            let connected = snapshot.status == SessionStatus::Connected;
-            Frame::NONE
-                .fill(colors.warn_bg)
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin::symmetric(12, 8))
-                .show(ui, |ui| {
-                    ui.set_width(non_neg(ui.available_width()));
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(icons::SHIELD_WARNING).size(16.0).color(colors.warn));
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new("Yeni pusula ofsetlerinin etkinleşmesi için otopilotu yeniden başlatın.")
-                                .font(theme::font_body())
-                                .color(colors.fg),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if secondary_button_enabled(
+                // Reboot required banner
+                if snapshot.setup.compass_reboot_required {
+                    let connected = snapshot.status == SessionStatus::Connected;
+                    Frame::NONE
+                        .fill(colors.warn_bg)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(non_neg(ui.available_width()));
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(icons::SHIELD_WARNING)
+                                        .size(16.0)
+                                        .color(colors.warn),
+                                );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(
+                                        "Yeni pusula ofsetlerinin etkinleşmesi için otopilotu yeniden başlatın.",
+                                    )
+                                    .font(theme::font_body())
+                                    .color(colors.fg),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if secondary_button_enabled(
+                                        ui,
+                                        colors,
+                                        "Otopilotu yeniden başlat",
+                                        connected,
+                                    )
+                                    .on_disabled_hover_text("Önce araca bağlanın")
+                                    .clicked()
+                                    {
+                                        session.setup_reboot_autopilot();
+                                    }
+                                });
+                            });
+                        });
+                }
+
+                // Controls
+                ui.horizontal(|ui| {
+                    let connected = snapshot.status == SessionStatus::Connected;
+                    match snapshot.setup.compass_status {
+                        CompassCalUiStatus::Idle | CompassCalUiStatus::Failed => {
+                            if primary_button_enabled(
                                 ui,
                                 colors,
-                                "Otopilotu yeniden başlat",
+                                "Pusula kalibrasyonunu başlat",
                                 connected,
                             )
                             .on_disabled_hover_text("Önce araca bağlanın")
                             .clicked()
                             {
-                                session.setup_reboot_autopilot();
+                                session.setup_start_compass();
                             }
-                        });
-                    });
+                        }
+                        CompassCalUiStatus::Running => {
+                            ui.label(
+                                RichText::new("Pusula kalibrasyonu devam ediyor... Aracı döndürün.")
+                                    .size(12.0)
+                                    .color(colors.info),
+                            );
+                            if secondary_button_enabled(ui, colors, "İptal", true)
+                                .on_disabled_hover_text("Önce araca bağlanın")
+                                .clicked()
+                            {
+                                session.setup_cancel_compass();
+                            }
+                        }
+                        CompassCalUiStatus::WaitingAccept => {
+                            if primary_button_enabled(
+                                ui,
+                                colors,
+                                "Kalibrasyonu kabul et",
+                                connected,
+                            )
+                            .on_disabled_hover_text("Önce araca bağlanın")
+                            .clicked()
+                            {
+                                state.confirm_dialog.open(
+                                    "compass_accept",
+                                    "Pusula kalibrasyonunu kabul et",
+                                    "Yeni pusula ofsetleri kaydedilecek. Değişikliklerin geçerli olması için otopilotun yeniden başlatılması gerekecektir.",
+                                    true,
+                                );
+                            }
+
+                            if secondary_button_enabled(ui, colors, "İptal", true)
+                                .on_disabled_hover_text("Önce araca bağlanın")
+                                .clicked()
+                            {
+                                session.setup_cancel_compass();
+                            }
+                        }
+                        CompassCalUiStatus::Success => {
+                            ui.label(
+                                RichText::new("Pusula kalibrasyonu başarıyla tamamlandı.")
+                                    .size(12.0)
+                                    .color(colors.ok),
+                            );
+                        }
+                    }
                 });
-        }
-
-        // Controls
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            match snapshot.setup.compass_status {
-                CompassCalUiStatus::Idle | CompassCalUiStatus::Failed => {
-                    if primary_button_enabled(
-                        ui,
-                        colors,
-                        "Pusula kalibrasyonunu başlat",
-                        connected,
-                    )
-                    .on_disabled_hover_text("Önce araca bağlanın")
-                    .clicked()
-                    {
-                        session.setup_start_compass();
-                    }
-                }
-                CompassCalUiStatus::Running => {
-                    ui.label(RichText::new("Pusula kalibrasyonu devam ediyor... Aracı döndürün.").size(12.0).color(colors.info));
-                    if secondary_button_enabled(ui, colors, "İptal", true)
-                        .on_disabled_hover_text("Önce araca bağlanın")
-                        .clicked()
-                    {
-                        session.setup_cancel_compass();
-                    }
-                }
-                CompassCalUiStatus::WaitingAccept => {
-                    if primary_button_enabled(
-                        ui,
-                        colors,
-                        "Kalibrasyonu kabul et",
-                        connected,
-                    )
-                    .on_disabled_hover_text("Önce araca bağlanın")
-                    .clicked()
-                    {
-                        state.confirm_dialog.open(
-                            "compass_accept",
-                            "Pusula kalibrasyonunu kabul et",
-                            "Yeni pusula ofsetleri kaydedilecek. Değişikliklerin geçerli olması için otopilotun yeniden başlatılması gerekecektir.",
-                            true,
-                        );
-                    }
-
-                    if secondary_button_enabled(ui, colors, "İptal", true)
-                        .on_disabled_hover_text("Önce araca bağlanın")
-                        .clicked()
-                    {
-                        session.setup_cancel_compass();
-                    }
-                }
-                CompassCalUiStatus::Success => {
-                    ui.label(RichText::new("Pusula kalibrasyonu başarıyla tamamlandı.").size(12.0).color(colors.ok));
-                }
-            }
-        });
-    });
+            });
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1533,139 +1622,225 @@ fn render_rc_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+    let connected = snapshot.status == SessionStatus::Connected;
+    let live = connected && snapshot.setup.rc_stream_active;
 
-        ui.label(
-            RichText::new("Tüm çubukları ve anahtarları uç noktalarına kadar hareket ettirin. Canlı PWM değerlerini izleyin.")
-                .size(12.0)
-                .color(colors.fg),
-        );
+    let ch_val = |ch: i32| -> u16 {
+        let idx = (ch - 1).clamp(0, 15) as usize;
+        let raw = snapshot.setup.rc_channels.get(idx).copied().unwrap_or(1500);
+        if idx < 8 && state.rc_reversed[idx] {
+            3000_u16.saturating_sub(raw).clamp(1000, 2000)
+        } else {
+            raw
+        }
+    };
+    let ch_range = |ch: i32| -> Option<(u16, u16)> {
+        let idx = (ch - 1).clamp(0, 15) as usize;
+        let mi = snapshot.setup.rc_min.get(idx).copied().unwrap_or(0);
+        let ma = snapshot.setup.rc_max.get(idx).copied().unwrap_or(0);
+        (mi > 0 && ma > mi).then_some((mi, ma))
+    };
 
-        // 8 Live Channel Bars
-        egui::Grid::new("rc_channels_grid")
-            .spacing(vec2(12.0, 6.0))
-            .show(ui, |ui| {
-                for ch in 1..=8 {
-                    let idx = ch - 1;
-                    let pwm = snapshot.setup.rc_channels.get(idx).copied().unwrap_or(1500);
-                    let min = snapshot.setup.rc_min.get(idx).copied().unwrap_or(1000);
-                    let max = snapshot.setup.rc_max.get(idx).copied().unwrap_or(2000);
-                    let trim = snapshot.setup.rc_trim.get(idx).copied().unwrap_or(1500);
+    let sticks_state = RcSticksState {
+        live,
+        throttle: ch_val(state.rc_map_throttle),
+        yaw: ch_val(state.rc_map_yaw),
+        pitch: ch_val(state.rc_map_pitch),
+        roll: ch_val(state.rc_map_roll),
+        throttle_range: ch_range(state.rc_map_throttle),
+        yaw_range: ch_range(state.rc_map_yaw),
+        pitch_range: ch_range(state.rc_map_pitch),
+        roll_range: ch_range(state.rc_map_roll),
+    };
 
-                    let label = match ch {
-                        1 => "CH1 (Roll)",
-                        2 => "CH2 (Pitch)",
-                        3 => "CH3 (Gaz)",
-                        4 => "CH4 (Yaw)",
-                        _ => &format!("CH{ch}"),
+    let instructions = [
+        "Vericiyi açın ve alıcının otopilota bağlı olduğundan emin olun.",
+        "Çubuk kalibrasyonu başlatıp tüm çubukları ve anahtarları uçlara sürün.",
+        "Çubukları ortaya (gazı en alta) getirip trim ve kalibrasyonu tamamlayın.",
+        "Gerekirse ters kanalları işaretleyip parametreleri kaydedin.",
+    ];
+
+    render_step_two_columns(
+        ui,
+        colors,
+        &instructions,
+        |ui, size| {
+            illustrations::draw_rc_sticks(ui, size, colors, &sticks_state);
+        },
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+                // 8 Live Channel Bars
+                egui::Grid::new("rc_channels_grid")
+                    .spacing(vec2(10.0, 6.0))
+                    .show(ui, |ui| {
+                        for ch in 1..=8 {
+                            let idx = ch - 1;
+                            let pwm = snapshot.setup.rc_channels.get(idx).copied().unwrap_or(1500);
+                            let min = snapshot.setup.rc_min.get(idx).copied().unwrap_or(1000);
+                            let max = snapshot.setup.rc_max.get(idx).copied().unwrap_or(2000);
+                            let trim = snapshot.setup.rc_trim.get(idx).copied().unwrap_or(1500);
+
+                            let label = match ch {
+                                1 => "CH1 (Roll)",
+                                2 => "CH2 (Pitch)",
+                                3 => "CH3 (Gaz)",
+                                4 => "CH4 (Yaw)",
+                                _ => &format!("CH{ch}"),
+                            };
+
+                            ui.label(RichText::new(label).size(12.0).strong().color(colors.fg));
+
+                            let frac = ((pwm as f32) - 1000.0) / 1000.0;
+                            let frac_clamped = frac.clamp(0.0, 1.0);
+                            ui.add(
+                                egui::ProgressBar::new(frac_clamped)
+                                    .desired_width(136.0)
+                                    .text(format!("{pwm} µs")),
+                            );
+
+                            ui.label(
+                                RichText::new(format!("Min {min}  Max {max}  Trim {trim}"))
+                                    .font(FontId::new(10.5, theme::mono()))
+                                    .color(colors.fg_muted),
+                            );
+
+                            if ui.checkbox(&mut state.rc_reversed[idx], "Ters").changed() {
+                                // Marked dirty
+                            }
+
+                            ui.end_row();
+                        }
+                    });
+
+                // Calibration control buttons
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                    if !snapshot.setup.rc_is_calibrating {
+                        if secondary_button_enabled(
+                            ui,
+                            colors,
+                            "Çubuk kalibrasyonu başlat",
+                            connected,
+                        )
+                        .on_disabled_hover_text("Önce araca bağlanın")
+                        .clicked()
+                        {
+                            session.setup_start_rc_cal();
+                        }
+                    } else {
+                        if secondary_button_enabled(
+                            ui,
+                            colors,
+                            "Trim noktalarını kaydet",
+                            connected,
+                        )
+                        .on_disabled_hover_text("Önce araca bağlanın")
+                        .clicked()
+                        {
+                            session.setup_save_rc_trim();
+                        }
+
+                        if primary_button_enabled(ui, colors, "Kalibrasyonu tamamla", connected)
+                            .on_disabled_hover_text("Önce araca bağlanın")
+                            .clicked()
+                        {
+                            session.setup_stop_rc_cal();
+                        }
+                    }
+                });
+
+                // RCMAP parameter selection
+                ui.label(
+                    RichText::new("RCMAP çubuk kanal eşlemeleri")
+                        .size(13.0)
+                        .strong()
+                        .color(colors.fg),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+
+                    ui.label(RichText::new("Roll:").size(12.0).color(colors.fg));
+                    egui::ComboBox::from_id_salt("rcmap_roll")
+                        .selected_text(format!("CH{}", state.rc_map_roll))
+                        .show_ui(ui, |ui| {
+                            for c in 1..=8 {
+                                ui.selectable_value(&mut state.rc_map_roll, c, format!("CH{c}"));
+                            }
+                        });
+
+                    ui.label(RichText::new("Pitch:").size(12.0).color(colors.fg));
+                    egui::ComboBox::from_id_salt("rcmap_pitch")
+                        .selected_text(format!("CH{}", state.rc_map_pitch))
+                        .show_ui(ui, |ui| {
+                            for c in 1..=8 {
+                                ui.selectable_value(&mut state.rc_map_pitch, c, format!("CH{c}"));
+                            }
+                        });
+
+                    ui.label(RichText::new("Throttle:").size(12.0).color(colors.fg));
+                    egui::ComboBox::from_id_salt("rcmap_throttle")
+                        .selected_text(format!("CH{}", state.rc_map_throttle))
+                        .show_ui(ui, |ui| {
+                            for c in 1..=8 {
+                                ui.selectable_value(
+                                    &mut state.rc_map_throttle,
+                                    c,
+                                    format!("CH{c}"),
+                                );
+                            }
+                        });
+
+                    ui.label(RichText::new("Yaw:").size(12.0).color(colors.fg));
+                    egui::ComboBox::from_id_salt("rcmap_yaw")
+                        .selected_text(format!("CH{}", state.rc_map_yaw))
+                        .show_ui(ui, |ui| {
+                            for c in 1..=8 {
+                                ui.selectable_value(&mut state.rc_map_yaw, c, format!("CH{c}"));
+                            }
+                        });
+                });
+
+                // Save parameters button with confirmation dialog & propeller warning
+                ui.horizontal(|ui| {
+                    let is_cal = snapshot.setup.rc_is_calibrating;
+                    let save_resp = if is_cal {
+                        secondary_button_enabled(
+                            ui,
+                            colors,
+                            "Kumanda parametrelerini kaydet",
+                            connected,
+                        )
+                    } else {
+                        primary_button_enabled(
+                            ui,
+                            colors,
+                            "Kumanda parametrelerini kaydet",
+                            connected,
+                        )
                     };
 
-                    ui.label(RichText::new(label).size(12.0).strong().color(colors.fg));
-
-                    // Channel PWM Progress Bar (1000..2000 µs)
-                    let frac = ((pwm as f32) - 1000.0) / 1000.0;
-                    let frac_clamped = frac.clamp(0.0, 1.0);
-                    ui.add(egui::ProgressBar::new(frac_clamped).text(format!("{pwm} µs")));
-
-                    ui.label(
-                        RichText::new(format!("Min: {min}  Max: {max}  Trim: {trim}"))
-                            .size(10.0)
-                            .color(colors.fg_muted),
-                    );
-
-                    // Reverse checkbox
-                    if ui.checkbox(&mut state.rc_reversed[idx], "Ters").changed() {
-                        // Marked dirty
+                    if save_resp
+                        .on_disabled_hover_text("Önce araca bağlanın")
+                        .clicked()
+                    {
+                        state.confirm_dialog.open(
+                            "rc_write",
+                            "Kumanda parametrelerini kaydet",
+                            "RCMAP, yön terslemeleri ve çubuk limitleri otopilota yazılacak. Kontrol yönlerini mutlaka fiziki olarak kontrol edin.",
+                            true,
+                        );
+                        state.confirm_dialog.propeller_warning = true;
                     }
 
-                    ui.end_row();
-                }
+                    if let Some(fb) = &state.rc_save_feedback {
+                        ui.label(RichText::new(fb).size(12.0).color(colors.ok));
+                    }
+                });
             });
-
-        ui.add_space(8.0);
-
-        // Calibration control buttons
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            if !snapshot.setup.rc_is_calibrating {
-                if secondary_button_enabled(ui, colors, "Çubuk kalibrasyonu başlat", connected)
-                    .on_disabled_hover_text("Önce araca bağlanın")
-                    .clicked()
-                {
-                    session.setup_start_rc_cal();
-                }
-            } else {
-                if secondary_button_enabled(ui, colors, "Trim noktalarını kaydet", connected)
-                    .on_disabled_hover_text("Önce araca bağlanın")
-                    .clicked()
-                {
-                    session.setup_save_rc_trim();
-                }
-
-                if primary_button_enabled(ui, colors, "Kalibrasyonu tamamla", connected)
-                    .on_disabled_hover_text("Önce araca bağlanın")
-                    .clicked()
-                {
-                    session.setup_stop_rc_cal();
-                }
-            }
-        });
-
-        ui.add_space(8.0);
-
-        // RCMAP parameter selection
-        ui.label(RichText::new("RCMAP çubuk kanal eşlemeleri").size(13.0).strong().color(colors.fg));
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Roll:").size(12.0).color(colors.fg));
-            egui::ComboBox::from_id_salt("rcmap_roll").selected_text(format!("CH{}", state.rc_map_roll)).show_ui(ui, |ui| {
-                for c in 1..=8 { ui.selectable_value(&mut state.rc_map_roll, c, format!("CH{c}")); }
-            });
-
-            ui.label(RichText::new("Pitch:").size(12.0).color(colors.fg));
-            egui::ComboBox::from_id_salt("rcmap_pitch").selected_text(format!("CH{}", state.rc_map_pitch)).show_ui(ui, |ui| {
-                for c in 1..=8 { ui.selectable_value(&mut state.rc_map_pitch, c, format!("CH{c}")); }
-            });
-
-            ui.label(RichText::new("Throttle:").size(12.0).color(colors.fg));
-            egui::ComboBox::from_id_salt("rcmap_throttle").selected_text(format!("CH{}", state.rc_map_throttle)).show_ui(ui, |ui| {
-                for c in 1..=8 { ui.selectable_value(&mut state.rc_map_throttle, c, format!("CH{c}")); }
-            });
-
-            ui.label(RichText::new("Yaw:").size(12.0).color(colors.fg));
-            egui::ComboBox::from_id_salt("rcmap_yaw").selected_text(format!("CH{}", state.rc_map_yaw)).show_ui(ui, |ui| {
-                for c in 1..=8 { ui.selectable_value(&mut state.rc_map_yaw, c, format!("CH{c}")); }
-            });
-        });
-
-        // Save parameters button with confirmation dialog & propeller warning
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            let is_cal = snapshot.setup.rc_is_calibrating;
-            let save_resp = if is_cal {
-                secondary_button_enabled(ui, colors, "Kumanda parametrelerini kaydet", connected)
-            } else {
-                primary_button_enabled(ui, colors, "Kumanda parametrelerini kaydet", connected)
-            };
-
-            if save_resp
-                .on_disabled_hover_text("Önce araca bağlanın")
-                .clicked()
-            {
-                state.confirm_dialog.open(
-                    "rc_write",
-                    "Kumanda parametrelerini kaydet",
-                    "RCMAP, yön terslemeleri ve çubuk limitleri otopilota yazılacak. Kontrol yönlerini mutlaka fiziki olarak kontrol edin.",
-                    true,
-                );
-                state.confirm_dialog.propeller_warning = true;
-            }
-
-            if let Some(fb) = &state.rc_save_feedback {
-                ui.label(RichText::new(fb).size(12.0).color(colors.ok));
-            }
-        });
-    });
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1679,135 +1854,157 @@ fn render_flight_modes_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+    let ch_idx = (state.fltmode_ch - 1).clamp(0, 15) as usize;
+    let current_pwm = snapshot.setup.rc_channels.get(ch_idx).copied().unwrap_or(0);
+    let active_slot = compute_active_slot(current_pwm);
+    let live = snapshot.status == SessionStatus::Connected && snapshot.setup.rc_stream_active;
+    let active_mode_name = active_slot
+        .and_then(|s| state.fltmodes.get((s - 1) as usize).copied())
+        .map(copter_mode_name);
 
-        // Flight mode channel selector
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Uçuş modu kanalı (FLTMODE_CH):")
-                    .size(13.0)
-                    .strong()
-                    .color(colors.fg),
-            );
-            egui::ComboBox::from_id_salt("fltmode_ch_combo")
-                .selected_text(format!("CH{}", state.fltmode_ch))
-                .show_ui(ui, |ui| {
-                    for ch in 1..=8 {
-                        ui.selectable_value(&mut state.fltmode_ch, ch, format!("CH{ch}"));
-                    }
+    let fltmode_ch = state.fltmode_ch;
+    let instructions = [
+        "Kumandadaki uçuş modu anahtarının bağlı olduğu kanalı seçin.",
+        "Anahtarı konumlar arasında geçirerek şemada aktif yuvayı kontrol edin.",
+        "Her yuva için istediğiniz uçuş modunu seçip kaydedin.",
+    ];
+
+    let modes_state = FlightModesState {
+        channel: fltmode_ch,
+        current_pwm,
+        active_slot,
+        live,
+        active_mode_name,
+    };
+
+    render_step_two_columns(
+        ui,
+        colors,
+        &instructions,
+        |ui, size| {
+            illustrations::draw_flight_modes(ui, size, colors, &modes_state);
+        },
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
+
+                // Flight mode channel selector
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                    ui.label(
+                        RichText::new("Uçuş modu kanalı (FLTMODE_CH):")
+                            .size(13.0)
+                            .strong()
+                            .color(colors.fg),
+                    );
+                    egui::ComboBox::from_id_salt("fltmode_ch_combo")
+                        .selected_text(format!("CH{}", state.fltmode_ch))
+                        .show_ui(ui, |ui| {
+                            for ch in 1..=8 {
+                                ui.selectable_value(&mut state.fltmode_ch, ch, format!("CH{ch}"));
+                            }
+                        });
+
+                    let slot_str = active_slot
+                        .map(|s| format!("#{s}"))
+                        .unwrap_or_else(|| "-".to_string());
+                    ui.label(
+                        RichText::new(format!("PWM: {current_pwm} µs"))
+                            .font(FontId::new(12.0, theme::mono()))
+                            .color(colors.fg_muted),
+                    );
+                    ui.label(
+                        RichText::new(format!("Aktif yuva: {slot_str}"))
+                            .size(12.0)
+                            .strong()
+                            .color(colors.info),
+                    );
                 });
 
-            // Live PWM on this channel
-            let ch_idx = (state.fltmode_ch - 1).clamp(0, 15) as usize;
-            let current_pwm = snapshot.setup.rc_channels.get(ch_idx).copied().unwrap_or(0);
-            let active_slot = compute_active_slot(current_pwm);
+                // 6 Flight Mode Slots
+                for slot in 1..=6 {
+                    let is_slot_active = active_slot == Some(slot as u8);
+                    let slot_idx = (slot - 1) as usize;
 
-            let slot_str = active_slot
-                .map(|s| format!("#{s}"))
-                .unwrap_or_else(|| "-".to_string());
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(format!("Mevcut PWM: {current_pwm} µs"))
-                    .size(12.0)
-                    .color(colors.fg_muted),
-            );
-            ui.label(
-                RichText::new(format!("Aktif yuva: {slot_str}"))
-                    .size(12.0)
-                    .strong()
-                    .color(colors.info),
-            );
-        });
+                    let pwm_range = match slot {
+                        1 => "0 - 1230 µs",
+                        2 => "1231 - 1360 µs",
+                        3 => "1361 - 1490 µs",
+                        4 => "1491 - 1620 µs",
+                        5 => "1621 - 1749 µs",
+                        _ => "1750+ µs",
+                    };
 
-        ui.add_space(4.0);
+                    let bg = colors.surface2;
+                    let stroke = if is_slot_active {
+                        Stroke::new(1.5_f32, colors.accent)
+                    } else {
+                        Stroke::new(1.0_f32, colors.border)
+                    };
 
-        // 6 Flight Mode Slots
-        let current_pwm = snapshot
-            .setup
-            .rc_channels
-            .get((state.fltmode_ch - 1).clamp(0, 15) as usize)
-            .copied()
-            .unwrap_or(0);
-        let active_slot = compute_active_slot(current_pwm);
+                    Frame::NONE
+                        .fill(bg)
+                        .stroke(stroke)
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("Yuva {slot}:"))
+                                        .size(12.0)
+                                        .strong()
+                                        .color(colors.fg),
+                                );
+                                ui.label(
+                                    RichText::new(pwm_range)
+                                        .font(FontId::new(11.0, theme::mono()))
+                                        .color(colors.fg_muted),
+                                );
 
-        for slot in 1..=6 {
-            let is_slot_active = active_slot == Some(slot as u8);
-            let slot_idx = (slot - 1) as usize;
+                                egui::ComboBox::from_id_salt(format!("fltmode_slot_{slot}"))
+                                    .selected_text(copter_mode_name(state.fltmodes[slot_idx]))
+                                    .show_ui(ui, |ui| {
+                                        for (mode_id, name) in COPTER_MODES {
+                                            ui.selectable_value(
+                                                &mut state.fltmodes[slot_idx],
+                                                *mode_id,
+                                                *name,
+                                            );
+                                        }
+                                    });
 
-            let pwm_range = match slot {
-                1 => "0 - 1230 µs",
-                2 => "1231 - 1360 µs",
-                3 => "1361 - 1490 µs",
-                4 => "1491 - 1620 µs",
-                5 => "1621 - 1749 µs",
-                _ => "1750+ µs",
-            };
-
-            let bg = colors.surface2;
-            let stroke = if is_slot_active {
-                Stroke::new(1.5_f32, colors.accent)
-            } else {
-                Stroke::new(1.0_f32, colors.border)
-            };
-
-            Frame::NONE
-                .fill(bg)
-                .stroke(stroke)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(10, 6))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!("Yuva {slot}:"))
-                                .size(12.0)
-                                .strong()
-                                .color(colors.fg),
-                        );
-                        ui.label(RichText::new(pwm_range).size(11.0).color(colors.fg_muted));
-
-                        egui::ComboBox::from_id_salt(format!("fltmode_slot_{slot}"))
-                            .selected_text(copter_mode_name(state.fltmodes[slot_idx]))
-                            .show_ui(ui, |ui| {
-                                for (mode_id, name) in COPTER_MODES {
-                                    ui.selectable_value(
-                                        &mut state.fltmodes[slot_idx],
-                                        *mode_id,
-                                        *name,
+                                if is_slot_active {
+                                    ui.label(
+                                        RichText::new("Aktif")
+                                            .size(11.0)
+                                            .strong()
+                                            .color(colors.accent),
                                     );
                                 }
                             });
+                        });
+                }
 
-                        if is_slot_active {
-                            ui.label(
-                                RichText::new("Aktif")
-                                    .size(11.0)
-                                    .strong()
-                                    .color(colors.accent),
-                            );
-                        }
-                    });
+                ui.add_space(4.0);
+
+                // Save button
+                ui.horizontal(|ui| {
+                    let connected = snapshot.status == SessionStatus::Connected;
+                    if primary_button_enabled(ui, colors, "Uçuş modlarını kaydet", connected)
+                        .on_disabled_hover_text("Önce araca bağlanın")
+                        .clicked()
+                    {
+                        session.setup_write_flight_modes(state.fltmode_ch, state.fltmodes);
+                        state.fltmode_save_feedback = Some("Uçuş modları kaydedildi.".to_string());
+                    }
+
+                    if let Some(fb) = &state.fltmode_save_feedback {
+                        ui.label(RichText::new(fb).size(12.0).color(colors.ok));
+                    }
                 });
-
-            ui.add_space(2.0);
-        }
-
-        // Save button
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            if primary_button_enabled(ui, colors, "Uçuş modlarını kaydet", connected)
-                .on_disabled_hover_text("Önce araca bağlanın")
-                .clicked()
-            {
-                session.setup_write_flight_modes(state.fltmode_ch, state.fltmodes);
-                state.fltmode_save_feedback = Some("Uçuş modları kaydedildi.".to_string());
-            }
-
-            if let Some(fb) = &state.fltmode_save_feedback {
-                ui.label(RichText::new(fb).size(12.0).color(colors.ok));
-            }
-        });
-    });
+            });
+        },
+    );
 }
 
 fn copter_mode_name(mode_id: i32) -> &'static str {
@@ -1829,155 +2026,215 @@ fn render_battery_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+    let connected = snapshot.status == SessionStatus::Connected;
+    let batt_state = BatteryMonitorState {
+        monitor_type: state.batt_monitor,
+        voltage_v: if connected {
+            snapshot.telemetry.battery_voltage_v
+        } else {
+            None
+        },
+        current_a: if connected {
+            snapshot.telemetry.battery_current_a
+        } else {
+            None
+        },
+    };
+    let instructions = [
+        "Güç modülünü batarya ile otopilot arasına bağlayıp izleme tipini seçin.",
+        "Kullandığınız pilin nominal kapasitesini (mAh) girin.",
+        "Gerçek voltajı multimetreyle ölçüp voltaj çarpanını hesaplayın.",
+        "Batarya parametrelerini otopilota kaydedin.",
+    ];
 
-        // Live telemetry readings
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
+    render_step_two_columns(
+        ui,
+        colors,
+        &instructions,
+        |ui, size| {
+            illustrations::draw_battery_monitor(ui, size, colors, &batt_state);
+        },
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+                // Live telemetry readings
+                Frame::NONE
+                    .fill(colors.surface2)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let v_str = snapshot
+                                .telemetry
+                                .battery_voltage_v
+                                .map(|v| format!("{:.2} V", v))
+                                .unwrap_or_else(|| "Veri yok".to_string());
+                            let a_str = snapshot
+                                .telemetry
+                                .battery_current_a
+                                .map(|a| format!("{:.2} A", a))
+                                .unwrap_or_else(|| "Veri yok".to_string());
+                            let pct_str = snapshot
+                                .telemetry
+                                .battery_remaining_pct
+                                .map(|p| format!("{} %", p))
+                                .unwrap_or_else(|| "Veri yok".to_string());
+
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new("Gerilim").size(11.0).color(colors.fg_muted),
+                                );
+                                ui.label(
+                                    RichText::new(v_str)
+                                        .font(FontId::new(14.0, theme::mono()))
+                                        .color(colors.fg),
+                                );
+                            });
+                            ui.add_space(24.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Akım").size(11.0).color(colors.fg_muted));
+                                ui.label(
+                                    RichText::new(a_str)
+                                        .font(FontId::new(14.0, theme::mono()))
+                                        .color(colors.fg),
+                                );
+                            });
+                            ui.add_space(24.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Kalan").size(11.0).color(colors.fg_muted));
+                                ui.label(
+                                    RichText::new(pct_str)
+                                        .font(FontId::new(14.0, theme::mono()))
+                                        .color(colors.fg),
+                                );
+                            });
+                        });
+                    });
+
+                // Battery Monitor parameters
+                egui::Grid::new("battery_params_grid")
+                    .spacing(vec2(12.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("İzleme tipi (BATT_MONITOR):")
+                                .size(12.0)
+                                .color(colors.fg),
+                        );
+                        egui::ComboBox::from_id_salt("batt_monitor_combo")
+                            .selected_text(batt_monitor_name(state.batt_monitor))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut state.batt_monitor, 0, "Devre dışı (0)");
+                                ui.selectable_value(
+                                    &mut state.batt_monitor,
+                                    3,
+                                    "Sadece gerilim (3)",
+                                );
+                                ui.selectable_value(
+                                    &mut state.batt_monitor,
+                                    4,
+                                    "Gerilim ve akım (4)",
+                                );
+                            });
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new("Kapasite (BATT_CAPACITY mAh):")
+                                .size(12.0)
+                                .color(colors.fg),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut state.batt_capacity)
+                                .speed(50)
+                                .range(100..=100000),
+                        );
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new("Gerilim çarpanı (BATT_VOLT_MULT):")
+                                .size(12.0)
+                                .color(colors.fg),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut state.batt_volt_mult)
+                                .speed(0.01)
+                                .range(0.1..=100.0),
+                        );
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new("Akım çarpanı (BATT_AMP_PERVLT):")
+                                .size(12.0)
+                                .color(colors.fg),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut state.batt_amp_per_vlt)
+                                .speed(0.01)
+                                .range(0.1..=100.0),
+                        );
+                        ui.end_row();
+                    });
+
+                // Voltage Calibration Calculator
+                Frame::NONE
+                    .fill(colors.surface2)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                            ui.label(
+                                RichText::new("Voltmetre ile ölçülen gerilim:")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.measured_voltage_input)
+                                    .desired_width(96.0)
+                                    .hint_text("Örn. 12.58"),
+                            );
+
+                            if shared::secondary_button(ui, colors, "Çarpanı hesapla").clicked()
+                                && let Ok(measured) = state.measured_voltage_input.parse::<f32>()
+                                && let Some(telemetry_v) = snapshot.telemetry.battery_voltage_v
+                                && let Some(new_mult) =
+                                    calculate_volt_mult(state.batt_volt_mult, measured, telemetry_v)
+                            {
+                                state.batt_volt_mult = new_mult;
+                            }
+                        });
+                    });
+
+                // Save button
                 ui.horizontal(|ui| {
-                    let v_str = snapshot
-                        .telemetry
-                        .battery_voltage_v
-                        .map(|v| format!("{:.2} V", v))
-                        .unwrap_or_else(|| "Veri yok".to_string());
-                    let a_str = snapshot
-                        .telemetry
-                        .battery_current_a
-                        .map(|a| format!("{:.2} A", a))
-                        .unwrap_or_else(|| "Veri yok".to_string());
-                    let pct_str = snapshot
-                        .telemetry
-                        .battery_remaining_pct
-                        .map(|p| format!("{} %", p))
-                        .unwrap_or_else(|| "Veri yok".to_string());
-
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Gerilim").size(11.0).color(colors.fg_muted));
-                        ui.label(RichText::new(v_str).size(14.0).strong().color(colors.fg));
-                    });
-                    ui.add_space(24.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Akım").size(11.0).color(colors.fg_muted));
-                        ui.label(RichText::new(a_str).size(14.0).strong().color(colors.fg));
-                    });
-                    ui.add_space(24.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Kalan").size(11.0).color(colors.fg_muted));
-                        ui.label(RichText::new(pct_str).size(14.0).strong().color(colors.fg));
-                    });
-                });
-            });
-
-        // Battery Monitor parameters
-        egui::Grid::new("battery_params_grid")
-            .spacing(vec2(12.0, 8.0))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new("İzleme tipi (BATT_MONITOR):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                egui::ComboBox::from_id_salt("batt_monitor_combo")
-                    .selected_text(batt_monitor_name(state.batt_monitor))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut state.batt_monitor, 0, "Devre dışı (0)");
-                        ui.selectable_value(&mut state.batt_monitor, 3, "Sadece gerilim (3)");
-                        ui.selectable_value(&mut state.batt_monitor, 4, "Gerilim ve akım (4)");
-                    });
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Kapasite (BATT_CAPACITY mAh):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.batt_capacity)
-                        .speed(50)
-                        .range(100..=100000),
-                );
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Gerilim çarpanı (BATT_VOLT_MULT):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.batt_volt_mult)
-                        .speed(0.01)
-                        .range(0.1..=100.0),
-                );
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Akım çarpanı (BATT_AMP_PERVLT):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.batt_amp_per_vlt)
-                        .speed(0.01)
-                        .range(0.1..=100.0),
-                );
-                ui.end_row();
-            });
-
-        // Voltage Calibration Calculator
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(10))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Voltmetre ile ölçülen gerilim:")
-                            .size(12.0)
-                            .color(colors.fg),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.measured_voltage_input)
-                            .hint_text("Örn. 12.58"),
-                    );
-
-                    if shared::secondary_button(ui, colors, "Çarpanı hesapla").clicked()
-                        && let Ok(measured) = state.measured_voltage_input.parse::<f32>()
-                        && let Some(telemetry_v) = snapshot.telemetry.battery_voltage_v
-                        && let Some(new_mult) =
-                            calculate_volt_mult(state.batt_volt_mult, measured, telemetry_v)
+                    if primary_button_enabled(
+                        ui,
+                        colors,
+                        "Batarya parametrelerini kaydet",
+                        connected,
+                    )
+                    .on_disabled_hover_text("Önce araca bağlanın")
+                    .clicked()
                     {
-                        state.batt_volt_mult = new_mult;
+                        session.setup_write_battery(
+                            state.batt_monitor,
+                            state.batt_capacity,
+                            state.batt_volt_mult,
+                            state.batt_amp_per_vlt,
+                        );
+                        state.batt_save_feedback =
+                            Some("Batarya parametreleri kaydedildi.".to_string());
+                    }
+
+                    if let Some(fb) = &state.batt_save_feedback {
+                        ui.label(RichText::new(fb).size(12.0).color(colors.ok));
                     }
                 });
             });
-
-        // Save button
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            if primary_button_enabled(ui, colors, "Batarya parametrelerini kaydet", connected)
-                .on_disabled_hover_text("Önce araca bağlanın")
-                .clicked()
-            {
-                session.setup_write_battery(
-                    state.batt_monitor,
-                    state.batt_capacity,
-                    state.batt_volt_mult,
-                    state.batt_amp_per_vlt,
-                );
-                state.batt_save_feedback = Some("Batarya parametreleri kaydedildi.".to_string());
-            }
-
-            if let Some(fb) = &state.batt_save_feedback {
-                ui.label(RichText::new(fb).size(12.0).color(colors.ok));
-            }
-        });
-    });
+        },
+    );
 }
 
 fn batt_monitor_name(val: i32) -> &'static str {
@@ -2000,10 +2257,37 @@ fn render_failsafe_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
+    let any_active = state.fs_thr_enable != 0
+        || state.fs_gcs_enable != 0
+        || state.fence_enable != 0
+        || state.batt_fs_low_act != 0
+        || state.batt_fs_crt_act != 0;
+    let action_label = if !any_active {
+        "Devre dışı"
+    } else if state.batt_fs_crt_act == 1 || state.fence_action == 2 {
+        "RTL / İniş"
+    } else {
+        "RTL"
+    };
+    let fs_state = FailsafeFlowState {
+        thr_enabled: state.fs_thr_enable != 0,
+        gcs_enabled: state.fs_gcs_enable != 0,
+        batt_enabled: state.batt_fs_low_act != 0 || state.batt_fs_crt_act != 0,
+        fence_enabled: state.fence_enable != 0,
+        thr_value: state.fs_thr_value,
+        fence_alt_max: state.fence_alt_max,
+        action_label,
+    };
+    let instructions = [
+        "Kumanda veya yer istasyonu bağlantısı kesildiğinde uygulanacak failsafe'i açın.",
+        "Düşük ve kritik batarya gerilim eşiklerini pilinize göre ayarlayın.",
+        "Gerekirse coğrafi çit ile maksimum irtifa sınırını belirleyip kaydedin.",
+    ];
+
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
 
-        // Failsafe issues warning banner
+        // Failsafe issues warning banner (at most one callout on this step)
         if !snapshot.failsafe_issues.is_empty() {
             let lines: Vec<String> = snapshot
                 .failsafe_issues
@@ -2014,135 +2298,167 @@ fn render_failsafe_step(
             callout(ui, colors, BadgeTone::Warn, icons::WARNING, &text);
         }
 
-        egui::Grid::new("failsafe_params_grid")
-            .spacing(vec2(12.0, 6.0))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new("Gaz failsafe (FS_THR_ENABLE):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                egui::ComboBox::from_id_salt("fs_thr_enable")
-                    .selected_text(if state.fs_thr_enable == 1 {
-                        "Etkin (RTL)"
-                    } else {
-                        "Devre dışı (0)"
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut state.fs_thr_enable, 1, "Etkin (1)");
-                        ui.selectable_value(&mut state.fs_thr_enable, 0, "Devre dışı (0)");
+        render_step_two_columns(
+            ui,
+            colors,
+            &instructions,
+            |ui, size| {
+                illustrations::draw_failsafe_flow(ui, size, colors, &fs_state);
+            },
+            |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+                    egui::Grid::new("failsafe_params_grid")
+                        .spacing(vec2(12.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new("Gaz failsafe (FS_THR_ENABLE):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            egui::ComboBox::from_id_salt("fs_thr_enable")
+                                .selected_text(if state.fs_thr_enable == 1 {
+                                    "Etkin (RTL)"
+                                } else {
+                                    "Devre dışı (0)"
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut state.fs_thr_enable, 1, "Etkin (1)");
+                                    ui.selectable_value(
+                                        &mut state.fs_thr_enable,
+                                        0,
+                                        "Devre dışı (0)",
+                                    );
+                                });
+                            ui.end_row();
+
+                            ui.label(
+                                RichText::new("Gaz eşik PWM (FS_THR_VALUE):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::DragValue::new(&mut state.fs_thr_value)
+                                    .speed(1)
+                                    .range(800..=1200),
+                            );
+                            ui.end_row();
+
+                            ui.label(
+                                RichText::new("GCS failsafe (FS_GCS_ENABLE):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            egui::ComboBox::from_id_salt("fs_gcs_enable")
+                                .selected_text(if state.fs_gcs_enable == 1 {
+                                    "Etkin (RTL)"
+                                } else {
+                                    "Devre dışı (0)"
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut state.fs_gcs_enable, 1, "Etkin (1)");
+                                    ui.selectable_value(
+                                        &mut state.fs_gcs_enable,
+                                        0,
+                                        "Devre dışı (0)",
+                                    );
+                                });
+                            ui.end_row();
+
+                            ui.label(
+                                RichText::new("Düşük batarya gerilimi (V):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::DragValue::new(&mut state.batt_low_volt)
+                                    .speed(0.1)
+                                    .range(5.0..=60.0),
+                            );
+                            ui.end_row();
+
+                            ui.label(
+                                RichText::new("Kritik batarya gerilimi (V):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::DragValue::new(&mut state.batt_crt_volt)
+                                    .speed(0.1)
+                                    .range(5.0..=60.0),
+                            );
+                            ui.end_row();
+
+                            ui.label(
+                                RichText::new("Coğrafi çit (FENCE_ENABLE):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            egui::ComboBox::from_id_salt("fence_enable")
+                                .selected_text(if state.fence_enable == 1 {
+                                    "Etkin (1)"
+                                } else {
+                                    "Devre dışı (0)"
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut state.fence_enable, 1, "Etkin (1)");
+                                    ui.selectable_value(
+                                        &mut state.fence_enable,
+                                        0,
+                                        "Devre dışı (0)",
+                                    );
+                                });
+                            ui.end_row();
+
+                            ui.label(
+                                RichText::new("Maksimum irtifa (m):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::DragValue::new(&mut state.fence_alt_max)
+                                    .speed(5)
+                                    .range(10..=1000),
+                            );
+                            ui.end_row();
+                        });
+
+                    // Save button
+                    ui.horizontal(|ui| {
+                        let connected = snapshot.status == SessionStatus::Connected;
+                        if primary_button_enabled(
+                            ui,
+                            colors,
+                            "Failsafe parametrelerini kaydet",
+                            connected,
+                        )
+                        .on_disabled_hover_text("Önce araca bağlanın")
+                        .clicked()
+                        {
+                            session.setup_write_failsafe(
+                                state.fs_thr_enable,
+                                state.fs_thr_value,
+                                state.fs_gcs_enable,
+                                state.batt_fs_low_act,
+                                state.batt_low_volt,
+                                state.batt_fs_crt_act,
+                                state.batt_crt_volt,
+                                state.fence_enable,
+                                state.fence_action,
+                                state.fence_alt_max,
+                            );
+                            state.fs_save_feedback =
+                                Some("Failsafe parametreleri kaydedildi.".to_string());
+                        }
+
+                        if let Some(fb) = &state.fs_save_feedback {
+                            ui.label(RichText::new(fb).size(12.0).color(colors.ok));
+                        }
                     });
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Gaz eşik PWM (FS_THR_VALUE):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.fs_thr_value)
-                        .speed(1)
-                        .range(800..=1200),
-                );
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("GCS failsafe (FS_GCS_ENABLE):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                egui::ComboBox::from_id_salt("fs_gcs_enable")
-                    .selected_text(if state.fs_gcs_enable == 1 {
-                        "Etkin (RTL)"
-                    } else {
-                        "Devre dışı (0)"
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut state.fs_gcs_enable, 1, "Etkin (1)");
-                        ui.selectable_value(&mut state.fs_gcs_enable, 0, "Devre dışı (0)");
-                    });
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Düşük batarya gerilimi (V):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.batt_low_volt)
-                        .speed(0.1)
-                        .range(5.0..=60.0),
-                );
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Kritik batarya gerilimi (V):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.batt_crt_volt)
-                        .speed(0.1)
-                        .range(5.0..=60.0),
-                );
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Coğrafi çit (FENCE_ENABLE):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                egui::ComboBox::from_id_salt("fence_enable")
-                    .selected_text(if state.fence_enable == 1 {
-                        "Etkin (1)"
-                    } else {
-                        "Devre dışı (0)"
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut state.fence_enable, 1, "Etkin (1)");
-                        ui.selectable_value(&mut state.fence_enable, 0, "Devre dışı (0)");
-                    });
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Maksimum irtifa (m):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut state.fence_alt_max)
-                        .speed(5)
-                        .range(10..=1000),
-                );
-                ui.end_row();
-            });
-
-        // Save button
-        ui.horizontal(|ui| {
-            let connected = snapshot.status == SessionStatus::Connected;
-            if primary_button_enabled(ui, colors, "Failsafe parametrelerini kaydet", connected)
-                .on_disabled_hover_text("Önce araca bağlanın")
-                .clicked()
-            {
-                session.setup_write_failsafe(
-                    state.fs_thr_enable,
-                    state.fs_thr_value,
-                    state.fs_gcs_enable,
-                    state.batt_fs_low_act,
-                    state.batt_low_volt,
-                    state.batt_fs_crt_act,
-                    state.batt_crt_volt,
-                    state.fence_enable,
-                    state.fence_action,
-                    state.fence_alt_max,
-                );
-                state.fs_save_feedback = Some("Failsafe parametreleri kaydedildi.".to_string());
-            }
-
-            if let Some(fb) = &state.fs_save_feedback {
-                ui.label(RichText::new(fb).size(12.0).color(colors.ok));
-            }
-        });
+                });
+            },
+        );
     });
 }
 
@@ -2157,127 +2473,167 @@ fn render_motor_test_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+    let highlight_motor = match &snapshot.setup.motor_test {
+        MotorTestUiStatus::Testing { motor } => *motor,
+        _ => state.motor_test_motor,
+    };
+    let frame_state = FrameDiagramState {
+        frame_class: state.frame_class,
+        frame_type: state.frame_type,
+        highlight_motor: Some(highlight_motor),
+        highlight_frame: false,
+    };
+    let instructions = [
+        "Test öncesinde tüm pervaneleri mutlaka sökün.",
+        "Araç disarm durumundayken test etmek istediğiniz motoru seçin.",
+        "Düşük bir gaz yüzdesi ve kısa bir süre belirleyin.",
+        "Testi başlatıp motor sırasının şemayla eşleştiğini doğrulayın.",
+    ];
 
-        // Mandatory Propeller Warning
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+        // Mandatory Propeller Warning (the one prominent callout on this step)
         render_propeller_warning_banner(ui, colors);
 
-        // Armed refusal check
-        let is_armed = snapshot.telemetry.armed == Some(true);
-        if is_armed {
-            callout(
-                ui,
-                colors,
-                BadgeTone::Danger,
-                icons::SHIELD_WARNING,
-                "Araç ARM durumunda. Motor testi yapabilmek için önce disarm edin.",
-            );
-        }
-
-        // Motor selection buttons (1..8)
-        ui.label(
-            RichText::new("Test edilecek motor")
-                .size(13.0)
-                .strong()
-                .color(colors.fg),
-        );
-        ui.horizontal(|ui| {
-            for m in 1..=8 {
-                let is_sel = state.motor_test_motor == m;
-                let btn = egui::Button::new(
-                    RichText::new(format!("{m}"))
-                        .font(if is_sel {
-                            theme::font_body_semibold()
-                        } else {
-                            theme::font_body()
-                        })
-                        .color(if is_sel { colors.accent_fg } else { colors.fg }),
-                )
-                .fill(if is_sel {
-                    colors.accent
-                } else {
-                    colors.surface2
-                })
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(6))
-                .min_size(vec2(36.0, 32.0));
-
-                if ui.add(btn).clicked() {
-                    state.motor_test_motor = m;
-                }
-            }
-        });
-
-        // Throttle and Duration Sliders (capped at 20 % and 5 s)
-        egui::Grid::new("motor_test_sliders")
-            .spacing(vec2(12.0, 8.0))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new("Gaz yüzdesi (Maks %20):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(egui::Slider::new(&mut state.motor_test_throttle, 1.0..=20.0).text("%"));
-                ui.end_row();
-
-                ui.label(
-                    RichText::new("Süre (Maks 5 sn):")
-                        .size(12.0)
-                        .color(colors.fg),
-                );
-                ui.add(egui::Slider::new(&mut state.motor_test_duration, 1.0..=5.0).text("sn"));
-                ui.end_row();
-            });
-
-        // Motor test status feedback
-        match &snapshot.setup.motor_test {
-            MotorTestUiStatus::Testing { motor } => {
-                ui.label(
-                    RichText::new(format!("Motor {motor} test ediliyor..."))
-                        .size(12.0)
-                        .color(colors.info),
-                );
-            }
-            MotorTestUiStatus::Completed { motor } => {
-                ui.label(
-                    RichText::new(format!("Motor {motor} testi başarıyla tamamlandı."))
-                        .size(12.0)
-                        .color(colors.ok),
-                );
-            }
-            MotorTestUiStatus::Failed { motor, reason } => {
-                ui.label(
-                    RichText::new(format!("Motor {motor} testi başarısız: {reason}"))
-                        .size(12.0)
-                        .color(colors.danger),
-                );
-            }
-            MotorTestUiStatus::Idle => {}
-        }
-
-        // Action button with Slide-to-confirm and propeller warning
-        let connected = snapshot.status == SessionStatus::Connected;
-        if danger_button_enabled(
+        render_step_two_columns(
             ui,
             colors,
-            &format!("Motor {} testini başlat", state.motor_test_motor),
-            connected && !is_armed,
-        )
-        .on_disabled_hover_text("Önce araca bağlanın")
-        .clicked()
-        {
-            state.confirm_dialog.open(
-                "motor_test",
-                format!("Motor {} testini başlat", state.motor_test_motor),
-                format!(
-                    "Motor {} %{:.0} gazla {:.1} saniye boyunca dönecektir. Araçtan uzak durun.",
-                    state.motor_test_motor, state.motor_test_throttle, state.motor_test_duration
-                ),
-                true,
-            );
-            state.confirm_dialog.propeller_warning = true;
-        }
+            &instructions,
+            |ui, size| {
+                illustrations::draw_frame_diagram(ui, size, colors, &frame_state);
+            },
+            |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+                    let is_armed = snapshot.telemetry.armed == Some(true);
+                    if is_armed {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(
+                                    "Araç ARM durumunda. Motor testi yapabilmek için önce disarm edin.",
+                                )
+                                .font(theme::font_body_semibold())
+                                .color(colors.danger),
+                            )
+                            .wrap(),
+                        );
+                    }
+
+                    // Motor selection buttons (1..8)
+                    ui.label(
+                        RichText::new("Test edilecek motor")
+                            .size(13.0)
+                            .strong()
+                            .color(colors.fg),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        for m in 1..=8 {
+                            let is_sel = state.motor_test_motor == m;
+                            let btn = egui::Button::new(
+                                RichText::new(format!("{m}"))
+                                    .font(FontId::new(13.0, theme::mono()))
+                                    .color(if is_sel { colors.accent_fg } else { colors.fg }),
+                            )
+                            .fill(if is_sel {
+                                colors.accent
+                            } else {
+                                colors.surface2
+                            })
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(vec2(36.0, 32.0));
+
+                            if ui.add(btn).clicked() {
+                                state.motor_test_motor = m;
+                            }
+                        }
+                    });
+
+                    // Throttle and Duration Sliders (capped at 20 % and 5 s)
+                    egui::Grid::new("motor_test_sliders")
+                        .spacing(vec2(12.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new("Gaz yüzdesi (Maks %20):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut state.motor_test_throttle, 1.0..=20.0)
+                                    .text("%"),
+                            );
+                            ui.end_row();
+
+                            ui.label(
+                                RichText::new("Süre (Maks 5 sn):")
+                                    .size(12.0)
+                                    .color(colors.fg),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut state.motor_test_duration, 1.0..=5.0)
+                                    .text("sn"),
+                            );
+                            ui.end_row();
+                        });
+
+                    // Motor test status feedback
+                    match &snapshot.setup.motor_test {
+                        MotorTestUiStatus::Testing { motor } => {
+                            ui.label(
+                                RichText::new(format!("Motor {motor} test ediliyor..."))
+                                    .size(12.0)
+                                    .color(colors.info),
+                            );
+                        }
+                        MotorTestUiStatus::Completed { motor } => {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Motor {motor} testi başarıyla tamamlandı."
+                                ))
+                                .size(12.0)
+                                .color(colors.ok),
+                            );
+                        }
+                        MotorTestUiStatus::Failed { motor, reason } => {
+                            ui.label(
+                                RichText::new(format!("Motor {motor} testi başarısız: {reason}"))
+                                    .size(12.0)
+                                    .color(colors.danger),
+                            );
+                        }
+                        MotorTestUiStatus::Idle => {}
+                    }
+
+                    // Action button with Slide-to-confirm and propeller warning
+                    let connected = snapshot.status == SessionStatus::Connected;
+                    if danger_button_enabled(
+                        ui,
+                        colors,
+                        &format!("Motor {} testini başlat", state.motor_test_motor),
+                        connected && !is_armed,
+                    )
+                    .on_disabled_hover_text("Önce araca bağlanın")
+                    .clicked()
+                    {
+                        state.confirm_dialog.open(
+                            "motor_test",
+                            format!("Motor {} testini başlat", state.motor_test_motor),
+                            format!(
+                                "Motor {} %{:.0} gazla {:.1} saniye boyunca dönecektir. Araçtan uzak durun.",
+                                state.motor_test_motor,
+                                state.motor_test_throttle,
+                                state.motor_test_duration
+                            ),
+                            true,
+                        );
+                        state.confirm_dialog.propeller_warning = true;
+                    }
+                });
+            },
+        );
     });
 }
 
@@ -2291,53 +2647,64 @@ fn render_esc_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
+    let instructions = [
+        "Pervaneleri mutlaka sökün ve bataryayı çıkarın.",
+        "ESC kalibrasyonunu başlat butonuna basın (ESC_CALIBRATION=3).",
+        "USB kablosunu çıkarın ve bataryayı takın.",
+        "LED'ler kırmızı-mavi yanıp söndüğünde bataryayı çıkarıp tekrar takın.",
+        "Gaz çubuğunu en aşağı çekip onay bip seslerini dinleyin.",
+    ];
+
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+        ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
 
-        // Hardware pending notice
-        render_hardware_pending_notice(ui, "ESC kalibrasyonu donanım bekliyor — gerçek kartta henüz denenmedi.", colors);
-
-        // Propeller warning
+        // Propeller warning (the one prominent callout on this step)
         render_propeller_warning_banner(ui, colors);
+        render_quiet_notice(
+            ui,
+            "ESC kalibrasyonu gerçek kartta henüz denenmedi.",
+            colors,
+        );
 
-        // Step by step instructions
-        Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Kalibrasyon Adımları:").size(13.0).strong().color(colors.fg));
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("1. Pervaneleri mutlaka sökün ve bataryayı çıkarın.").size(12.0).color(colors.fg));
-                    ui.label(RichText::new("2. Aşağıdaki 'ESC Kalibrasyonunu Başlat' butonuna basın (ESC_CALIBRATION=3).").size(12.0).color(colors.fg));
-                    ui.label(RichText::new("3. USB kablosunu çıkarın ve bataryayı takın.").size(12.0).color(colors.fg));
-                    ui.label(RichText::new("4. LED'ler kırmızı-mavi yanıp söndüğünde bataryayı çıkarıp tekrar takın.").size(12.0).color(colors.fg));
-                    ui.label(RichText::new("5. Gaz çubuğunu en aşağı çekin. Onay bip seslerini dinleyin.").size(12.0).color(colors.fg));
-                });
-            });
-
-        let connected = snapshot.status == SessionStatus::Connected;
-        let is_armed = snapshot.telemetry.armed == Some(true);
-
-        if danger_button_enabled(
+        render_step_two_columns(
             ui,
             colors,
-            "ESC kalibrasyonunu başlat",
-            connected && !is_armed,
-        )
-        .on_disabled_hover_text("Önce araca bağlanın")
-        .clicked()
-        {
-            state.confirm_dialog.open(
-                "esc_cal",
-                "ESC kalibrasyonu",
-                "ESC_CALIBRATION parametresi 3 olarak ayarlanacak ve sonraki açılışta motorlar maksimum gaz sinyali alabilir.",
-                true,
-            );
-            state.confirm_dialog.propeller_warning = true;
-        }
+            &instructions,
+            |ui, size| {
+                illustrations::draw_esc_calibration(ui, size, colors);
+            },
+            |ui| {
+                let connected = snapshot.status == SessionStatus::Connected;
+                let is_armed = snapshot.telemetry.armed == Some(true);
+
+                if is_armed {
+                    ui.label(
+                        RichText::new("Araç ARM durumunda. İşlem için önce disarm edin.")
+                            .font(theme::font_body_semibold())
+                            .color(colors.danger),
+                    );
+                    ui.add_space(6.0);
+                }
+
+                if danger_button_enabled(
+                    ui,
+                    colors,
+                    "ESC kalibrasyonunu başlat",
+                    connected && !is_armed,
+                )
+                .on_disabled_hover_text("Önce araca bağlanın")
+                .clicked()
+                {
+                    state.confirm_dialog.open(
+                        "esc_cal",
+                        "ESC kalibrasyonu",
+                        "ESC_CALIBRATION parametresi 3 olarak ayarlanacak ve sonraki açılışta motorlar maksimum gaz sinyali alabilir.",
+                        true,
+                    );
+                    state.confirm_dialog.propeller_warning = true;
+                }
+            },
+        );
     });
 }
 
@@ -2353,10 +2720,6 @@ fn render_propeller_warning_banner(ui: &mut Ui, colors: &ThemeColors) {
         icons::SHIELD_WARNING,
         "Dikkat: Pervaneleri mutlaka sökün! Bu işlem sırasında motorlar aniden dönebilir.",
     );
-}
-
-fn render_hardware_pending_notice(ui: &mut Ui, text: &str, colors: &ThemeColors) {
-    callout(ui, colors, BadgeTone::Warn, icons::HARD_DRIVE, text);
 }
 
 fn primary_button_enabled(

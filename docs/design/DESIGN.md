@@ -1,8 +1,8 @@
 # LunarUAV GCS — Tasarım sistemi
 
-> **Karakter:** Sakin, profesyonel kontrol odası — siyaha yakın (veya açık gri) zemin üzerinde yumuşak yuvarlatılmış kartlar, tek sıcak turuncu vurgu, sabit genişlikli (mono) sayılar.
+> **Karakter:** Pilotun yaptığı sakin uçuş göstergesi — siyaha yakın (veya açık gri) zemin üzerinde net hiyerarşi, tek sıcak turuncu vurgu, sabit genişlikli (mono) sayılar, tek çubuklu telemetri şeridi.
 > Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kalabalık dekoratif grafikler referans **değil**.
-> Revizyon 4 (tasarım sistemi v3): gömülü Plus Jakarta Sans ve JetBrains Mono yazı tipleri, sıcak turuncu vurgu, yumuşak kart düzeni.
+> Revizyon 5 (tasarım sistemi v3.1): gömülü Plus Jakarta Sans ve JetBrains Mono yazı tipleri, 10/8/6/4 köşe ölçeği, sıkı turuncu vurgu disiplini, tek gösterge çubuğu.
 
 Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileşen kurallarını kullanır. agy görev dosyaları bu belgeye ve `.claude/skills/human-made-design` kurallarına atıf yapar.
 
@@ -48,7 +48,7 @@ Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli dekoratif ikon yok.
 
 - Tüm metin/zemin çiftleri WCAG AA (≥ 4.5:1; büyük değerler ve grafik çizgileri ≥ 3:1). Amber açık temada koyu (`#B45309`) — açık sarı metin güneşte okunmaz.
 - `danger` (kırmızı) **yalnızca** tehlike ve bağlantı yok için. Yıkıcı ama güvenli eylemler (ör. "Temizle") kırmızı değildir.
-- Ana vurgu rengi (`accent`) tek birincil sıcak turuncudur; `info` bilgi rozetleri için mavidir.
+- Ana vurgu rengi (`accent`, sıcak turuncu) **yalnızca** şu üç yerde kullanılır: (a) etkin gezinme sekmesi, (b) ekranın tek birincil eylemi (Arm / Yükle / İleri / Bağlan), (c) haritada araç işareti ve rota çizgisi. Segmente anahtarlar, harita kontrolleri ve ikincil bağlantılar nötrdür; `info` bilgi rozetleri ve bağlantılar için mavidir.
 
 ## 3. Yazı
 
@@ -72,22 +72,22 @@ Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli dekoratif ikon yok.
 
 ## 4. Boşluk, köşe, derinlik ve paylaşılan bileşenler
 
-- **Boşluk adımları:** 4 · 8 · 12 · 16 · 20 · 24 px. `item_spacing` (8, 6), `button_padding` (12, 6), `interact_size` (40, 30).
-- **Gruplama:** Yumuşak yuvarlatılmış kartlar (`card_frame`, `section_card`) — `surface` dolgu, 1 px `border` kenarlık, 14 px köşe yarıçapı, 12 px iç boşluk. Harita üstünde yüzen kartlar (`float_card_frame`) %94 opak `surface` + yumuşak gölge kullanır.
-- **Köşe yarıçapı:** kontroller (butonlar, girişler, seçiciler) `6px`, pencereler, menüler, uyarı kutuları (`callout`) ve KPI ikon kareleri `10px`, kartlar `14px`, durum rozetleri (`status_badge`), segmente sekmeler (`tab_bar`) ve hap gezinme öğeleri (`pill_nav_item`) `full` (tam yuvarlak), ikon butonu `16px` (32×32 daire).
-- **Derinlik ve gölgeler:** 1 px `border` kenarlık + pencerelerde/açılır menülerde/harita kartlarında yumuşak gölge (`offset [0, 4]`, `blur 16`, koyuda alpha ~40 / açıkta alpha ~18). Pasif kontroller `surface2` dolgulu ve kenarlıksız; üzerine gelindiğinde `surface_hover` + `border` kenarlık; aktif/seçili durumda `accent`; seçim vurgusu `%35` alpha `accent` dolgu + `accent` kenarlık.
+- **Boşluk adımları:** 4 · 8 · 12 · 16 px. `item_spacing` (8, 6), `button_padding` (12, 6), `interact_size` (40, 30).
+- **Gruplama:** Net hiyerarşili kartlar (`card_frame`, `section_card`) — `surface` dolgu, 1 px `border` kenarlık, 10 px köşe yarıçapı, 12 px iç boşluk. Harita üstünde yüzen kartlar (`float_card_frame`) hafif yarı saydam `surface` (~%89 koyuda / ~%92 açıkta) + koyu temada üst iç kenarda 1 px açık parlama (`fg` %8) + yumuşak gölge kullanır. Ekstra kutular yerine ince 1 px ayraç çizgileri kullanılır.
+- **Köşe yarıçapı:** kartlar ve pencereler (`card_frame`, `float_card_frame`, `callout`, `modal`) `10px`, harita üstü kontrol grupları `8px`, kontroller (butonlar, girişler, seçiciler, `icon_button`, `tab_bar`) `6px`, çipler ve küçük etiketler (`toast_banner`, harita atıf/waypoint çipleri) `4px`, tam yuvarlak (`full`) **yalnızca** `pill_nav_item` ve `status_badge` içindir.
+- **Derinlik ve gölgeler:** 1 px `border` kenarlık + pencerelerde/açılır menülerde/harita kartlarında yumuşak gölge (`offset [0, 4]`, `blur 16`, koyuda alpha ~40 / açıkta alpha ~18). Pasif kontroller `surface2` dolgulu ve kenarlıksız; üzerine gelindiğinde `surface_hover` + `border` kenarlık; aktif/seçili durumda nötr yükseltilmiş yüzey (`surface2` koyuda / `surface` açıkta + `1 px border`); turuncu yalnızca birincil eylem ve etkin gezinme içindir; seçim vurgusu `%35` alpha `accent` dolgu + `accent` kenarlık.
 - **Paylaşılan bileşen kuralları (`shared.rs`):**
   - `primary_button`: `accent` dolgu, `accent_fg` metin, semibold 13, 6 px köşe, min yükseklik 32 px.
   - `secondary_button`: `surface2` dolgu, kenarlıksız, `fg` metin, 6 px köşe, min yükseklik 32 px.
   - `danger_button`: `danger_bg` dolgu, `danger` metin, semibold 13, 6 px köşe, min yükseklik 32 px (katı kırmızı `danger_solid` yalnızca onay pencerelerinde kullanılır).
-  - `icon_button`: 32×32 px daire (16 px köşe), `surface` dolgu, 1 px `border` kenarlık.
+  - `icon_button`: 32×32 px kontrol (6 px köşe), `surface` dolgu, 1 px `border` kenarlık.
   - `status_badge`: tam yuvarlak hap (pill), 20 px yükseklik, ton arka planı + ton metni, metinden önce 6 px nokta.
-  - `section_card` / `section_card_with_meta`: gerçek kart (`surface` dolgu, 1 px `border`, 14 px köşe, 12 px iç boşluk), başlık 14 semibold + isteğe bağlı sağa yaslı 11.5 mono `fg_muted` meta, ayraç çizgisi yok.
-  - `tab_bar`: segmentli hap — kapsayıcı `surface2` tam yuvarlak, 3 px iç boşluk; aktif sekme açıkta `surface` / koyuda `surface_hover` dolgu + `fg`; pasif sekmeler `fg_muted`.
+  - `section_card` / `section_card_with_meta`: `surface` dolgu, 1 px `border`, 10 px köşe, 12 px iç boşluk; başlık `13 semibold fg_muted` + isteğe bağlı sağa yaslı 11.5 mono `fg_muted` meta, 8 px boşluk.
+  - `tab_bar`: 6 px köşeli segmentli kontrol — kapsayıcı koyuda `surface` (+ `1 px border`) / açıkta `surface2`, 3 px iç boşluk; aktif sekme koyuda `surface2` / açıkta `surface` (+ `1 px border`, `4 px` köşe) ve `fg` metin; pasif sekmeler `fg_muted`.
   - `callout`: tam kullanılabilir genişlik, 10 px köşe, ton arka planı, ton ikonu, `fg` metin (13 body, sarar), sol çubuk yok.
-  - `card_frame` / `float_card_frame`: `surface` (veya harita üstünde %94 alpha `surface` + yumuşak gölge), 1 px `border`, 14 px köşe, 12 px iç boşluk.
+  - `card_frame` / `float_card_frame`: `surface` (veya harita üstünde yarı saydam `surface` + koyuda 1 px üst iç parlama + yumuşak gölge), 1 px `border`, 10 px köşe, 12 px iç boşluk.
   - `pill_nav_item`: tam yuvarlak buton; aktifken `accent` dolgu + `accent_fg`, pasifken şeffaf + `fg_muted`, üzerine gelindiğinde `surface2`.
-  - `kpi_card`: 11.5 `fg_muted` etiket, mono 16 değer (genişlik ≥ 180 px ise mono 20; veri yoksa `—`), `sub_tone` ile renklendirilmiş 11.5 mono alt satır, sağda 32×32 (10 px köşe) ton arka planlı (`Muted` ise `surface2`) ikon karesi.
+  - `kpi_card` (ve üst gösterge çubuğu): üst şerit 6 ayrı kutu yerine `10 px` köşeli tek `surface` çubuktur; 6 hücre 1 px `border` dikey ayraçla bölünür; üstte `11 px fg_muted` etiket, altta `mono` değer + satır içi `fg_muted` alt bilgi; ton yalnızca değeri renklendirir (`warn`/`danger` durumunda solda 3 px dikey çizgi). Diğer sayfalarda 32 px yüksekliğinde kompakt satır varyantı kullanılır.
   - `empty_state`: Başlık fontu `font_body_semibold()`.
 - **Hareket:** Yalnız geri bildirim, 120–160 ms. Kritik uyarıda 1 Hz nabız (`prefers-reduced-motion` ise yok).
 - Dokunma hedefi ≥ 40 px. Klavye odağı görünür: 2 px `accent` halka.

@@ -14,6 +14,7 @@ use lunar_core::link::usb_ids::{self, PortClassification, SerialPortDescriptor};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::shared;
 use crate::widgets::top_bar::BarDensity;
 
 pub const SERIAL_BAUDS: &[u32] = &[
@@ -276,8 +277,15 @@ pub fn render_connection_bar(
                             .color(colors.fg),
                     )
                     .show_ui(ui, |ui| {
+                        ui.set_min_width(110.0);
+                        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
                         for &b in SERIAL_BAUDS {
-                            ui.selectable_value(&mut state.baud, b, b.to_string());
+                            if shared::popup_menu_item(ui, colors, &b.to_string(), state.baud == b)
+                                .clicked()
+                            {
+                                state.baud = b;
+                                ui.close();
+                            }
                         }
                     });
             });
@@ -346,36 +354,45 @@ pub fn render_connection_bar(
                     port_combo = port_combo.width(44.0);
                 }
                 port_combo.selected_text(port_combo_text).show_ui(ui, |ui| {
+                    ui.set_min_width(240.0);
+                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+
                     // Otomatik option
-                    if ui
-                        .selectable_label(state.selected_port_key == "auto", "Otomatik")
-                        .clicked()
+                    if shared::popup_menu_item(
+                        ui,
+                        colors,
+                        "Otomatik",
+                        state.selected_port_key == "auto",
+                    )
+                    .clicked()
                     {
                         state.selected_port_key = "auto".to_string();
+                        ui.close();
                     }
 
                     ui.separator();
                     ui.label(
                         RichText::new("Seri Portlar")
-                            .size(12.0)
+                            .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
 
                     if state.ports.is_empty() {
                         ui.label(
                             RichText::new("Port bulunamadı")
-                                .size(12.0)
+                                .font(theme::font_meta())
                                 .color(colors.fg_muted),
                         );
                     } else {
                         for p in &state.ports {
                             let is_sel = state.selected_port_key == p.name;
                             let label = format_port_item_label(p);
-                            if ui.selectable_label(is_sel, label).clicked() {
+                            if shared::popup_menu_item(ui, colors, &label, is_sel).clicked() {
                                 state.selected_port_key = p.name.clone();
                                 if p.kind == PortClassification::Radio {
                                     state.baud = 57_600;
                                 }
+                                ui.close();
                             }
                         }
                     }
@@ -383,16 +400,17 @@ pub fn render_connection_bar(
                     ui.separator();
                     ui.label(
                         RichText::new("Ağ Bağlantıları")
-                            .size(12.0)
+                            .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
 
-                    if ui
-                        .selectable_label(
-                            state.selected_port_key == "udp",
-                            "UDP Dinle (0.0.0.0:14550)",
-                        )
-                        .clicked()
+                    if shared::popup_menu_item(
+                        ui,
+                        colors,
+                        "UDP Dinle (0.0.0.0:14550)",
+                        state.selected_port_key == "udp",
+                    )
+                    .clicked()
                     {
                         state.selected_port_key = "udp".to_string();
                         if state.network_address.is_empty()
@@ -401,14 +419,16 @@ pub fn render_connection_bar(
                         {
                             state.network_address = "0.0.0.0:14550".to_string();
                         }
+                        ui.close();
                     }
 
-                    if ui
-                        .selectable_label(
-                            state.selected_port_key == "udpout",
-                            "UDP Gönder (192.168.4.1:14550)",
-                        )
-                        .clicked()
+                    if shared::popup_menu_item(
+                        ui,
+                        colors,
+                        "UDP Gönder (192.168.4.1:14550)",
+                        state.selected_port_key == "udpout",
+                    )
+                    .clicked()
                     {
                         state.selected_port_key = "udpout".to_string();
                         if state.network_address.is_empty()
@@ -417,14 +437,16 @@ pub fn render_connection_bar(
                         {
                             state.network_address = "192.168.4.1:14550".to_string();
                         }
+                        ui.close();
                     }
 
-                    if ui
-                        .selectable_label(
-                            state.selected_port_key == "tcp",
-                            "TCP İstemci (127.0.0.1:5760)",
-                        )
-                        .clicked()
+                    if shared::popup_menu_item(
+                        ui,
+                        colors,
+                        "TCP İstemci (127.0.0.1:5760)",
+                        state.selected_port_key == "tcp",
+                    )
+                    .clicked()
                     {
                         state.selected_port_key = "tcp".to_string();
                         if state.network_address.is_empty()
@@ -433,13 +455,14 @@ pub fn render_connection_bar(
                         {
                             state.network_address = "127.0.0.1:5760".to_string();
                         }
+                        ui.close();
                     }
 
                     if !settings.connection_profiles.is_empty() {
                         ui.separator();
                         ui.label(
                             RichText::new("Kayıtlı Profiller")
-                                .size(12.0)
+                                .font(theme::font_meta())
                                 .color(colors.fg_muted),
                         );
                         for prof in &settings.connection_profiles {
@@ -447,12 +470,13 @@ pub fn render_connection_bar(
                             let is_sel = state.selected_port_key == prof_key;
                             let prof_label =
                                 format!("{} ({}:{})", prof.name, prof.kind, prof.address);
-                            if ui.selectable_label(is_sel, prof_label).clicked() {
+                            if shared::popup_menu_item(ui, colors, &prof_label, is_sel).clicked() {
                                 state.selected_port_key = prof_key;
                                 state.network_address = prof.address.clone();
                                 if let Some(b) = prof.baud {
                                     state.baud = b;
                                 }
+                                ui.close();
                             }
                         }
                     }

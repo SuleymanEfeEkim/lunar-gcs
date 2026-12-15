@@ -1,4 +1,4 @@
-//! Theme tokens, visuals, and font configuration according to DESIGN.md (v3).
+//! Theme tokens, visuals, and font configuration according to DESIGN.md.
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
 use std::sync::Arc;
@@ -11,7 +11,7 @@ pub enum Theme {
     Light,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemeColors {
     pub bg: Color32,
     pub surface: Color32,
@@ -120,17 +120,69 @@ impl Theme {
     }
 }
 
-/// Applies theme styling, visuals, spacing, text styles, and loads bundled Plus Jakarta Sans and JetBrains Mono fonts.
-pub fn apply(ctx: &egui::Context, theme: Theme) {
-    let colors = theme.colors();
+fn lerp_channel(a: u8, b: u8, t: f32) -> u8 {
+    let v = (a as f32) + ((b as f32) - (a as f32)) * t;
+    v.round().clamp(0.0, 255.0) as u8
+}
 
-    // 1. Configure bundled Plus Jakarta Sans & JetBrains Mono fonts
-    load_fonts(ctx);
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let [ar, ag, ab, aa] = a.to_array();
+    let [br, bg, bb, ba] = b.to_array();
+    Color32::from_rgba_premultiplied(
+        lerp_channel(ar, br, t),
+        lerp_channel(ag, bg, t),
+        lerp_channel(ab, bb, t),
+        lerp_channel(aa, ba, t),
+    )
+}
 
-    // 2. Configure egui Visuals
-    let mut visuals = match theme {
-        Theme::Dark => Visuals::dark(),
-        Theme::Light => Visuals::light(),
+/// Linearly interpolates every color token between `a` and `b` (`t` clamped to `0.0..=1.0`).
+pub fn lerp_colors(a: &ThemeColors, b: &ThemeColors, t: f32) -> ThemeColors {
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ThemeColors {
+        bg: lerp_color(a.bg, b.bg, t),
+        surface: lerp_color(a.surface, b.surface, t),
+        surface2: lerp_color(a.surface2, b.surface2, t),
+        surface_hover: lerp_color(a.surface_hover, b.surface_hover, t),
+        border: lerp_color(a.border, b.border, t),
+        fg: lerp_color(a.fg, b.fg, t),
+        fg_muted: lerp_color(a.fg_muted, b.fg_muted, t),
+        fg_on_solid: lerp_color(a.fg_on_solid, b.fg_on_solid, t),
+        accent: lerp_color(a.accent, b.accent, t),
+        accent_fg: lerp_color(a.accent_fg, b.accent_fg, t),
+        ok: lerp_color(a.ok, b.ok, t),
+        ok_bg: lerp_color(a.ok_bg, b.ok_bg, t),
+        warn: lerp_color(a.warn, b.warn, t),
+        warn_bg: lerp_color(a.warn_bg, b.warn_bg, t),
+        danger: lerp_color(a.danger, b.danger, t),
+        danger_bg: lerp_color(a.danger_bg, b.danger_bg, t),
+        danger_solid: lerp_color(a.danger_solid, b.danger_solid, t),
+        info: lerp_color(a.info, b.info, t),
+        info_bg: lerp_color(a.info_bg, b.info_bg, t),
+        map_halo: lerp_color(a.map_halo, b.map_halo, t),
+        attitude_sky: lerp_color(a.attitude_sky, b.attitude_sky, t),
+        attitude_ground: lerp_color(a.attitude_ground, b.attitude_ground, t),
+        attitude_symbol: lerp_color(a.attitude_symbol, b.attitude_symbol, t),
+        plot_alt: lerp_color(a.plot_alt, b.plot_alt, t),
+        plot_speed: lerp_color(a.plot_speed, b.plot_speed, t),
+        plot_climb: lerp_color(a.plot_climb, b.plot_climb, t),
+        plot_roll: lerp_color(a.plot_roll, b.plot_roll, t),
+        plot_pitch: lerp_color(a.plot_pitch, b.plot_pitch, t),
+        plot_battery: lerp_color(a.plot_battery, b.plot_battery, t),
+        plot_loss: lerp_color(a.plot_loss, b.plot_loss, t),
+    }
+}
+
+/// Applies egui visuals from an arbitrary [`ThemeColors`] palette (used both at startup and during theme transitions).
+pub fn apply_colors(ctx: &egui::Context, colors: &ThemeColors, dark: bool) {
+    let mut visuals = if dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
     };
 
     visuals.override_text_color = Some(colors.fg);
@@ -183,10 +235,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     visuals.hyperlink_color = colors.accent;
     visuals.window_stroke = Stroke::new(1.0_f32, colors.border);
 
-    let shadow_alpha = match theme {
-        Theme::Dark => 40,
-        Theme::Light => 18,
-    };
+    let shadow_alpha = if dark { 40 } else { 18 };
     visuals.window_shadow = egui::Shadow {
         offset: [0, 4],
         blur: 16,
@@ -202,6 +251,15 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     visuals.striped = false;
 
     ctx.set_visuals(visuals);
+}
+
+/// Applies theme styling, visuals, spacing, text styles, and loads bundled Plus Jakarta Sans and JetBrains Mono fonts.
+pub fn apply(ctx: &egui::Context, theme: Theme) {
+    // 1. Configure bundled Plus Jakarta Sans & JetBrains Mono fonts
+    load_fonts(ctx);
+
+    // 2. Configure egui Visuals
+    apply_colors(ctx, theme.colors(), theme == Theme::Dark);
 
     // 3. Configure text sizes and styles (DESIGN.md v3: body 13, meta 11.5, title 18, value 16 mono, instrument 24 mono)
     let mut style = (*ctx.style()).clone();
@@ -267,6 +325,12 @@ pub fn font_body() -> FontId {
 
 /// Body semibold font: 13 px semibold (DESIGN.md v3).
 pub fn font_body_semibold() -> FontId {
+    FontId::new(13.0, semibold())
+}
+
+/// Card title font: 13 px semibold (used with `fg_muted` for calm hierarchy).
+#[allow(dead_code)]
+pub fn font_card_title() -> FontId {
     FontId::new(13.0, semibold())
 }
 
@@ -388,6 +452,9 @@ mod tests {
         assert_eq!(font_body_semibold().size, 13.0);
         assert_eq!(font_body_semibold().family, semibold());
 
+        assert_eq!(font_card_title().size, 13.0);
+        assert_eq!(font_card_title().family, semibold());
+
         assert_eq!(font_page_title().size, 18.0);
         assert_eq!(font_page_title().family, semibold());
 
@@ -401,5 +468,21 @@ mod tests {
         assert_eq!(font_instrument().family, FontFamily::Monospace);
 
         assert_eq!(mono(), FontFamily::Monospace);
+    }
+
+    #[test]
+    fn test_lerp_colors() {
+        let a = DARK_COLORS;
+        let b = LIGHT_COLORS;
+
+        assert_eq!(lerp_colors(&a, &b, 0.0), a);
+        assert_eq!(lerp_colors(&a, &b, -0.5), a);
+        assert_eq!(lerp_colors(&a, &b, 1.0), b);
+        assert_eq!(lerp_colors(&a, &b, 1.5), b);
+
+        let mid = lerp_colors(&a, &b, 0.5);
+        assert_eq!(mid.bg, Color32::from_rgb(126, 127, 130));
+        assert_eq!(mid.accent, Color32::from_rgb(242, 102, 17));
+        assert_eq!(mid.fg_on_solid, Color32::from_rgb(0xFF, 0xFF, 0xFF));
     }
 }

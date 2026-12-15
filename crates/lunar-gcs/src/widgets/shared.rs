@@ -1,14 +1,18 @@
 #![allow(dead_code)]
-//! Shared reusable UI widgets adhering to DESIGN.md (v3).
+//! Shared reusable UI widgets adhering to DESIGN.md.
 //!
 //! Standard heights:
 //! - Buttons and inputs: 32 px (min height)
 //! - Table rows: 32 px
-//! - Corner radius: 6 px for controls, 10 px for windows/callouts, 14 px for cards, full for pills
+//! - Corner radius: 10 px for cards/modals, 8 px for map overlays, 6 px for controls, 4 px for chips, full for nav/status pills
 //! - Borders: 1 px token borders
 
+use crate::icons;
 use crate::theme::{self, ThemeColors};
-use egui::{Color32, CornerRadius, FontId, Pos2, Response, RichText, Sense, Stroke, Ui, vec2};
+use egui::{
+    Align, Align2, Area, Color32, CornerRadius, FontId, Id, Key, Layout, Margin, Order, Pos2,
+    Response, RichText, Sense, Stroke, Ui, vec2,
+};
 
 /// Clamps a scalar dimension to be non-negative (>= 0.0). Returns 0.0 for negative numbers or non-finite floats.
 #[inline]
@@ -113,7 +117,7 @@ pub fn danger_button(ui: &mut Ui, colors: &ThemeColors, text: impl Into<String>)
     ui.add(button)
 }
 
-/// Icon button: 32x32 px circle (radius 16), `colors.surface` fill, 1 px `colors.border` stroke, single Phosphor icon.
+/// Icon button: 32x32 px control (radius 6), `colors.surface` fill, 1 px `colors.border` stroke, single Phosphor icon.
 pub fn icon_button(ui: &mut Ui, colors: &ThemeColors, icon: &str) -> Response {
     let button = egui::Button::new(
         RichText::new(icon)
@@ -122,7 +126,7 @@ pub fn icon_button(ui: &mut Ui, colors: &ThemeColors, icon: &str) -> Response {
     )
     .fill(colors.surface)
     .stroke(Stroke::new(1.0_f32, colors.border))
-    .corner_radius(CornerRadius::same(16))
+    .corner_radius(CornerRadius::same(6))
     .min_size(vec2(32.0, 32.0));
     ui.add(button)
 }
@@ -204,29 +208,31 @@ pub fn empty_state(
     clicked
 }
 
-/// Standard card frame: `surface` fill, 1 px `border` stroke, 14 px corner radius, 12 px inner margin.
+/// Standard card frame: `surface` fill, 1 px `border` stroke, 10 px corner radius, 12 px inner margin.
 pub fn card_frame(colors: &ThemeColors) -> egui::Frame {
     egui::Frame::NONE
         .fill(colors.surface)
         .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(14))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::same(12))
 }
 
-/// Floating card frame for overlays above the map: like [`card_frame`] with 94% fill alpha
-/// and a soft drop shadow.
+/// Floating card frame for overlays above the map: translucent `surface` (~89% dark / ~92% light),
+/// 1 px `border`, 10 px corner radius, and a soft drop shadow.
 pub fn float_card_frame(colors: &ThemeColors) -> egui::Frame {
+    let is_dark = colors.bg.r() < 128;
+    let fill_alpha = if is_dark { 228 } else { 235 };
     let fill = Color32::from_rgba_unmultiplied(
         colors.surface.r(),
         colors.surface.g(),
         colors.surface.b(),
-        240,
+        fill_alpha,
     );
-    let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
+    let shadow_alpha = if is_dark { 40 } else { 18 };
     egui::Frame::NONE
         .fill(fill)
         .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(14))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::same(12))
         .shadow(egui::Shadow {
             offset: [0, 4],
@@ -234,6 +240,30 @@ pub fn float_card_frame(colors: &ThemeColors) -> egui::Frame {
             spread: 0,
             color: Color32::from_black_alpha(shadow_alpha),
         })
+}
+
+/// Draws a subtle 1 px light inner top highlight on translucent map overlay cards in dark mode.
+pub fn paint_overlay_top_highlight(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    colors: &ThemeColors,
+) {
+    if colors.bg.r() >= 128 {
+        return;
+    }
+    let inset = radius.max(4.0);
+    let x0 = rect.min.x + inset;
+    let x1 = rect.max.x - inset;
+    if x1 > x0 {
+        let y = rect.min.y + 1.5;
+        let highlight =
+            Color32::from_rgba_unmultiplied(colors.fg.r(), colors.fg.g(), colors.fg.b(), 20);
+        painter.line_segment(
+            [Pos2::new(x0, y), Pos2::new(x1, y)],
+            Stroke::new(1.0_f32, highlight),
+        );
+    }
 }
 
 /// Pill-shaped navigation item (rounded-full): active uses `accent` fill and `accent_fg` text;
@@ -358,7 +388,7 @@ pub fn kpi_card(
                     let (tile_rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
                     if ui.is_rect_visible(tile_rect) {
                         ui.painter()
-                            .rect_filled(tile_rect, CornerRadius::same(10), icon_bg);
+                            .rect_filled(tile_rect, CornerRadius::same(6), icon_bg);
                         if !icon.is_empty() {
                             ui.painter().text(
                                 tile_rect.center(),
@@ -391,7 +421,7 @@ pub fn section_card<R>(
     section_card_with_meta(ui, colors, title, None, add_contents)
 }
 
-/// Section card with optional title (14 semibold, `fg`) and optional right-aligned meta text
+/// Section card with optional title (13 semibold, `fg_muted`) and optional right-aligned meta text
 /// (mono 11.5, `fg_muted`), no divider.
 pub fn section_card_with_meta<R>(
     ui: &mut Ui,
@@ -407,8 +437,8 @@ pub fn section_card_with_meta<R>(
                     if let Some(t) = title {
                         ui.label(
                             RichText::new(t)
-                                .color(colors.fg)
-                                .font(FontId::new(14.0, theme::semibold())),
+                                .color(colors.fg_muted)
+                                .font(theme::font_card_title()),
                         );
                     }
                     if let Some(m) = meta {
@@ -421,7 +451,7 @@ pub fn section_card_with_meta<R>(
                         });
                     }
                 });
-                ui.add_space(10.0);
+                ui.add_space(8.0);
             }
             add_contents(ui)
         })
@@ -430,8 +460,9 @@ pub fn section_card_with_meta<R>(
     res
 }
 
-/// Segmented pill tab bar: `surface2` full-radius container with 3 px padding;
-/// active tab has `surface` (light) / `surface_hover` (dark) fill and `fg` text; inactive tabs use `fg_muted`.
+/// Segmented control tab bar: 6 px radius container with 3 px padding;
+/// active tab uses raised surface (`surface2` dark / `surface` light) with 1 px `border` and `fg` text;
+/// inactive tabs use `fg_muted`.
 pub fn tab_bar<T: Copy + PartialEq>(
     ui: &mut Ui,
     colors: &ThemeColors,
@@ -439,16 +470,20 @@ pub fn tab_bar<T: Copy + PartialEq>(
     tabs: &[(T, &str)],
 ) {
     let is_dark = colors.bg.r() < 128;
-    let active_fill = if is_dark {
-        colors.surface_hover
+    let (track_fill, track_stroke, active_fill) = if is_dark {
+        (
+            colors.surface,
+            Stroke::new(1.0_f32, colors.border),
+            colors.surface2,
+        )
     } else {
-        colors.surface
+        (colors.surface2, Stroke::NONE, colors.surface)
     };
 
     let container = egui::Frame::NONE
-        .fill(colors.surface2)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(255))
+        .fill(track_fill)
+        .stroke(track_stroke)
+        .corner_radius(CornerRadius::same(6))
         .inner_margin(egui::Margin::same(3));
 
     container.show(ui, |ui| {
@@ -470,8 +505,13 @@ pub fn tab_bar<T: Copy + PartialEq>(
 
                 let hovered = response.hovered();
                 if is_selected {
-                    ui.painter()
-                        .rect_filled(rect, CornerRadius::same(255), active_fill);
+                    ui.painter().rect(
+                        rect,
+                        CornerRadius::same(4),
+                        active_fill,
+                        Stroke::new(1.0_f32, colors.border),
+                        egui::StrokeKind::Inside,
+                    );
                 }
 
                 let text_color = if is_selected || hovered {
@@ -574,6 +614,337 @@ pub fn toast_banner(
     });
 }
 
+/// Visual tone for [`modal_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModalTone {
+    #[default]
+    Neutral,
+    Danger,
+}
+
+/// Outcome returned by [`modal`] and [`modal_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModalResult {
+    Open,
+    Confirmed,
+    Cancelled,
+}
+
+/// Configuration for [`modal_with`].
+pub struct ModalSpec<'a> {
+    pub id: Id,
+    pub title: &'a str,
+    pub width: f32,
+    pub tone: ModalTone,
+    /// Footer primary/danger action label. When `None`, the caller renders custom controls
+    /// (for example slide-to-confirm) inside the modal body.
+    pub action_label: Option<&'a str>,
+    pub action_enabled: bool,
+    /// When `true` (and `tone == ModalTone::Neutral` with an enabled `action_label`), pressing
+    /// Enter confirms the modal. Dangerous modals never confirm on Enter.
+    pub allow_enter_confirm: bool,
+}
+
+/// Returns the dim scrim alpha for modals (45% black on dark theme, 30% black on light theme).
+pub fn modal_scrim_alpha(colors: &ThemeColors) -> u8 {
+    if colors.bg.r() < 128 { 115 } else { 77 }
+}
+
+/// Computes the clamped inner content width for a modal given its outer target width and viewport width.
+pub fn modal_inner_width(target_width: f32, viewport_width: f32) -> f32 {
+    let outer = target_width.min((viewport_width - 32.0).max(240.0));
+    non_neg(outer - 40.0)
+}
+
+/// Marks a modal as open for the current frame so background drawers/overlays can defer to it.
+pub fn mark_modal_open(ctx: &egui::Context) {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_active_modal_time"), now));
+}
+
+/// Returns `true` if a modal rendered via [`modal_with`] is active in the current frame.
+pub fn is_modal_open(ctx: &egui::Context) -> bool {
+    let now = ctx.input(|i| i.time);
+    ctx.data(|d| d.get_temp::<f64>(Id::new("lunar_active_modal_time")))
+        .is_some_and(|t| (now - t).abs() < 1e-9)
+}
+
+/// Records whether the right-side messages drawer is currently open.
+pub fn set_drawer_open(ctx: &egui::Context, open: bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_messages_drawer_open"), open));
+}
+
+/// Returns `true` while the messages drawer is open.
+pub fn is_drawer_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::new("lunar_messages_drawer_open")))
+        .unwrap_or(false)
+}
+
+/// Records the bottom Y coordinate of the top header/KPI area for docked drawers.
+pub fn set_header_bottom(ctx: &egui::Context, y: f32) {
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_header_bottom_y"), y));
+}
+
+/// Returns the last recorded header bottom Y coordinate, if available.
+pub fn header_bottom(ctx: &egui::Context) -> Option<f32> {
+    ctx.data(|d| d.get_temp::<f32>(Id::new("lunar_header_bottom_y")))
+}
+
+/// 28x28 ghost close (X) icon button used in modal and drawer headers.
+pub fn ghost_close_button(ui: &mut Ui, colors: &ThemeColors) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        if hovered {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(6), colors.surface2);
+        }
+        let fg = if hovered { colors.fg } else { colors.fg_muted };
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            icons::CLOSE,
+            FontId::new(14.0, egui::FontFamily::Proportional),
+            fg,
+        );
+    }
+    response.on_hover_text("Kapat")
+}
+
+/// Standard popup container frame: radius 10, `surface` fill, 1 px `border`, soft shadow.
+pub fn popup_frame(colors: &ThemeColors) -> egui::Frame {
+    let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
+    egui::Frame::NONE
+        .fill(colors.surface)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(8))
+        .shadow(egui::Shadow {
+            offset: [0, 4],
+            blur: 16,
+            spread: 0,
+            color: Color32::from_black_alpha(shadow_alpha),
+        })
+}
+
+/// Popup menu row: 32 px height, `surface2` hover/selected fill, `fg` semibold + check icon when selected.
+pub fn popup_menu_item(ui: &mut Ui, colors: &ThemeColors, label: &str, selected: bool) -> Response {
+    let text_color = colors.fg;
+    let text_font = if selected {
+        theme::font_body_semibold()
+    } else {
+        theme::font_body()
+    };
+    let pad_x = 8.0_f32;
+    let icon_slot = 18.0_f32;
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), text_font, text_color);
+    let desired_w = pad_x * 2.0 + icon_slot + galley.size().x;
+    let w = ui.available_width().max(desired_w);
+    let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+
+    if ui.is_rect_visible(rect) {
+        if response.hovered() || selected {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(6), colors.surface2);
+        }
+        if selected {
+            let ic_pos = Pos2::new(rect.min.x + pad_x, rect.center().y);
+            ui.painter().text(
+                ic_pos,
+                Align2::LEFT_CENTER,
+                icons::CHECK,
+                FontId::new(13.0, egui::FontFamily::Proportional),
+                colors.fg,
+            );
+        }
+        let text_pos = Pos2::new(
+            rect.min.x + pad_x + icon_slot,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter()
+            .with_clip_rect(rect.shrink2(vec2(pad_x, 0.0)))
+            .galley(text_pos, galley, text_color);
+    }
+
+    response
+}
+
+/// Renders a standard neutral confirmation/tool modal dialog centered over a dim scrim.
+pub fn modal(
+    ctx: &egui::Context,
+    colors: &ThemeColors,
+    id: Id,
+    title: &str,
+    width: f32,
+    body: impl FnOnce(&mut Ui),
+) -> ModalResult {
+    modal_with(
+        ctx,
+        colors,
+        &ModalSpec {
+            id,
+            title,
+            width,
+            tone: ModalTone::Neutral,
+            action_label: Some("Onayla"),
+            action_enabled: true,
+            allow_enter_confirm: true,
+        },
+        body,
+    )
+}
+
+/// Renders a modal dialog with configurable tone, footer action, and keyboard behavior.
+pub fn modal_with(
+    ctx: &egui::Context,
+    colors: &ThemeColors,
+    spec: &ModalSpec<'_>,
+    body: impl FnOnce(&mut Ui),
+) -> ModalResult {
+    mark_modal_open(ctx);
+
+    let mut result = ModalResult::Open;
+    if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        return ModalResult::Cancelled;
+    }
+
+    if spec.tone == ModalTone::Neutral
+        && spec.allow_enter_confirm
+        && spec.action_enabled
+        && spec.action_label.is_some()
+        && ctx.input(|i| i.key_pressed(Key::Enter))
+    {
+        return ModalResult::Confirmed;
+    }
+
+    let screen_rect = ctx.content_rect();
+    let scrim_alpha = modal_scrim_alpha(colors);
+
+    Area::new(spec.id.with("scrim"))
+        .order(Order::Foreground)
+        .fixed_pos(screen_rect.min)
+        .show(ctx, |ui| {
+            let (rect, _) =
+                ui.allocate_exact_size(non_neg_vec2(screen_rect.size()), Sense::click());
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::ZERO,
+                Color32::from_black_alpha(scrim_alpha),
+            );
+        });
+
+    let inner_w = modal_inner_width(spec.width, screen_rect.width());
+    let shadow_alpha = if colors.bg.r() < 128 { 48 } else { 20 };
+
+    Area::new(spec.id)
+        .order(Order::Tooltip)
+        .pivot(Align2::CENTER_CENTER)
+        .fixed_pos(screen_rect.center())
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0_f32, colors.border))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(16))
+                .shadow(egui::Shadow {
+                    offset: [0, 4],
+                    blur: 16,
+                    spread: 0,
+                    color: Color32::from_black_alpha(shadow_alpha),
+                })
+                .show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ui.set_max_width(inner_w);
+                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+
+                    // Header: optional danger icon + 16 semibold title left, 28x28 ghost X right
+                    ui.horizontal(|ui| {
+                        ui.set_width(inner_w);
+                        let left_max = non_neg(inner_w - 36.0);
+                        ui.allocate_ui_with_layout(
+                            vec2(left_max, 28.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                                if spec.tone == ModalTone::Danger {
+                                    ui.label(
+                                        RichText::new(icons::WARNING)
+                                            .size(16.0)
+                                            .color(colors.danger),
+                                    );
+                                }
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(spec.title)
+                                            .font(FontId::new(16.0, theme::semibold()))
+                                            .color(colors.fg),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_close_button(ui, colors).clicked() {
+                                result = ModalResult::Cancelled;
+                            }
+                        });
+                    });
+
+                    ui.add_space(8.0);
+                    body(ui);
+
+                    if let Some(action_label) = spec.action_label {
+                        ui.add_space(16.0);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                            let (btn_fill, btn_fg) = if spec.action_enabled {
+                                match spec.tone {
+                                    ModalTone::Danger => (colors.danger_solid, colors.fg_on_solid),
+                                    ModalTone::Neutral => (colors.accent, colors.accent_fg),
+                                }
+                            } else {
+                                match spec.tone {
+                                    ModalTone::Danger => (
+                                        colors.danger_solid.gamma_multiply(0.35),
+                                        colors.fg_on_solid.gamma_multiply(0.55),
+                                    ),
+                                    ModalTone::Neutral => (
+                                        colors.accent.gamma_multiply(0.35),
+                                        colors.accent_fg.gamma_multiply(0.55),
+                                    ),
+                                }
+                            };
+
+                            let action_btn = egui::Button::new(
+                                RichText::new(action_label)
+                                    .font(theme::font_body_semibold())
+                                    .color(btn_fg),
+                            )
+                            .fill(btn_fill)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(vec2(0.0, 32.0));
+
+                            if ui.add_enabled(spec.action_enabled, action_btn).clicked() {
+                                result = ModalResult::Confirmed;
+                            }
+
+                            if secondary_button(ui, colors, "Vazgeç").clicked() {
+                                result = ModalResult::Cancelled;
+                            }
+                        });
+                    }
+                });
+        });
+
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,5 +993,13 @@ mod tests {
         let (fg, bg) = BadgeTone::Info.colors(colors);
         assert_eq!(fg, colors.info);
         assert_eq!(bg, colors.info_bg);
+    }
+
+    #[test]
+    fn test_modal_helpers() {
+        assert_eq!(modal_scrim_alpha(&theme::DARK_COLORS), 115);
+        assert_eq!(modal_scrim_alpha(&theme::LIGHT_COLORS), 77);
+        assert_eq!(modal_inner_width(360.0, 1280.0), 320.0);
+        assert_eq!(modal_inner_width(480.0, 400.0), 328.0);
     }
 }

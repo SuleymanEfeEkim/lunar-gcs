@@ -1,5 +1,5 @@
-//! Floating vehicle card on the top-left of the map: vehicle facts (profile, arm status,
-//! position) and a 2-column grid of flight action buttons.
+//! Floating vehicle card on the top-left of the map: vehicle facts as a tight 2-column
+//! definition list and grouped 36 px flight action buttons.
 
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, vec2};
 use lunar_app::health::{self, HealthLevel};
@@ -57,30 +57,30 @@ pub fn render_vehicle_card(
         None
     };
 
-    shared::float_card_frame(colors).show(ui, |ui| {
-        let inner_w = 216.0_f32;
+    let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
+        let inner_w = 232.0_f32;
         ui.set_width(inner_w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let content_top = ui.cursor().min.y;
 
-        // Header row: accent icon + "Araç" 14 semibold, right: system id in mono ("#1") + collapse chevron
+        // Header row: neutral icon + "Araç" 13 semibold fg_muted, right: system id in mono + collapse chevron
         ui.horizontal(|ui| {
             ui.set_width(inner_w);
-            ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
             ui.label(
                 RichText::new(icons::AIRCRAFT)
-                    .size(15.0)
-                    .color(colors.accent),
+                    .size(14.0)
+                    .color(colors.fg_muted),
             );
             ui.label(
                 RichText::new("Araç")
-                    .font(FontId::new(14.0, theme::semibold()))
-                    .color(colors.fg),
+                    .font(theme::font_card_title())
+                    .color(colors.fg_muted),
             );
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
 
                 let chev_icon = if *collapsed {
                     icons::CARET_DOWN
@@ -123,14 +123,12 @@ pub fn render_vehicle_card(
             return;
         }
 
-        // 1 px divider under header
-        ui.add_space(6.0);
-        let (div_rect, _) = ui.allocate_exact_size(vec2(inner_w, 1.0), Sense::hover());
-        ui.painter()
-            .rect_filled(div_rect, CornerRadius::ZERO, colors.border);
+        // Thin hairline divider under header
+        ui.add_space(8.0);
+        paint_hairline(ui, inner_w, colors);
         ui.add_space(8.0);
 
-        // 2-col facts: Profil, Durum (Arm/Disarm colored)
+        // Tight 2-col definition list: Profil, Durum, Konum
         let profile_name = match settings.fly_layout {
             FlyLayoutProfile::Default => "Varsayılan",
             FlyLayoutProfile::Teknofest => "TEKNOFEST",
@@ -138,58 +136,13 @@ pub fn render_vehicle_card(
         };
         let (durum_text, durum_color) = if is_fresh {
             match snapshot.telemetry.armed {
-                Some(true) => ("Arm", colors.accent),
+                Some(true) => ("Arm", colors.warn),
                 Some(false) => ("Disarm", colors.ok),
                 None => ("—", colors.fg_muted),
             }
         } else {
             ("—", colors.fg_muted)
         };
-
-        let half_w = (inner_w - 8.0) * 0.5;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-            ui.allocate_ui_with_layout(
-                vec2(half_w, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
-                    ui.label(
-                        RichText::new("Profil")
-                            .font(theme::font_meta())
-                            .color(colors.fg_muted),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(profile_name)
-                                .font(theme::font_body_semibold())
-                                .color(colors.fg),
-                        )
-                        .truncate(),
-                    );
-                },
-            );
-            ui.allocate_ui_with_layout(
-                vec2(half_w, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
-                    ui.label(
-                        RichText::new("Durum")
-                            .font(theme::font_meta())
-                            .color(colors.fg_muted),
-                    );
-                    ui.label(
-                        RichText::new(durum_text)
-                            .font(theme::font_body_semibold())
-                            .color(durum_color),
-                    );
-                },
-            );
-        });
-
-        // Full-width "Konum" lat/lon in mono
-        ui.add_space(6.0);
         let pos_text = if is_fresh {
             match (snapshot.telemetry.lat, snapshot.telemetry.lon) {
                 (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
@@ -203,30 +156,47 @@ pub fn render_vehicle_card(
         } else {
             colors.fg
         };
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
-            ui.label(
-                RichText::new("Konum")
-                    .font(theme::font_meta())
-                    .color(colors.fg_muted),
-            );
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&pos_text)
-                        .font(FontId::new(11.5, theme::mono()))
-                        .color(pos_color),
-                )
-                .truncate(),
-            );
-        });
 
-        ui.add_space(10.0);
+        definition_row(
+            ui,
+            inner_w,
+            "Profil",
+            profile_name,
+            theme::font_body_semibold(),
+            colors.fg,
+            colors,
+        );
+        ui.add_space(4.0);
+        definition_row(
+            ui,
+            inner_w,
+            "Durum",
+            durum_text,
+            theme::font_body_semibold(),
+            durum_color,
+            colors,
+        );
+        ui.add_space(4.0);
+        definition_row(
+            ui,
+            inner_w,
+            "Konum",
+            &pos_text,
+            FontId::new(11.5, theme::mono()),
+            pos_color,
+            colors,
+        );
 
-        // Leave room for bottom-left map controls; only the action grid scrolls when short.
+        ui.add_space(8.0);
+        paint_hairline(ui, inner_w, colors);
+        ui.add_space(8.0);
+
+        // Leave room for bottom-left map controls; action group scrolls only on very short windows.
         let header_facts_h = (ui.cursor().min.y - content_top) + 24.0;
         let grid_max_h = (map_height - 72.0 - header_facts_h).max(80.0);
-        let btn_gap = 6.0_f32;
-        let col_w = (inner_w - btn_gap) * 0.5;
+        let btn_gap = 4.0_f32;
+        let col3_w = (inner_w - btn_gap * 2.0) / 3.0;
+        let col2_w = (inner_w - btn_gap) * 0.5;
 
         egui::ScrollArea::vertical()
             .id_salt("fly_vehicle_card_grid_scroll")
@@ -235,36 +205,39 @@ pub fn render_vehicle_card(
                 ui.set_width(inner_w);
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-                // Row 1: Arm/Disarm (primary when !armed) | Kalkış
+                // Group 1: Top row Arm (primary) full width
+                let (arm_icon, arm_label, arm_primary, arm_icon_color) = if armed {
+                    (icons::POWER, "Disarm", false, Some(colors.danger))
+                } else {
+                    (icons::POWER, "Arm", true, None)
+                };
+                if render_grid_button(
+                    ui,
+                    inner_w,
+                    arm_icon,
+                    arm_label,
+                    arm_primary,
+                    arm_icon_color,
+                    disabled_reason_conn,
+                    colors,
+                )
+                .0
+                {
+                    action = Some(if armed {
+                        FlyToolAction::Disarm
+                    } else {
+                        FlyToolAction::Arm
+                    });
+                }
+
+                ui.add_space(8.0);
+
+                // Group 2: Kalkış / İniş / RTL
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
-                    let (arm_icon, arm_label, arm_primary, arm_icon_color) = if armed {
-                        (icons::POWER, "Disarm", false, Some(colors.danger))
-                    } else {
-                        (icons::POWER, "Arm", true, None)
-                    };
                     if render_grid_button(
                         ui,
-                        col_w,
-                        arm_icon,
-                        arm_label,
-                        arm_primary,
-                        arm_icon_color,
-                        disabled_reason_conn,
-                        colors,
-                    )
-                    .0
-                    {
-                        action = Some(if armed {
-                            FlyToolAction::Disarm
-                        } else {
-                            FlyToolAction::Arm
-                        });
-                    }
-
-                    if render_grid_button(
-                        ui,
-                        col_w,
+                        col3_w,
                         icons::TAKEOFF,
                         "Kalkış",
                         false,
@@ -276,16 +249,10 @@ pub fn render_vehicle_card(
                     {
                         action = Some(FlyToolAction::Takeoff);
                     }
-                });
 
-                ui.add_space(btn_gap);
-
-                // Row 2: İniş | RTL
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
                     if render_grid_button(
                         ui,
-                        col_w,
+                        col3_w,
                         icons::LAND,
                         "İniş",
                         false,
@@ -300,7 +267,7 @@ pub fn render_vehicle_card(
 
                     if render_grid_button(
                         ui,
-                        col_w,
+                        col3_w,
                         icons::HOME,
                         "RTL",
                         false,
@@ -314,14 +281,14 @@ pub fn render_vehicle_card(
                     }
                 });
 
-                ui.add_space(btn_gap);
+                ui.add_space(8.0);
 
-                // Row 3: Görev | Duraklat
+                // Group 3: Görev / Duraklat
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
                     if render_grid_button(
                         ui,
-                        col_w,
+                        col2_w,
                         icons::PLAY,
                         "Görev",
                         false,
@@ -336,7 +303,7 @@ pub fn render_vehicle_card(
 
                     if render_grid_button(
                         ui,
-                        col_w,
+                        col2_w,
                         icons::PAUSE,
                         "Duraklat",
                         false,
@@ -350,16 +317,15 @@ pub fn render_vehicle_card(
                     }
                 });
 
-                ui.add_space(btn_gap);
+                ui.add_space(8.0);
+                paint_hairline(ui, inner_w, colors);
+                ui.add_space(8.0);
 
-                // Row 4: Uçuş Modu (spans full grid width so long mode names fit cleanly)
-                let (mode_clicked, mode_rect) = render_grid_button(
+                // Group 4: Mode selector last as a select field
+                let (mode_clicked, mode_rect) = render_mode_select_field(
                     ui,
                     inner_w,
-                    icons::MODE,
                     current_mode_name,
-                    false,
-                    Some(colors.accent),
                     disabled_reason_conn,
                     colors,
                 );
@@ -371,7 +337,150 @@ pub fn render_vehicle_card(
             });
     });
 
+    shared::paint_overlay_top_highlight(ui.painter(), card_resp.response.rect, 10.0, colors);
+
     action
+}
+
+fn paint_hairline(ui: &mut Ui, width: f32, colors: &ThemeColors) {
+    let (div_rect, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
+    ui.painter()
+        .rect_filled(div_rect, CornerRadius::ZERO, colors.border);
+}
+
+fn definition_row(
+    ui: &mut Ui,
+    width: f32,
+    term: &str,
+    value: &str,
+    value_font: FontId,
+    value_color: Color32,
+    colors: &ThemeColors,
+) {
+    ui.horizontal(|ui| {
+        ui.set_width(width);
+        ui.set_height(18.0);
+        ui.label(
+            RichText::new(term)
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add(
+                egui::Label::new(RichText::new(value).font(value_font).color(value_color))
+                    .truncate(),
+            );
+        });
+    });
+}
+
+fn render_mode_select_field(
+    ui: &mut Ui,
+    width: f32,
+    mode_name: &str,
+    disabled_reason: Option<&str>,
+    colors: &ThemeColors,
+) -> (bool, Rect) {
+    let is_enabled = disabled_reason.is_none();
+    let btn_size = vec2(width.max(0.0), 36.0);
+    let sense = if is_enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(btn_size, sense);
+    let response = if is_enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+
+    if ui.is_rect_visible(rect) {
+        let hovered = is_enabled && response.hovered();
+        let pressed = is_enabled && response.is_pointer_button_down_on();
+        let (fill, stroke_c, fg, muted_fg) = if !is_enabled {
+            (
+                colors.surface2.gamma_multiply(0.55),
+                colors.border.gamma_multiply(0.65),
+                colors.fg_muted.gamma_multiply(0.45),
+                colors.fg_muted.gamma_multiply(0.45),
+            )
+        } else if pressed || hovered {
+            (
+                colors.surface_hover,
+                colors.border,
+                colors.fg,
+                colors.fg_muted,
+            )
+        } else {
+            (colors.surface2, colors.border, colors.fg, colors.fg_muted)
+        };
+
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            CornerRadius::same(6),
+            fill,
+            Stroke::new(1.0_f32, stroke_c),
+            egui::StrokeKind::Inside,
+        );
+
+        let pad_x = 12.0_f32;
+        let icon_g = painter.layout_no_wrap(
+            icons::MODE.to_string(),
+            FontId::new(14.0, egui::FontFamily::Proportional),
+            muted_fg,
+        );
+        let caret_g = painter.layout_no_wrap(
+            icons::CARET_DOWN.to_string(),
+            FontId::new(12.0, egui::FontFamily::Proportional),
+            muted_fg,
+        );
+        let label_max_w =
+            (rect.width() - pad_x * 2.0 - icon_g.size().x - caret_g.size().x - 16.0).max(0.0);
+        let label_g = painter.layout(
+            mode_name.to_string(),
+            theme::font_body_semibold(),
+            fg,
+            label_max_w,
+        );
+
+        let icon_pos = Pos2::new(rect.min.x + pad_x, rect.center().y - icon_g.size().y * 0.5);
+        painter.galley(icon_pos, icon_g, muted_fg);
+
+        let label_pos = Pos2::new(
+            icon_pos.x + 14.0 + 8.0,
+            rect.center().y - label_g.size().y * 0.5,
+        );
+        painter
+            .with_clip_rect(rect.shrink2(vec2(pad_x, 0.0)))
+            .galley(label_pos, label_g, fg);
+
+        let caret_pos = Pos2::new(
+            rect.max.x - pad_x - caret_g.size().x,
+            rect.center().y - caret_g.size().y * 0.5,
+        );
+        painter.galley(caret_pos, caret_g, muted_fg);
+
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(6),
+                Stroke::new(2.0_f32, colors.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+
+    let response = if let Some(reason) = disabled_reason {
+        response
+            .on_disabled_hover_text(reason)
+            .on_hover_text(reason)
+    } else {
+        response.on_hover_text("Uçuş modunu seçin")
+    };
+
+    (response.clicked(), rect)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -386,7 +495,7 @@ fn render_grid_button(
     colors: &ThemeColors,
 ) -> (bool, Rect) {
     let is_enabled = disabled_reason.is_none();
-    let btn_size = vec2(width.max(0.0), 32.0);
+    let btn_size = vec2(width.max(0.0), 36.0);
     let sense = if is_enabled {
         Sense::click()
     } else {

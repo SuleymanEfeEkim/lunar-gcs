@@ -1,12 +1,10 @@
 //! Modal confirmation dialog for flight actions with optional slide-to-confirm.
 
-use egui::{
-    Area, Color32, CornerRadius, FontId, Frame, Id, Key, Margin, Order, RichText, Stroke, vec2,
-};
+use egui::{CornerRadius, Frame, Id, Margin, RichText, Stroke, vec2};
 
 use crate::icons;
 use crate::theme::{self, ThemeColors};
-use crate::widgets::shared::{self, non_neg, non_neg_vec2};
+use crate::widgets::shared::{self, ModalResult, ModalSpec, ModalTone, non_neg};
 use crate::widgets::slide_to_confirm::{SlideState, SlideTone, render_slide_to_confirm};
 
 #[derive(Debug, Clone)]
@@ -78,6 +76,33 @@ pub enum DialogResult {
     Closed,
 }
 
+/// Returns `true` when the confirmation represents a dangerous or destructive action.
+pub fn is_dangerous_action(state: &ConfirmDialogState) -> bool {
+    state.propeller_warning
+        || matches!(
+            state.action_id,
+            "arm" | "motor_test" | "esc_cal" | "flash_firmware" | "rc_write"
+        )
+        || state.action_id.starts_with("delete_")
+        || (state.action_id == "disconnect" && state.consequence.contains("ARMED"))
+        || (state.action_id == "disarm" && state.require_slide)
+}
+
+fn action_label_for(action_id: &str) -> &'static str {
+    match action_id {
+        "disconnect" => "Bağlantıyı kes",
+        "delete_profile" | "delete_key" | "delete_user" | "delete_view" => "Sil",
+        "delete_close_app" => "Kapat",
+        "reset_layout" => "Varsayılana dön",
+        "disable_plugin" => "Devre dışı bırak",
+        "land" => "İniş",
+        "rtl" => "RTL",
+        "pause" => "Duraklat",
+        "disarm" => "Disarm",
+        _ => "Onayla",
+    }
+}
+
 pub fn render_confirm_dialog(
     ctx: &egui::Context,
     state: &mut ConfirmDialogState,
@@ -87,82 +112,48 @@ pub fn render_confirm_dialog(
         return DialogResult::None;
     }
 
-    // Esc closes dialog
-    if ctx.input(|i| i.key_pressed(Key::Escape)) {
-        state.close();
-        return DialogResult::Closed;
-    }
+    let is_dangerous = is_dangerous_action(state);
+    let is_blocked = !state.blockers.is_empty();
+    let tone = if is_dangerous {
+        ModalTone::Danger
+    } else {
+        ModalTone::Neutral
+    };
+    let action_label = if state.require_slide {
+        None
+    } else {
+        Some(action_label_for(state.action_id))
+    };
 
-    let screen_rect = ctx.content_rect();
-    let mut result = DialogResult::None;
+    let mut slide_confirmed = false;
+    let mut slide_cancelled = false;
 
-    // 1. Scrim overlay dimming the background
-    Area::new(Id::new("modal_scrim"))
-        .order(Order::Middle)
-        .fixed_pos(screen_rect.min)
-        .show(ctx, |ui| {
-            let (rect, response) =
-                ui.allocate_exact_size(non_neg_vec2(screen_rect.size()), egui::Sense::click());
-            ui.painter()
-                .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(160));
-            if response.clicked() {
-                // Clicking outside does not dismiss critical actions accidentally
-            }
-        });
-
-    // 2. Centered Modal Dialog Window
-    let dialog_width = non_neg(440.0_f32.min(screen_rect.width() - 32.0));
-    let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
-    egui::Window::new(&state.title)
-        .id(Id::new("confirm_dialog_window"))
-        .order(Order::Foreground)
-        .collapsible(false)
-        .resizable(false)
-        .title_bar(false)
-        .pivot(egui::Align2::CENTER_CENTER)
-        .fixed_pos(screen_rect.center())
-        .frame(
-            Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(14))
-                .inner_margin(Margin::same(20))
-                .shadow(egui::Shadow {
-                    offset: [0, 4],
-                    blur: 16,
-                    spread: 0,
-                    color: Color32::from_black_alpha(shadow_alpha),
-                }),
-        )
-        .show(ctx, |ui| {
-            ui.set_width(dialog_width);
-
-            // Header: Title (16 semibold) and Close button
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(&state.title)
-                        .font(FontId::new(16.0, theme::semibold()))
-                        .color(colors.fg),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if shared::icon_button(ui, colors, icons::CLOSE).clicked() {
-                        result = DialogResult::Closed;
-                    }
-                });
-            });
-
-            ui.add_space(8.0);
-
-            // Consequence text
-            ui.label(
-                RichText::new(&state.consequence)
-                    .font(theme::font_body())
-                    .color(colors.fg_muted),
+    let modal_res = shared::modal_with(
+        ctx,
+        colors,
+        &ModalSpec {
+            id: Id::new(("confirm_dialog_modal", state.action_id)),
+            title: &state.title,
+            width: 360.0,
+            tone,
+            action_label,
+            action_enabled: !is_blocked,
+            allow_enter_confirm: !is_dangerous,
+        },
+        |ui| {
+            // Consequence text (wraps cleanly inside 360 px modal)
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&state.consequence)
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
+                )
+                .wrap(),
             );
 
-            // Propeller Warning for Arm
+            // Propeller Warning for Arm / Motor Test / ESC Cal / Firmware / RC write
             if state.propeller_warning {
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 shared::callout(
                     ui,
                     colors,
@@ -180,7 +171,9 @@ pub fn render_confirm_dialog(
                         .font(theme::font_body_semibold())
                         .color(colors.fg),
                 );
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                     ui.add(
                         egui::DragValue::new(&mut state.altitude)
                             .range(1.0..=120.0)
@@ -196,9 +189,8 @@ pub fn render_confirm_dialog(
             }
 
             // Arm Gate Blockers
-            let is_blocked = !state.blockers.is_empty();
             if is_blocked {
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 Frame::NONE
                     .fill(colors.danger_bg)
                     .stroke(Stroke::NONE)
@@ -207,7 +199,9 @@ pub fn render_confirm_dialog(
                     .show(ui, |ui| {
                         ui.set_width(non_neg(ui.available_width()));
                         ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                                 ui.label(
                                     RichText::new(icons::WARNING)
                                         .size(14.0)
@@ -220,16 +214,22 @@ pub fn render_confirm_dialog(
                                 );
                             });
                             for b in &state.blockers {
-                                ui.label(
-                                    RichText::new(format!("- {b}"))
-                                        .font(theme::font_meta())
-                                        .color(colors.fg),
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("- {b}"))
+                                            .font(theme::font_meta())
+                                            .color(colors.fg),
+                                    )
+                                    .wrap(),
                                 );
                             }
-                            ui.label(
-                                RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
-                                    .font(theme::font_meta())
-                                    .color(colors.fg_muted),
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                )
+                                .wrap(),
                             );
                         });
                     });
@@ -237,7 +237,7 @@ pub fn render_confirm_dialog(
 
             // Vehicle rejection reasons (Pre-Arm failed)
             if !state.rejection_reasons.is_empty() {
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 Frame::NONE
                     .fill(colors.danger_bg)
                     .stroke(Stroke::NONE)
@@ -246,7 +246,9 @@ pub fn render_confirm_dialog(
                     .show(ui, |ui| {
                         ui.set_width(non_neg(ui.available_width()));
                         ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                                 ui.label(
                                     RichText::new(icons::WARNING)
                                         .size(14.0)
@@ -259,20 +261,22 @@ pub fn render_confirm_dialog(
                                 );
                             });
                             for r in &state.rejection_reasons {
-                                ui.label(
-                                    RichText::new(format!("- {r}"))
-                                        .font(theme::font_meta())
-                                        .color(colors.fg),
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("- {r}"))
+                                            .font(theme::font_meta())
+                                            .color(colors.fg),
+                                    )
+                                    .wrap(),
                                 );
                             }
                         });
                     });
             }
 
-            ui.add_space(14.0);
-
-            // Confirmation controls
+            // Slide-to-confirm footer when required
             if state.require_slide {
+                ui.add_space(14.0);
                 let slide_label = if is_blocked {
                     "Engellendi"
                 } else {
@@ -284,69 +288,53 @@ pub fn render_confirm_dialog(
                     &mut state.slide_state,
                     slide_label,
                     is_blocked,
-                    if state.propeller_warning {
+                    if is_dangerous {
                         SlideTone::Danger
                     } else {
                         SlideTone::Info
                     },
                     colors,
                 );
+                if confirmed && !is_blocked {
+                    slide_confirmed = true;
+                }
 
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 ui.label(
                     RichText::new("Klavyeden: Enter veya Boşluk tuşuna 1,5 sn basılı tutun")
                         .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
 
-                ui.add_space(8.0);
+                ui.add_space(12.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if shared::secondary_button(ui, colors, "İptal").clicked() {
-                        result = DialogResult::Closed;
-                    }
-                });
-
-                if confirmed && !is_blocked {
-                    result = DialogResult::Confirmed {
-                        action_id: state.action_id,
-                        altitude: state.altitude,
-                    };
-                }
-            } else {
-                // Simple OK / Cancel confirmation
-                let is_dangerous =
-                    state.propeller_warning || state.action_id.starts_with("delete_");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-
-                    let (btn_fill, btn_fg) = if is_dangerous {
-                        (colors.danger_solid, colors.fg_on_solid)
-                    } else {
-                        (colors.accent, colors.accent_fg)
-                    };
-                    let confirm_btn = egui::Button::new(
-                        RichText::new("Onayla")
-                            .font(theme::font_body_semibold())
-                            .color(btn_fg),
-                    )
-                    .fill(btn_fill)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(6))
-                    .min_size(vec2(80.0, 32.0));
-
-                    if ui.add_enabled(!is_blocked, confirm_btn).clicked() {
-                        result = DialogResult::Confirmed {
-                            action_id: state.action_id,
-                            altitude: state.altitude,
-                        };
-                    }
-
-                    if shared::secondary_button(ui, colors, "İptal").clicked() {
-                        result = DialogResult::Closed;
+                    if shared::secondary_button(ui, colors, "Vazgeç").clicked() {
+                        slide_cancelled = true;
                     }
                 });
             }
-        });
+        },
+    );
+
+    let result = match modal_res {
+        ModalResult::Confirmed => DialogResult::Confirmed {
+            action_id: state.action_id,
+            altitude: state.altitude,
+        },
+        ModalResult::Cancelled => DialogResult::Closed,
+        ModalResult::Open => {
+            if slide_confirmed && !is_blocked {
+                DialogResult::Confirmed {
+                    action_id: state.action_id,
+                    altitude: state.altitude,
+                }
+            } else if slide_cancelled {
+                DialogResult::Closed
+            } else {
+                DialogResult::None
+            }
+        }
+    };
 
     if matches!(
         result,
@@ -356,4 +344,51 @@ pub fn render_confirm_dialog(
     }
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_confirm_danger_classification() {
+        let mut s = ConfirmDialogState::default();
+
+        s.open(
+            "disconnect",
+            "Bağlantı kesilsin mi?",
+            "Telemetri akışı durur.",
+            false,
+        );
+        assert!(!is_dangerous_action(&s));
+
+        s.open(
+            "disconnect",
+            "Bağlantı kesilsin mi?",
+            "Araç ARMED durumda! Bağlantı kesilirse telemetri durur.",
+            false,
+        );
+        assert!(is_dangerous_action(&s));
+
+        s.open("reset_layout", "Varsayılana Dön", "Sıfırlanacak.", false);
+        assert!(!is_dangerous_action(&s));
+
+        s.open("arm", "Aracı Arm Et", "Motorlar döner.", true);
+        assert!(is_dangerous_action(&s));
+
+        s.open("motor_test", "Motor 1 testini başlat", "Döner.", true);
+        assert!(is_dangerous_action(&s));
+
+        s.open("esc_cal", "ESC kalibrasyonu", "ESC", true);
+        assert!(is_dangerous_action(&s));
+
+        s.open("flash_firmware", "Firmware yükle", "Flash", true);
+        assert!(is_dangerous_action(&s));
+
+        s.open("disarm", "Disarm", "Motorlar durdurulacak.", false);
+        assert!(!is_dangerous_action(&s));
+
+        s.open("disarm", "Uçuş Sırasında Disarm", "DİKKAT", true);
+        assert!(is_dangerous_action(&s));
+    }
 }

@@ -240,7 +240,7 @@ impl Plugin for FlightMapPlugin {
             );
             let badge_rect =
                 egui::Rect::from_center_size(p + egui::vec2(0.0, 22.0), egui::vec2(44.0, 18.0));
-            painter.rect_filled(badge_rect, CornerRadius::same(2), self.colors.info);
+            painter.rect_filled(badge_rect, CornerRadius::same(4), self.colors.info);
             painter.text(
                 badge_rect.center(),
                 Align2::CENTER_CENTER,
@@ -496,12 +496,24 @@ pub fn render_map_overlays(
     }
 
     let screen_rect = ui.ctx().content_rect();
+    let is_dark = colors.bg.r() < 128;
+    let float_alpha = if is_dark { 228 } else { 235 };
     let float_bg = Color32::from_rgba_unmultiplied(
         colors.surface.r(),
         colors.surface.g(),
         colors.surface.b(),
-        240,
+        float_alpha,
     );
+    let track_bg = if is_dark {
+        float_bg
+    } else {
+        Color32::from_rgba_unmultiplied(
+            colors.surface2.r(),
+            colors.surface2.g(),
+            colors.surface2.b(),
+            float_alpha,
+        )
+    };
     let max_zoom = if state.is_satellite { 17.0 } else { 19.0 };
     let current_zoom = state.map_memory.zoom();
     let center_target = vehicle_pos.or(home_pos);
@@ -512,17 +524,17 @@ pub fn render_map_overlays(
         (map_rect.max.y - 12.0) - screen_rect.max.y,
     );
     Area::new(Id::new(format!("{id_prefix}_map_controls_area")))
-        .order(Order::Foreground)
+        .order(Order::Middle)
         .anchor(Align2::LEFT_BOTTOM, bl_offset)
         .show(ui.ctx(), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
                 // Group 1: [− | + | Ortala]
-                Frame::NONE
+                let g1 = Frame::NONE
                     .fill(float_bg)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(10))
+                    .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::symmetric(4, 2))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -569,17 +581,23 @@ pub fn render_map_overlays(
 
                             let can_center = center_target.is_some();
                             let follow_active = state.following_vehicle && vehicle_pos.is_some();
-                            let center_icon_color = if !can_center {
-                                colors.fg_muted.gamma_multiply(0.45)
-                            } else if follow_active {
-                                colors.accent
+                            let active_fill = if is_dark {
+                                colors.surface2
                             } else {
-                                colors.fg
+                                colors.surface
                             };
-                            let center_text_color = if can_center {
-                                colors.fg
+                            let (center_icon_color, center_text_color) = if !can_center {
+                                let disabled = colors.fg_muted.gamma_multiply(0.45);
+                                (disabled, disabled)
+                            } else if follow_active {
+                                (colors.fg, colors.fg)
                             } else {
-                                colors.fg_muted.gamma_multiply(0.45)
+                                (colors.fg_muted, colors.fg_muted)
+                            };
+                            let text_font = if follow_active {
+                                theme::font_body_semibold()
+                            } else {
+                                theme::font_body()
                             };
                             let icon_g = ui.painter().layout_no_wrap(
                                 icons::LOCATE.to_string(),
@@ -588,11 +606,11 @@ pub fn render_map_overlays(
                             );
                             let text_g = ui.painter().layout_no_wrap(
                                 "Ortala".to_string(),
-                                theme::font_body(),
+                                text_font,
                                 center_text_color,
                             );
                             let pad_x = 8.0_f32;
-                            let icon_gap = 5.0_f32;
+                            let icon_gap = 4.0_f32;
                             let btn_w = pad_x * 2.0 + icon_g.size().x + icon_gap + text_g.size().x;
                             let sense = if can_center {
                                 Sense::click()
@@ -602,13 +620,27 @@ pub fn render_map_overlays(
                             let (c_rect, center_resp) =
                                 ui.allocate_exact_size(vec2(btn_w, 28.0), sense);
                             if ui.is_rect_visible(c_rect) {
-                                if can_center && center_resp.hovered() {
+                                let hovered = can_center && center_resp.hovered();
+                                if follow_active {
+                                    ui.painter().rect(
+                                        c_rect,
+                                        CornerRadius::same(6),
+                                        active_fill,
+                                        Stroke::new(1.0_f32, colors.border),
+                                        StrokeKind::Inside,
+                                    );
+                                } else if hovered {
                                     ui.painter().rect_filled(
                                         c_rect,
                                         CornerRadius::same(6),
                                         colors.surface_hover,
                                     );
                                 }
+                                let draw_fg = if hovered {
+                                    colors.fg
+                                } else {
+                                    center_text_color
+                                };
                                 let ic_pos = Pos2::new(
                                     c_rect.min.x + pad_x,
                                     c_rect.center().y - icon_g.size().y * 0.5,
@@ -617,8 +649,8 @@ pub fn render_map_overlays(
                                     ic_pos.x + icon_g.size().x + icon_gap,
                                     c_rect.center().y - text_g.size().y * 0.5,
                                 );
-                                ui.painter().galley(ic_pos, icon_g, center_icon_color);
-                                ui.painter().galley(tx_pos, text_g, center_text_color);
+                                ui.painter().galley(ic_pos, icon_g, draw_fg);
+                                ui.painter().galley(tx_pos, text_g, draw_fg);
                             }
                             let center_resp = if can_center {
                                 center_resp
@@ -636,12 +668,18 @@ pub fn render_map_overlays(
                             }
                         });
                     });
+                crate::widgets::shared::paint_overlay_top_highlight(
+                    ui.painter(),
+                    g1.response.rect,
+                    8.0,
+                    colors,
+                );
 
-                // Group 2: Uydu / Sokak segmented control (active = accent fill)
-                Frame::NONE
-                    .fill(float_bg)
+                // Group 2: Uydu / Sokak segmented control (neutral raised active segment)
+                let g2 = Frame::NONE
+                    .fill(track_bg)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(10))
+                    .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::same(3))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -654,6 +692,12 @@ pub fn render_map_overlays(
                             }
                         });
                     });
+                crate::widgets::shared::paint_overlay_top_highlight(
+                    ui.painter(),
+                    g2.response.rect,
+                    8.0,
+                    colors,
+                );
 
                 // Group 3: Zoom / ground scale info chip in mono
                 let m_per_px = 156_543.03 * state.center_pos.y().to_radians().cos().abs()
@@ -664,11 +708,11 @@ pub fn render_map_overlays(
                 } else {
                     format!("Z{:.0} · {:.0} m", current_zoom, scale_m)
                 };
-                Frame::NONE
+                let g3 = Frame::NONE
                     .fill(float_bg)
                     .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(10, 6))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(8, 8))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(scale_text)
@@ -676,6 +720,12 @@ pub fn render_map_overlays(
                                 .color(colors.fg_muted),
                         );
                     });
+                crate::widgets::shared::paint_overlay_top_highlight(
+                    ui.painter(),
+                    g3.response.rect,
+                    8.0,
+                    colors,
+                );
             });
         });
 
@@ -688,16 +738,16 @@ pub fn render_map_overlays(
     };
     let bl_offset = vec2(
         (map_rect.min.x + 12.0) - screen_rect.min.x,
-        (map_rect.max.y - 60.0) - screen_rect.max.y,
+        (map_rect.max.y - 56.0) - screen_rect.max.y,
     );
     Area::new(Id::new(format!("{id_prefix}_map_attribution_area")))
-        .order(Order::Foreground)
+        .order(Order::Middle)
         .anchor(Align2::LEFT_BOTTOM, bl_offset)
         .show(ui.ctx(), |ui| {
-            Frame::NONE
+            let attr_resp = Frame::NONE
                 .fill(float_bg)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(10))
+                .corner_radius(CornerRadius::same(4))
                 .inner_margin(Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.label(
@@ -706,6 +756,12 @@ pub fn render_map_overlays(
                             .color(colors.fg_muted),
                     );
                 });
+            crate::widgets::shared::paint_overlay_top_highlight(
+                ui.painter(),
+                attr_resp.response.rect,
+                4.0,
+                colors,
+            );
         });
 }
 
@@ -716,16 +772,18 @@ fn control_divider(ui: &mut Ui, colors: &ThemeColors) {
 }
 
 fn map_layer_segment(ui: &mut Ui, label: &str, active: bool, colors: &ThemeColors) -> bool {
+    let is_dark = colors.bg.r() < 128;
+    let active_fill = if is_dark {
+        colors.surface2
+    } else {
+        colors.surface
+    };
     let font = if active {
         theme::font_body_semibold()
     } else {
         theme::font_body()
     };
-    let text_color = if active {
-        colors.accent_fg
-    } else {
-        colors.fg_muted
-    };
+    let text_color = if active { colors.fg } else { colors.fg_muted };
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_string(), font, text_color);
@@ -734,15 +792,18 @@ fn map_layer_segment(ui: &mut Ui, label: &str, active: bool, colors: &ThemeColor
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if ui.is_rect_visible(rect) {
         if active {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(7), colors.accent);
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(6),
+                active_fill,
+                Stroke::new(1.0_f32, colors.border),
+                StrokeKind::Inside,
+            );
         } else if resp.hovered() {
             ui.painter()
-                .rect_filled(rect, CornerRadius::same(7), colors.surface_hover);
+                .rect_filled(rect, CornerRadius::same(6), colors.surface_hover);
         }
-        let draw_color = if active {
-            colors.accent_fg
-        } else if resp.hovered() {
+        let draw_color = if active || resp.hovered() {
             colors.fg
         } else {
             colors.fg_muted

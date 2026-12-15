@@ -86,3 +86,9 @@ pub const CIRCLE: &str = ph::CIRCLE;
 pub const VIDEO_CAMERA: &str = ph::VIDEO_CAMERA;
 pub const UPLOAD: &str = ph::UPLOAD_SIMPLE;
 pub const STACK: &str = ph::STACK_SIMPLE;
+
+// Window controls
+pub const WIN_MINIMIZE: &str = ph::MINUS;
+pub const WIN_MAXIMIZE: &str = ph::SQUARE;
+pub const WIN_RESTORE: &str = ph::COPY;
+pub const WIN_CLOSE: &str = ph::X;

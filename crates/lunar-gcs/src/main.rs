@@ -19,6 +19,7 @@ fn main() -> eframe::Result {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("LunarUAV GCS")
+        .with_decorations(false)
         .with_inner_size(inner_size)
         .with_min_inner_size(min_size)
         .with_maximized(maximized);

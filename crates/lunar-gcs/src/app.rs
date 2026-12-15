@@ -20,14 +20,38 @@ use crate::pages::plan::{PlanPageState, render_plan_page};
 use crate::pages::plugins::{PluginsPageState, render_plugins_page};
 use crate::pages::settings::{SettingsPageState, render_settings_page};
 use crate::pages::setup::{SetupPageState, render_setup_page};
-use crate::theme::{self, Theme};
+use crate::theme::{self, Theme, ThemeColors};
 use crate::video::VideoView;
+use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::connection_bar::ConnectionBarState;
 use crate::widgets::login_screen::{LoginScreenState, render_login_screen};
 use crate::widgets::map_view::MapState;
 use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
 use crate::widgets::remote_access::RemoteAccess;
-use crate::widgets::top_bar::{TopBarPopup, render_kpi_strip, render_top_bar};
+use crate::widgets::top_bar::{
+    TopBarPopup, render_kpi_strip, render_top_bar, render_window_controls,
+};
+
+const THEME_TRANSITION_SECS: f32 = 0.280;
+const RESIZE_EDGE_PX: f32 = 6.0;
+
+#[derive(Clone, Copy)]
+struct ThemeTransition {
+    from: ThemeColors,
+    to: ThemeColors,
+    started_at: Instant,
+    from_dark: bool,
+    target_dark: bool,
+}
+
+fn ease_in_out_cubic(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+    }
+}
 
 /// Parsed command-line arguments for `lunaruav-gcs-native`.
 #[derive(Debug, Clone, PartialEq)]
@@ -200,6 +224,10 @@ pub struct LunarGcsApp {
     show_messages: bool,
     topbar_popup: Option<TopBarPopup>,
     theme: Theme,
+    current_colors: ThemeColors,
+    theme_anim: Option<ThemeTransition>,
+    close_confirm_dialog: ConfirmDialogState,
+    close_confirmed: bool,
     armed_since: Option<Instant>,
     first_frame: bool,
     cli: CliArgs,
@@ -222,6 +250,7 @@ impl LunarGcsApp {
             ThemeSetting::Dark => Theme::Dark,
         };
         theme::apply(&cc.egui_ctx, theme);
+        let current_colors = *theme.colors();
 
         let ctx = cc.egui_ctx.clone();
         let session = Arc::new(Session::new(move || {
@@ -332,6 +361,10 @@ impl LunarGcsApp {
             show_messages: false,
             topbar_popup: None,
             theme,
+            current_colors,
+            theme_anim: None,
+            close_confirm_dialog: ConfirmDialogState::default(),
+            close_confirmed: false,
             armed_since: None,
             first_frame: true,
             cli,
@@ -471,17 +504,63 @@ impl App for LunarGcsApp {
             }
         }
 
-        // Apply dynamic theme changes if altered in Settings
+        // Apply dynamic theme changes if altered in Settings or Top Bar
         let desired_theme = match self.settings.theme {
             ThemeSetting::Light => Theme::Light,
             ThemeSetting::Dark => Theme::Dark,
         };
         if self.theme != desired_theme {
-            self.theme = desired_theme;
-            theme::apply(ctx, self.theme);
+            let target_dark = desired_theme == Theme::Dark;
+            if self.cli.screenshot.is_some() {
+                self.theme = desired_theme;
+                self.current_colors = *desired_theme.colors();
+                self.theme_anim = None;
+                theme::apply_colors(ctx, &self.current_colors, target_dark);
+            } else {
+                let from_dark = self.theme == Theme::Dark;
+                self.theme = desired_theme;
+                self.theme_anim = Some(ThemeTransition {
+                    from: self.current_colors,
+                    to: *desired_theme.colors(),
+                    started_at: Instant::now(),
+                    from_dark,
+                    target_dark,
+                });
+            }
         }
 
-        let colors = self.theme.colors();
+        if let Some(anim) = self.theme_anim {
+            let raw_t =
+                (anim.started_at.elapsed().as_secs_f32() / THEME_TRANSITION_SECS).clamp(0.0, 1.0);
+            if raw_t >= 1.0 {
+                self.current_colors = anim.to;
+                theme::apply_colors(ctx, &self.current_colors, anim.target_dark);
+                self.theme_anim = None;
+            } else {
+                let eased = ease_in_out_cubic(raw_t);
+                let dark = if raw_t >= 0.5 {
+                    anim.target_dark
+                } else {
+                    anim.from_dark
+                };
+                self.current_colors = theme::lerp_colors(&anim.from, &anim.to, eased);
+                theme::apply_colors(ctx, &self.current_colors, dark);
+                ctx.request_repaint();
+            }
+        }
+
+        let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        let snapshot = self.session.snapshot();
+        let is_connected_and_armed =
+            snapshot.status == SessionStatus::Connected && snapshot.telemetry.armed == Some(true);
+
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.close_confirmed
+            && is_connected_and_armed
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            open_close_guard_dialog(&mut self.close_confirm_dialog);
+        }
 
         let has_admin = self
             .user_store
@@ -504,7 +583,7 @@ impl App for LunarGcsApp {
 
             let mut logged_in_now = false;
             CentralPanel::default()
-                .frame(egui::Frame::NONE.fill(colors.bg))
+                .frame(egui::Frame::NONE.fill(self.current_colors.bg))
                 .show(ctx, |ui| {
                     let mut store = self
                         .user_store
@@ -516,9 +595,59 @@ impl App for LunarGcsApp {
                         &self.session,
                         &mut store,
                         &self.settings,
-                        colors,
+                        &self.current_colors,
                     );
                 });
+
+            // Frameless drag strip and window controls on the login screen.
+            let content_rect = ctx.content_rect();
+            let drag_w = (content_rect.width() - 120.0).max(0.0);
+            if drag_w > 0.0 {
+                egui::Area::new(egui::Id::new("login_drag_strip"))
+                    .order(egui::Order::Background)
+                    .fixed_pos(content_rect.min)
+                    .show(ctx, |ui| {
+                        let (_, drag_resp) = ui.allocate_exact_size(
+                            egui::vec2(drag_w, 44.0),
+                            egui::Sense::click_and_drag(),
+                        );
+                        if drag_resp.double_clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
+                        } else if drag_resp.drag_started()
+                            && ctx.input(|i| i.pointer.primary_down())
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                        }
+                    });
+            }
+
+            let mut login_close_clicked = false;
+            egui::Area::new(egui::Id::new("login_window_controls"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-10.0, 10.0))
+                .show(ctx, |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if render_window_controls(ui, is_maximized, &self.current_colors) {
+                            login_close_clicked = true;
+                        }
+                    });
+                });
+            if login_close_clicked {
+                if is_connected_and_armed {
+                    open_close_guard_dialog(&mut self.close_confirm_dialog);
+                } else {
+                    self.close_confirmed = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+
+            render_window_resize_and_border(ctx, is_maximized, &self.current_colors);
+            handle_close_confirm_dialog(
+                ctx,
+                &mut self.close_confirm_dialog,
+                &mut self.close_confirmed,
+                &self.current_colors,
+            );
 
             if logged_in_now {
                 let is_admin =
@@ -536,7 +665,7 @@ impl App for LunarGcsApp {
             ctx.set_zoom_factor(z);
         }
 
-        let snapshot = self.session.snapshot();
+        let colors = &self.current_colors;
 
         // Track flight time since armed
         if snapshot.telemetry.armed == Some(true) {
@@ -578,6 +707,7 @@ impl App for LunarGcsApp {
         }
 
         // 2. Shell header row, KPI strip, and optional rounded alert bar inside 10 px canvas margins
+        let mut close_clicked = false;
         TopBottomPanel::top("top_bar")
             .show_separator_line(false)
             .frame(
@@ -593,7 +723,7 @@ impl App for LunarGcsApp {
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
 
-                render_top_bar(
+                if render_top_bar(
                     ui,
                     &self.session,
                     &snapshot,
@@ -602,8 +732,11 @@ impl App for LunarGcsApp {
                     &mut self.current_page,
                     &mut self.show_messages,
                     self.cli.connect.as_deref(),
+                    is_maximized,
                     colors,
-                );
+                ) {
+                    close_clicked = true;
+                }
 
                 ui.add_space(8.0);
 
@@ -774,6 +907,23 @@ impl App for LunarGcsApp {
             &mut self.show_messages,
             colors,
         );
+
+        if close_clicked {
+            if is_connected_and_armed {
+                open_close_guard_dialog(&mut self.close_confirm_dialog);
+            } else {
+                self.close_confirmed = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+
+        render_window_resize_and_border(ctx, is_maximized, &self.current_colors);
+        handle_close_confirm_dialog(
+            ctx,
+            &mut self.close_confirm_dialog,
+            &mut self.close_confirmed,
+            &self.current_colors,
+        );
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -790,6 +940,134 @@ impl Drop for LunarGcsApp {
         self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
     }
+}
+
+fn open_close_guard_dialog(dialog: &mut ConfirmDialogState) {
+    // `confirm_dialog.rs` styles `delete_*` actions with `danger_solid`.
+    dialog.open(
+        "delete_close_app",
+        "Araç arm durumda",
+        "Yer istasyonu kapanırsa telemetri ve komut bağlantısı kesilir. Yine de kapatılsın mı?",
+        false,
+    );
+}
+
+fn handle_close_confirm_dialog(
+    ctx: &Context,
+    dialog: &mut ConfirmDialogState,
+    close_confirmed: &mut bool,
+    colors: &ThemeColors,
+) {
+    if let DialogResult::Confirmed {
+        action_id: "delete_close_app",
+        ..
+    } = render_confirm_dialog(ctx, dialog, colors)
+    {
+        *close_confirmed = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+fn render_window_resize_and_border(ctx: &Context, is_maximized: bool, colors: &ThemeColors) {
+    if is_maximized {
+        return;
+    }
+
+    let rect = ctx.content_rect();
+    let border_painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("frameless_window_border"),
+    ));
+    border_painter.rect_stroke(
+        rect,
+        egui::CornerRadius::ZERO,
+        egui::Stroke::new(1.0_f32, colors.border),
+        egui::StrokeKind::Inside,
+    );
+
+    let e = RESIZE_EDGE_PX;
+    if rect.width() <= e * 2.0 || rect.height() <= e * 2.0 {
+        return;
+    }
+
+    let zones = [
+        (
+            egui::ResizeDirection::NorthWest,
+            egui::CursorIcon::ResizeNorthWest,
+            egui::Rect::from_min_max(rect.min, egui::pos2(rect.min.x + e, rect.min.y + e)),
+        ),
+        (
+            egui::ResizeDirection::NorthEast,
+            egui::CursorIcon::ResizeNorthEast,
+            egui::Rect::from_min_max(
+                egui::pos2(rect.max.x - e, rect.min.y),
+                egui::pos2(rect.max.x, rect.min.y + e),
+            ),
+        ),
+        (
+            egui::ResizeDirection::SouthWest,
+            egui::CursorIcon::ResizeSouthWest,
+            egui::Rect::from_min_max(
+                egui::pos2(rect.min.x, rect.max.y - e),
+                egui::pos2(rect.min.x + e, rect.max.y),
+            ),
+        ),
+        (
+            egui::ResizeDirection::SouthEast,
+            egui::CursorIcon::ResizeSouthEast,
+            egui::Rect::from_min_max(egui::pos2(rect.max.x - e, rect.max.y - e), rect.max),
+        ),
+        (
+            egui::ResizeDirection::North,
+            egui::CursorIcon::ResizeNorth,
+            egui::Rect::from_min_max(
+                egui::pos2(rect.min.x + e, rect.min.y),
+                egui::pos2(rect.max.x - e, rect.min.y + e),
+            ),
+        ),
+        (
+            egui::ResizeDirection::South,
+            egui::CursorIcon::ResizeSouth,
+            egui::Rect::from_min_max(
+                egui::pos2(rect.min.x + e, rect.max.y - e),
+                egui::pos2(rect.max.x - e, rect.max.y),
+            ),
+        ),
+        (
+            egui::ResizeDirection::West,
+            egui::CursorIcon::ResizeWest,
+            egui::Rect::from_min_max(
+                egui::pos2(rect.min.x, rect.min.y + e),
+                egui::pos2(rect.min.x + e, rect.max.y - e),
+            ),
+        ),
+        (
+            egui::ResizeDirection::East,
+            egui::CursorIcon::ResizeEast,
+            egui::Rect::from_min_max(
+                egui::pos2(rect.max.x - e, rect.min.y + e),
+                egui::pos2(rect.max.x, rect.max.y - e),
+            ),
+        ),
+    ];
+
+    egui::Area::new(egui::Id::new("frameless_resize_zones"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rect.min)
+        .show(ctx, |ui| {
+            for (idx, (dir, cursor, zone_rect)) in zones.into_iter().enumerate() {
+                let resp = ui
+                    .interact(
+                        zone_rect,
+                        ui.id().with(("resize_zone", idx)),
+                        egui::Sense::click_and_drag(),
+                    )
+                    .on_hover_cursor(cursor);
+                if resp.drag_started() && ctx.input(|i| i.pointer.primary_down()) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -882,5 +1160,16 @@ mod tests {
 
         let args_none = parse_cli_args(["--page", "fly"]);
         assert_eq!(args_none.video, None);
+    }
+
+    #[test]
+    fn test_ease_in_out_cubic() {
+        assert_eq!(ease_in_out_cubic(-0.5), 0.0);
+        assert_eq!(ease_in_out_cubic(0.0), 0.0);
+        assert!((ease_in_out_cubic(0.5) - 0.5).abs() < 1e-6);
+        assert_eq!(ease_in_out_cubic(1.0), 1.0);
+        assert_eq!(ease_in_out_cubic(1.5), 1.0);
+        assert!(ease_in_out_cubic(0.25) < 0.25);
+        assert!(ease_in_out_cubic(0.75) > 0.75);
     }
 }
