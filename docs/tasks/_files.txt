@@ -5,6 +5,7 @@ AGENTS.md
 CLAUDE.md
 Cargo.lock
 Cargo.toml
+LICENSE
 README.md
 clippy.toml
 crates/lunar-app/Cargo.toml
@@ -116,6 +117,7 @@ crates/lunar-gcs/src/widgets/shared.rs
 crates/lunar-gcs/src/widgets/slide_to_confirm.rs
 crates/lunar-gcs/src/widgets/tools_strip.rs
 crates/lunar-gcs/src/widgets/top_bar.rs
+crates/lunar-gcs/src/window_corners.rs
 crates/lunar-plugin-host/Cargo.toml
 crates/lunar-plugin-host/src/api.rs
 crates/lunar-plugin-host/src/bin/lunar-echo-plugin.rs
@@ -293,6 +295,12 @@ docs/tasks/051-frameless-window-theme-anim.md
 docs/tasks/051b-windows-dialogs.md
 docs/tasks/051c-setup-illustrations.md
 docs/tasks/051d-human-polish.md
+docs/tasks/052-params-analysis-ux.md
+docs/tasks/052b-settings-plugins-ux.md
+docs/tasks/053-simulation.md
+docs/tasks/054-i18n.md
+docs/tasks/055-installer.md
+docs/tasks/056-readme.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -300,3 +308,12 @@ docs/tasks/_run-small.md
 docs/tasks/_run.md
 plugins/ornek-a/plugin.toml
 plugins/ornek-b/plugin.toml
+docs/media/analysis-dark.png
+docs/media/fly-dark.png
+docs/media/fly-light.png
+docs/media/params-dark.png
+docs/media/plan-dark.png
+docs/media/setup-dark.png
+docs/media/setup-light.png
+docs/media/theme-switch.gif
+docs/media/tour.gif
