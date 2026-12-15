@@ -233,6 +233,7 @@ pub struct LunarGcsApp {
     cli: CliArgs,
     screenshot_start: Option<Instant>,
     screenshot_requested: bool,
+    window_corners_applied: bool,
 }
 
 impl LunarGcsApp {
@@ -370,12 +371,17 @@ impl LunarGcsApp {
             cli,
             screenshot_start: None,
             screenshot_requested: false,
+            window_corners_applied: false,
         }
     }
 }
 
 impl App for LunarGcsApp {
-    fn update(&mut self, ctx: &Context, _frame: &mut Frame) {
+    fn update(&mut self, ctx: &Context, frame: &mut Frame) {
+        if !self.window_corners_applied {
+            crate::window_corners::apply_rounded_corners(frame);
+            self.window_corners_applied = true;
+        }
         self.remote.poll(&self.session);
         if self.remote.is_starting() {
             ctx.request_repaint_after(Duration::from_millis(100));

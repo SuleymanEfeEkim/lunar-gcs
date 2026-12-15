@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 authors = ["LUNAR UAV"]
-license = "LicenseRef-Proprietary"
+license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/SuleymanEfeEkim/lunaruav-gcs"
 

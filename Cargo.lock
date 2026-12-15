@@ -2982,6 +2982,7 @@ dependencies = [
  "lunar-remote",
  "lunar-video",
  "openh264",
+ "raw-window-handle",
  "rfd",
  "serde",
  "serde_json",
@@ -2989,6 +2990,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "walkers",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

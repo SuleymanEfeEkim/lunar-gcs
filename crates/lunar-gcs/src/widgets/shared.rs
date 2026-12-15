@@ -956,6 +956,177 @@ pub fn modal_with(
     result
 }
 
+/// Ghost button: 32 px min height, transparent fill at rest (`surface_hover` + 1 px `border` on hover),
+/// optional leading Phosphor icon, `fg` text (`fg_muted` when disabled), 6 px corners.
+pub fn ghost_button(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    icon: &str,
+    text: impl Into<String>,
+) -> Response {
+    ghost_button_enabled(ui, colors, icon, text, true)
+}
+
+/// Ghost button with explicit enabled flag.
+pub fn ghost_button_enabled(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    icon: &str,
+    text: impl Into<String>,
+    enabled: bool,
+) -> Response {
+    let text_str = text.into();
+    let fg = if enabled {
+        colors.fg
+    } else {
+        colors.fg_muted.gamma_multiply(0.55)
+    };
+    let icon_fg = if enabled {
+        colors.fg_muted
+    } else {
+        colors.fg_muted.gamma_multiply(0.45)
+    };
+    let font = theme::font_body();
+    let label_galley = ui.painter().layout_no_wrap(text_str, font, fg);
+    let icon_font = FontId::new(14.0, egui::FontFamily::Proportional);
+    let icon_galley = (!icon.is_empty()).then(|| {
+        ui.painter()
+            .layout_no_wrap(icon.to_string(), icon_font, icon_fg)
+    });
+
+    let pad_x = 10.0;
+    let icon_gap = if icon_galley.is_some() { 6.0 } else { 0.0 };
+    let icon_w = icon_galley.as_ref().map_or(0.0, |g| g.size().x);
+    let total_w = pad_x * 2.0 + icon_w + icon_gap + label_galley.size().x;
+
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(total_w, 32.0), sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+
+    if ui.is_rect_visible(rect) {
+        if enabled && response.hovered() {
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(6),
+                colors.surface_hover,
+                Stroke::new(1.0_f32, colors.border),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let mut x = rect.min.x + pad_x;
+        if let Some(ic) = icon_galley {
+            let ic_w = ic.size().x;
+            let ic_pos = Pos2::new(x, rect.center().y - ic.size().y * 0.5);
+            ui.painter().galley(ic_pos, ic, icon_fg);
+            x += ic_w + icon_gap;
+        }
+        let lbl_pos = Pos2::new(x, rect.center().y - label_galley.size().y * 0.5);
+        ui.painter().galley(lbl_pos, label_galley, fg);
+    }
+
+    response
+}
+
+/// Computes the 10 alternating outer/inner vertices of a 5-point star centered at `center`.
+pub fn star_vertices(center: Pos2, outer_r: f32) -> [Pos2; 10] {
+    let inner_r = outer_r * 0.44;
+    let mut pts = [Pos2::ZERO; 10];
+    for (i, pt) in pts.iter_mut().enumerate() {
+        let angle = -std::f32::consts::FRAC_PI_2 + (i as f32) * std::f32::consts::PI / 5.0;
+        let r = if i % 2 == 0 { outer_r } else { inner_r };
+        *pt = Pos2::new(center.x + r * angle.cos(), center.y + r * angle.sin());
+    }
+    pts
+}
+
+/// Paints a crisp 5-point vector star (filled when active, stroked outline otherwise).
+pub fn paint_star(
+    painter: &egui::Painter,
+    center: Pos2,
+    outer_r: f32,
+    filled: bool,
+    color: Color32,
+) {
+    let pts = star_vertices(center, outer_r);
+    if filled {
+        for i in 0..10 {
+            let next = (i + 1) % 10;
+            painter.add(egui::Shape::convex_polygon(
+                vec![center, pts[i], pts[next]],
+                color,
+                Stroke::NONE,
+            ));
+        }
+    } else {
+        painter.add(egui::Shape::closed_line(
+            pts.to_vec(),
+            Stroke::new(1.25_f32, color),
+        ));
+    }
+}
+
+/// Maps finite samples into screen-space polyline points inside `rect` for a rate sparkline.
+pub fn sparkline_points(rect: egui::Rect, samples: &[f32]) -> Vec<Pos2> {
+    let finite: Vec<f32> = samples.iter().copied().filter(|v| v.is_finite()).collect();
+    if finite.is_empty() || rect.width() <= 1.0 || rect.height() <= 1.0 {
+        return Vec::new();
+    }
+
+    let inner = rect.shrink2(vec2(1.0, 2.0));
+    if finite.len() == 1 {
+        let y = if finite[0] > 0.0 {
+            inner.center().y
+        } else {
+            inner.max.y
+        };
+        return vec![Pos2::new(inner.min.x, y), Pos2::new(inner.max.x, y)];
+    }
+
+    let mut min_v = f32::INFINITY;
+    let mut max_v = f32::NEG_INFINITY;
+    for &v in &finite {
+        if v < min_v {
+            min_v = v;
+        }
+        if v > max_v {
+            max_v = v;
+        }
+    }
+
+    let span = max_v - min_v;
+    let denom = (finite.len() - 1) as f32;
+    finite
+        .iter()
+        .enumerate()
+        .map(|(idx, &v)| {
+            let x = inner.min.x + inner.width() * (idx as f32 / denom);
+            let norm = if span.abs() < 1e-6 {
+                if max_v > 0.0 { 0.5 } else { 0.0 }
+            } else {
+                ((v - min_v) / span).clamp(0.0, 1.0)
+            };
+            let y = inner.max.y - norm * inner.height();
+            Pos2::new(x, y)
+        })
+        .collect()
+}
+
+/// Paints a compact line sparkline inside `rect`.
+pub fn paint_sparkline(painter: &egui::Painter, rect: egui::Rect, samples: &[f32], color: Color32) {
+    let pts = sparkline_points(rect, samples);
+    if pts.len() >= 2 {
+        painter.add(egui::Shape::line(pts, Stroke::new(1.5_f32, color)));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1012,5 +1183,27 @@ mod tests {
         assert_eq!(modal_scrim_alpha(&theme::LIGHT_COLORS), 77);
         assert_eq!(modal_inner_width(360.0, 1280.0), 320.0);
         assert_eq!(modal_inner_width(480.0, 400.0), 328.0);
+    }
+
+    #[test]
+    fn test_star_vertices_and_sparkline_points() {
+        let pts = star_vertices(Pos2::new(10.0, 10.0), 6.0);
+        assert!((pts[0].x - 10.0).abs() < 1e-4);
+        assert!((pts[0].y - 4.0).abs() < 1e-4);
+
+        let rect = egui::Rect::from_min_size(Pos2::new(0.0, 0.0), vec2(40.0, 20.0));
+        assert!(sparkline_points(rect, &[]).is_empty());
+
+        let flat = sparkline_points(rect, &[0.0, 0.0, 0.0]);
+        assert_eq!(flat.len(), 3);
+        assert!((flat[0].y - flat[2].y).abs() < 1e-4);
+
+        let rising = sparkline_points(rect, &[0.0, 5.0, 10.0]);
+        assert_eq!(rising.len(), 3);
+        assert!(rising[0].y > rising[1].y);
+        assert!(rising[1].y > rising[2].y);
+
+        let single = sparkline_points(rect, &[4.0]);
+        assert_eq!(single.len(), 2);
     }
 }

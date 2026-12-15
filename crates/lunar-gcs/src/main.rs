@@ -6,6 +6,7 @@ mod pages;
 mod theme;
 mod video;
 mod widgets;
+mod window_corners;
 
 fn main() -> eframe::Result {
     let _ = tracing_subscriber::fmt::try_init();
