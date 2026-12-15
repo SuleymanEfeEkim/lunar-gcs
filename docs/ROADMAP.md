@@ -1,4 +1,4 @@
-# LunarUAV GCS — Yol Haritası ve Adım Adım Plan
+# Lunar GCS — Yol Haritası ve Adım Adım Plan
 
 Hedef: QGroundControl / Mission Planner seviyesinde; Windows + Linux + Android'de "tıkla çalıştır" kurulan; firmware yükleme, kalibrasyon, kumanda ayarı, parametre, görev planlama ve canlı uçuş ekranı olan bir yer kontrol istasyonu (GCS). Temel GCS özellikleri çekirdekte; tüm ekstra görevler (görüntü işleme, payload, haritalama vb.) **plugin** olarak eklenir. Plugin'ler birbirine bağımlı olabilir.
 
@@ -300,7 +300,7 @@ Kabaca toplam: MVP (Aşama 0-7) yarı zamanlı bir öğrenci temposuyla **birka�
 
 ## 7. İlk 3 somut görevin (bu hafta)
 1. Aşama 0'daki kurulumları yap, SITL'i çalıştır.
-2. Claude Code'a şunu ver: *"LunarUAV GCS yol haritası Aşama 1'i uygula: Tauri 2 + React + TS, crates/ altında lunar-core, lunar-cli ve boş lunar-plugin-host / lunar-plugin-sdk / lunar-agent yapısı, 7 sekmeli boş arayüz, Windows+Linux GitHub Actions build."*
+2. Claude Code'a şunu ver: *"Lunar GCS yol haritası Aşama 1'i uygula: Tauri 2 + React + TS, crates/ altında lunar-core, lunar-cli ve boş lunar-plugin-host / lunar-plugin-sdk / lunar-agent yapısı, 7 sekmeli boş arayüz, Windows+Linux GitHub Actions build."*
 3. Ardından: *"Aşama 2 madde 1, 4 ve 7: lunar-cli UDP 14550'den SITL'e bağlansın, GCS heartbeat göndersin, gelen HEARTBEAT ve ATTITUDE'u yazsın, 3 sn mesaj gelmezse bağlantı koptu desin."*
 
 ---

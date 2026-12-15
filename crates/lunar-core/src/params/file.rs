@@ -63,7 +63,7 @@ pub fn parse_param_file(content: &str) -> Result<HashMap<String, f64>, ParamFile
 
 /// Format parameters into Mission Planner `.param` format sorted by name.
 pub fn format_param_file(params: &HashMap<String, f64>) -> String {
-    let mut out = String::from("# LunarUAV GCS parameter file\n");
+    let mut out = String::from("# Lunar GCS parameter file\n");
     let mut sorted: Vec<(&String, &f64)> = params.iter().collect();
     sorted.sort_by_key(|&(k, _)| k);
 
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(parsed.get("RTL_ALT"), Some(&1500.5));
 
         let formatted = format_param_file(&parsed);
-        assert!(formatted.starts_with("# LunarUAV GCS parameter file\n"));
+        assert!(formatted.starts_with("# Lunar GCS parameter file\n"));
         assert!(formatted.contains("ARMING_CHECK,1\n"));
         assert!(formatted.contains("FS_THR_ENABLE,0\n"));
         assert!(formatted.contains("RTL_ALT,1500.5\n"));

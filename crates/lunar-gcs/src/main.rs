@@ -19,7 +19,7 @@ fn main() -> eframe::Result {
     };
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("LunarUAV GCS")
+        .with_title("Lunar GCS")
         .with_decorations(false)
         .with_inner_size(inner_size)
         .with_min_inner_size(min_size)
@@ -38,7 +38,7 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "LunarUAV GCS",
+        "Lunar GCS",
         native_options,
         Box::new(move |cc| Ok(Box::new(app::LunarGcsApp::new(cc, args)))),
     )

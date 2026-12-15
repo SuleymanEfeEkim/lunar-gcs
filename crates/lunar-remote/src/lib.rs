@@ -1,4 +1,4 @@
-//! LAN WebSocket remote access server for LunarUAV GCS.
+//! LAN WebSocket remote access server for Lunar GCS.
 //!
 //! Provides authenticated remote viewing and control over local network / hotspot.
 

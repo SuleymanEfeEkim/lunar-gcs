@@ -1,4 +1,4 @@
-//! Application settings and persistence for LunarUAV GCS.
+//! Application settings and persistence for Lunar GCS.
 //!
 //! Stores user preferences in `~/.lunaruav/settings.json`:
 //! theme, measurement units, alert volume, connection profiles,

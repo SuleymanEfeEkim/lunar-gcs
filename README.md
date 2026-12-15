@@ -1,4 +1,4 @@
-# LunarUAV GCS
+# Lunar GCS
 
 ArduCopter için güvenlik öncelikli, modern bir yer kontrol istasyonu (GCS). QGroundControl'ün uçuş ekranı düzenini temel alır, Mission Planner seviyesinde kurulum ve parametre araçları sunar. Saf Rust ile yazılır (web motoru yok); Windows ve Linux'ta çalışır, Android sonra gelecek.
 

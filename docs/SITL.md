@@ -15,7 +15,7 @@ Gerçek drone olmadan test için ArduPilot SITL (gerçek ArduCopter firmware'i, 
 |---|---|---|
 | TCP 5760 (SERIAL0) | Mission Planner | Otomatik bağlanır |
 | TCP 5762 (SERIAL1) | Boş | Kendi GCS'miz TCP ile de bağlanabilir |
-| UDP 14550 (SERIAL2, udpclient) | LunarUAV GCS / QGC | SITL bu porta **gönderir**; GCS 14550'yi dinler |
+| UDP 14550 (SERIAL2, udpclient) | Lunar GCS / QGC | SITL bu porta **gönderir**; GCS 14550'yi dinler |
 
 Not: 14550'yi aynı anda tek program dinleyebilir (ör. QGC açıksa LunarUAV dinleyemez).
 

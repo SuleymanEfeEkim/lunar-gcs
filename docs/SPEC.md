@@ -1,4 +1,4 @@
-# LunarUAV GCS — Teknik Şartname
+# Lunar GCS — Teknik Şartname
 
 Yol haritasındaki (`docs/ROADMAP.md`) aşamaların "nasıl" yapılacağını tanımlar. Claude Code'a bir aşama verirken bu dosyanın ilgili bölümünü de ver.
 

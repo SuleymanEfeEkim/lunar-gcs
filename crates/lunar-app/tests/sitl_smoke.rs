@@ -1,4 +1,4 @@
-//! SITL integration smoke tests for LunarUAV GCS native app vehicle actions.
+//! SITL integration smoke tests for Lunar GCS native app vehicle actions.
 //!
 //! Run with:
 //! cargo test -p lunar-app --test sitl_smoke -- --ignored --test-threads=1 --nocapture

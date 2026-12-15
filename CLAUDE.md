@@ -1,4 +1,4 @@
-# LunarUAV GCS — Claude Code talimatları
+# Lunar GCS — Claude Code talimatları
 
 Bu repo, Süleyman Efe Ekim'in (LUNAR UAV) yer kontrol istasyonu (GCS) projesidir: QGroundControl / Mission Planner seviyesinde, Windows + Linux (+ sonra Android) üzerinde çalışan, plugin tabanlı bir ArduPilot yer istasyonu. Kullanıcı elektrik-elektronik mühendisliği 1. sınıf öğrencisi, deneyimli İHA tasarımcısı ve pilotu; kodu büyük ölçüde AI ile yazdırıyor ("vibe coding"). Açıklamaları Türkçe ve sade yap.
 

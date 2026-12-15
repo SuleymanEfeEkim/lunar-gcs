@@ -1,4 +1,4 @@
-//! Parameter subsystem for LunarUAV GCS.
+//! Parameter subsystem for Lunar GCS.
 //!
 //! Provides parameter snapshot models, rich metadata lookups, inline editing
 //! validation, diffing against `.param` files/cache, and failsafe pre-arm evaluation.

@@ -1,4 +1,4 @@
-//! Setup and calibration subsystem logic for LunarUAV GCS (N6).
+//! Setup and calibration subsystem logic for Lunar GCS (N6).
 //!
 //! Wrappers over `lunar_core::calibration::CalibrationClient`, `CommandClient`,
 //! `ParamClient`, and `lunar_firmware`, exposing state polled by the UI.

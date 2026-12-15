@@ -1060,7 +1060,7 @@ fn render_about_tab(ui: &mut Ui, colors: &ThemeColors) {
             ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("LunarUAV GCS Native")
+                    RichText::new("Lunar GCS")
                         .font(FontId::new(15.0, theme::semibold()))
                         .color(colors.fg),
                 );

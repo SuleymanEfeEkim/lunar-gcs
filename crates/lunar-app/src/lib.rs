@@ -1,4 +1,4 @@
-//! UI-independent application logic for LunarUAV GCS: telemetry snapshots,
+//! UI-independent application logic for Lunar GCS: telemetry snapshots,
 //! health thresholds, connection states, and background sessions.
 
 pub mod alerts;

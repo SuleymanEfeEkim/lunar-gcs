@@ -1,4 +1,4 @@
-# LunarUAV GCS — Agent talimatları (Gemini / Antigravity / diğerleri)
+# Lunar GCS — Agent talimatları (Gemini / Antigravity / diğerleri)
 
 Bu dosya, bu repoda çalışan Claude Code dışındaki agent'lar içindir. Proje: plugin tabanlı bir ArduPilot yer kontrol istasyonu (saf Rust: tokio + `mavlink` çekirdek, egui/eframe + walkers arayüz). Ayrıntılar: `CLAUDE.md`, `docs/ROADMAP.md`, `docs/SPEC.md`.
 

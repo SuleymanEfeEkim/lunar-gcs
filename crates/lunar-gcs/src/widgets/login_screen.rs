@@ -212,7 +212,7 @@ pub fn render_login_screen(
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing = vec2(0.0, 1.0_f32);
                                     ui.label(
-                                        RichText::new("LunarUAV GCS")
+                                        RichText::new("Lunar GCS")
                                             .font(FontId::new(16.0_f32, theme::semibold()))
                                             .color(colors.fg),
                                     );

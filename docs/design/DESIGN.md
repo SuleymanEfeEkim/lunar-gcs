@@ -1,4 +1,4 @@
-# LunarUAV GCS — Tasarım sistemi
+# Lunar GCS — Tasarım sistemi
 
 > **Karakter:** Pilotun yaptığı sakin uçuş göstergesi — siyaha yakın (veya açık gri) zemin üzerinde net hiyerarşi, tek sıcak turuncu vurgu, sabit genişlikli (mono) sayılar, tek çubuklu telemetri şeridi.
 > Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kalabalık dekoratif grafikler referans **değil**.

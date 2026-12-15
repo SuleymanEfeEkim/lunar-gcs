@@ -319,7 +319,7 @@ pub fn render_top_bar(
         0.0
     };
 
-    // 2. Left brand block: 32x32 accent tile + "LunarUAV GCS" + real link string
+    // 2. Left brand block: 32x32 accent tile + "Lunar GCS" + real link string
     let role = session.actor().map(|(_, r)| r);
     let min_nav_w = pill_nav_width(ui, role, true, colors);
     let left_max_w = (full.width() - right_w - min_nav_w - 24.0).clamp(32.0, 240.0);
@@ -358,7 +358,7 @@ pub fn render_top_bar(
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
                     ui.label(
-                        RichText::new("LunarUAV GCS")
+                        RichText::new("Lunar GCS")
                             .font(FontId::new(14.0, theme::semibold()))
                             .color(colors.fg),
                     );
@@ -373,7 +373,7 @@ pub fn render_top_bar(
                     link_resp.on_hover_text(&link_text);
                 });
             } else {
-                tile_resp.on_hover_text(format!("LunarUAV GCS\n{link_text}"));
+                tile_resp.on_hover_text(format!("Lunar GCS\n{link_text}"));
             }
         },
     );
@@ -385,7 +385,6 @@ pub fn render_top_bar(
     };
 
     // 3. Centered pill navigation (clamped inside the free space between Left and Right)
-    let mut nav_rect_drawn: Option<Rect> = None;
     let gap_min_x = full.min.x + left_w + 8.0;
     let gap_max_x = full.max.x - right_w - 8.0;
     let gap_w = (gap_max_x - gap_min_x).max(0.0);
@@ -404,7 +403,6 @@ pub fn render_top_bar(
             Pos2::new(nav_x, full.min.y),
             vec2(nav_w.min(gap_w), full.height()),
         );
-        nav_rect_drawn = Some(nav_rect);
 
         ui.scope_builder(
             UiBuilder::new()
@@ -418,11 +416,9 @@ pub fn render_top_bar(
     }
 
     // 4. Empty header area acts as title bar: drag moves window, double-click toggles maximized.
-    let right_rect = right_res.response.rect;
-    let pointer_in_interactive_group = ui.input(|i| i.pointer.interact_pos()).is_some_and(|pos| {
-        right_rect.contains(pos) || nav_rect_drawn.is_some_and(|nr| nr.contains(pos))
-    });
-    if !pointer_in_interactive_group {
+    // The background response was allocated first, so egui only reports a drag/double-click on
+    // it when no button or field is under the pointer; gaps between controls also drag.
+    {
         if header_bg_resp.double_clicked() {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));

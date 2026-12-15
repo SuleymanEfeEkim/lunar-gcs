@@ -12,9 +12,9 @@ flight controllers need (the user's PC already had them from MP, others won't).
 Read first: AGENTS.md, `Cargo.toml` (version), `LICENSE`.
 
 ## Installer (Inno Setup 6, free; script only — the user/CI installs Inno Setup)
-- AppName "LunarUAV GCS", AppVersion from `scripts/build-installer.ps1` (reads
+- AppName "Lunar GCS", AppVersion from `scripts/build-installer.ps1` (reads
   `cargo metadata` / Cargo.toml version), publisher "LUNAR UAV", GPL-3.0 license page
-  (LICENSE), per-user or all-users choice, default dir `{autopf}\LunarUAV GCS`,
+  (LICENSE), per-user or all-users choice, default dir `{autopf}\Lunar GCS`,
   Start menu + optional desktop shortcut, uninstaller, `.plan`/`.param` file association
   (optional task), app icon (if `crates/lunar-gcs/assets/icon.ico` exists; else default).
 - Files: release exe, fonts are embedded already; ffmpeg not bundled (video uses system
@@ -31,7 +31,7 @@ Read first: AGENTS.md, `Cargo.toml` (version), `LICENSE`.
   ImpulseRC Driver Fixer is NOT redistributable → link only). No driver binaries in git.
 - `scripts/build-installer.ps1`: `cargo build --release -p lunar-gcs`, then runs
   `ISCC.exe` (looked up in Program Files; clear error with install link if missing),
-  outputs `dist/LunarUAV-GCS-<version>-setup.exe`. `dist/` in .gitignore.
+  outputs `dist/LunarGCS-<version>-setup.exe`. `dist/` in .gitignore.
 
 ## Rules
 - AGENTS.md. Don't run the installer or ISCC; only write files. Only run:
