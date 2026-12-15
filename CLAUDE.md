@@ -20,7 +20,7 @@ Bu repo, Süleyman Efe Ekim'in (LUNAR UAV) yer kontrol istasyonu (GCS) projesidi
 - Arayüz **asla sahte veri veya sahte onay** göstermez. Her "kabul edildi / tamamlandı" araçtan gelen gerçek mesaja (COMMAND_ACK, STATUSTEXT, PARAM_VALUE, MISSION_ACK...) dayanır.
 - Plugin'ler failsafe, geofence, arming ve kalibrasyon parametrelerini değiştiremez.
 - Motor testi, ESC kalibrasyonu, arm, firmware yazma: onay diyaloğu + pervane uyarısı.
-- **Lisans:** Mission Planner (GPLv3) ve QGC kodundan kopyalama yok; protokolü ve davranışı örnek al. Eklenen her bağımlılığın lisansını kontrol et (ileride kapalı kaynak ticari kullanım planlanıyor). ArduPilot firmware'ine özel değişiklik yapılmaz; özel mantık companion/plugin/Lua tarafına konur.
+- **Lisans:** Karar 16 Aralık 2026: proje **açık kaynak**, ticari/kapalı kaynak plan iptal. Lisans türü henüz seçilmedi (GPLv3 seçilirse Mission Planner/QGC kodundan uyarlama mümkün olur; seçilene kadar kopyalama yok, protokolü ve davranışı örnek al). Eklenen her bağımlılığın lisansını kontrol et. ArduPilot firmware'ine özel değişiklik yapılmaz; özel mantık companion/plugin/Lua tarafına konur.
 - Rust: kütüphane kodunda `unwrap()`/`expect()` yok (testler hariç); `thiserror` + `tracing`.
 - Her yeni özellik önce SITL'de test edilir. Çekirdek ve bağımlılık çözücü için birim test zorunlu.
 

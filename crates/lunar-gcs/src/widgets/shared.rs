@@ -133,6 +133,17 @@ pub fn icon_button(ui: &mut Ui, colors: &ThemeColors, icon: &str) -> Response {
 
 /// Status badge: full-radius pill, height 20, tone background + tone text, 6 px dot before text.
 pub fn status_badge(ui: &mut Ui, colors: &ThemeColors, tone: BadgeTone, text: &str) -> Response {
+    status_badge_h(ui, colors, tone, text, 20.0)
+}
+
+/// Status badge with an explicit height (e.g. 32 to line up with header buttons).
+pub fn status_badge_h(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    tone: BadgeTone,
+    text: &str,
+    height: f32,
+) -> Response {
     let (fg, bg) = tone.colors(colors);
     let font = theme::font_meta();
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
@@ -141,7 +152,7 @@ pub fn status_badge(ui: &mut Ui, colors: &ThemeColors, tone: BadgeTone, text: &s
     let padding_x = 8.0;
     let size = vec2(
         padding_x * 2.0 + dot_diameter + dot_gap + galley.size().x,
-        20.0,
+        height,
     );
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     if ui.is_rect_visible(rect) {

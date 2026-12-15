@@ -1499,6 +1499,8 @@ pub fn render_plan_page(
             selected_item: selected_clone,
         };
 
+        crate::widgets::map_view::keep_tiles_flowing(ui.ctx());
+
         let tiles = if state.map_state.is_satellite {
             &mut state.map_state.satellite_tiles
         } else {

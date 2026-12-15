@@ -183,13 +183,16 @@ pub fn render_connection_bar(
             .fill(colors.surface)
             .stroke(Stroke::new(1.0_f32, colors.border))
             .corner_radius(CornerRadius::same(255))
-            .inner_margin(Margin::symmetric(10, 6))
+            .inner_margin(Margin::symmetric(12, 0))
             .show(ui, |ui| {
-                ui.label(
-                    RichText::new(link_label_text)
-                        .font(theme::font_meta())
-                        .color(colors.fg_muted),
-                );
+                ui.set_height(30.0);
+                ui.horizontal_centered(|ui| {
+                    ui.label(
+                        RichText::new(link_label_text)
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                });
             });
 
         frame_resp.response.on_hover_text(&active_link_text);
@@ -299,14 +302,17 @@ pub fn render_connection_bar(
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
                 .corner_radius(CornerRadius::same(255))
-                .inner_margin(Margin::symmetric(10, 5))
+                .inner_margin(Margin::symmetric(12, 0))
                 .show(ui, |ui| {
-                    let edit = egui::TextEdit::singleline(&mut state.network_address)
-                        .desired_width(input_w)
-                        .frame(false)
-                        .font(theme::font_meta())
-                        .hint_text("host:port");
-                    ui.add(edit);
+                    ui.set_height(30.0);
+                    ui.horizontal_centered(|ui| {
+                        let edit = egui::TextEdit::singleline(&mut state.network_address)
+                            .desired_width(input_w)
+                            .frame(false)
+                            .font(theme::font_meta())
+                            .hint_text("host:port");
+                        ui.add(edit);
+                    });
                 });
         }
 

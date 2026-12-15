@@ -308,7 +308,7 @@ pub fn render_top_bar(
                 Tone::Warn => BadgeTone::Warn,
                 Tone::Danger | Tone::Critical => BadgeTone::Danger,
             };
-            shared::status_badge(ui, colors, badge_tone, &conn_state.text)
+            shared::status_badge_h(ui, colors, badge_tone, &conn_state.text, 32.0)
                 .on_hover_text(&conn_state.hint);
         },
     );

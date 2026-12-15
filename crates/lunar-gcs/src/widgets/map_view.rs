@@ -414,12 +414,20 @@ impl Plugin for FlightMapPlugin {
     }
 }
 
+/// walkers moves only one downloaded tile into its cache per frame, so with the app's low idle
+/// repaint rate a screen of tiles could take tens of seconds to appear. While a map is on
+/// screen keep frames flowing at ~30 fps so tiles show up as soon as they arrive.
+pub fn keep_tiles_flowing(ctx: &egui::Context) {
+    ctx.request_repaint_after(std::time::Duration::from_millis(33));
+}
+
 pub fn render_map(
     ui: &mut Ui,
     state: &mut MapState,
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
+    keep_tiles_flowing(ui.ctx());
     state.update_telemetry(snapshot);
 
     let vehicle_pos = match (snapshot.telemetry.lat, snapshot.telemetry.lon) {

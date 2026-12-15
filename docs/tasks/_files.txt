@@ -103,6 +103,7 @@ crates/lunar-gcs/src/widgets/connection_bar.rs
 crates/lunar-gcs/src/widgets/dashboard.rs
 crates/lunar-gcs/src/widgets/dashboard_editor.rs
 crates/lunar-gcs/src/widgets/fly_tools.rs
+crates/lunar-gcs/src/widgets/illustrations.rs
 crates/lunar-gcs/src/widgets/instrument_panel.rs
 crates/lunar-gcs/src/widgets/login_screen.rs
 crates/lunar-gcs/src/widgets/map_view.rs
@@ -288,6 +289,10 @@ docs/tasks/049b-setup-params-v3.md
 docs/tasks/049c-analysis-plugins-settings-v3.md
 docs/tasks/050-widget-layout-core.md
 docs/tasks/050b-widget-edit-mode.md
+docs/tasks/051-frameless-window-theme-anim.md
+docs/tasks/051b-windows-dialogs.md
+docs/tasks/051c-setup-illustrations.md
+docs/tasks/051d-human-polish.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
