@@ -38,6 +38,8 @@ pub struct CliArgs {
     pub size: Option<(f32, f32)>,
     pub login: Option<String>,
     pub video: Option<String>,
+    /// Theme override for this run only (`--theme light|dark`), e.g. for screenshots.
+    pub theme: Option<ThemeSetting>,
 }
 
 impl Default for CliArgs {
@@ -50,6 +52,7 @@ impl Default for CliArgs {
             size: None,
             login: None,
             video: None,
+            theme: None,
         }
     }
 }
@@ -153,6 +156,16 @@ where
             }
         } else if let Some(val) = arg_str.strip_prefix("--video=") {
             result.video = Some(val.to_string());
+        } else if arg_str == "--theme" {
+            result.theme = match iter
+                .next()
+                .map(|v| v.as_ref().to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("light") => Some(ThemeSetting::Light),
+                Some("dark") => Some(ThemeSetting::Dark),
+                _ => None,
+            };
         }
     }
 
@@ -194,7 +207,10 @@ pub struct LunarGcsApp {
 
 impl LunarGcsApp {
     pub fn new(cc: &CreationContext<'_>, cli: CliArgs) -> Self {
-        let settings = AppSettings::load();
+        let mut settings = AppSettings::load();
+        if let Some(t) = cli.theme {
+            settings.theme = t;
+        }
         let theme = match settings.theme {
             ThemeSetting::Light => Theme::Light,
             ThemeSetting::Dark => Theme::Dark,
