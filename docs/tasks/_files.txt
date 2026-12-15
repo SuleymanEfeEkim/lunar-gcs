@@ -277,6 +277,14 @@ docs/tasks/046b-design-sweep-setup.md
 docs/tasks/046c-design-sweep-pages.md
 docs/tasks/047-avionics-layout.md
 docs/tasks/047b-layout-fixes.md
+docs/tasks/048-theme-v3.md
+docs/tasks/048b-shell-layout.md
+docs/tasks/048c-fly-cards.md
+docs/tasks/049-compact-kpi-plan.md
+docs/tasks/049b-setup-params-v3.md
+docs/tasks/049c-analysis-plugins-settings-v3.md
+docs/tasks/050-widget-layout-core.md
+docs/tasks/050b-widget-edit-mode.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
