@@ -83,3 +83,6 @@ pub const MAP_PIN: &str = ph::MAP_PIN;
 pub const EYE: &str = ph::EYE;
 pub const EYE_SLASH: &str = ph::EYE_SLASH;
 pub const CIRCLE: &str = ph::CIRCLE;
+pub const VIDEO_CAMERA: &str = ph::VIDEO_CAMERA;
+pub const UPLOAD: &str = ph::UPLOAD_SIMPLE;
+pub const STACK: &str = ph::STACK_SIMPLE;

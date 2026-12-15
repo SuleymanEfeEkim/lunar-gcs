@@ -18,15 +18,7 @@ use crate::widgets::shared::{self, BadgeTone, non_neg};
 
 const DASH: &str = "—";
 
-#[allow(clippy::too_many_arguments)]
-pub fn render_avionics_column(
-    ui: &mut Ui,
-    snapshot: &SessionSnapshot,
-    armed_since: Option<Instant>,
-    settings: &lunar_app::settings::AppSettings,
-    open_messages: &mut bool,
-    colors: &ThemeColors,
-) {
+fn compute_fresh_and_home(snapshot: &SessionSnapshot) -> (Option<u64>, bool, Option<(f64, f32)>) {
     let age_ms = snapshot
         .telemetry_at
         .map(|t| t.elapsed().as_millis() as u64);
@@ -54,6 +46,180 @@ pub fn render_avionics_column(
         )),
         _ => None,
     };
+
+    (age_ms, is_fresh, home)
+}
+
+fn render_card_in_rect(
+    ui: &mut Ui,
+    rect: Rect,
+    scroll_id: &str,
+    colors: &ThemeColors,
+    body: impl FnOnce(&mut Ui, f32),
+) {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_clip_rect(rect);
+        let inner_w = non_neg(rect.width() - 26.0);
+        let inner_h = non_neg(rect.height() - 26.0);
+        shared::card_frame(colors).show(ui, |ui| {
+            ui.set_min_size(vec2(inner_w, inner_h));
+            ui.set_max_size(vec2(inner_w, inner_h));
+            egui::ScrollArea::vertical()
+                .id_salt(scroll_id)
+                .max_height(inner_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                    body(ui, inner_w);
+                });
+        });
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_flight_values_card(
+    ui: &mut Ui,
+    rect: Rect,
+    snapshot: &SessionSnapshot,
+    armed_since: Option<Instant>,
+    settings: &lunar_app::settings::AppSettings,
+    colors: &ThemeColors,
+) {
+    let (_, is_fresh, home) = compute_fresh_and_home(snapshot);
+    let mode_meta = if is_fresh {
+        snapshot.telemetry.mode_name.unwrap_or(DASH)
+    } else {
+        DASH
+    };
+    render_card_in_rect(
+        ui,
+        rect,
+        "widget_flight_values_scroll",
+        colors,
+        |ui, inner_w| {
+            render_flight_indicator_body(
+                ui,
+                inner_w,
+                snapshot,
+                armed_since,
+                settings,
+                is_fresh,
+                home,
+                mode_meta,
+                colors,
+            );
+        },
+    );
+}
+
+pub fn render_system_health_card(
+    ui: &mut Ui,
+    rect: Rect,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    let (age_ms, is_fresh, _) = compute_fresh_and_home(snapshot);
+    render_card_in_rect(
+        ui,
+        rect,
+        "widget_system_health_scroll",
+        colors,
+        |ui, inner_w| {
+            render_health_body(ui, inner_w, snapshot, age_ms, is_fresh, colors);
+        },
+    );
+}
+
+pub fn render_messages_card_widget(
+    ui: &mut Ui,
+    rect: Rect,
+    snapshot: &SessionSnapshot,
+    open_messages: &mut bool,
+    colors: &ThemeColors,
+) {
+    render_card_in_rect(ui, rect, "widget_messages_scroll", colors, |ui, inner_w| {
+        render_messages_body(ui, inner_w, snapshot, open_messages, colors);
+    });
+}
+
+pub fn render_attitude_card(
+    ui: &mut Ui,
+    rect: Rect,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    let (_, is_fresh, _) = compute_fresh_and_home(snapshot);
+    let t = &snapshot.telemetry;
+    let mode_meta = if is_fresh {
+        t.mode_name.unwrap_or(DASH)
+    } else {
+        DASH
+    };
+    let attitude = if is_fresh {
+        t.roll_deg.zip(t.pitch_deg)
+    } else {
+        None
+    };
+
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_clip_rect(rect);
+        let inner_w = non_neg(rect.width() - 26.0);
+        let inner_h = non_neg(rect.height() - 26.0);
+        shared::card_frame(colors).show(ui, |ui| {
+            ui.set_min_size(vec2(inner_w, inner_h));
+            ui.set_max_size(vec2(inner_w, inner_h));
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            card_header(ui, "Yapay ufuk", Some(mode_meta), colors);
+            ui.add_space(10.0);
+            let avail_h = non_neg(ui.available_height());
+            let (att_rect, _) = ui.allocate_exact_size(vec2(inner_w, avail_h), Sense::hover());
+            draw_attitude(ui, att_rect, attitude, colors);
+        });
+    });
+}
+
+pub fn render_compass_card(
+    ui: &mut Ui,
+    rect: Rect,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    let (_, is_fresh, home) = compute_fresh_and_home(snapshot);
+    let heading = if is_fresh {
+        snapshot.telemetry.heading_deg
+    } else {
+        None
+    };
+
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_clip_rect(rect);
+        let inner_w = non_neg(rect.width() - 26.0);
+        let inner_h = non_neg(rect.height() - 26.0);
+        shared::card_frame(colors).show(ui, |ui| {
+            ui.set_min_size(vec2(inner_w, inner_h));
+            ui.set_max_size(vec2(inner_w, inner_h));
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            card_header(ui, "Pusula", None, colors);
+            ui.add_space(10.0);
+            let avail_h = non_neg(ui.available_height());
+            let (cmp_rect, _) = ui.allocate_exact_size(vec2(inner_w, avail_h), Sense::hover());
+            draw_compass(ui, cmp_rect, heading, home.map(|(_, b)| b), colors);
+        });
+    });
+}
+
+#[allow(dead_code, clippy::too_many_arguments)]
+pub fn render_avionics_column(
+    ui: &mut Ui,
+    snapshot: &SessionSnapshot,
+    armed_since: Option<Instant>,
+    settings: &lunar_app::settings::AppSettings,
+    open_messages: &mut bool,
+    colors: &ThemeColors,
+) {
+    let (age_ms, is_fresh, home) = compute_fresh_and_home(snapshot);
+    let t = &snapshot.telemetry;
 
     egui::ScrollArea::vertical()
         .id_salt("fly_right_avionics_scroll")
@@ -100,159 +266,179 @@ fn render_flight_indicator_card(
     mode_meta: &str,
     colors: &ThemeColors,
 ) {
-    let t = &snapshot.telemetry;
     let inner_w = (col_w - 26.0).max(0.0);
-    let inst_h = if inner_w < 225.0 { 104.0 } else { 116.0 };
-
     shared::card_frame(colors).show(ui, |ui| {
         ui.set_width(inner_w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-
-        card_header(ui, "Uçuş Göstergesi", Some(mode_meta), colors);
-        ui.add_space(10.0);
-
-        // Attitude indicator + compass separated by a 1 px rule
-        let rule_w = 1.0_f32;
-        let att_w = ((inner_w - rule_w) * 0.54).max(0.0);
-        let cmp_w = (inner_w - rule_w - att_w).max(0.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let (att_rect, _) = ui.allocate_exact_size(vec2(att_w, inst_h), Sense::hover());
-            let attitude = if is_fresh {
-                t.roll_deg.zip(t.pitch_deg)
-            } else {
-                None
-            };
-            draw_attitude(ui, att_rect, attitude, colors);
-
-            let (rule_rect, _) = ui.allocate_exact_size(vec2(rule_w, inst_h), Sense::hover());
-            ui.painter()
-                .rect_filled(rule_rect, CornerRadius::ZERO, colors.border);
-
-            let (cmp_rect, _) = ui.allocate_exact_size(vec2(cmp_w, inst_h), Sense::hover());
-            let heading = if is_fresh { t.heading_deg } else { None };
-            draw_compass(ui, cmp_rect, heading, home.map(|(_, b)| b), colors);
-        });
-
-        ui.add_space(10.0);
-
-        // 2×2 big readouts
-        let gap = 8.0_f32;
-        let metric_w = ((inner_w - gap) * 0.5).max(0.0);
-        let num_size = if inner_w < 225.0 { 18.0 } else { 20.0 };
-
-        let (alt_str, alt_unit) = if is_fresh {
-            match t.alt_rel_m {
-                Some(alt_m) => {
-                    let (val, unit) = match settings.alt_unit {
-                        lunar_app::settings::AltUnit::Meters => (alt_m, "m"),
-                        lunar_app::settings::AltUnit::Feet => (alt_m * 3.28084, "ft"),
-                    };
-                    (shared::format_1dec(val), unit)
-                }
-                None => (DASH.to_string(), settings.alt_unit.as_str()),
-            }
-        } else {
-            (DASH.to_string(), settings.alt_unit.as_str())
-        };
-        let (speed_str, speed_unit) = if is_fresh {
-            match t.groundspeed_ms {
-                Some(speed_ms) => {
-                    let (val, unit) = match settings.speed_unit {
-                        lunar_app::settings::SpeedUnit::MetersPerSecond => (speed_ms, "m/s"),
-                        lunar_app::settings::SpeedUnit::KilometersPerHour => {
-                            (speed_ms * 3.6, "km/h")
-                        }
-                    };
-                    (shared::format_1dec(val), unit)
-                }
-                None => (DASH.to_string(), settings.speed_unit.as_str()),
-            }
-        } else {
-            (DASH.to_string(), settings.speed_unit.as_str())
-        };
-        let (dist, dist_unit) = match home {
-            Some((d, _)) if d >= 1000.0 => (Some(format!("{:.2}", d / 1000.0)), "km"),
-            Some((d, _)) => (Some(format!("{d:.0}")), "m"),
-            None => (None, "m"),
-        };
-        let flight_time = match (t.armed, armed_since) {
-            (Some(true), Some(since)) if is_fresh => {
-                let secs = since.elapsed().as_secs();
-                Some(format!("{:02}:{:02}", secs / 60, secs % 60))
-            }
-            _ if snapshot.status == SessionStatus::Connected && is_fresh => {
-                Some("00:00".to_string())
-            }
-            _ => None,
-        };
-
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap, 0.0);
-            metric(
-                ui,
-                metric_w,
-                num_size,
-                "Bağıl irtifa",
-                Some(alt_str.as_str()),
-                alt_unit,
-                colors,
-            );
-            metric(
-                ui,
-                metric_w,
-                num_size,
-                "Yer hızı",
-                Some(speed_str.as_str()),
-                speed_unit,
-                colors,
-            );
-        });
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap, 0.0);
-            metric(
-                ui,
-                metric_w,
-                num_size,
-                "Home mesafesi",
-                dist.as_deref(),
-                dist_unit,
-                colors,
-            );
-            metric(
-                ui,
-                metric_w,
-                num_size,
-                "Uçuş süresi",
-                flight_time.as_deref(),
-                "",
-                colors,
-            );
-        });
-
-        ui.add_space(10.0);
-        let (line, _) = ui.allocate_exact_size(vec2(inner_w, 1.0), Sense::hover());
-        ui.painter()
-            .rect_filled(line, CornerRadius::ZERO, colors.border);
-        ui.add_space(8.0);
-
-        // Secondary line: climb rate and mode
-        let climb = fresh_value(
-            is_fresh,
-            t.climb_ms
-                .map(|c| format!("{} m/s", shared::format_signed_1dec(c))),
-        );
-        let (row, _) = ui.allocate_exact_size(vec2(inner_w, 18.0), Sense::hover());
-        small_pair(
+        render_flight_indicator_body(
             ui,
-            row.left_center(),
-            Align2::LEFT_CENTER,
-            "Tırmanma",
-            climb.as_deref(),
+            inner_w,
+            snapshot,
+            armed_since,
+            settings,
+            is_fresh,
+            home,
+            mode_meta,
             colors,
         );
     });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_flight_indicator_body(
+    ui: &mut Ui,
+    inner_w: f32,
+    snapshot: &SessionSnapshot,
+    armed_since: Option<Instant>,
+    settings: &lunar_app::settings::AppSettings,
+    is_fresh: bool,
+    home: Option<(f64, f32)>,
+    mode_meta: &str,
+    colors: &ThemeColors,
+) {
+    let t = &snapshot.telemetry;
+    let inst_h = if inner_w < 225.0 { 104.0 } else { 116.0 };
+
+    card_header(ui, "Uçuş Göstergesi", Some(mode_meta), colors);
+    ui.add_space(10.0);
+
+    // Attitude indicator + compass separated by a 1 px rule
+    let rule_w = 1.0_f32;
+    let att_w = ((inner_w - rule_w) * 0.54).max(0.0);
+    let cmp_w = (inner_w - rule_w - att_w).max(0.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        let (att_rect, _) = ui.allocate_exact_size(vec2(att_w, inst_h), Sense::hover());
+        let attitude = if is_fresh {
+            t.roll_deg.zip(t.pitch_deg)
+        } else {
+            None
+        };
+        draw_attitude(ui, att_rect, attitude, colors);
+
+        let (rule_rect, _) = ui.allocate_exact_size(vec2(rule_w, inst_h), Sense::hover());
+        ui.painter()
+            .rect_filled(rule_rect, CornerRadius::ZERO, colors.border);
+
+        let (cmp_rect, _) = ui.allocate_exact_size(vec2(cmp_w, inst_h), Sense::hover());
+        let heading = if is_fresh { t.heading_deg } else { None };
+        draw_compass(ui, cmp_rect, heading, home.map(|(_, b)| b), colors);
+    });
+
+    ui.add_space(10.0);
+
+    // 2×2 big readouts
+    let gap = 8.0_f32;
+    let metric_w = ((inner_w - gap) * 0.5).max(0.0);
+    let num_size = if inner_w < 225.0 { 18.0 } else { 20.0 };
+
+    let (alt_str, alt_unit) = if is_fresh {
+        match t.alt_rel_m {
+            Some(alt_m) => {
+                let (val, unit) = match settings.alt_unit {
+                    lunar_app::settings::AltUnit::Meters => (alt_m, "m"),
+                    lunar_app::settings::AltUnit::Feet => (alt_m * 3.28084, "ft"),
+                };
+                (shared::format_1dec(val), unit)
+            }
+            None => (DASH.to_string(), settings.alt_unit.as_str()),
+        }
+    } else {
+        (DASH.to_string(), settings.alt_unit.as_str())
+    };
+    let (speed_str, speed_unit) = if is_fresh {
+        match t.groundspeed_ms {
+            Some(speed_ms) => {
+                let (val, unit) = match settings.speed_unit {
+                    lunar_app::settings::SpeedUnit::MetersPerSecond => (speed_ms, "m/s"),
+                    lunar_app::settings::SpeedUnit::KilometersPerHour => (speed_ms * 3.6, "km/h"),
+                };
+                (shared::format_1dec(val), unit)
+            }
+            None => (DASH.to_string(), settings.speed_unit.as_str()),
+        }
+    } else {
+        (DASH.to_string(), settings.speed_unit.as_str())
+    };
+    let (dist, dist_unit) = match home {
+        Some((d, _)) if d >= 1000.0 => (Some(format!("{:.2}", d / 1000.0)), "km"),
+        Some((d, _)) => (Some(format!("{d:.0}")), "m"),
+        None => (None, "m"),
+    };
+    let flight_time = match (t.armed, armed_since) {
+        (Some(true), Some(since)) if is_fresh => {
+            let secs = since.elapsed().as_secs();
+            Some(format!("{:02}:{:02}", secs / 60, secs % 60))
+        }
+        _ if snapshot.status == SessionStatus::Connected && is_fresh => Some("00:00".to_string()),
+        _ => None,
+    };
+
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+        metric(
+            ui,
+            metric_w,
+            num_size,
+            "Bağıl irtifa",
+            Some(alt_str.as_str()),
+            alt_unit,
+            colors,
+        );
+        metric(
+            ui,
+            metric_w,
+            num_size,
+            "Yer hızı",
+            Some(speed_str.as_str()),
+            speed_unit,
+            colors,
+        );
+    });
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+        metric(
+            ui,
+            metric_w,
+            num_size,
+            "Home mesafesi",
+            dist.as_deref(),
+            dist_unit,
+            colors,
+        );
+        metric(
+            ui,
+            metric_w,
+            num_size,
+            "Uçuş süresi",
+            flight_time.as_deref(),
+            "",
+            colors,
+        );
+    });
+
+    ui.add_space(10.0);
+    let (line, _) = ui.allocate_exact_size(vec2(inner_w, 1.0), Sense::hover());
+    ui.painter()
+        .rect_filled(line, CornerRadius::ZERO, colors.border);
+    ui.add_space(8.0);
+
+    // Secondary line: climb rate and mode
+    let climb = fresh_value(
+        is_fresh,
+        t.climb_ms
+            .map(|c| format!("{} m/s", shared::format_signed_1dec(c))),
+    );
+    let (row, _) = ui.allocate_exact_size(vec2(inner_w, 18.0), Sense::hover());
+    small_pair(
+        ui,
+        row.left_center(),
+        Align2::LEFT_CENTER,
+        "Tırmanma",
+        climb.as_deref(),
+        colors,
+    );
 }
 
 fn render_health_card(
@@ -263,8 +449,23 @@ fn render_health_card(
     is_fresh: bool,
     colors: &ThemeColors,
 ) {
-    let t = &snapshot.telemetry;
     let inner_w = (col_w - 26.0).max(0.0);
+    shared::card_frame(colors).show(ui, |ui| {
+        ui.set_width(inner_w);
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        render_health_body(ui, inner_w, snapshot, age_ms, is_fresh, colors);
+    });
+}
+
+fn render_health_body(
+    ui: &mut Ui,
+    inner_w: f32,
+    snapshot: &SessionSnapshot,
+    age_ms: Option<u64>,
+    is_fresh: bool,
+    colors: &ThemeColors,
+) {
+    let t = &snapshot.telemetry;
 
     let ekf_lvl = health::fresh(health::ekf_level(t.ekf_variance_max, t.ekf_flags), age_ms);
     let ekf_val = if is_fresh {
@@ -324,21 +525,16 @@ fn render_health_card(
         HealthLevel::Unknown => "Veri yok",
     };
 
-    shared::card_frame(colors).show(ui, |ui| {
-        ui.set_width(inner_w);
-        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    card_header(ui, "Sistem Sağlığı", Some(meta), colors);
+    ui.add_space(10.0);
 
-        card_header(ui, "Sistem Sağlığı", Some(meta), colors);
-        ui.add_space(10.0);
-
-        render_health_row(ui, inner_w, "EKF", &ekf_val, ekf_lvl, colors);
-        ui.add_space(6.0);
-        render_health_row(ui, inner_w, "GPS", &gps_val, gps_lvl, colors);
-        ui.add_space(6.0);
-        render_health_row(ui, inner_w, "Batarya", &batt_val, batt_lvl, colors);
-        ui.add_space(6.0);
-        render_health_row(ui, inner_w, "Link", &link_val, link_lvl, colors);
-    });
+    render_health_row(ui, inner_w, "EKF", &ekf_val, ekf_lvl, colors);
+    ui.add_space(6.0);
+    render_health_row(ui, inner_w, "GPS", &gps_val, gps_lvl, colors);
+    ui.add_space(6.0);
+    render_health_row(ui, inner_w, "Batarya", &batt_val, batt_lvl, colors);
+    ui.add_space(6.0);
+    render_health_row(ui, inner_w, "Link", &link_val, link_lvl, colors);
 }
 
 fn render_health_row(
@@ -395,7 +591,20 @@ fn render_messages_card(
     colors: &ThemeColors,
 ) {
     let inner_w = (col_w - 26.0).max(0.0);
+    shared::card_frame(colors).show(ui, |ui| {
+        ui.set_width(inner_w);
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        render_messages_body(ui, inner_w, snapshot, open_messages, colors);
+    });
+}
 
+fn render_messages_body(
+    ui: &mut Ui,
+    inner_w: f32,
+    snapshot: &SessionSnapshot,
+    open_messages: &mut bool,
+    colors: &ThemeColors,
+) {
     let mut recent: Vec<RecentMessage> = Vec::new();
     for alert in snapshot.alerts.iter().filter(|a| !a.dismissed) {
         let dot_color = match alert.severity {
@@ -434,85 +643,80 @@ fn render_messages_card(
     recent.sort_by_key(|a| std::cmp::Reverse(a.time));
     recent.truncate(5);
 
-    shared::card_frame(colors).show(ui, |ui| {
+    ui.horizontal(|ui| {
         ui.set_width(inner_w);
-        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        ui.label(
+            RichText::new("Mesajlar")
+                .font(FontId::new(14.0, theme::semibold()))
+                .color(colors.fg),
+        );
 
-        ui.horizontal(|ui| {
-            ui.set_width(inner_w);
-            ui.label(
-                RichText::new("Mesajlar")
-                    .font(FontId::new(14.0, theme::semibold()))
-                    .color(colors.fg),
-            );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-
-                let link_resp = ui
-                    .add(
-                        egui::Label::new(
-                            RichText::new("Tümü")
-                                .font(FontId::new(12.0, theme::semibold()))
-                                .color(colors.accent),
-                        )
-                        .sense(Sense::click()),
+            let link_resp = ui
+                .add(
+                    egui::Label::new(
+                        RichText::new("Tümü")
+                            .font(FontId::new(12.0, theme::semibold()))
+                            .color(colors.accent),
                     )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("Mesajlar ve güvenlik uyarıları penceresini aç");
-                if link_resp.clicked() {
-                    *open_messages = true;
-                }
+                    .sense(Sense::click()),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Mesajlar ve güvenlik uyarıları penceresini aç");
+            if link_resp.clicked() {
+                *open_messages = true;
+            }
+
+            ui.label(
+                RichText::new(format!("{total_count}"))
+                    .font(FontId::new(11.5, theme::mono()))
+                    .color(colors.fg_muted),
+            );
+        });
+    });
+
+    ui.add_space(10.0);
+
+    if recent.is_empty() {
+        ui.label(
+            RichText::new("Henüz mesaj yok.")
+                .font(theme::font_body())
+                .color(colors.fg_muted),
+        );
+    } else {
+        for (idx, msg) in recent.iter().enumerate() {
+            if idx > 0 {
+                ui.add_space(6.0);
+            }
+            let time_str = format_system_time(msg.time);
+            ui.horizontal(|ui| {
+                ui.set_width(inner_w);
+                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+
+                let (dot_rect, _) = ui.allocate_exact_size(vec2(6.0, 16.0), Sense::hover());
+                ui.painter()
+                    .circle_filled(dot_rect.center(), 3.0, msg.dot_color);
 
                 ui.label(
-                    RichText::new(format!("{total_count}"))
+                    RichText::new(&time_str)
                         .font(FontId::new(11.5, theme::mono()))
                         .color(colors.fg_muted),
                 );
-            });
-        });
 
-        ui.add_space(10.0);
-
-        if recent.is_empty() {
-            ui.label(
-                RichText::new("Henüz mesaj yok.")
-                    .font(theme::font_body())
-                    .color(colors.fg_muted),
-            );
-        } else {
-            for (idx, msg) in recent.iter().enumerate() {
-                if idx > 0 {
-                    ui.add_space(6.0);
-                }
-                let time_str = format_system_time(msg.time);
-                ui.horizontal(|ui| {
-                    ui.set_width(inner_w);
-                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-
-                    let (dot_rect, _) = ui.allocate_exact_size(vec2(6.0, 16.0), Sense::hover());
-                    ui.painter()
-                        .circle_filled(dot_rect.center(), 3.0, msg.dot_color);
-
-                    ui.label(
-                        RichText::new(&time_str)
-                            .font(FontId::new(11.5, theme::mono()))
-                            .color(colors.fg_muted),
-                    );
-
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&msg.text)
-                                .font(theme::font_body())
-                                .color(colors.fg),
-                        )
-                        .truncate(),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&msg.text)
+                            .font(theme::font_body())
+                            .color(colors.fg),
                     )
-                    .on_hover_text(&msg.text);
-                });
-            }
+                    .truncate(),
+                )
+                .on_hover_text(&msg.text);
+            });
         }
-    });
+    }
 }
 
 fn card_header(ui: &mut Ui, title: &str, meta: Option<&str>, colors: &ThemeColors) {

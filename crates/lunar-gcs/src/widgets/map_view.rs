@@ -679,19 +679,20 @@ pub fn render_map_overlays(
             });
         });
 
-    // 2. Attribution chip bottom-right (shifted above Video PiP when shown)
+    // 2. Attribution chip bottom-left, above the map controls (the right side is often
+    // covered by dashboard cards)
     let attr_text = if state.is_satellite {
         "Esri, Maxar, Earthstar Geographics"
     } else {
         "(c) OpenStreetMap contributors"
     };
-    let br_offset = vec2(
-        (map_rect.max.x - 12.0) - screen_rect.max.x,
-        (map_rect.max.y - 12.0 - state.pip_reserved_height) - screen_rect.max.y,
+    let bl_offset = vec2(
+        (map_rect.min.x + 12.0) - screen_rect.min.x,
+        (map_rect.max.y - 60.0) - screen_rect.max.y,
     );
     Area::new(Id::new(format!("{id_prefix}_map_attribution_area")))
         .order(Order::Foreground)
-        .anchor(Align2::RIGHT_BOTTOM, br_offset)
+        .anchor(Align2::LEFT_BOTTOM, bl_offset)
         .show(ui.ctx(), |ui| {
             Frame::NONE
                 .fill(float_bg)

@@ -7,6 +7,7 @@ pub mod commands;
 pub mod conn_state;
 pub mod health;
 pub mod keys;
+pub mod layout;
 pub mod mission;
 pub mod params;
 pub mod plugins;
@@ -25,6 +26,9 @@ pub use health::{
     fresh, gps_level, link_level, worst,
 };
 pub use keys::{KeyInfo, create_signing_key, delete_signing_key, list_signing_keys};
+pub use layout::{
+    DashboardView, KpiKind, LayoutError, LayoutStore, NormRect, WidgetInstance, WidgetKind,
+};
 pub use mission::{
     FenceCircle, FencePolygon, MissionDraft, RallyPoint, StartMissionGuard, UploadError,
     build_plan_json, clear_vehicle_mission, download_vehicle_mission, map_mission_error,

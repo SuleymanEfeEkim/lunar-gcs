@@ -6,6 +6,7 @@ use egui::{
     Sense, Stroke, Ui, UiBuilder, vec2,
 };
 use lunar_app::health::{self, BatteryParams, HealthLevel};
+use lunar_app::layout::KpiKind;
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, FlyLayoutProfile, ThemeSetting};
 use lunar_app::{Tone, connection_state};
@@ -374,21 +375,29 @@ pub fn render_top_bar(
     }
 }
 
-/// Renders the 6-card telemetry KPI strip below the header row and any active detail popup.
+/// Renders the telemetry KPI strip below the header row and any active detail popup.
+/// Cards are drawn in the order specified by `kpi_cards`.
 /// When `compact` is true (used on all pages except Fly), each card renders on a single ~32 px row.
 pub fn render_kpi_strip(
     ui: &mut Ui,
     snapshot: &SessionSnapshot,
     settings: &AppSettings,
+    kpi_cards: &[KpiKind],
     active_popup: &mut Option<TopBarPopup>,
     compact: bool,
     colors: &ThemeColors,
 ) {
+    if kpi_cards.is_empty() {
+        *active_popup = None;
+        return;
+    }
     let avail_w = ui.available_width();
     let window_w = avail_w + 20.0;
     let show_icons = !compact && window_w >= 1100.0;
     let gap = 8.0_f32;
-    let card_w = ((avail_w - gap * 5.0) / 6.0).max(0.0);
+    let card_w = ((avail_w - gap * (kpi_cards.len().saturating_sub(1) as f32))
+        / kpi_cards.len() as f32)
+        .max(0.0);
 
     let age_ms = snapshot
         .telemetry_at
@@ -402,284 +411,293 @@ pub fn render_kpi_strip(
     ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(gap, 0.0);
 
-        // 1. Uçuş Modu
-        {
-            let mode_val = t.mode_name.unwrap_or("—");
-            let (arm_text, arm_color, arm_hint) = match t.armed {
-                Some(true) => (
-                    "Arm",
-                    colors.accent,
-                    "Uçuş modu · Motorlar arm: pervaneler dönebilir",
-                ),
-                Some(false) => ("Disarm", colors.fg_muted, "Uçuş modu · Arm durumu: disarm"),
-                None => ("—", colors.fg_muted, "Uçuş modu"),
-            };
+        for &kind in kpi_cards {
+            match kind {
+                KpiKind::Mode => {
+                    let mode_val = t.mode_name.unwrap_or("—");
+                    let (arm_text, arm_color, arm_hint) = match t.armed {
+                        Some(true) => (
+                            "Arm",
+                            colors.accent,
+                            "Uçuş modu · Motorlar arm: pervaneler dönebilir",
+                        ),
+                        Some(false) => {
+                            ("Disarm", colors.fg_muted, "Uçuş modu · Arm durumu: disarm")
+                        }
+                        None => ("—", colors.fg_muted, "Uçuş modu"),
+                    };
 
-            let resp = ui
-                .allocate_ui_with_layout(vec2(card_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(card_w);
-                    if compact {
-                        render_kpi_card_compact(ui, colors, "Uçuş Modu", mode_val, BadgeTone::Muted)
-                    } else if show_icons && t.armed != Some(true) {
-                        shared::kpi_card(
-                            ui,
-                            colors,
-                            "Uçuş Modu",
-                            mode_val,
-                            Some(arm_text),
-                            BadgeTone::Muted,
-                            icons::COMPASS,
-                            BadgeTone::Muted,
+                    let resp = ui
+                        .allocate_ui_with_layout(
+                            vec2(card_w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(card_w);
+                                if compact {
+                                    render_kpi_card_compact(
+                                        ui,
+                                        colors,
+                                        "Uçuş Modu",
+                                        mode_val,
+                                        BadgeTone::Muted,
+                                    )
+                                } else if show_icons && t.armed != Some(true) {
+                                    shared::kpi_card(
+                                        ui,
+                                        colors,
+                                        "Uçuş Modu",
+                                        mode_val,
+                                        Some(arm_text),
+                                        BadgeTone::Muted,
+                                        icons::COMPASS,
+                                        BadgeTone::Muted,
+                                    )
+                                } else {
+                                    let icon_colors = if t.armed == Some(true) {
+                                        let bg = Color32::from_rgba_unmultiplied(
+                                            colors.accent.r(),
+                                            colors.accent.g(),
+                                            colors.accent.b(),
+                                            38,
+                                        );
+                                        (colors.accent, bg)
+                                    } else {
+                                        BadgeTone::Muted.colors(colors)
+                                    };
+                                    render_kpi_card_custom(
+                                        ui,
+                                        colors,
+                                        "Uçuş Modu",
+                                        mode_val,
+                                        arm_text,
+                                        arm_color,
+                                        icons::COMPASS,
+                                        icon_colors,
+                                        show_icons,
+                                    )
+                                }
+                            },
                         )
+                        .inner;
+                    resp.on_hover_text(arm_hint);
+                }
+                KpiKind::Battery => {
+                    let raw_batt_level = health::battery_level(
+                        t.battery_voltage_v,
+                        t.battery_remaining_pct,
+                        &BatteryParams::default(),
+                    );
+                    let batt_level = health::fresh(raw_batt_level, age_ms);
+                    let batt_tone = health_to_badge_tone(batt_level);
+                    let batt_val = t
+                        .battery_remaining_pct
+                        .map(|p| format!("{p}%"))
+                        .unwrap_or_else(|| "—".to_string());
+                    let batt_sub = match (t.battery_voltage_v, t.battery_current_a) {
+                        (Some(v), Some(a)) => {
+                            format!(
+                                "{} V · {} A",
+                                shared::format_1dec(v),
+                                shared::format_1dec(a)
+                            )
+                        }
+                        (Some(v), None) => format!("{} V", shared::format_1dec(v)),
+                        (None, Some(a)) => format!("{} A", shared::format_1dec(a)),
+                        (None, None) => "—".to_string(),
+                    };
+                    let batt_icon = match batt_level {
+                        HealthLevel::Crit => icons::BATTERY_CRIT,
+                        HealthLevel::Warn => icons::BATTERY_LOW,
+                        _ => icons::BATTERY,
+                    };
+
+                    render_kpi_slot(
+                        ui,
+                        card_w,
+                        colors,
+                        "Batarya",
+                        &batt_val,
+                        &batt_sub,
+                        batt_tone,
+                        batt_icon,
+                        batt_tone,
+                        "Batarya durumu",
+                        Some(TopBarPopup::Battery),
+                        show_icons,
+                        compact,
+                        active_popup,
+                        &mut clicked_popup,
+                        &mut popup_rect,
+                    );
+                }
+                KpiKind::Gps => {
+                    let fix_short = format_gps_fix_short(t.gps_fix.as_deref());
+                    let raw_gps_level =
+                        health::gps_level(t.gps_fix.as_deref(), t.satellites, t.hdop);
+                    let gps_level = health::fresh(raw_gps_level, age_ms);
+                    let gps_tone = health_to_badge_tone(gps_level);
+                    let gps_val = if let Some(sats) = t.satellites {
+                        format!("{sats} · {fix_short}")
                     } else {
-                        let icon_colors = if t.armed == Some(true) {
-                            let bg = Color32::from_rgba_unmultiplied(
-                                colors.accent.r(),
-                                colors.accent.g(),
-                                colors.accent.b(),
-                                38,
-                            );
-                            (colors.accent, bg)
-                        } else {
-                            BadgeTone::Muted.colors(colors)
-                        };
-                        render_kpi_card_custom(
-                            ui,
-                            colors,
-                            "Uçuş Modu",
-                            mode_val,
-                            arm_text,
-                            arm_color,
-                            icons::COMPASS,
-                            icon_colors,
-                            show_icons,
-                        )
-                    }
-                })
-                .inner;
-            resp.on_hover_text(arm_hint);
-        }
+                        fix_short.to_string()
+                    };
+                    let gps_sub = t
+                        .hdop
+                        .map(|h| format!("HDOP {}", shared::format_1dec(h)))
+                        .unwrap_or_else(|| "—".to_string());
 
-        // 2. Batarya
-        {
-            let raw_batt_level = health::battery_level(
-                t.battery_voltage_v,
-                t.battery_remaining_pct,
-                &BatteryParams::default(),
-            );
-            let batt_level = health::fresh(raw_batt_level, age_ms);
-            let batt_tone = health_to_badge_tone(batt_level);
-            let batt_val = t
-                .battery_remaining_pct
-                .map(|p| format!("{p}%"))
-                .unwrap_or_else(|| "—".to_string());
-            let batt_sub = match (t.battery_voltage_v, t.battery_current_a) {
-                (Some(v), Some(a)) => {
-                    format!(
-                        "{} V · {} A",
-                        shared::format_1dec(v),
-                        shared::format_1dec(a)
-                    )
+                    render_kpi_slot(
+                        ui,
+                        card_w,
+                        colors,
+                        "GPS",
+                        &gps_val,
+                        &gps_sub,
+                        gps_tone,
+                        icons::GPS,
+                        gps_tone,
+                        "GPS konumu",
+                        Some(TopBarPopup::Gps),
+                        show_icons,
+                        compact,
+                        active_popup,
+                        &mut clicked_popup,
+                        &mut popup_rect,
+                    );
                 }
-                (Some(v), None) => format!("{} V", shared::format_1dec(v)),
-                (None, Some(a)) => format!("{} A", shared::format_1dec(a)),
-                (None, None) => "—".to_string(),
-            };
-            let batt_icon = match batt_level {
-                HealthLevel::Crit => icons::BATTERY_CRIT,
-                HealthLevel::Warn => icons::BATTERY_LOW,
-                _ => icons::BATTERY,
-            };
+                KpiKind::Ekf => {
+                    let raw_ekf_level = health::ekf_level(t.ekf_variance_max, t.ekf_flags);
+                    let ekf_level = health::fresh(raw_ekf_level, age_ms);
+                    let ekf_tone = health_to_badge_tone(ekf_level);
+                    let ekf_val = t
+                        .ekf_variance_max
+                        .map(|var| format!("{var:.2}"))
+                        .unwrap_or_else(|| "—".to_string());
+                    let ekf_sub = match ekf_level {
+                        HealthLevel::Ok => "Normal",
+                        HealthLevel::Warn | HealthLevel::Crit => "Eşik üstünde",
+                        HealthLevel::Unknown => "—",
+                    };
 
-            render_kpi_slot(
-                ui,
-                card_w,
-                colors,
-                "Batarya",
-                &batt_val,
-                &batt_sub,
-                batt_tone,
-                batt_icon,
-                batt_tone,
-                "Batarya durumu",
-                Some(TopBarPopup::Battery),
-                show_icons,
-                compact,
-                active_popup,
-                &mut clicked_popup,
-                &mut popup_rect,
-            );
-        }
-
-        // 3. GPS
-        {
-            let fix_short = format_gps_fix_short(t.gps_fix.as_deref());
-            let raw_gps_level = health::gps_level(t.gps_fix.as_deref(), t.satellites, t.hdop);
-            let gps_level = health::fresh(raw_gps_level, age_ms);
-            let gps_tone = health_to_badge_tone(gps_level);
-            let gps_val = if let Some(sats) = t.satellites {
-                format!("{sats} · {fix_short}")
-            } else {
-                fix_short.to_string()
-            };
-            let gps_sub = t
-                .hdop
-                .map(|h| format!("HDOP {}", shared::format_1dec(h)))
-                .unwrap_or_else(|| "—".to_string());
-
-            render_kpi_slot(
-                ui,
-                card_w,
-                colors,
-                "GPS",
-                &gps_val,
-                &gps_sub,
-                gps_tone,
-                icons::GPS,
-                gps_tone,
-                "GPS konumu",
-                Some(TopBarPopup::Gps),
-                show_icons,
-                compact,
-                active_popup,
-                &mut clicked_popup,
-                &mut popup_rect,
-            );
-        }
-
-        // 4. EKF
-        {
-            let raw_ekf_level = health::ekf_level(t.ekf_variance_max, t.ekf_flags);
-            let ekf_level = health::fresh(raw_ekf_level, age_ms);
-            let ekf_tone = health_to_badge_tone(ekf_level);
-            let ekf_val = t
-                .ekf_variance_max
-                .map(|var| format!("{var:.2}"))
-                .unwrap_or_else(|| "—".to_string());
-            let ekf_sub = match ekf_level {
-                HealthLevel::Ok => "Normal",
-                HealthLevel::Warn | HealthLevel::Crit => "Eşik üstünde",
-                HealthLevel::Unknown => "—",
-            };
-
-            render_kpi_slot(
-                ui,
-                card_w,
-                colors,
-                "EKF",
-                &ekf_val,
-                ekf_sub,
-                ekf_tone,
-                icons::EKF,
-                ekf_tone,
-                "EKF varyansı",
-                Some(TopBarPopup::Ekf),
-                show_icons,
-                compact,
-                active_popup,
-                &mut clicked_popup,
-                &mut popup_rect,
-            );
-        }
-
-        // 5. Link
-        {
-            let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
-            let link_level = health::link_level(snapshot.status, loss_pct, age_ms);
-            let link_tone = health_to_badge_tone(link_level);
-            let link_val = match (snapshot.status, loss_pct) {
-                (SessionStatus::Lost, _) => "Kayıp".to_string(),
-                (SessionStatus::Connected, Some(loss)) => {
-                    format!("{:.0}%", (100.0 - loss).clamp(0.0, 100.0))
+                    render_kpi_slot(
+                        ui,
+                        card_w,
+                        colors,
+                        "EKF",
+                        &ekf_val,
+                        ekf_sub,
+                        ekf_tone,
+                        icons::EKF,
+                        ekf_tone,
+                        "EKF varyansı",
+                        Some(TopBarPopup::Ekf),
+                        show_icons,
+                        compact,
+                        active_popup,
+                        &mut clicked_popup,
+                        &mut popup_rect,
+                    );
                 }
-                _ => "—".to_string(),
-            };
-            let link_sub = match (snapshot.status, snapshot.link_stats.as_ref()) {
-                (SessionStatus::Connected | SessionStatus::Lost, Some(stats)) => {
-                    format!("{} kayıp", stats.lost_packets)
-                }
-                (SessionStatus::Lost, None) => "Bağlantı koptu".to_string(),
-                (SessionStatus::Connecting, _) => "Bağlanıyor".to_string(),
-                (SessionStatus::Waiting, _) => "Bekleniyor".to_string(),
-                _ => "Bağlı değil".to_string(),
-            };
+                KpiKind::Link => {
+                    let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
+                    let link_level = health::link_level(snapshot.status, loss_pct, age_ms);
+                    let link_tone = health_to_badge_tone(link_level);
+                    let link_val = match (snapshot.status, loss_pct) {
+                        (SessionStatus::Lost, _) => "Kayıp".to_string(),
+                        (SessionStatus::Connected, Some(loss)) => {
+                            format!("{:.0}%", (100.0 - loss).clamp(0.0, 100.0))
+                        }
+                        _ => "—".to_string(),
+                    };
+                    let link_sub = match (snapshot.status, snapshot.link_stats.as_ref()) {
+                        (SessionStatus::Connected | SessionStatus::Lost, Some(stats)) => {
+                            format!("{} kayıp", stats.lost_packets)
+                        }
+                        (SessionStatus::Lost, None) => "Bağlantı koptu".to_string(),
+                        (SessionStatus::Connecting, _) => "Bağlanıyor".to_string(),
+                        (SessionStatus::Waiting, _) => "Bekleniyor".to_string(),
+                        _ => "Bağlı değil".to_string(),
+                    };
 
-            render_kpi_slot(
-                ui,
-                card_w,
-                colors,
-                "Link",
-                &link_val,
-                &link_sub,
-                link_tone,
-                icons::LINK,
-                link_tone,
-                "Telemetri link kalitesi (100 - paket kaybı %)",
-                Some(TopBarPopup::Link),
-                show_icons,
-                compact,
-                active_popup,
-                &mut clicked_popup,
-                &mut popup_rect,
-            );
-        }
-
-        // 6. İrtifa · Hız
-        {
-            let alt_val = if is_fresh {
-                match t.alt_rel_m {
-                    Some(alt_m) => {
-                        let (val, unit) = match settings.alt_unit {
-                            lunar_app::settings::AltUnit::Meters => (alt_m, "m"),
-                            lunar_app::settings::AltUnit::Feet => (alt_m * 3.28084, "ft"),
-                        };
-                        format!("{} {unit}", shared::format_1dec(val))
-                    }
-                    None => "—".to_string(),
+                    render_kpi_slot(
+                        ui,
+                        card_w,
+                        colors,
+                        "Link",
+                        &link_val,
+                        &link_sub,
+                        link_tone,
+                        icons::LINK,
+                        link_tone,
+                        "Telemetri link kalitesi (100 - paket kaybı %)",
+                        Some(TopBarPopup::Link),
+                        show_icons,
+                        compact,
+                        active_popup,
+                        &mut clicked_popup,
+                        &mut popup_rect,
+                    );
                 }
-            } else {
-                "—".to_string()
-            };
-            let speed_sub = if is_fresh {
-                match t.groundspeed_ms {
-                    Some(speed_ms) => {
-                        let (val, unit) = match settings.speed_unit {
-                            lunar_app::settings::SpeedUnit::MetersPerSecond => (speed_ms, "m/s"),
-                            lunar_app::settings::SpeedUnit::KilometersPerHour => {
-                                (speed_ms * 3.6, "km/h")
+                KpiKind::AltSpeed => {
+                    let alt_val = if is_fresh {
+                        match t.alt_rel_m {
+                            Some(alt_m) => {
+                                let (val, unit) = match settings.alt_unit {
+                                    lunar_app::settings::AltUnit::Meters => (alt_m, "m"),
+                                    lunar_app::settings::AltUnit::Feet => (alt_m * 3.28084, "ft"),
+                                };
+                                format!("{} {unit}", shared::format_1dec(val))
                             }
+                            None => "—".to_string(),
+                        }
+                    } else {
+                        "—".to_string()
+                    };
+                    let speed_sub = if is_fresh {
+                        match t.groundspeed_ms {
+                            Some(speed_ms) => {
+                                let (val, unit) = match settings.speed_unit {
+                                    lunar_app::settings::SpeedUnit::MetersPerSecond => {
+                                        (speed_ms, "m/s")
+                                    }
+                                    lunar_app::settings::SpeedUnit::KilometersPerHour => {
+                                        (speed_ms * 3.6, "km/h")
+                                    }
+                                };
+                                format!("{} {unit}", shared::format_1dec(val))
+                            }
+                            None => "—".to_string(),
+                        }
+                    } else {
+                        "—".to_string()
+                    };
+                    let icon_tone =
+                        if is_fresh && (t.alt_rel_m.is_some() || t.groundspeed_ms.is_some()) {
+                            BadgeTone::Info
+                        } else {
+                            BadgeTone::Muted
                         };
-                        format!("{} {unit}", shared::format_1dec(val))
-                    }
-                    None => "—".to_string(),
-                }
-            } else {
-                "—".to_string()
-            };
-            let icon_tone = if is_fresh && (t.alt_rel_m.is_some() || t.groundspeed_ms.is_some()) {
-                BadgeTone::Info
-            } else {
-                BadgeTone::Muted
-            };
 
-            render_kpi_slot(
-                ui,
-                card_w,
-                colors,
-                "İrtifa · Hız",
-                &alt_val,
-                &speed_sub,
-                BadgeTone::Muted,
-                icons::GAUGE,
-                icon_tone,
-                "Bağıl irtifa ve yer hızı",
-                None,
-                show_icons,
-                compact,
-                active_popup,
-                &mut clicked_popup,
-                &mut popup_rect,
-            );
+                    render_kpi_slot(
+                        ui,
+                        card_w,
+                        colors,
+                        "İrtifa · Hız",
+                        &alt_val,
+                        &speed_sub,
+                        BadgeTone::Muted,
+                        icons::GAUGE,
+                        icon_tone,
+                        "Bağıl irtifa ve yer hızı",
+                        None,
+                        show_icons,
+                        compact,
+                        active_popup,
+                        &mut clicked_popup,
+                        &mut popup_rect,
+                    );
+                }
+            }
         }
     });
 
@@ -692,15 +710,19 @@ pub fn render_kpi_strip(
     }
 
     if let Some(popup) = *active_popup {
-        render_topbar_popup_contents(
-            ui.ctx(),
-            popup,
-            popup_rect,
-            snapshot,
-            age_ms,
-            active_popup,
-            colors,
-        );
+        if popup_rect != Rect::ZERO {
+            render_topbar_popup_contents(
+                ui.ctx(),
+                popup,
+                popup_rect,
+                snapshot,
+                age_ms,
+                active_popup,
+                colors,
+            );
+        } else {
+            *active_popup = None;
+        }
     }
 }
 

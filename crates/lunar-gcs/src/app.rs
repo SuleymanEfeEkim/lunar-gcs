@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use eframe::{App, CreationContext, Frame};
 use egui::{CentralPanel, Context, TopBottomPanel};
 use lunar_app::auth::{Role, UserStore};
+use lunar_app::layout::LayoutStore;
 use lunar_app::plugins::PluginManager;
 use lunar_app::session::{Session, SessionStatus};
 use lunar_app::settings::{AppSettings, ThemeSetting};
@@ -192,6 +193,7 @@ pub struct LunarGcsApp {
     current_page: Page,
     connection_bar_state: ConnectionBarState,
     settings: AppSettings,
+    layout_store: LayoutStore,
     video_view: VideoView,
     current_video_enabled: bool,
     current_video_url: String,
@@ -207,10 +209,14 @@ pub struct LunarGcsApp {
 
 impl LunarGcsApp {
     pub fn new(cc: &CreationContext<'_>, cli: CliArgs) -> Self {
-        let mut settings = AppSettings::load();
-        if let Some(t) = cli.theme {
-            settings.theme = t;
-        }
+        let settings = {
+            let mut s = AppSettings::load();
+            if let Some(t) = cli.theme {
+                s.theme = t;
+            }
+            s
+        };
+        let layout_store = LayoutStore::load();
         let theme = match settings.theme {
             ThemeSetting::Light => Theme::Light,
             ThemeSetting::Dark => Theme::Dark,
@@ -319,6 +325,7 @@ impl LunarGcsApp {
             current_page: start_page,
             connection_bar_state,
             settings,
+            layout_store,
             video_view,
             current_video_enabled: video_enabled,
             current_video_url: video_url,
@@ -536,6 +543,13 @@ impl App for LunarGcsApp {
             if self.armed_since.is_none() {
                 self.armed_since = Some(Instant::now());
             }
+            if self.current_page != Page::Fly && self.fly_page_state.edit_mode {
+                self.fly_page_state.edit_mode = false;
+                self.fly_page_state.editor_state.reset_transient();
+                if let Err(err) = self.layout_store.save() {
+                    self.fly_page_state.add_toast(true, err.to_string());
+                }
+            }
         } else {
             self.armed_since = None;
         }
@@ -597,6 +611,7 @@ impl App for LunarGcsApp {
                     ui,
                     &snapshot,
                     &self.settings,
+                    &self.layout_store.kpi_cards,
                     &mut self.topbar_popup,
                     self.current_page != Page::Fly,
                     colors,
@@ -672,6 +687,7 @@ impl App for LunarGcsApp {
                     render_fly_page(
                         ui,
                         &mut self.fly_page_state,
+                        &mut self.layout_store,
                         &self.session,
                         &snapshot,
                         &mut self.map_state,
@@ -761,6 +777,7 @@ impl App for LunarGcsApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        let _ = self.layout_store.save();
         self.video_view.stop();
         self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
