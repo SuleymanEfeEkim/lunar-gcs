@@ -1,10 +1,12 @@
 //! Modal confirmation dialog for flight actions with optional slide-to-confirm.
 
-use egui::{Area, Color32, CornerRadius, Frame, Id, Key, Margin, Order, RichText, Stroke, vec2};
+use egui::{
+    Area, Color32, CornerRadius, FontId, Frame, Id, Key, Margin, Order, RichText, Stroke, vec2,
+};
 
 use crate::icons;
-use crate::theme::ThemeColors;
-use crate::widgets::shared::{non_neg, non_neg_vec2};
+use crate::theme::{self, ThemeColors};
+use crate::widgets::shared::{self, non_neg, non_neg_vec2};
 use crate::widgets::slide_to_confirm::{SlideState, SlideTone, render_slide_to_confirm};
 
 #[derive(Debug, Clone)]
@@ -110,6 +112,7 @@ pub fn render_confirm_dialog(
 
     // 2. Centered Modal Dialog Window
     let dialog_width = non_neg(440.0_f32.min(screen_rect.width() - 32.0));
+    let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
     egui::Window::new(&state.title)
         .id(Id::new("confirm_dialog_window"))
         .order(Order::Foreground)
@@ -122,29 +125,27 @@ pub fn render_confirm_dialog(
             Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(4))
-                .inner_margin(Margin::same(20)),
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin::same(20))
+                .shadow(egui::Shadow {
+                    offset: [0, 4],
+                    blur: 16,
+                    spread: 0,
+                    color: Color32::from_black_alpha(shadow_alpha),
+                }),
         )
         .show(ctx, |ui| {
             ui.set_width(dialog_width);
 
-            // Header: Title and Close button
+            // Header: Title (16 semibold) and Close button
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(&state.title)
-                        .size(18.0)
-                        .strong()
+                        .font(FontId::new(16.0, theme::semibold()))
                         .color(colors.fg),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button(
-                            RichText::new(icons::CLOSE)
-                                .size(14.0)
-                                .color(colors.fg_muted),
-                        )
-                        .clicked()
-                    {
+                    if shared::icon_button(ui, colors, icons::CLOSE).clicked() {
                         result = DialogResult::Closed;
                     }
                 });
@@ -155,17 +156,17 @@ pub fn render_confirm_dialog(
             // Consequence text
             ui.label(
                 RichText::new(&state.consequence)
-                    .size(14.0)
+                    .font(theme::font_body())
                     .color(colors.fg_muted),
             );
 
             // Propeller Warning for Arm
             if state.propeller_warning {
                 ui.add_space(8.0);
-                crate::widgets::shared::callout(
+                shared::callout(
                     ui,
                     colors,
-                    crate::widgets::shared::BadgeTone::Danger,
+                    shared::BadgeTone::Danger,
                     icons::WARNING,
                     "Pervanelerin çevresinde kimse olmadığından emin olun",
                 );
@@ -176,8 +177,7 @@ pub fn render_confirm_dialog(
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new("Hedef irtifa (1 – 120 m)")
-                        .size(12.0)
-                        .strong()
+                        .font(theme::font_body_semibold())
                         .color(colors.fg),
                 );
                 ui.horizontal(|ui| {
@@ -189,7 +189,7 @@ pub fn render_confirm_dialog(
                     );
                     ui.label(
                         RichText::new("metre (1 – 120 m)")
-                            .size(12.0)
+                            .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
                 });
@@ -199,88 +199,74 @@ pub fn render_confirm_dialog(
             let is_blocked = !state.blockers.is_empty();
             if is_blocked {
                 ui.add_space(8.0);
-                let frame = Frame::NONE
+                Frame::NONE
                     .fill(colors.danger_bg)
                     .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(2))
-                    .inner_margin(Margin::symmetric(12, 8));
-                let resp = frame.show(ui, |ui| {
-                    ui.set_width(non_neg(ui.available_width()));
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(icons::WARNING)
+                                        .size(14.0)
+                                        .color(colors.danger),
+                                );
+                                ui.label(
+                                    RichText::new("Arm engelleri:")
+                                        .font(theme::font_body_semibold())
+                                        .color(colors.fg),
+                                );
+                            });
+                            for b in &state.blockers {
+                                ui.label(
+                                    RichText::new(format!("- {b}"))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg),
+                                );
+                            }
                             ui.label(
-                                RichText::new(icons::WARNING)
-                                    .size(14.0)
-                                    .color(colors.danger),
-                            );
-                            ui.label(
-                                RichText::new("Arm engelleri:")
-                                    .font(crate::theme::font_body_semibold())
-                                    .color(colors.fg),
+                                RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
                             );
                         });
-                        for b in &state.blockers {
-                            ui.label(
-                                RichText::new(format!("- {b}"))
-                                    .font(crate::theme::font_meta())
-                                    .color(colors.fg),
-                            );
-                        }
-                        ui.label(
-                            RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
-                                .font(crate::theme::font_meta())
-                                .color(colors.fg_muted),
-                        );
                     });
-                });
-                let rect = resp.response.rect;
-                let bar_rect = egui::Rect::from_min_max(
-                    rect.left_top(),
-                    egui::Pos2::new(rect.left() + 3.0, rect.bottom()),
-                );
-                ui.painter()
-                    .rect_filled(bar_rect, CornerRadius::same(2), colors.danger);
             }
 
             // Vehicle rejection reasons (Pre-Arm failed)
             if !state.rejection_reasons.is_empty() {
                 ui.add_space(8.0);
-                let frame = Frame::NONE
+                Frame::NONE
                     .fill(colors.danger_bg)
                     .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(2))
-                    .inner_margin(Margin::symmetric(12, 8));
-                let resp = frame.show(ui, |ui| {
-                    ui.set_width(non_neg(ui.available_width()));
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(icons::WARNING)
-                                    .size(14.0)
-                                    .color(colors.danger),
-                            );
-                            ui.label(
-                                RichText::new("Araç reddetti (Pre-arm kontrolleri):")
-                                    .font(crate::theme::font_body_semibold())
-                                    .color(colors.fg),
-                            );
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(icons::WARNING)
+                                        .size(14.0)
+                                        .color(colors.danger),
+                                );
+                                ui.label(
+                                    RichText::new("Araç reddetti (Pre-arm kontrolleri):")
+                                        .font(theme::font_body_semibold())
+                                        .color(colors.fg),
+                                );
+                            });
+                            for r in &state.rejection_reasons {
+                                ui.label(
+                                    RichText::new(format!("- {r}"))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg),
+                                );
+                            }
                         });
-                        for r in &state.rejection_reasons {
-                            ui.label(
-                                RichText::new(format!("- {r}"))
-                                    .font(crate::theme::font_meta())
-                                    .color(colors.fg),
-                            );
-                        }
                     });
-                });
-                let rect = resp.response.rect;
-                let bar_rect = egui::Rect::from_min_max(
-                    rect.left_top(),
-                    egui::Pos2::new(rect.left() + 3.0, rect.bottom()),
-                );
-                ui.painter()
-                    .rect_filled(bar_rect, CornerRadius::same(2), colors.danger);
             }
 
             ui.add_space(14.0);
@@ -309,13 +295,13 @@ pub fn render_confirm_dialog(
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new("Klavyeden: Enter veya Boşluk tuşuna 1,5 sn basılı tutun")
-                        .size(12.0)
+                        .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
 
                 ui.add_space(8.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(RichText::new("İptal").size(14.0)).clicked() {
+                    if shared::secondary_button(ui, colors, "İptal").clicked() {
                         result = DialogResult::Closed;
                     }
                 });
@@ -328,15 +314,25 @@ pub fn render_confirm_dialog(
                 }
             } else {
                 // Simple OK / Cancel confirmation
+                let is_dangerous =
+                    state.propeller_warning || state.action_id.starts_with("delete_");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                    let (btn_fill, btn_fg) = if is_dangerous {
+                        (colors.danger_solid, colors.fg_on_solid)
+                    } else {
+                        (colors.accent, colors.accent_fg)
+                    };
                     let confirm_btn = egui::Button::new(
                         RichText::new("Onayla")
-                            .size(14.0)
-                            .strong()
-                            .color(colors.fg_on_solid),
+                            .font(theme::font_body_semibold())
+                            .color(btn_fg),
                     )
-                    .fill(colors.info)
-                    .min_size(vec2(80.0, 36.0));
+                    .fill(btn_fill)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(6))
+                    .min_size(vec2(80.0, 32.0));
 
                     if ui.add_enabled(!is_blocked, confirm_btn).clicked() {
                         result = DialogResult::Confirmed {
@@ -345,13 +341,7 @@ pub fn render_confirm_dialog(
                         };
                     }
 
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("İptal").size(14.0))
-                                .min_size(vec2(80.0, 36.0)),
-                        )
-                        .clicked()
-                    {
+                    if shared::secondary_button(ui, colors, "İptal").clicked() {
                         result = DialogResult::Closed;
                     }
                 });

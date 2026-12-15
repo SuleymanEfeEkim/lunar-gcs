@@ -25,9 +25,9 @@ use lunar_app::{
 };
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
-use crate::widgets::shared::{BadgeTone, callout, non_neg};
+use crate::widgets::shared::{self, BadgeTone, callout, non_neg};
 
 const COPTER_MODES: &[(i32, &str)] = &[
     (0, "Stabilize"),
@@ -212,80 +212,100 @@ pub fn render_setup_page(
     let is_narrow = available_w < 1100.0;
 
     egui::TopBottomPanel::bottom("setup_bottom_nav")
+        .show_separator_line(false)
+        .frame(Frame::NONE.fill(colors.bg).inner_margin(Margin {
+            left: 0,
+            right: 0,
+            top: 8,
+            bottom: 0,
+        }))
         .show_inside(ui, |ui| render_bottom_nav_bar(ui, state, colors));
 
     if !is_narrow {
         egui::SidePanel::left("setup_wizard_sidebar")
             .resizable(false)
-            .exact_width(220.0)
+            .exact_width(232.0)
+            .show_separator_line(false)
+            .frame(Frame::NONE.fill(colors.bg).inner_margin(Margin {
+                left: 0,
+                right: 10,
+                top: 0,
+                bottom: 0,
+            }))
             .show_inside(ui, |ui| {
                 render_wizard_sidebar(ui, state, snapshot, colors);
             });
     }
 
-    egui::CentralPanel::default().show_inside(ui, |ui| {
-        if is_narrow {
-            // Narrow mode (<1100px): top combo box for step selection
-            render_narrow_step_selector(ui, state, snapshot, colors);
-            ui.separator();
-        }
-
-        // Scrollable container for the active step content (fits 1024x600)
-        egui::ScrollArea::vertical()
-            .id_salt("setup_step_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
+    egui::CentralPanel::default()
+        .frame(Frame::NONE.fill(colors.bg))
+        .show_inside(ui, |ui| {
+            if is_narrow {
+                // Narrow mode (<1100px): top combo box for step selection
+                render_narrow_step_selector(ui, state, snapshot, colors);
                 ui.add_space(8.0);
-                render_step_header(ui, state.active_step, colors);
-                ui.add_space(12.0);
+            }
 
-                // Disconnected warning (informational for all steps except firmware)
-                if snapshot.status != SessionStatus::Connected
-                    && state.active_step != SetupStep::Firmware
-                {
-                    render_disconnected_banner(ui, colors);
-                    ui.add_space(10.0);
-                }
+            shared::card_frame(colors).show(ui, |ui| {
+                ui.set_width(non_neg(ui.available_width()));
+                ui.set_height(non_neg(ui.available_height()));
 
-                match state.active_step {
-                    SetupStep::Firmware => {
-                        render_firmware_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::Frame => {
-                        render_frame_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::Accel => {
-                        render_accel_step(ui, session, snapshot, colors);
-                    }
-                    SetupStep::Level => {
-                        render_level_step(ui, session, snapshot, colors);
-                    }
-                    SetupStep::Compass => {
-                        render_compass_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::Rc => {
-                        render_rc_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::FlightModes => {
-                        render_flight_modes_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::Battery => {
-                        render_battery_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::Failsafe => {
-                        render_failsafe_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::MotorTest => {
-                        render_motor_test_step(ui, state, session, snapshot, colors);
-                    }
-                    SetupStep::Esc => {
-                        render_esc_step(ui, state, snapshot, colors);
-                    }
-                }
+                // Scrollable container for the active step content (fits 1024x600)
+                egui::ScrollArea::vertical()
+                    .id_salt("setup_step_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        render_step_header(ui, state.active_step, colors);
+                        ui.add_space(12.0);
 
-                ui.add_space(24.0);
+                        // Disconnected warning (informational for all steps except firmware)
+                        if snapshot.status != SessionStatus::Connected
+                            && state.active_step != SetupStep::Firmware
+                        {
+                            render_disconnected_banner(ui, colors);
+                            ui.add_space(10.0);
+                        }
+
+                        match state.active_step {
+                            SetupStep::Firmware => {
+                                render_firmware_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::Frame => {
+                                render_frame_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::Accel => {
+                                render_accel_step(ui, session, snapshot, colors);
+                            }
+                            SetupStep::Level => {
+                                render_level_step(ui, session, snapshot, colors);
+                            }
+                            SetupStep::Compass => {
+                                render_compass_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::Rc => {
+                                render_rc_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::FlightModes => {
+                                render_flight_modes_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::Battery => {
+                                render_battery_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::Failsafe => {
+                                render_failsafe_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::MotorTest => {
+                                render_motor_test_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::Esc => {
+                                render_esc_step(ui, state, snapshot, colors);
+                            }
+                        }
+
+                        ui.add_space(12.0);
+                    });
             });
-    });
+        });
 
     // 4. Modal Confirmation Dialog handling
     handle_confirm_dialog(ctx, state, session, snapshot, colors);
@@ -301,105 +321,112 @@ fn render_wizard_sidebar(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    ui.allocate_ui_with_layout(
-        vec2(220.0, non_neg(ui.available_height() - 50.0)),
-        Layout::top_down(Align::Min),
-        |ui| {
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new("Kurulum adımları")
-                    .size(14.0)
-                    .strong()
-                    .color(colors.fg),
-            );
-            ui.add_space(8.0);
+    shared::card_frame(colors).show(ui, |ui| {
+        ui.set_width(non_neg(ui.available_width()));
+        ui.set_height(non_neg(ui.available_height()));
 
-            for step in SetupStep::ALL {
-                let idx = step.index();
-                let is_active = state.active_step == step;
-                let is_completed = snapshot.setup.is_step_completed(step);
+        ui.label(
+            RichText::new("Kurulum adımları")
+                .font(FontId::new(14.0, theme::semibold()))
+                .color(colors.fg),
+        );
+        ui.add_space(8.0);
 
-                let bg_color = if is_active {
-                    colors.surface2
-                } else {
-                    Color32::TRANSPARENT
-                };
-                let stroke = if is_active {
-                    Stroke::new(1.0_f32, colors.info)
-                } else {
-                    Stroke::NONE
-                };
+        egui::ScrollArea::vertical()
+            .id_salt("setup_sidebar_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for step in SetupStep::ALL {
+                    let idx = step.index();
+                    let is_active = state.active_step == step;
+                    let is_completed = snapshot.setup.is_step_completed(step);
 
-                let row = Frame::NONE
-                    .fill(bg_color)
-                    .stroke(stroke)
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(Margin::symmetric(8, 6))
-                    .show(ui, |ui| {
-                        ui.set_width(non_neg(ui.available_width()));
-                        ui.horizontal(|ui| {
-                            // Step number badge
-                            let badge_bg = if is_active {
-                                colors.info
-                            } else if is_completed {
-                                colors.ok
-                            } else {
-                                colors.surface
-                            };
-                            let badge_fg = if is_active || is_completed {
-                                colors.fg_on_solid
-                            } else {
-                                colors.fg_muted
-                            };
+                    let bg_color = if is_active {
+                        colors.surface2
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let stroke = if is_active {
+                        Stroke::new(1.0_f32, colors.accent)
+                    } else {
+                        Stroke::NONE
+                    };
 
-                            let (rect, _) =
-                                ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(3), badge_bg);
-                            if is_completed {
-                                ui.painter().text(
-                                    rect.center(),
-                                    Align2::CENTER_CENTER,
-                                    icons::CHECK,
-                                    FontId::proportional(11.0),
-                                    badge_fg,
+                    let row = Frame::NONE
+                        .fill(bg_color)
+                        .stroke(stroke)
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(8, 6))
+                        .show(ui, |ui| {
+                            ui.set_width(non_neg(ui.available_width()));
+                            ui.horizontal(|ui| {
+                                // Step number badge
+                                let badge_bg = if is_active {
+                                    colors.accent
+                                } else if is_completed {
+                                    colors.ok
+                                } else {
+                                    colors.surface2
+                                };
+                                let badge_fg = if is_active {
+                                    colors.accent_fg
+                                } else if is_completed {
+                                    colors.fg_on_solid
+                                } else {
+                                    colors.fg_muted
+                                };
+
+                                let (rect, _) =
+                                    ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                                ui.painter()
+                                    .rect_filled(rect, CornerRadius::same(255), badge_bg);
+                                if is_completed {
+                                    ui.painter().text(
+                                        rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        icons::CHECK,
+                                        FontId::proportional(11.0),
+                                        badge_fg,
+                                    );
+                                } else {
+                                    ui.painter().text(
+                                        rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        format!("{}", idx + 1),
+                                        FontId::new(10.5, theme::mono()),
+                                        badge_fg,
+                                    );
+                                }
+
+                                ui.add_space(4.0);
+
+                                // Step title
+                                let title_color = if is_active { colors.accent } else { colors.fg };
+                                ui.label(
+                                    RichText::new(step.title_tr())
+                                        .font(if is_active {
+                                            theme::font_body_semibold()
+                                        } else {
+                                            theme::font_body()
+                                        })
+                                        .color(title_color),
                                 );
-                            } else {
-                                ui.painter().text(
-                                    rect.center(),
-                                    Align2::CENTER_CENTER,
-                                    format!("{}", idx + 1),
-                                    FontId::proportional(10.0),
-                                    badge_fg,
-                                );
-                            }
-
-                            ui.add_space(4.0);
-
-                            // Step title
-                            let title_color = if is_active { colors.info } else { colors.fg };
-                            ui.label(
-                                RichText::new(step.title_tr())
-                                    .size(12.0)
-                                    .strong()
-                                    .color(title_color),
-                            );
+                            });
                         });
-                    });
-                // The whole row is clickable, not only the title text.
-                if row
-                    .response
-                    .interact(Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    state.active_step = step;
-                }
+                    // The whole row is clickable, not only the title text.
+                    if row
+                        .response
+                        .interact(Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        state.active_step = step;
+                    }
 
-                ui.add_space(2.0);
-            }
-        },
-    );
+                    ui.add_space(2.0);
+                }
+            });
+    });
 }
 
 fn render_narrow_step_selector(
@@ -409,10 +436,10 @@ fn render_narrow_step_selector(
     colors: &ThemeColors,
 ) {
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
         ui.label(
             RichText::new("Adım:")
-                .size(13.0)
-                .strong()
+                .font(theme::font_body_semibold())
                 .color(colors.fg_muted),
         );
 
@@ -422,27 +449,41 @@ fn render_narrow_step_selector(
             state.active_step.title_tr()
         );
 
-        egui::ComboBox::from_id_salt("setup_step_combo")
-            .selected_text(RichText::new(current_title).size(13.0).color(colors.fg))
-            .show_ui(ui, |ui| {
-                for step in SetupStep::ALL {
-                    let completed = snapshot.setup.is_step_completed(step);
-                    let label = if completed {
-                        format!("{} {}. {}", icons::CHECK, step.index() + 1, step.title_tr())
-                    } else {
-                        format!("{}. {}", step.index() + 1, step.title_tr())
-                    };
+        ui.scope(|ui| {
+            ui.style_mut().spacing.interact_size.y = 32.0;
+            ui.style_mut().visuals.widgets.inactive.bg_fill = colors.surface2;
+            ui.style_mut().visuals.widgets.inactive.weak_bg_fill = colors.surface2;
+            ui.style_mut().visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+            ui.style_mut().visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+            ui.style_mut().visuals.widgets.open.corner_radius = CornerRadius::same(8);
 
-                    let is_selected = state.active_step == step;
-                    if ui
-                        .selectable_value(&mut state.active_step, step, label)
-                        .clicked()
-                        && !is_selected
-                    {
-                        // Active step changed
+            egui::ComboBox::from_id_salt("setup_step_combo")
+                .width(260.0)
+                .selected_text(
+                    RichText::new(current_title)
+                        .font(theme::font_body_semibold())
+                        .color(colors.fg),
+                )
+                .show_ui(ui, |ui| {
+                    for step in SetupStep::ALL {
+                        let completed = snapshot.setup.is_step_completed(step);
+                        let label = if completed {
+                            format!("{} {}. {}", icons::CHECK, step.index() + 1, step.title_tr())
+                        } else {
+                            format!("{}. {}", step.index() + 1, step.title_tr())
+                        };
+
+                        let is_selected = state.active_step == step;
+                        if ui
+                            .selectable_value(&mut state.active_step, step, label)
+                            .clicked()
+                            && !is_selected
+                        {
+                            // Active step changed
+                        }
                     }
-                }
-            });
+                });
+        });
     });
 }
 
@@ -450,14 +491,13 @@ fn render_step_header(ui: &mut Ui, step: SetupStep, colors: &ThemeColors) {
     ui.vertical(|ui| {
         ui.label(
             RichText::new(format!("{}. {}", step.index() + 1, step.title_tr()))
-                .size(18.0)
-                .strong()
+                .font(theme::font_page_title())
                 .color(colors.fg),
         );
         ui.add_space(2.0);
         ui.label(
             RichText::new(step.desc_tr())
-                .size(12.0)
+                .font(theme::font_body())
                 .color(colors.fg_muted),
         );
     });
@@ -474,7 +514,6 @@ fn render_disconnected_banner(ui: &mut Ui, colors: &ThemeColors) {
 }
 
 fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &ThemeColors) {
-    ui.separator();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
 
@@ -482,14 +521,14 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
         let is_last = state.active_step == SetupStep::Esc;
 
         // Geri button
-        let back_btn = egui::Button::new(
-            RichText::new(format!("{} Geri", icons::CARET_LEFT))
-                .size(13.0)
-                .color(if is_first { colors.fg_muted } else { colors.fg }),
+        if secondary_button_enabled(
+            ui,
+            colors,
+            &format!("{} Geri", icons::CARET_LEFT),
+            !is_first,
         )
-        .min_size(vec2(80.0, 36.0));
-
-        if ui.add_enabled(!is_first, back_btn).clicked() {
+        .clicked()
+        {
             let idx = state.active_step.index();
             if idx > 0
                 && let Some(&prev) = SetupStep::ALL.get(idx - 1)
@@ -500,28 +539,19 @@ fn render_bottom_nav_bar(ui: &mut Ui, state: &mut SetupPageState, colors: &Theme
 
         ui.label(
             RichText::new(format!("Adım {} / 11", state.active_step.index() + 1))
-                .size(12.0)
+                .font(theme::font_meta())
                 .color(colors.fg_muted),
         );
 
         // İleri button
-        let next_btn = egui::Button::new(
-            RichText::new(format!("İleri {}", icons::CARET_RIGHT))
-                .size(13.0)
-                .color(if is_last {
-                    colors.fg_muted
-                } else {
-                    colors.fg_on_solid
-                }),
+        if primary_button_enabled(
+            ui,
+            colors,
+            &format!("İleri {}", icons::CARET_RIGHT),
+            !is_last,
         )
-        .fill(if is_last {
-            colors.surface2
-        } else {
-            colors.info
-        })
-        .min_size(vec2(80.0, 36.0));
-
-        if ui.add_enabled(!is_last, next_btn).clicked() {
+        .clicked()
+        {
             let idx = state.active_step.index();
             if let Some(&next) = SetupStep::ALL.get(idx + 1) {
                 state.active_step = next;
@@ -564,13 +594,13 @@ fn render_firmware_step(
 
         // Board detection card
         Frame::NONE
-            .fill(colors.surface)
+            .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(4))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icons::CPU).size(18.0).color(colors.info));
+                    ui.label(RichText::new(icons::CPU).size(18.0).color(colors.accent));
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new("Algılanan otopilot kartı").size(13.0).strong().color(colors.fg));
@@ -592,7 +622,13 @@ fn render_firmware_step(
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(format!("{} Yenile", icons::REFRESH)).clicked() {
+                        if shared::secondary_button(
+                            ui,
+                            colors,
+                            format!("{} Yenile", icons::REFRESH),
+                        )
+                        .clicked()
+                        {
                             session.setup_detect_board();
                             let target_id = snapshot.setup.detected_board.as_ref().map(|b| b.board_id);
                             session.setup_fetch_manifest(target_id);
@@ -638,28 +674,7 @@ fn render_firmware_step(
             && (state.firmware_option == 3 && !state.custom_firmware_path.is_empty()
                 || state.firmware_option < 3);
 
-        let flash_btn = if can_flash {
-            egui::Button::new(
-                RichText::new("Firmware yükle")
-                    .size(13.0)
-                    .strong()
-                    .color(colors.fg_on_solid),
-            )
-            .fill(colors.danger)
-            .min_size(vec2(160.0, 36.0))
-        } else {
-            egui::Button::new(
-                RichText::new("Firmware yükle")
-                    .size(13.0)
-                    .strong()
-                    .color(colors.fg_muted),
-            )
-            .fill(colors.surface2)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .min_size(vec2(160.0, 36.0))
-        };
-
-        if ui.add_enabled(can_flash, flash_btn).clicked() {
+        if danger_button_enabled(ui, colors, "Firmware yükle", can_flash).clicked() {
             state.firmware_error = None;
             state.confirm_dialog.open(
                 "flash_firmware",
@@ -685,12 +700,13 @@ fn render_flash_progress(
     prog: &lunar_app::setup::FlashProgressUi,
     colors: &ThemeColors,
 ) {
-    let frame_response = Frame::NONE
+    Frame::NONE
         .fill(colors.info_bg)
         .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(2))
-        .inner_margin(Margin::same(10))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(12, 10))
         .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new(format!("Aşama: {}", prog.stage.label_tr()))
@@ -704,10 +720,6 @@ fn render_flash_progress(
                 }
             });
         });
-    let rect = frame_response.response.rect;
-    let bar_rect = Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
-    ui.painter()
-        .rect_filled(bar_rect, CornerRadius::same(2), colors.info);
 }
 
 // ---------------------------------------------------------------------------
@@ -771,9 +783,9 @@ fn render_frame_step(
 
         // Visual Painter Diagram of the selected frame
         Frame::NONE
-            .fill(colors.surface)
+            .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
@@ -803,19 +815,7 @@ fn render_frame_step(
         // Save button & feedback
         ui.horizontal(|ui| {
             let connected = snapshot.status == SessionStatus::Connected;
-            let save_btn = egui::Button::new(
-                RichText::new("Çerçeve parametrelerini kaydet")
-                    .size(13.0)
-                    .strong()
-                    .color(colors.accent_fg),
-            )
-            .fill(colors.accent)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(3))
-            .min_size(vec2(0.0, 32.0));
-
-            if ui
-                .add_enabled(connected, save_btn)
+            if primary_button_enabled(ui, colors, "Çerçeve parametrelerini kaydet", connected)
                 .on_disabled_hover_text("Önce araca bağlanın")
                 .clicked()
             {
@@ -999,53 +999,32 @@ fn render_accel_step(
             let connected = snapshot.status == SessionStatus::Connected;
             match snapshot.setup.accel_status {
                 CalibStatus::Idle | CalibStatus::Failed | CalibStatus::Success => {
-                    let btn_start = egui::Button::new(
-                        RichText::new("İvmeölçer kalibrasyonunu başlat")
-                            .size(13.0)
-                            .strong()
-                            .color(colors.accent_fg),
+                    if primary_button_enabled(
+                        ui,
+                        colors,
+                        "İvmeölçer kalibrasyonunu başlat",
+                        connected,
                     )
-                    .fill(colors.accent)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(3))
-                    .min_size(vec2(180.0, 36.0));
-
-                    if ui
-                        .add_enabled(connected, btn_start)
-                        .on_disabled_hover_text("Önce araca bağlanın")
-                        .clicked()
+                    .on_disabled_hover_text("Önce araca bağlanın")
+                    .clicked()
                     {
                         session.setup_start_accel();
                     }
                 }
                 CalibStatus::Running => {
-                    let btn_next = egui::Button::new(
-                        RichText::new(format!("Pozisyonu onayla (#{current_pos})"))
-                            .size(13.0)
-                            .strong()
-                            .color(colors.fg_on_solid),
+                    if primary_button_enabled(
+                        ui,
+                        colors,
+                        &format!("Pozisyonu onayla (#{current_pos})"),
+                        connected,
                     )
-                    .fill(colors.ok)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(3))
-                    .min_size(vec2(180.0, 36.0));
-
-                    if ui
-                        .add_enabled(connected, btn_next)
-                        .on_disabled_hover_text("Önce araca bağlanın")
-                        .clicked()
+                    .on_disabled_hover_text("Önce araca bağlanın")
+                    .clicked()
                     {
                         session.setup_send_accel_pos(current_pos);
                     }
 
-                    let btn_cancel = egui::Button::new("İptal")
-                        .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(vec2(0.0, 36.0));
-
-                    if ui
-                        .add_enabled(true, btn_cancel)
+                    if secondary_button_enabled(ui, colors, "İptal", true)
                         .on_disabled_hover_text("Önce araca bağlanın")
                         .clicked()
                     {
@@ -1074,13 +1053,9 @@ fn render_accel_position_card(
         _ => ("Pozisyon", ""),
     };
 
-    let bg = if is_active {
-        colors.surface2
-    } else {
-        colors.surface
-    };
+    let bg = colors.surface2;
     let stroke = if is_active {
-        Stroke::new(1.5_f32, colors.info)
+        Stroke::new(1.5_f32, colors.accent)
     } else if is_done {
         Stroke::new(1.0_f32, colors.ok)
     } else {
@@ -1090,7 +1065,7 @@ fn render_accel_position_card(
     Frame::NONE
         .fill(bg)
         .stroke(stroke)
-        .corner_radius(CornerRadius::same(6))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(160.0);
@@ -1110,7 +1085,7 @@ fn render_accel_position_card(
                                 RichText::new("Bekleniyor")
                                     .size(10.0)
                                     .strong()
-                                    .color(colors.info),
+                                    .color(colors.accent),
                             );
                         }
                     });
@@ -1138,7 +1113,7 @@ fn draw_accel_card_diagram(
 ) {
     let center = rect.center();
     let col = if is_active {
-        colors.info
+        colors.accent
     } else {
         colors.fg_muted
     };
@@ -1280,9 +1255,9 @@ fn render_level_step(
 
         // 1. Level horizon card
         Frame::NONE
-            .fill(colors.surface)
+            .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1307,19 +1282,7 @@ fn render_level_step(
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let btn_level = egui::Button::new(
-                            RichText::new("Seviyeyi kalibre et")
-                                .size(13.0)
-                                .strong()
-                                .color(colors.accent_fg),
-                        )
-                        .fill(colors.accent)
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(vec2(0.0, 32.0));
-
-                        if ui
-                            .add_enabled(connected, btn_level)
+                        if primary_button_enabled(ui, colors, "Seviyeyi kalibre et", connected)
                             .on_disabled_hover_text("Önce araca bağlanın")
                             .clicked()
                         {
@@ -1331,13 +1294,17 @@ fn render_level_step(
 
         // 2. Gyro card
         Frame::NONE
-            .fill(colors.surface)
+            .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icons::COMPASS).size(20.0).color(colors.info));
+                    ui.label(
+                        RichText::new(icons::COMPASS)
+                            .size(20.0)
+                            .color(colors.accent),
+                    );
                     ui.add_space(10.0);
                     ui.vertical(|ui| {
                         ui.label(
@@ -1359,18 +1326,7 @@ fn render_level_step(
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let btn_gyro = egui::Button::new(
-                            RichText::new("Jiroskop kalibre et")
-                                .size(13.0)
-                                .color(colors.fg),
-                        )
-                        .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(vec2(0.0, 32.0));
-
-                        if ui
-                            .add_enabled(connected, btn_gyro)
+                        if secondary_button_enabled(ui, colors, "Jiroskop kalibre et", connected)
                             .on_disabled_hover_text("Önce araca bağlanın")
                             .clicked()
                         {
@@ -1382,13 +1338,13 @@ fn render_level_step(
 
         // 3. Baro card
         Frame::NONE
-            .fill(colors.surface)
+            .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icons::GAUGE).size(20.0).color(colors.info));
+                    ui.label(RichText::new(icons::GAUGE).size(20.0).color(colors.accent));
                     ui.add_space(10.0);
                     ui.vertical(|ui| {
                         ui.label(
@@ -1408,18 +1364,7 @@ fn render_level_step(
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let btn_baro = egui::Button::new(
-                            RichText::new("Barometre kalibre et")
-                                .size(13.0)
-                                .color(colors.fg),
-                        )
-                        .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(vec2(0.0, 32.0));
-
-                        if ui
-                            .add_enabled(connected, btn_baro)
+                        if secondary_button_enabled(ui, colors, "Barometre kalibre et", connected)
                             .on_disabled_hover_text("Önce araca bağlanın")
                             .clicked()
                         {
@@ -1486,47 +1431,36 @@ fn render_compass_step(
         // Reboot required banner
         if snapshot.setup.compass_reboot_required {
             let connected = snapshot.status == SessionStatus::Connected;
-            let frame_response = Frame::NONE
+            Frame::NONE
                 .fill(colors.warn_bg)
                 .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(2))
-                .inner_margin(Margin::same(10))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 8))
                 .show(ui, |ui| {
+                    ui.set_width(non_neg(ui.available_width()));
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(icons::SHIELD_WARNING).size(16.0).color(colors.warn));
-                        ui.add_space(6.0);
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new("Yeni pusula ofsetlerinin etkinleşmesi için otopilotu yeniden başlatın.")
-                                    .size(12.0)
-                                    .color(colors.fg),
-                            );
-                        });
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("Yeni pusula ofsetlerinin etkinleşmesi için otopilotu yeniden başlatın.")
+                                .font(theme::font_body())
+                                .color(colors.fg),
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let btn_reboot = egui::Button::new(
-                                RichText::new("Otopilotu yeniden başlat")
-                                    .size(12.0)
-                                    .color(colors.fg),
+                            if secondary_button_enabled(
+                                ui,
+                                colors,
+                                "Otopilotu yeniden başlat",
+                                connected,
                             )
-                            .fill(Color32::TRANSPARENT)
-                            .stroke(Stroke::new(1.0_f32, colors.border))
-                            .corner_radius(CornerRadius::same(3))
-                            .min_size(vec2(0.0, 28.0));
-
-                            if ui
-                                .add_enabled(connected, btn_reboot)
-                                .on_disabled_hover_text("Önce araca bağlanın")
-                                .clicked()
+                            .on_disabled_hover_text("Önce araca bağlanın")
+                            .clicked()
                             {
                                 session.setup_reboot_autopilot();
                             }
                         });
                     });
                 });
-            let rect = frame_response.response.rect;
-            let bar_rect = Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
-            ui.painter()
-                .rect_filled(bar_rect, CornerRadius::same(2), colors.warn);
         }
 
         // Controls
@@ -1534,35 +1468,21 @@ fn render_compass_step(
             let connected = snapshot.status == SessionStatus::Connected;
             match snapshot.setup.compass_status {
                 CompassCalUiStatus::Idle | CompassCalUiStatus::Failed => {
-                    let btn_start = egui::Button::new(
-                        RichText::new("Pusula kalibrasyonunu başlat")
-                            .size(13.0)
-                            .strong()
-                            .color(colors.accent_fg),
+                    if primary_button_enabled(
+                        ui,
+                        colors,
+                        "Pusula kalibrasyonunu başlat",
+                        connected,
                     )
-                    .fill(colors.accent)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(3))
-                    .min_size(vec2(180.0, 36.0));
-
-                    if ui
-                        .add_enabled(connected, btn_start)
-                        .on_disabled_hover_text("Önce araca bağlanın")
-                        .clicked()
+                    .on_disabled_hover_text("Önce araca bağlanın")
+                    .clicked()
                     {
                         session.setup_start_compass();
                     }
                 }
                 CompassCalUiStatus::Running => {
                     ui.label(RichText::new("Pusula kalibrasyonu devam ediyor... Aracı döndürün.").size(12.0).color(colors.info));
-                    let btn_cancel = egui::Button::new("İptal")
-                        .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(vec2(0.0, 32.0));
-
-                    if ui
-                        .add_enabled(true, btn_cancel)
+                    if secondary_button_enabled(ui, colors, "İptal", true)
                         .on_disabled_hover_text("Önce araca bağlanın")
                         .clicked()
                     {
@@ -1570,21 +1490,14 @@ fn render_compass_step(
                     }
                 }
                 CompassCalUiStatus::WaitingAccept => {
-                    let btn_accept = egui::Button::new(
-                        RichText::new("Kalibrasyonu kabul et")
-                            .size(13.0)
-                            .strong()
-                            .color(colors.fg_on_solid),
+                    if primary_button_enabled(
+                        ui,
+                        colors,
+                        "Kalibrasyonu kabul et",
+                        connected,
                     )
-                    .fill(colors.ok)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(3))
-                    .min_size(vec2(160.0, 36.0));
-
-                    if ui
-                        .add_enabled(connected, btn_accept)
-                        .on_disabled_hover_text("Önce araca bağlanın")
-                        .clicked()
+                    .on_disabled_hover_text("Önce araca bağlanın")
+                    .clicked()
                     {
                         state.confirm_dialog.open(
                             "compass_accept",
@@ -1594,14 +1507,7 @@ fn render_compass_step(
                         );
                     }
 
-                    let btn_cancel = egui::Button::new("İptal")
-                        .fill(Color32::TRANSPARENT)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(vec2(0.0, 32.0));
-
-                    if ui
-                        .add_enabled(true, btn_cancel)
+                    if secondary_button_enabled(ui, colors, "İptal", true)
                         .on_disabled_hover_text("Önce araca bağlanın")
                         .clicked()
                     {
@@ -1683,56 +1589,21 @@ fn render_rc_step(
         ui.horizontal(|ui| {
             let connected = snapshot.status == SessionStatus::Connected;
             if !snapshot.setup.rc_is_calibrating {
-                let btn_start_cal = egui::Button::new(
-                    RichText::new("Çubuk kalibrasyonu başlat")
-                        .size(13.0)
-                        .strong()
-                        .color(colors.fg),
-                )
-                .fill(Color32::TRANSPARENT)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(3))
-                .min_size(vec2(0.0, 32.0));
-
-                if ui
-                    .add_enabled(connected, btn_start_cal)
+                if secondary_button_enabled(ui, colors, "Çubuk kalibrasyonu başlat", connected)
                     .on_disabled_hover_text("Önce araca bağlanın")
                     .clicked()
                 {
                     session.setup_start_rc_cal();
                 }
             } else {
-                let btn_trim = egui::Button::new(
-                    RichText::new("Trim noktalarını kaydet")
-                        .size(13.0)
-                        .color(colors.fg),
-                )
-                .fill(Color32::TRANSPARENT)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(3))
-                .min_size(vec2(0.0, 32.0));
-
-                if ui
-                    .add_enabled(connected, btn_trim)
+                if secondary_button_enabled(ui, colors, "Trim noktalarını kaydet", connected)
                     .on_disabled_hover_text("Önce araca bağlanın")
                     .clicked()
                 {
                     session.setup_save_rc_trim();
                 }
 
-                let btn_stop_cal = egui::Button::new(
-                    RichText::new("Kalibrasyonu tamamla")
-                        .size(13.0)
-                        .strong()
-                        .color(colors.accent_fg),
-                )
-                .fill(colors.accent)
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(3))
-                .min_size(vec2(0.0, 32.0));
-
-                if ui
-                    .add_enabled(connected, btn_stop_cal)
+                if primary_button_enabled(ui, colors, "Kalibrasyonu tamamla", connected)
                     .on_disabled_hover_text("Önce araca bağlanın")
                     .clicked()
                 {
@@ -1771,32 +1642,13 @@ fn render_rc_step(
         ui.horizontal(|ui| {
             let connected = snapshot.status == SessionStatus::Connected;
             let is_cal = snapshot.setup.rc_is_calibrating;
-            let save_btn = if is_cal {
-                egui::Button::new(
-                    RichText::new("Kumanda parametrelerini kaydet")
-                        .size(13.0)
-                        .strong()
-                        .color(colors.fg),
-                )
-                .fill(Color32::TRANSPARENT)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(3))
-                .min_size(vec2(0.0, 32.0))
+            let save_resp = if is_cal {
+                secondary_button_enabled(ui, colors, "Kumanda parametrelerini kaydet", connected)
             } else {
-                egui::Button::new(
-                    RichText::new("Kumanda parametrelerini kaydet")
-                        .size(13.0)
-                        .strong()
-                        .color(colors.accent_fg),
-                )
-                .fill(colors.accent)
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(3))
-                .min_size(vec2(0.0, 32.0))
+                primary_button_enabled(ui, colors, "Kumanda parametrelerini kaydet", connected)
             };
 
-            if ui
-                .add_enabled(connected, save_btn)
+            if save_resp
                 .on_disabled_hover_text("Önce araca bağlanın")
                 .clicked()
             {
@@ -1892,13 +1744,9 @@ fn render_flight_modes_step(
                 _ => "1750+ µs",
             };
 
-            let bg = if is_slot_active {
-                colors.surface2
-            } else {
-                colors.surface
-            };
+            let bg = colors.surface2;
             let stroke = if is_slot_active {
-                Stroke::new(1.5_f32, colors.info)
+                Stroke::new(1.5_f32, colors.accent)
             } else {
                 Stroke::new(1.0_f32, colors.border)
             };
@@ -1906,7 +1754,7 @@ fn render_flight_modes_step(
             Frame::NONE
                 .fill(bg)
                 .stroke(stroke)
-                .corner_radius(CornerRadius::same(4))
+                .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::symmetric(10, 6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1935,7 +1783,7 @@ fn render_flight_modes_step(
                                 RichText::new("Aktif")
                                     .size(11.0)
                                     .strong()
-                                    .color(colors.info),
+                                    .color(colors.accent),
                             );
                         }
                     });
@@ -1947,19 +1795,7 @@ fn render_flight_modes_step(
         // Save button
         ui.horizontal(|ui| {
             let connected = snapshot.status == SessionStatus::Connected;
-            let save_btn = egui::Button::new(
-                RichText::new("Uçuş modlarını kaydet")
-                    .size(13.0)
-                    .strong()
-                    .color(colors.accent_fg),
-            )
-            .fill(colors.accent)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(3))
-            .min_size(vec2(0.0, 32.0));
-
-            if ui
-                .add_enabled(connected, save_btn)
+            if primary_button_enabled(ui, colors, "Uçuş modlarını kaydet", connected)
                 .on_disabled_hover_text("Önce araca bağlanın")
                 .clicked()
             {
@@ -1998,9 +1834,9 @@ fn render_battery_step(
 
         // Live telemetry readings
         Frame::NONE
-            .fill(colors.surface)
+            .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -2096,7 +1932,7 @@ fn render_battery_step(
         Frame::NONE
             .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(4))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -2110,7 +1946,7 @@ fn render_battery_step(
                             .hint_text("Örn. 12.58"),
                     );
 
-                    if ui.button("Çarpanı hesapla").clicked()
+                    if shared::secondary_button(ui, colors, "Çarpanı hesapla").clicked()
                         && let Ok(measured) = state.measured_voltage_input.parse::<f32>()
                         && let Some(telemetry_v) = snapshot.telemetry.battery_voltage_v
                         && let Some(new_mult) =
@@ -2124,19 +1960,7 @@ fn render_battery_step(
         // Save button
         ui.horizontal(|ui| {
             let connected = snapshot.status == SessionStatus::Connected;
-            let save_btn = egui::Button::new(
-                RichText::new("Batarya parametrelerini kaydet")
-                    .size(13.0)
-                    .strong()
-                    .color(colors.accent_fg),
-            )
-            .fill(colors.accent)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(3))
-            .min_size(vec2(0.0, 32.0));
-
-            if ui
-                .add_enabled(connected, save_btn)
+            if primary_button_enabled(ui, colors, "Batarya parametrelerini kaydet", connected)
                 .on_disabled_hover_text("Önce araca bağlanın")
                 .clicked()
             {
@@ -2181,33 +2005,13 @@ fn render_failsafe_step(
 
         // Failsafe issues warning banner
         if !snapshot.failsafe_issues.is_empty() {
-            let frame_response = Frame::NONE
-                .fill(colors.warn_bg)
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(2))
-                .inner_margin(Margin::same(10))
-                .show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Failsafe uyarıları:")
-                                .size(12.0)
-                                .strong()
-                                .color(colors.warn),
-                        );
-                        for issue in &snapshot.failsafe_issues {
-                            ui.label(
-                                RichText::new(format!("- {}: {}", issue.param, issue.message_tr))
-                                    .size(11.0)
-                                    .color(colors.fg),
-                            );
-                        }
-                    });
-                });
-            let rect = frame_response.response.rect;
-            let bar_rect =
-                Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
-            ui.painter()
-                .rect_filled(bar_rect, CornerRadius::same(2), colors.warn);
+            let lines: Vec<String> = snapshot
+                .failsafe_issues
+                .iter()
+                .map(|issue| format!("- {}: {}", issue.param, issue.message_tr))
+                .collect();
+            let text = format!("Failsafe uyarıları:\n{}", lines.join("\n"));
+            callout(ui, colors, BadgeTone::Warn, icons::WARNING, &text);
         }
 
         egui::Grid::new("failsafe_params_grid")
@@ -2316,19 +2120,7 @@ fn render_failsafe_step(
         // Save button
         ui.horizontal(|ui| {
             let connected = snapshot.status == SessionStatus::Connected;
-            let save_btn = egui::Button::new(
-                RichText::new("Failsafe parametrelerini kaydet")
-                    .size(13.0)
-                    .strong()
-                    .color(colors.accent_fg),
-            )
-            .fill(colors.accent)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(3))
-            .min_size(vec2(0.0, 32.0));
-
-            if ui
-                .add_enabled(connected, save_btn)
+            if primary_button_enabled(ui, colors, "Failsafe parametrelerini kaydet", connected)
                 .on_disabled_hover_text("Önce araca bağlanın")
                 .clicked()
             {
@@ -2393,9 +2185,23 @@ fn render_motor_test_step(
         ui.horizontal(|ui| {
             for m in 1..=8 {
                 let is_sel = state.motor_test_motor == m;
-                let btn = egui::Button::new(RichText::new(format!("{m}")).size(13.0))
-                    .fill(if is_sel { colors.info } else { colors.surface2 })
-                    .min_size(vec2(36.0, 36.0));
+                let btn = egui::Button::new(
+                    RichText::new(format!("{m}"))
+                        .font(if is_sel {
+                            theme::font_body_semibold()
+                        } else {
+                            theme::font_body()
+                        })
+                        .color(if is_sel { colors.accent_fg } else { colors.fg }),
+                )
+                .fill(if is_sel {
+                    colors.accent
+                } else {
+                    colors.surface2
+                })
+                .stroke(Stroke::NONE)
+                .corner_radius(CornerRadius::same(6))
+                .min_size(vec2(36.0, 32.0));
 
                 if ui.add(btn).clicked() {
                     state.motor_test_motor = m;
@@ -2452,21 +2258,14 @@ fn render_motor_test_step(
 
         // Action button with Slide-to-confirm and propeller warning
         let connected = snapshot.status == SessionStatus::Connected;
-        let btn_test = egui::Button::new(
-            RichText::new(format!("Motor {} testini başlat", state.motor_test_motor))
-                .size(13.0)
-                .strong()
-                .color(colors.fg_on_solid),
+        if danger_button_enabled(
+            ui,
+            colors,
+            &format!("Motor {} testini başlat", state.motor_test_motor),
+            connected && !is_armed,
         )
-        .fill(colors.danger)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(3))
-        .min_size(vec2(180.0, 36.0));
-
-        if ui
-            .add_enabled(connected && !is_armed, btn_test)
-            .on_disabled_hover_text("Önce araca bağlanın")
-            .clicked()
+        .on_disabled_hover_text("Önce araca bağlanın")
+        .clicked()
         {
             state.confirm_dialog.open(
                 "motor_test",
@@ -2503,9 +2302,9 @@ fn render_esc_step(
 
         // Step by step instructions
         Frame::NONE
-            .fill(colors.surface)
+            .fill(colors.surface2)
             .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(6))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -2522,21 +2321,14 @@ fn render_esc_step(
         let connected = snapshot.status == SessionStatus::Connected;
         let is_armed = snapshot.telemetry.armed == Some(true);
 
-        let btn_esc = egui::Button::new(
-            RichText::new("ESC kalibrasyonunu başlat")
-                .size(13.0)
-                .strong()
-                .color(colors.fg_on_solid),
+        if danger_button_enabled(
+            ui,
+            colors,
+            "ESC kalibrasyonunu başlat",
+            connected && !is_armed,
         )
-        .fill(colors.danger)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(3))
-        .min_size(vec2(200.0, 36.0));
-
-        if ui
-            .add_enabled(connected && !is_armed, btn_esc)
-            .on_disabled_hover_text("Önce araca bağlanın")
-            .clicked()
+        .on_disabled_hover_text("Önce araca bağlanın")
+        .clicked()
         {
             state.confirm_dialog.open(
                 "esc_cal",
@@ -2565,6 +2357,72 @@ fn render_propeller_warning_banner(ui: &mut Ui, colors: &ThemeColors) {
 
 fn render_hardware_pending_notice(ui: &mut Ui, text: &str, colors: &ThemeColors) {
     callout(ui, colors, BadgeTone::Warn, icons::HARD_DRIVE, text);
+}
+
+fn primary_button_enabled(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    text: &str,
+    enabled: bool,
+) -> egui::Response {
+    if enabled {
+        shared::primary_button(ui, colors, text)
+    } else {
+        let btn = egui::Button::new(
+            RichText::new(text)
+                .color(colors.fg_muted.gamma_multiply(0.55))
+                .font(theme::font_body_semibold()),
+        )
+        .fill(colors.accent.gamma_multiply(0.30))
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(6))
+        .min_size(vec2(0.0, 32.0));
+        ui.add_enabled(false, btn)
+    }
+}
+
+fn secondary_button_enabled(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    text: &str,
+    enabled: bool,
+) -> egui::Response {
+    if enabled {
+        shared::secondary_button(ui, colors, text)
+    } else {
+        let btn = egui::Button::new(
+            RichText::new(text)
+                .color(colors.fg_muted.gamma_multiply(0.55))
+                .font(theme::font_body()),
+        )
+        .fill(colors.surface2.gamma_multiply(0.60))
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(6))
+        .min_size(vec2(0.0, 32.0));
+        ui.add_enabled(false, btn)
+    }
+}
+
+fn danger_button_enabled(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    text: &str,
+    enabled: bool,
+) -> egui::Response {
+    if enabled {
+        shared::danger_button(ui, colors, text)
+    } else {
+        let btn = egui::Button::new(
+            RichText::new(text)
+                .color(colors.danger.gamma_multiply(0.45))
+                .font(theme::font_body_semibold()),
+        )
+        .fill(colors.danger_bg.gamma_multiply(0.50))
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(6))
+        .min_size(vec2(0.0, 32.0));
+        ui.add_enabled(false, btn)
+    }
 }
 
 // ---------------------------------------------------------------------------

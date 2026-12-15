@@ -4,14 +4,15 @@ use std::collections::VecDeque;
 use std::time::{Instant, SystemTime};
 
 use egui::{
-    Align2, CornerRadius, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui, Window, pos2,
-    vec2,
+    Align2, Color32, CornerRadius, FontId, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui,
+    Window, vec2,
 };
 use lunar_app::alerts::{AlertSeverity, SecurityAlertItem};
 use lunar_app::session::{EventItem, EventSeverity, EventSource, Session, SessionSnapshot};
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
+use crate::widgets::shared;
 
 /// Filter for event log categories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -52,17 +53,35 @@ pub fn render_messages_window(
         return;
     }
 
-    Window::new("Mesajlar ve Güvenlik Uyarıları")
-        .open(open)
-        .default_size([560.0, 480.0])
-        .min_width(380.0)
-        .min_height(260.0)
-        .resizable(true)
-        .collapsible(true)
-        .anchor(Align2::RIGHT_TOP, [-16.0, 70.0])
-        .show(ctx, |ui| {
-            render_messages_content(ui, session, snapshot, state, colors);
-        });
+    let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
+    Window::new(
+        RichText::new("Mesajlar ve Güvenlik Uyarıları")
+            .font(FontId::new(16.0, theme::semibold()))
+            .color(colors.fg),
+    )
+    .open(open)
+    .default_size([560.0, 460.0])
+    .min_width(380.0)
+    .min_height(260.0)
+    .resizable(true)
+    .collapsible(true)
+    .anchor(Align2::RIGHT_TOP, [-16.0, 64.0])
+    .frame(
+        Frame::NONE
+            .fill(colors.surface)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(14))
+            .inner_margin(Margin::same(14))
+            .shadow(egui::Shadow {
+                offset: [0, 4],
+                blur: 16,
+                spread: 0,
+                color: Color32::from_black_alpha(shadow_alpha),
+            }),
+    )
+    .show(ctx, |ui| {
+        render_messages_content(ui, session, snapshot, state, colors);
+    });
 }
 
 fn render_messages_content(
@@ -80,20 +99,12 @@ fn render_messages_content(
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!("Güvenlik Uyarıları ({})", undismissed_alerts.len()))
-                    .size(13.0)
-                    .strong()
+                    .font(theme::font_body_semibold())
                     .color(colors.danger),
             );
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button(
-                        RichText::new("Tümünü Temizle")
-                            .size(12.0)
-                            .color(colors.fg_muted),
-                    )
-                    .clicked()
-                {
+                if shared::secondary_button(ui, colors, "Tümünü Temizle").clicked() {
                     session.clear_alerts();
                 }
             });
@@ -180,8 +191,8 @@ fn render_alert_row(
 
     Frame::NONE
         .fill(bg_color)
-        .corner_radius(CornerRadius::same(2))
-        .inner_margin(Margin::symmetric(8, 6))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(10, 8))
         .stroke(Stroke::NONE)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -190,20 +201,19 @@ fn render_alert_row(
                 // Indicator strip on the left (3 px)
                 let (rect, _) = ui.allocate_exact_size(vec2(3.0, 22.0), Sense::hover());
                 ui.painter()
-                    .rect_filled(rect, CornerRadius::same(1), bar_color);
+                    .rect_filled(rect, CornerRadius::same(2), bar_color);
 
                 // Time (mono font)
                 ui.label(
                     RichText::new(&time_str)
-                        .font(crate::theme::font_value_small())
+                        .font(theme::font_value_small())
                         .color(colors.fg_muted),
                 );
 
                 // Title
                 ui.label(
                     RichText::new(&alert.title)
-                        .size(12.5)
-                        .strong()
+                        .font(theme::font_body_semibold())
                         .color(title_color),
                 );
 
@@ -211,12 +221,12 @@ fn render_alert_row(
                 if alert.count > 1 {
                     Frame::NONE
                         .fill(colors.border)
-                        .corner_radius(CornerRadius::same(3))
-                        .inner_margin(Margin::symmetric(4, 2))
+                        .corner_radius(CornerRadius::same(255))
+                        .inner_margin(Margin::symmetric(6, 2))
                         .show(ui, |ui| {
                             ui.label(
                                 RichText::new(format!("×{}", alert.count))
-                                    .size(12.0)
+                                    .font(FontId::new(11.5, theme::mono()))
                                     .color(colors.fg_muted),
                             );
                         });
@@ -226,7 +236,7 @@ fn render_alert_row(
                 if !alert.hint.is_empty() {
                     ui.label(
                         RichText::new(&alert.hint)
-                            .size(12.0)
+                            .font(theme::font_meta())
                             .italics()
                             .color(colors.fg_muted),
                     );
@@ -234,12 +244,17 @@ fn render_alert_row(
 
                 // Dismiss button on right
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let close_btn = egui::Button::new(
+                        RichText::new(icons::CLOSE)
+                            .size(13.0)
+                            .color(colors.fg_muted),
+                    )
+                    .fill(Color32::TRANSPARENT)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(14))
+                    .min_size(vec2(26.0, 26.0));
                     if ui
-                        .button(
-                            RichText::new(icons::CLOSE)
-                                .size(12.0)
-                                .color(colors.fg_muted),
-                        )
+                        .add(close_btn)
                         .on_hover_text("Bu uyarıyı kapat")
                         .clicked()
                     {
@@ -257,9 +272,9 @@ fn render_log_toolbar(
     colors: &ThemeColors,
 ) {
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
 
-        // Filter chips -> segmented text
+        // Filter chips -> shared segmented pill tab_bar
         let filters = [
             (EventFilter::All, "Tümü"),
             (EventFilter::Crit, "Kritik"),
@@ -267,74 +282,55 @@ fn render_log_toolbar(
             (EventFilter::Info, "Bilgi"),
             (EventFilter::Gcs, "GCS"),
         ];
+        shared::tab_bar(ui, colors, &mut state.filter, &filters);
 
-        for (flt, label) in filters {
-            let active = state.filter == flt;
-            let text_color = if active { colors.fg } else { colors.fg_muted };
-            let font = if active {
-                crate::theme::font_body_semibold()
-            } else {
-                crate::theme::font_body()
-            };
-            let galley = ui
-                .painter()
-                .layout_no_wrap(label.to_string(), font, text_color);
-            let width = galley.size().x + 12.0;
-            let (rect, resp) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
-            if resp.clicked() {
-                state.filter = flt;
-            }
-            let draw_color = if active || resp.hovered() {
-                colors.fg
-            } else {
-                colors.fg_muted
-            };
-            let text_pos = pos2(
-                rect.center().x - galley.size().x / 2.0,
-                rect.center().y - galley.size().y / 2.0,
-            );
-            ui.painter().galley(text_pos, galley, draw_color);
-            if active {
-                ui.painter().line_segment(
-                    [
-                        pos2(rect.left() + 2.0, rect.bottom() - 1.0),
-                        pos2(rect.right() - 2.0, rect.bottom() - 1.0),
-                    ],
-                    Stroke::new(2.0_f32, colors.accent),
-                );
-            }
-        }
-
-        ui.separator();
-
-        // Search text edit
-        ui.add(
-            egui::TextEdit::singleline(&mut state.search_query)
-                .hint_text(RichText::new("Ara… (ör. PreArm)").color(colors.fg_muted))
-                .desired_width(120.0),
-        );
+        // Search text edit (surface2 rounded)
+        Frame::NONE
+            .fill(colors.surface2)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.set_height(32.0);
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                    ui.label(
+                        RichText::new(icons::SEARCH)
+                            .size(14.0)
+                            .color(colors.fg_muted),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.search_query)
+                            .frame(false)
+                            .hint_text(
+                                RichText::new("Ara… (ör. PreArm)")
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
+                            )
+                            .desired_width(120.0)
+                            .vertical_align(egui::Align::Center),
+                    );
+                });
+            });
 
         // Freeze / Unfreeze button
         let is_frozen = state.is_frozen();
-        let freeze_text = if is_frozen {
-            format!("{} Devam", icons::PLAY)
+        let freeze_resp = if is_frozen {
+            let freeze_btn = egui::Button::new(
+                RichText::new(format!("{} Devam", icons::PLAY))
+                    .font(theme::font_body_semibold())
+                    .color(colors.warn),
+            )
+            .fill(colors.warn_bg)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(6))
+            .min_size(vec2(0.0, 32.0));
+            ui.add(freeze_btn)
         } else {
-            format!("{} Dondur", icons::PAUSE)
+            shared::secondary_button(ui, colors, format!("{} Dondur", icons::PAUSE))
         };
-        let freeze_btn =
-            egui::Button::new(RichText::new(freeze_text).size(12.0).color(if is_frozen {
-                colors.warn
-            } else {
-                colors.fg_muted
-            }))
-            .fill(if is_frozen {
-                colors.warn_bg
-            } else {
-                colors.surface2
-            });
 
-        if ui
-            .add(freeze_btn)
+        if freeze_resp
             .on_hover_text(if is_frozen {
                 "Akışı devam ettir"
             } else {
@@ -361,8 +357,7 @@ fn render_log_toolbar(
             format!("{} Kopyala", icons::COPY)
         };
 
-        if ui
-            .button(RichText::new(copy_label).size(12.0).color(colors.fg_muted))
+        if shared::secondary_button(ui, colors, copy_label)
             .on_hover_text("Görünen satırları panoya kopyala")
             .clicked()
         {
@@ -372,12 +367,7 @@ fn render_log_toolbar(
         }
 
         // Save button
-        if ui
-            .button(
-                RichText::new(format!("{} Kaydet", icons::SAVE))
-                    .size(12.0)
-                    .color(colors.fg_muted),
-            )
+        if shared::secondary_button(ui, colors, format!("{} Kaydet", icons::SAVE))
             .on_hover_text("Görünen satırları .txt olarak kaydet")
             .clicked()
         {
@@ -400,7 +390,11 @@ fn render_log_toolbar(
     if let Some((msg, time)) = &state.status_message
         && time.elapsed().as_secs() < 4
     {
-        ui.label(RichText::new(msg).size(12.0).color(colors.info));
+        ui.label(
+            RichText::new(msg)
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        );
     }
 }
 
@@ -472,8 +466,8 @@ fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
 
     Frame::NONE
         .fill(colors.surface2)
-        .corner_radius(CornerRadius::same(2))
-        .inner_margin(Margin::symmetric(8, 6))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 6))
         .stroke(Stroke::NONE)
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -482,23 +476,30 @@ fn render_event_row(ui: &mut Ui, event: &EventItem, colors: &ThemeColors) {
                 // Timestamp (mono font)
                 ui.label(
                     RichText::new(&time_str)
-                        .font(crate::theme::font_value_small())
+                        .font(theme::font_value_small())
                         .color(colors.fg_muted),
                 );
 
                 // Source tag
-                ui.label(RichText::new(source_str).size(12.0).color(colors.fg_muted));
+                ui.label(
+                    RichText::new(source_str)
+                        .font(theme::font_meta())
+                        .color(colors.fg_muted),
+                );
 
                 // Level badge
                 ui.label(
                     RichText::new(level_text)
-                        .size(12.0)
-                        .strong()
+                        .font(FontId::new(11.5, theme::semibold()))
                         .color(level_color),
                 );
 
                 // Message text
-                ui.label(RichText::new(&event.text).size(14.0).color(colors.fg));
+                ui.label(
+                    RichText::new(&event.text)
+                        .font(theme::font_body())
+                        .color(colors.fg),
+                );
             });
         });
 }

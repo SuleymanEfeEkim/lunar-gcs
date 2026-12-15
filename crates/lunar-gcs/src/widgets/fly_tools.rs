@@ -27,6 +27,7 @@ pub fn render_vehicle_card(
     settings: &AppSettings,
     is_busy: bool,
     collapsed: &mut bool,
+    map_height: f32,
     colors: &ThemeColors,
 ) -> Option<FlyToolAction> {
     let mut action = None;
@@ -60,6 +61,7 @@ pub fn render_vehicle_card(
         let inner_w = 216.0_f32;
         ui.set_width(inner_w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        let content_top = ui.cursor().min.y;
 
         // Header row: accent icon + "Araç" 14 semibold, right: system id in mono ("#1") + collapse chevron
         ui.horizontal(|ui| {
@@ -220,143 +222,153 @@ pub fn render_vehicle_card(
 
         ui.add_space(10.0);
 
-        // 2-column grid of fly action buttons (height 32, radius 6, icon + label)
+        // Leave room for bottom-left map controls; only the action grid scrolls when short.
+        let header_facts_h = (ui.cursor().min.y - content_top) + 24.0;
+        let grid_max_h = (map_height - 72.0 - header_facts_h).max(80.0);
         let btn_gap = 6.0_f32;
         let col_w = (inner_w - btn_gap) * 0.5;
 
-        // Row 1: Arm/Disarm (primary when !armed) | Kalkış
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
-            let (arm_icon, arm_label, arm_primary, arm_icon_color) = if armed {
-                (icons::POWER, "Disarm", false, Some(colors.danger))
-            } else {
-                (icons::POWER, "Arm", true, None)
-            };
-            if render_grid_button(
-                ui,
-                col_w,
-                arm_icon,
-                arm_label,
-                arm_primary,
-                arm_icon_color,
-                disabled_reason_conn,
-                colors,
-            )
-            .0
-            {
-                action = Some(if armed {
-                    FlyToolAction::Disarm
-                } else {
-                    FlyToolAction::Arm
+        egui::ScrollArea::vertical()
+            .id_salt("fly_vehicle_card_grid_scroll")
+            .max_height(grid_max_h)
+            .show(ui, |ui| {
+                ui.set_width(inner_w);
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+
+                // Row 1: Arm/Disarm (primary when !armed) | Kalkış
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
+                    let (arm_icon, arm_label, arm_primary, arm_icon_color) = if armed {
+                        (icons::POWER, "Disarm", false, Some(colors.danger))
+                    } else {
+                        (icons::POWER, "Arm", true, None)
+                    };
+                    if render_grid_button(
+                        ui,
+                        col_w,
+                        arm_icon,
+                        arm_label,
+                        arm_primary,
+                        arm_icon_color,
+                        disabled_reason_conn,
+                        colors,
+                    )
+                    .0
+                    {
+                        action = Some(if armed {
+                            FlyToolAction::Disarm
+                        } else {
+                            FlyToolAction::Arm
+                        });
+                    }
+
+                    if render_grid_button(
+                        ui,
+                        col_w,
+                        icons::TAKEOFF,
+                        "Kalkış",
+                        false,
+                        None,
+                        disabled_reason_conn,
+                        colors,
+                    )
+                    .0
+                    {
+                        action = Some(FlyToolAction::Takeoff);
+                    }
                 });
-            }
 
-            if render_grid_button(
-                ui,
-                col_w,
-                icons::TAKEOFF,
-                "Kalkış",
-                false,
-                None,
-                disabled_reason_conn,
-                colors,
-            )
-            .0
-            {
-                action = Some(FlyToolAction::Takeoff);
-            }
-        });
+                ui.add_space(btn_gap);
 
-        ui.add_space(btn_gap);
+                // Row 2: İniş | RTL
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
+                    if render_grid_button(
+                        ui,
+                        col_w,
+                        icons::LAND,
+                        "İniş",
+                        false,
+                        None,
+                        disabled_reason_conn,
+                        colors,
+                    )
+                    .0
+                    {
+                        action = Some(FlyToolAction::Land);
+                    }
 
-        // Row 2: İniş | RTL
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
-            if render_grid_button(
-                ui,
-                col_w,
-                icons::LAND,
-                "İniş",
-                false,
-                None,
-                disabled_reason_conn,
-                colors,
-            )
-            .0
-            {
-                action = Some(FlyToolAction::Land);
-            }
+                    if render_grid_button(
+                        ui,
+                        col_w,
+                        icons::HOME,
+                        "RTL",
+                        false,
+                        None,
+                        disabled_reason_conn,
+                        colors,
+                    )
+                    .0
+                    {
+                        action = Some(FlyToolAction::Rtl);
+                    }
+                });
 
-            if render_grid_button(
-                ui,
-                col_w,
-                icons::HOME,
-                "RTL",
-                false,
-                None,
-                disabled_reason_conn,
-                colors,
-            )
-            .0
-            {
-                action = Some(FlyToolAction::Rtl);
-            }
-        });
+                ui.add_space(btn_gap);
 
-        ui.add_space(btn_gap);
+                // Row 3: Görev | Duraklat
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
+                    if render_grid_button(
+                        ui,
+                        col_w,
+                        icons::PLAY,
+                        "Görev",
+                        false,
+                        None,
+                        mission_disabled_reason,
+                        colors,
+                    )
+                    .0
+                    {
+                        action = Some(FlyToolAction::StartMission);
+                    }
 
-        // Row 3: Görev | Duraklat
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
-            if render_grid_button(
-                ui,
-                col_w,
-                icons::PLAY,
-                "Görev",
-                false,
-                None,
-                mission_disabled_reason,
-                colors,
-            )
-            .0
-            {
-                action = Some(FlyToolAction::StartMission);
-            }
+                    if render_grid_button(
+                        ui,
+                        col_w,
+                        icons::PAUSE,
+                        "Duraklat",
+                        false,
+                        None,
+                        mission_disabled_reason,
+                        colors,
+                    )
+                    .0
+                    {
+                        action = Some(FlyToolAction::Pause);
+                    }
+                });
 
-            if render_grid_button(
-                ui,
-                col_w,
-                icons::PAUSE,
-                "Duraklat",
-                false,
-                None,
-                mission_disabled_reason,
-                colors,
-            )
-            .0
-            {
-                action = Some(FlyToolAction::Pause);
-            }
-        });
+                ui.add_space(btn_gap);
 
-        ui.add_space(btn_gap);
-
-        // Row 4: Uçuş Modu (spans full grid width so long mode names fit cleanly)
-        let (mode_clicked, mode_rect) = render_grid_button(
-            ui,
-            inner_w,
-            icons::MODE,
-            current_mode_name,
-            false,
-            Some(colors.info),
-            disabled_reason_conn,
-            colors,
-        );
-        if mode_clicked {
-            action = Some(FlyToolAction::OpenModeMenu {
-                btn_rect: mode_rect,
+                // Row 4: Uçuş Modu (spans full grid width so long mode names fit cleanly)
+                let (mode_clicked, mode_rect) = render_grid_button(
+                    ui,
+                    inner_w,
+                    icons::MODE,
+                    current_mode_name,
+                    false,
+                    Some(colors.accent),
+                    disabled_reason_conn,
+                    colors,
+                );
+                if mode_clicked {
+                    action = Some(FlyToolAction::OpenModeMenu {
+                        btn_rect: mode_rect,
+                    });
+                }
             });
-        }
     });
 
     action

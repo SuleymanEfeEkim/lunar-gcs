@@ -598,6 +598,7 @@ impl App for LunarGcsApp {
                     &snapshot,
                     &self.settings,
                     &mut self.topbar_popup,
+                    self.current_page != Page::Fly,
                     colors,
                 );
 

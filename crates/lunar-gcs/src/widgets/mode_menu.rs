@@ -1,10 +1,12 @@
 //! Flight mode selector menu for ArduCopter modes.
 
-use egui::{CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, RichText, Stroke, Ui};
+use egui::{
+    Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Pos2, Rect, RichText, Stroke, Ui, vec2,
+};
 use lunar_core::vehicle::COPTER_MODES;
 
 use crate::icons;
-use crate::theme::ThemeColors;
+use crate::theme::{self, ThemeColors};
 
 const PRIMARY_MODES: &[&str] = &[
     "GUIDED",
@@ -65,6 +67,7 @@ pub fn render_mode_menu_popup(
     let menu_width = 300.0;
     let menu_pos = Pos2::new(btn_rect.max.x + 8.0, btn_rect.min.y);
 
+    let shadow_alpha = if colors.bg.r() < 128 { 40 } else { 18 };
     let area_response = egui::Area::new(Id::new("mode_menu_popup"))
         .order(Order::Foreground)
         .fixed_pos(menu_pos)
@@ -72,27 +75,35 @@ pub fn render_mode_menu_popup(
             Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(4))
-                .inner_margin(Margin::same(8))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin::same(12))
+                .shadow(egui::Shadow {
+                    offset: [0, 4],
+                    blur: 16,
+                    spread: 0,
+                    color: Color32::from_black_alpha(shadow_alpha),
+                })
                 .show(ui, |ui| {
                     ui.set_width(menu_width);
-                    ui.set_max_height(480.0);
+                    ui.set_max_height(460.0);
 
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("Uçuş modu")
-                                .font(crate::theme::font_value())
+                                .font(FontId::new(16.0, theme::semibold()))
                                 .color(colors.fg),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button(
-                                    RichText::new(icons::CLOSE)
-                                        .size(12.0)
-                                        .color(colors.fg_muted),
-                                )
-                                .clicked()
-                            {
+                            let close_btn = egui::Button::new(
+                                RichText::new(icons::CLOSE)
+                                    .size(13.0)
+                                    .color(colors.fg_muted),
+                            )
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(16))
+                            .min_size(vec2(28.0, 28.0));
+                            if ui.add(close_btn).clicked() {
                                 *is_open = false;
                             }
                         });
@@ -104,12 +115,12 @@ pub fn render_mode_menu_popup(
 
                     egui::ScrollArea::vertical()
                         .id_salt("mode_menu_scroll")
-                        .max_height(420.0)
+                        .max_height(400.0)
                         .show(ui, |ui| {
                             // 1. Primary modes
                             ui.label(
                                 RichText::new("Sık kullanılan modlar")
-                                    .size(12.0)
+                                    .font(theme::font_meta())
                                     .color(colors.fg_muted),
                             );
                             ui.add_space(2.0);
@@ -137,7 +148,7 @@ pub fn render_mode_menu_popup(
                             // 2. Other modes
                             ui.label(
                                 RichText::new("Diğer modlar")
-                                    .size(12.0)
+                                    .font(theme::font_meta())
                                     .color(colors.fg_muted),
                             );
                             ui.add_space(2.0);
@@ -183,46 +194,51 @@ fn render_mode_item(
     let hint = mode_hint(name);
 
     let bg_color = if is_active {
-        colors.info_bg
+        Color32::from_rgba_unmultiplied(colors.accent.r(), colors.accent.g(), colors.accent.b(), 38)
     } else {
-        egui::Color32::TRANSPARENT
+        Color32::TRANSPARENT
     };
 
     let frame = Frame::NONE
         .fill(bg_color)
-        .corner_radius(CornerRadius::same(2))
+        .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(8, 6));
 
     let response = frame.show(ui, |ui| {
         ui.set_width(ui.available_width().max(0.0));
         ui.horizontal(|ui| {
             let check_icon = if is_active { icons::CHECK } else { " " };
-            ui.label(
-                RichText::new(check_icon)
-                    .size(14.0)
-                    .strong()
-                    .color(if is_active {
-                        colors.info
-                    } else {
-                        colors.fg_muted
-                    }),
-            );
+            ui.label(RichText::new(check_icon).size(14.0).color(if is_active {
+                colors.accent
+            } else {
+                colors.fg_muted
+            }));
 
             ui.vertical(|ui| {
-                let name_color = if is_active { colors.info } else { colors.fg };
-                ui.label(RichText::new(name).size(14.0).strong().color(name_color));
+                let name_color = if is_active { colors.accent } else { colors.fg };
+                ui.label(
+                    RichText::new(name)
+                        .font(theme::font_body_semibold())
+                        .color(name_color),
+                );
                 if let Some(h) = hint {
-                    ui.label(RichText::new(h).size(12.0).color(colors.fg_muted));
+                    ui.label(
+                        RichText::new(h)
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
                 }
             });
         });
     });
 
-    let interact = ui.interact(
-        response.response.rect,
-        Id::new(format!("mode_item_{id}")),
-        egui::Sense::click(),
-    );
+    let interact = ui
+        .interact(
+            response.response.rect,
+            Id::new(format!("mode_item_{id}")),
+            egui::Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     if interact.clicked() {
         clicked = true;
     }

@@ -331,22 +331,15 @@ pub fn render_fly_page(
         .order(Order::Foreground)
         .fixed_pos(map_inner_rect.min + vec2(12.0, 12.0))
         .show(ui.ctx(), |ui| {
-            // Leave room for the bottom-left map controls on short windows.
-            let card_max_h = (map_inner_rect.height() - 72.0).max(120.0);
-            let card_action = egui::ScrollArea::vertical()
-                .id_salt("fly_vehicle_card_scroll")
-                .max_height(card_max_h)
-                .show(ui, |ui| {
-                    render_vehicle_card(
-                        ui,
-                        snapshot,
-                        settings,
-                        is_busy,
-                        &mut state.vehicle_card_collapsed,
-                        colors,
-                    )
-                })
-                .inner;
+            let card_action = render_vehicle_card(
+                ui,
+                snapshot,
+                settings,
+                is_busy,
+                &mut state.vehicle_card_collapsed,
+                map_inner_rect.height(),
+                colors,
+            );
             if let Some(tool_action) = card_action {
                 match tool_action {
                     FlyToolAction::Arm => {

@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, ProgressBar,
-    Rect, RichText, Sense, Stroke, Ui, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, Order, Pos2,
+    ProgressBar, RichText, Sense, Stroke, Ui, vec2,
 };
 use egui_extras::{Column, TableBuilder};
 use lunar_app::params::{
@@ -95,13 +95,12 @@ pub fn render_parameters_page(
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new("Parametreler")
-                        .size(20.0)
-                        .strong()
+                        .font(theme::font_page_title())
                         .color(colors.fg),
                 );
                 ui.label(
                     RichText::new("Araç yapılandırma parametrelerini görüntüleyin ve düzenleyin")
-                        .size(13.0)
+                        .font(theme::font_body())
                         .color(colors.fg_muted),
                 );
             });
@@ -199,23 +198,20 @@ fn render_failsafe_panel(
         .filter(|i| i.severity == lunar_app::params::FailsafeSeverity::Warn)
         .count();
 
-    let bg = if danger_count > 0 {
-        colors.danger_bg
+    let tone = if danger_count > 0 {
+        BadgeTone::Danger
     } else {
-        colors.warn_bg
+        BadgeTone::Warn
     };
-    let tone_col = if danger_count > 0 {
-        colors.danger
-    } else {
-        colors.warn
-    };
+    let (tone_col, bg) = tone.colors(colors);
 
-    let frame_resp = Frame::NONE
+    Frame::NONE
         .fill(bg)
         .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(2))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_width(shared::non_neg(ui.available_width()));
             ui.vertical(|ui| {
                 let arrow = if state.failsafe_collapsed {
                     icons::CARET_RIGHT
@@ -233,14 +229,12 @@ fn render_failsafe_panel(
                         ui.label(RichText::new(arrow).size(12.0).color(tone_col));
                         ui.label(
                             RichText::new(icons::WARNING)
-                                .size(14.0)
-                                .strong()
+                                .font(theme::font_body())
                                 .color(tone_col),
                         );
                         ui.label(
                             RichText::new(header_text)
-                                .size(13.0)
-                                .strong()
+                                .font(theme::font_body_semibold())
                                 .color(colors.fg),
                         );
                     })
@@ -252,6 +246,7 @@ fn render_failsafe_panel(
                         ui.id().with("failsafe_bar_toggle"),
                         Sense::click(),
                     )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
                     state.failsafe_collapsed = !state.failsafe_collapsed;
@@ -270,11 +265,15 @@ fn render_failsafe_panel(
                                 }
                                 lunar_app::params::FailsafeSeverity::Info => ("Bilgi", colors.info),
                             };
-                            ui.label(RichText::new(badge).size(11.0).strong().color(b_col));
+                            ui.label(
+                                RichText::new(badge)
+                                    .font(FontId::new(11.5, theme::semibold()))
+                                    .color(b_col),
+                            );
                             if ui
                                 .button(
                                     RichText::new(&issue.param)
-                                        .size(12.0)
+                                        .font(FontId::new(12.0, theme::mono()))
                                         .underline()
                                         .color(colors.fg),
                                 )
@@ -283,17 +282,16 @@ fn render_failsafe_panel(
                             {
                                 state.search_query = issue.param.clone();
                             }
-                            ui.label(RichText::new(&issue.message_tr).size(12.0).color(colors.fg));
+                            ui.label(
+                                RichText::new(&issue.message_tr)
+                                    .font(theme::font_meta())
+                                    .color(colors.fg),
+                            );
                         });
                     }
                 }
             });
         });
-
-    let rect = frame_resp.response.rect;
-    let bar_rect = Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 3.0, rect.bottom()));
-    ui.painter()
-        .rect_filled(bar_rect, CornerRadius::same(2), tone_col);
 }
 
 fn render_toolbar(
@@ -312,20 +310,14 @@ fn render_toolbar(
 
             // "Yeniden indir" button
             let is_pulling = matches!(snapshot.param_pull_status, ParamPullStatus::Pulling { .. });
-            let download_btn = egui::Button::new(
-                RichText::new(format!("{} Yeniden indir", icons::DOWNLOAD))
-                    .color(colors.fg)
-                    .font(theme::font_body()),
+            if secondary_button_enabled(
+                ui,
+                colors,
+                &format!("{} Yeniden indir", icons::DOWNLOAD),
+                !is_pulling,
             )
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(3))
-            .min_size(vec2(0.0, 32.0));
-
-            if ui
-                .add_enabled(!is_pulling, download_btn)
-                .on_hover_text("Tüm parametreleri araçtan tekrar çek")
-                .clicked()
+            .on_hover_text("Tüm parametreleri araçtan tekrar çek")
+            .clicked()
             {
                 session.pull_params();
             }
@@ -404,25 +396,47 @@ fn render_toolbar(
 
             ui.separator();
 
-            // Search box
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-                ui.label(RichText::new(icons::SEARCH).color(colors.fg_muted));
-                ui.add_sized(
-                    vec2(180.0, 32.0),
-                    egui::TextEdit::singleline(&mut state.search_query)
-                        .hint_text(RichText::new("Parametre ara…").color(colors.fg_muted))
-                        .vertical_align(egui::Align::Center),
-                );
-                if !state.search_query.is_empty()
-                    && ui
-                        .button(icons::CLOSE)
-                        .on_hover_text("Aramayı temizle")
-                        .clicked()
-                {
-                    state.search_query.clear();
-                }
-            });
+            // Search box (surface2 rounded input with icon)
+            Frame::NONE
+                .fill(colors.surface2)
+                .stroke(Stroke::NONE)
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::symmetric(10, 0))
+                .show(ui, |ui| {
+                    ui.set_height(32.0);
+                    ui.horizontal_centered(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                        ui.label(
+                            RichText::new(icons::SEARCH)
+                                .size(14.0)
+                                .color(colors.fg_muted),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.search_query)
+                                .frame(false)
+                                .desired_width(170.0)
+                                .hint_text(
+                                    RichText::new("Parametre ara…")
+                                        .font(theme::font_body())
+                                        .color(colors.fg_muted),
+                                )
+                                .vertical_align(egui::Align::Center),
+                        );
+                        if !state.search_query.is_empty() {
+                            let clear_btn = egui::Button::new(
+                                RichText::new(icons::CLOSE)
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            )
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                            .min_size(vec2(20.0, 20.0));
+                            if ui.add(clear_btn).on_hover_text("Aramayı temizle").clicked() {
+                                state.search_query.clear();
+                            }
+                        }
+                    });
+                });
 
             // Right aligned primary write button
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -447,12 +461,12 @@ fn render_toolbar(
                 } else {
                     let disabled_btn = egui::Button::new(
                         RichText::new(&write_btn_text)
-                            .color(colors.fg_muted)
+                            .color(colors.fg_muted.gamma_multiply(0.55))
                             .font(theme::font_body_semibold()),
                     )
-                    .fill(colors.surface2)
+                    .fill(colors.surface2.gamma_multiply(0.60))
                     .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(3))
+                    .corner_radius(CornerRadius::same(6))
                     .min_size(vec2(80.0, 32.0));
                     ui.add_enabled(false, disabled_btn);
                 }
@@ -461,23 +475,18 @@ fn render_toolbar(
 
         ui.add_space(6.0);
 
-        // Row 2: Counter text before chips, chips in horizontal_wrapped
+        // Row 2: Counter text before segmented pill tabs
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
             let count_info = format!("{total_params} parametre · {dirty_count} değişen");
             ui.label(
                 RichText::new(count_info)
-                    .size(12.0)
-                    .strong()
+                    .font(theme::font_meta())
                     .color(colors.fg_muted),
             );
-            ui.separator();
             render_filter_chips(ui, state, snapshot, dirty_count, colors);
         });
     });
-    ui.add_space(4.0);
-    ui.separator();
-    ui.add_space(4.0);
 }
 
 fn render_filter_chips(
@@ -491,51 +500,21 @@ fn render_filter_chips(
     let adv_count = snapshot.params.iter().filter(|p| p.is_advanced()).count();
     let prot_count = snapshot.params.iter().filter(|p| p.is_protected).count();
 
-    let chips = [
-        (ParamFilter::All, "Tümü", snapshot.params.len()),
-        (ParamFilter::Changed, "Değişenler", dirty_count),
-        (ParamFilter::Standard, "Standart", std_count),
-        (ParamFilter::Advanced, "Gelişmiş", adv_count),
-        (ParamFilter::Protected, "Korumalı", prot_count),
+    let all_label = format!("Tümü ({})", snapshot.params.len());
+    let changed_label = format!("Değişenler ({dirty_count})");
+    let std_label = format!("Standart ({std_count})");
+    let adv_label = format!("Gelişmiş ({adv_count})");
+    let prot_label = format!("Korumalı ({prot_count})");
+
+    let tabs = [
+        (ParamFilter::All, all_label.as_str()),
+        (ParamFilter::Changed, changed_label.as_str()),
+        (ParamFilter::Standard, std_label.as_str()),
+        (ParamFilter::Advanced, adv_label.as_str()),
+        (ParamFilter::Protected, prot_label.as_str()),
     ];
 
-    for (filter, label, count) in chips {
-        let is_selected = state.active_filter == filter;
-        let chip_text = format!("{label} ({count})");
-        let font = if is_selected {
-            theme::font_body_semibold()
-        } else {
-            theme::font_body()
-        };
-        let text_col = if is_selected {
-            colors.fg
-        } else {
-            colors.fg_muted
-        };
-        let galley = ui.painter().layout_no_wrap(chip_text, font, text_col);
-        let (rect, resp) =
-            ui.allocate_exact_size(vec2(galley.size().x + 12.0, 28.0), Sense::click());
-        if resp.clicked() {
-            state.active_filter = filter;
-        }
-        if ui.is_rect_visible(rect) {
-            let text_pos = Pos2::new(
-                rect.center().x - galley.size().x * 0.5,
-                rect.center().y - galley.size().y * 0.5,
-            );
-            ui.painter().galley(text_pos, galley, text_col);
-            if is_selected {
-                let line_y = rect.max.y - 1.0;
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.min.x + 2.0, line_y),
-                        Pos2::new(rect.max.x - 2.0, line_y),
-                    ],
-                    Stroke::new(2.0_f32, colors.accent),
-                );
-            }
-        }
-    }
+    shared::tab_bar(ui, colors, &mut state.active_filter, &tabs);
 }
 
 fn render_table_area(
@@ -545,395 +524,514 @@ fn render_table_area(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    // Check pulling progress
-    if let ParamPullStatus::Pulling { received, total } = snapshot.param_pull_status {
-        let progress = if total > 0 {
-            received as f32 / total as f32
-        } else {
-            0.1
-        };
-        let prog_text = format!("Parametreler indiriliyor... {received} / {total}");
-        ui.add_space(4.0);
-        ui.add(ProgressBar::new(progress).text(prog_text).animate(true));
-        ui.add_space(4.0);
-    }
+    shared::card_frame(colors).show(ui, |ui| {
+        ui.set_width(shared::non_neg(ui.available_width()));
+        ui.set_height(shared::non_neg(ui.available_height()));
 
-    if snapshot.status != SessionStatus::Connected {
-        ui.vertical_centered(|ui| {
-            ui.add_space(40.0);
-            ui.label(
-                RichText::new(
-                    "Bağlı araç yok. Parametreleri görüntülemek için lütfen araca bağlanın.",
-                )
-                .size(14.0)
-                .color(colors.fg_muted),
+        // Check pulling progress
+        if let ParamPullStatus::Pulling { received, total } = snapshot.param_pull_status {
+            let progress = if total > 0 {
+                received as f32 / total as f32
+            } else {
+                0.1
+            };
+            let prog_text = format!("Parametreler indiriliyor... {received} / {total}");
+            ui.add_space(4.0);
+            ui.add(ProgressBar::new(progress).text(prog_text).animate(true));
+            ui.add_space(6.0);
+        }
+
+        if snapshot.status != SessionStatus::Connected {
+            shared::empty_state(
+                ui,
+                colors,
+                Some(icons::DISCONNECT),
+                "Bağlı araç yok. Parametreleri görüntülemek için lütfen araca bağlanın.",
+                None,
+                None,
             );
-        });
-        return;
-    }
+            return;
+        }
 
-    if snapshot.params.is_empty() {
-        ui.vertical_centered(|ui| {
-            ui.add_space(40.0);
-            ui.label(
-                RichText::new("Henüz parametre indirilmedi. 'Yeniden indir' butonuna tıklayın.")
-                    .size(14.0)
-                    .color(colors.fg_muted),
+        if snapshot.params.is_empty() {
+            shared::empty_state(
+                ui,
+                colors,
+                Some(icons::PARAMS),
+                "Henüz parametre indirilmedi. 'Yeniden indir' butonuna tıklayın.",
+                None,
+                None,
             );
-        });
-        return;
-    }
+            return;
+        }
 
-    // Filter parameters list
-    let search = state.search_query.trim().to_ascii_uppercase();
-    let filtered_params: Vec<&UiParam> = snapshot
-        .params
-        .iter()
-        .filter(|p| {
-            // Search filter
-            if !search.is_empty() {
-                let name_match = p.name.to_ascii_uppercase().contains(&search);
-                let desc_match = p.description_str().to_ascii_uppercase().contains(&search);
-                if !name_match && !desc_match {
-                    return false;
+        // Filter parameters list
+        let search = state.search_query.trim().to_ascii_uppercase();
+        let filtered_params: Vec<&UiParam> = snapshot
+            .params
+            .iter()
+            .filter(|p| {
+                // Search filter
+                if !search.is_empty() {
+                    let name_match = p.name.to_ascii_uppercase().contains(&search);
+                    let desc_match = p.description_str().to_ascii_uppercase().contains(&search);
+                    if !name_match && !desc_match {
+                        return false;
+                    }
                 }
-            }
 
-            // Category filter
-            match state.active_filter {
-                ParamFilter::All => true,
-                ParamFilter::Changed => state.draft_values.contains_key(&p.name),
-                ParamFilter::Standard => p.is_standard(),
-                ParamFilter::Advanced => p.is_advanced(),
-                ParamFilter::Protected => p.is_protected,
-            }
-        })
-        .collect();
+                // Category filter
+                match state.active_filter {
+                    ParamFilter::All => true,
+                    ParamFilter::Changed => state.draft_values.contains_key(&p.name),
+                    ParamFilter::Standard => p.is_standard(),
+                    ParamFilter::Advanced => p.is_advanced(),
+                    ParamFilter::Protected => p.is_protected,
+                }
+            })
+            .collect();
 
-    if filtered_params.is_empty() {
-        ui.vertical_centered(|ui| {
-            ui.add_space(40.0);
-            ui.label(
-                RichText::new("Arama veya filtre kriterine uygun parametre bulunamadı.")
-                    .size(14.0)
-                    .color(colors.fg_muted),
+        if filtered_params.is_empty() {
+            shared::empty_state(
+                ui,
+                colors,
+                Some(icons::SEARCH),
+                "Arama veya filtre kriterine uygun parametre bulunamadı.",
+                None,
+                None,
             );
-        });
-        return;
-    }
+            return;
+        }
 
-    // Virtualised table using egui_extras::TableBuilder
-    let total_rows = filtered_params.len();
+        // Virtualised table using egui_extras::TableBuilder
+        let total_rows = filtered_params.len();
+        let table_rect = ui.available_rect_before_wrap();
+        let pointer_pos = ui.ctx().input(|i| i.pointer.hover_pos());
+        let header_font = FontId::new(11.5, theme::semibold());
 
-    TableBuilder::new(ui)
-        .id_salt("params_virtual_table")
-        .striped(false)
-        .resizable(true)
-        .auto_shrink([false, false])
-        .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::initial(180.0).at_least(140.0).resizable(true)) // Ad
-        .column(Column::initial(220.0).at_least(180.0).resizable(true)) // Değer
-        .column(Column::initial(70.0).at_least(50.0).resizable(true)) // Birim
-        .column(Column::initial(110.0).at_least(80.0).resizable(true)) // Aralık
-        .column(Column::remainder().at_least(180.0)) // Açıklama
-        .header(32.0, |mut header| {
-            header.col(|ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.min.x, rect.max.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.max.x, rect.min.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.strong(RichText::new("Ad").size(13.0).color(colors.fg));
-            });
-            header.col(|ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.min.x, rect.max.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.max.x, rect.min.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.strong(RichText::new("Değer").size(13.0).color(colors.fg));
-            });
-            header.col(|ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.min.x, rect.max.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.max.x, rect.min.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.strong(RichText::new("Birim").size(13.0).color(colors.fg));
-            });
-            header.col(|ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.min.x, rect.max.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.max.x, rect.min.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.strong(RichText::new("Aralık").size(13.0).color(colors.fg));
-            });
-            header.col(|ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, colors.surface2);
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.min.x, rect.max.y),
-                        Pos2::new(rect.max.x, rect.max.y),
-                    ],
-                    Stroke::new(1.0_f32, colors.border),
-                );
-                ui.strong(RichText::new("Açıklama").size(13.0).color(colors.fg));
-            });
-        })
-        .body(|body| {
-            body.rows(32.0, total_rows, |mut row| {
-                let row_idx = row.index();
-                let Some(&param) = filtered_params.get(row_idx) else {
-                    return;
-                };
-                let param_name = param.name.clone();
-                let is_dirty = state.draft_values.contains_key(&param_name);
-                let current_draft = state.draft_values.get(&param_name).copied();
-                let effective_val = current_draft.unwrap_or(param.value);
-
-                // Col 0: Ad (Name + lock icon if protected)
-                row.col(|ui| {
-                    if is_dirty {
-                        // Amber bar indicator for changed rows
-                        let (rect, _) = ui.allocate_exact_size(vec2(3.0, 24.0), Sense::hover());
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(1), colors.warn);
-                    }
-
-                    if param.is_protected {
-                        ui.label(RichText::new(icons::LOCK).size(12.0).color(colors.warn))
-                            .on_hover_text("Kritik parametre: değiştirmek için onay gereklidir.");
-                    }
-
-                    let label_col = if is_dirty { colors.warn } else { colors.fg };
+        TableBuilder::new(ui)
+            .id_salt("params_virtual_table")
+            .striped(false)
+            .resizable(true)
+            .auto_shrink([false, false])
+            .cell_layout(Layout::left_to_right(Align::Center))
+            .column(Column::initial(180.0).at_least(140.0).resizable(true)) // Ad
+            .column(Column::initial(220.0).at_least(180.0).resizable(true)) // Değer
+            .column(Column::initial(70.0).at_least(50.0).resizable(true)) // Birim
+            .column(Column::initial(110.0).at_least(80.0).resizable(true)) // Aralık
+            .column(Column::remainder().at_least(180.0)) // Açıklama
+            .header(32.0, |mut header| {
+                header.col(|ui| {
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(rect.min.x, rect.max.y),
+                            Pos2::new(rect.max.x, rect.max.y),
+                        ],
+                        Stroke::new(1.0_f32, colors.border),
+                    );
                     ui.label(
-                        RichText::new(&param.name)
-                            .size(13.0)
-                            .strong()
-                            .color(label_col),
+                        RichText::new("Ad")
+                            .font(header_font.clone())
+                            .color(colors.fg_muted),
                     );
                 });
+                header.col(|ui| {
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(rect.min.x, rect.max.y),
+                            Pos2::new(rect.max.x, rect.max.y),
+                        ],
+                        Stroke::new(1.0_f32, colors.border),
+                    );
+                    ui.label(
+                        RichText::new("Değer")
+                            .font(header_font.clone())
+                            .color(colors.fg_muted),
+                    );
+                });
+                header.col(|ui| {
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(rect.min.x, rect.max.y),
+                            Pos2::new(rect.max.x, rect.max.y),
+                        ],
+                        Stroke::new(1.0_f32, colors.border),
+                    );
+                    ui.label(
+                        RichText::new("Birim")
+                            .font(header_font.clone())
+                            .color(colors.fg_muted),
+                    );
+                });
+                header.col(|ui| {
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(rect.min.x, rect.max.y),
+                            Pos2::new(rect.max.x, rect.max.y),
+                        ],
+                        Stroke::new(1.0_f32, colors.border),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("Aralık")
+                                .font(header_font.clone())
+                                .color(colors.fg_muted),
+                        );
+                    });
+                });
+                header.col(|ui| {
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(rect.min.x, rect.max.y),
+                            Pos2::new(rect.max.x, rect.max.y),
+                        ],
+                        Stroke::new(1.0_f32, colors.border),
+                    );
+                    ui.label(
+                        RichText::new("Açıklama")
+                            .font(header_font.clone())
+                            .color(colors.fg_muted),
+                    );
+                });
+            })
+            .body(|body| {
+                body.rows(32.0, total_rows, |mut row| {
+                    let row_idx = row.index();
+                    let Some(&param) = filtered_params.get(row_idx) else {
+                        return;
+                    };
+                    let param_name = param.name.clone();
+                    let is_dirty = state.draft_values.contains_key(&param_name);
+                    let current_draft = state.draft_values.get(&param_name).copied();
+                    let effective_val = current_draft.unwrap_or(param.value);
 
-                // Col 1: Değer (Inline editable; enum -> combo; right-aligned numbers)
-                row.col(|ui| {
-                    let enum_opts = param.enum_values();
+                    // Col 0: Ad (Name + lock icon if protected)
+                    row.col(|ui| {
+                        let cell_rect = ui.max_rect();
+                        let row_hovered = pointer_pos.is_some_and(|p| {
+                            p.x >= table_rect.min.x
+                                && p.x <= table_rect.max.x
+                                && p.y >= cell_rect.min.y
+                                && p.y <= cell_rect.max.y
+                        });
+                        if row_hovered {
+                            ui.painter().rect_filled(
+                                cell_rect,
+                                CornerRadius::ZERO,
+                                colors.surface_hover,
+                            );
+                        }
 
-                    if !enum_opts.is_empty() {
-                        // Enum Combo Box
-                        let unknown_label;
-                        let current_label = match enum_opts
-                            .iter()
-                            .find(|(code, _)| (*code - effective_val).abs() < 1e-6)
-                        {
-                            Some((_, desc)) => desc.as_str(),
-                            None => {
-                                unknown_label = format!(
-                                    "{} (listede yok)",
-                                    lunar_app::params::format_param_val(effective_val)
+                        if is_dirty {
+                            // Accent left marker for changed rows
+                            let (rect, _) = ui.allocate_exact_size(vec2(3.0, 24.0), Sense::hover());
+                            ui.painter()
+                                .rect_filled(rect, CornerRadius::same(1), colors.accent);
+                        }
+
+                        if param.is_protected {
+                            ui.label(RichText::new(icons::LOCK).size(12.0).color(colors.warn))
+                                .on_hover_text(
+                                    "Kritik parametre: değiştirmek için onay gereklidir.",
                                 );
-                                unknown_label.as_str()
-                            }
-                        };
+                        }
 
-                        let combo_id = Id::new(format!("enum_combo_{}", param.name));
-                        egui::ComboBox::from_id_salt(combo_id)
-                            .width(170.0)
-                            .selected_text(RichText::new(current_label).font(theme::font_body()))
-                            .show_ui(ui, |ui| {
-                                for (code, desc) in enum_opts {
-                                    let selected = (*code - effective_val).abs() < 1e-6;
-                                    let item_label = format!(
-                                        "{}: {}",
-                                        lunar_app::params::format_param_val(*code),
-                                        desc
+                        let label_col = if is_dirty { colors.accent } else { colors.fg };
+                        ui.label(
+                            RichText::new(&param.name)
+                                .font(theme::font_body_semibold())
+                                .color(label_col),
+                        );
+                    });
+
+                    // Col 1: Değer (Inline editable; enum -> combo; right-aligned numbers)
+                    row.col(|ui| {
+                        let cell_rect = ui.max_rect();
+                        let row_hovered = pointer_pos.is_some_and(|p| {
+                            p.x >= table_rect.min.x
+                                && p.x <= table_rect.max.x
+                                && p.y >= cell_rect.min.y
+                                && p.y <= cell_rect.max.y
+                        });
+                        if row_hovered {
+                            ui.painter().rect_filled(
+                                cell_rect,
+                                CornerRadius::ZERO,
+                                colors.surface_hover,
+                            );
+                        }
+
+                        let enum_opts = param.enum_values();
+                        let val_color = if is_dirty { colors.accent } else { colors.fg };
+
+                        if !enum_opts.is_empty() {
+                            // Enum Combo Box
+                            let unknown_label;
+                            let current_label = match enum_opts
+                                .iter()
+                                .find(|(code, _)| (*code - effective_val).abs() < 1e-6)
+                            {
+                                Some((_, desc)) => desc.as_str(),
+                                None => {
+                                    unknown_label = format!(
+                                        "{} (listede yok)",
+                                        lunar_app::params::format_param_val(effective_val)
                                     );
-                                    if ui
-                                        .selectable_label(
-                                            selected,
-                                            RichText::new(item_label).font(theme::font_body()),
-                                        )
-                                        .clicked()
-                                    {
-                                        if (*code - param.value).abs() < 1e-6 {
-                                            state.draft_values.remove(&param_name);
-                                            state.draft_text.remove(&param_name);
-                                        } else {
-                                            state.draft_values.insert(param_name.clone(), *code);
-                                            state.draft_text.insert(
-                                                param_name.clone(),
-                                                lunar_app::params::format_param_val(*code),
-                                            );
+                                    unknown_label.as_str()
+                                }
+                            };
+
+                            let combo_id = Id::new(format!("enum_combo_{}", param.name));
+                            egui::ComboBox::from_id_salt(combo_id)
+                                .width(170.0)
+                                .selected_text(
+                                    RichText::new(current_label)
+                                        .font(theme::font_body())
+                                        .color(val_color),
+                                )
+                                .show_ui(ui, |ui| {
+                                    for (code, desc) in enum_opts {
+                                        let selected = (*code - effective_val).abs() < 1e-6;
+                                        let item_label = format!(
+                                            "{}: {}",
+                                            lunar_app::params::format_param_val(*code),
+                                            desc
+                                        );
+                                        if ui
+                                            .selectable_label(
+                                                selected,
+                                                RichText::new(item_label).font(theme::font_body()),
+                                            )
+                                            .clicked()
+                                        {
+                                            if (*code - param.value).abs() < 1e-6 {
+                                                state.draft_values.remove(&param_name);
+                                                state.draft_text.remove(&param_name);
+                                            } else {
+                                                state
+                                                    .draft_values
+                                                    .insert(param_name.clone(), *code);
+                                                state.draft_text.insert(
+                                                    param_name.clone(),
+                                                    lunar_app::params::format_param_val(*code),
+                                                );
+                                            }
                                         }
                                     }
-                                }
-                            });
-                    } else {
-                        // Numeric Text Entry
-                        let mut text = state
-                            .draft_text
-                            .get(&param_name)
-                            .cloned()
-                            .unwrap_or_else(|| lunar_app::params::format_param_val(effective_val));
+                                });
+                        } else {
+                            // Numeric Text Entry (mono right-aligned, accent when changed)
+                            let mut text = state
+                                .draft_text
+                                .get(&param_name)
+                                .cloned()
+                                .unwrap_or_else(|| {
+                                    lunar_app::params::format_param_val(effective_val)
+                                });
 
-                        let resp = ui.add(
-                            egui::TextEdit::singleline(&mut text)
-                                .font(theme::font_value_small())
-                                .desired_width(170.0)
-                                .horizontal_align(Align::RIGHT),
+                            let resp = ui
+                                .scope(|ui| {
+                                    if is_dirty {
+                                        ui.visuals_mut().override_text_color = Some(colors.accent);
+                                    }
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut text)
+                                            .font(theme::font_value_small())
+                                            .text_color(val_color)
+                                            .desired_width(170.0)
+                                            .horizontal_align(Align::RIGHT),
+                                    )
+                                })
+                                .inner;
+
+                            if resp.changed() {
+                                state.draft_text.insert(param_name.clone(), text.clone());
+                                if let Ok(num) = text.trim().parse::<f64>() {
+                                    if (num - param.value).abs() < 1e-6 {
+                                        state.draft_values.remove(&param_name);
+                                    } else {
+                                        state.draft_values.insert(param_name.clone(), num);
+                                    }
+                                }
+                            }
+                        }
+
+                        // Revert button if dirty
+                        if is_dirty {
+                            let undo_btn = egui::Button::new(
+                                RichText::new(icons::UNDO).size(12.0).color(colors.fg_muted),
+                            )
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE);
+                            if ui
+                                .add(undo_btn)
+                                .on_hover_text("Değişikliği geri al")
+                                .clicked()
+                            {
+                                state.draft_values.remove(&param_name);
+                                state.draft_text.remove(&param_name);
+                            }
+
+                            ui.label(
+                                RichText::new("değişti")
+                                    .font(theme::font_meta())
+                                    .color(colors.accent),
+                            );
+                        }
+
+                        // Per-parameter result badge (ok / uyuşmadı / zaman aşımı)
+                        if let Some(res) = state.write_results.get(&param_name) {
+                            match res {
+                                ParamWriteStatus::Ok => {
+                                    ui.label(
+                                        RichText::new(icons::CHECK)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(colors.ok),
+                                    )
+                                    .on_hover_text("Araç tarafından doğrulandı ve kaydedildi.");
+                                }
+                                ParamWriteStatus::Mismatch { requested, actual } => {
+                                    let tip = format!(
+                                        "Değer uyuşmadı! İstenen: {requested}, Araçtaki: {actual}"
+                                    );
+                                    ui.label(
+                                        RichText::new(icons::WARNING)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(colors.danger),
+                                    )
+                                    .on_hover_text(tip);
+                                }
+                                ParamWriteStatus::Timeout => {
+                                    ui.label(
+                                        RichText::new(icons::CLOCK)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(colors.danger),
+                                    )
+                                    .on_hover_text("Zaman aşımı: araç yanıt vermedi.");
+                                }
+                                ParamWriteStatus::Error(e) => {
+                                    ui.label(
+                                        RichText::new(icons::CLOSE)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(colors.danger),
+                                    )
+                                    .on_hover_text(e);
+                                }
+                            }
+                        }
+                    });
+
+                    // Col 2: Birim (Units)
+                    row.col(|ui| {
+                        let cell_rect = ui.max_rect();
+                        let row_hovered = pointer_pos.is_some_and(|p| {
+                            p.x >= table_rect.min.x
+                                && p.x <= table_rect.max.x
+                                && p.y >= cell_rect.min.y
+                                && p.y <= cell_rect.max.y
+                        });
+                        if row_hovered {
+                            ui.painter().rect_filled(
+                                cell_rect,
+                                CornerRadius::ZERO,
+                                colors.surface_hover,
+                            );
+                        }
+                        ui.label(
+                            RichText::new(param.units_str())
+                                .font(theme::font_meta())
+                                .color(colors.fg_muted),
                         );
+                    });
 
-                        if resp.changed() {
-                            state.draft_text.insert(param_name.clone(), text.clone());
-                            if let Ok(num) = text.trim().parse::<f64>() {
-                                if (num - param.value).abs() < 1e-6 {
-                                    state.draft_values.remove(&param_name);
-                                } else {
-                                    state.draft_values.insert(param_name.clone(), num);
-                                }
-                            }
+                    // Col 3: Aralık (Range — mono right-aligned)
+                    row.col(|ui| {
+                        let cell_rect = ui.max_rect();
+                        let row_hovered = pointer_pos.is_some_and(|p| {
+                            p.x >= table_rect.min.x
+                                && p.x <= table_rect.max.x
+                                && p.y >= cell_rect.min.y
+                                && p.y <= cell_rect.max.y
+                        });
+                        if row_hovered {
+                            ui.painter().rect_filled(
+                                cell_rect,
+                                CornerRadius::ZERO,
+                                colors.surface_hover,
+                            );
                         }
-                    }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(param.range_str())
+                                    .font(FontId::new(12.0, theme::mono()))
+                                    .color(colors.fg_muted),
+                            );
+                        });
+                    });
 
-                    // Revert button if dirty
-                    if is_dirty {
-                        if ui
-                            .button(RichText::new(icons::UNDO).size(12.0).color(colors.fg_muted))
-                            .on_hover_text("Değişikliği geri al")
-                            .clicked()
-                        {
-                            state.draft_values.remove(&param_name);
-                            state.draft_text.remove(&param_name);
+                    // Col 4: Açıklama (Description)
+                    row.col(|ui| {
+                        let cell_rect = ui.max_rect();
+                        let row_hovered = pointer_pos.is_some_and(|p| {
+                            p.x >= table_rect.min.x
+                                && p.x <= table_rect.max.x
+                                && p.y >= cell_rect.min.y
+                                && p.y <= cell_rect.max.y
+                        });
+                        if row_hovered {
+                            ui.painter().rect_filled(
+                                cell_rect,
+                                CornerRadius::ZERO,
+                                colors.surface_hover,
+                            );
                         }
-
-                        ui.label(RichText::new("değişti").size(12.0).color(colors.warn));
-                    }
-
-                    // Per-parameter result badge (ok / uyuşmadı / zaman aşımı)
-                    if let Some(res) = state.write_results.get(&param_name) {
-                        match res {
-                            ParamWriteStatus::Ok => {
-                                ui.label(
-                                    RichText::new(icons::CHECK)
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.ok),
-                                )
-                                .on_hover_text("Araç tarafından doğrulandı ve kaydedildi.");
-                            }
-                            ParamWriteStatus::Mismatch { requested, actual } => {
-                                let tip = format!(
-                                    "Değer uyuşmadı! İstenen: {requested}, Araçtaki: {actual}"
-                                );
-                                ui.label(
-                                    RichText::new(icons::WARNING)
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.danger),
-                                )
-                                .on_hover_text(tip);
-                            }
-                            ParamWriteStatus::Timeout => {
-                                ui.label(
-                                    RichText::new(icons::CLOCK)
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.danger),
-                                )
-                                .on_hover_text("Zaman aşımı: araç yanıt vermedi.");
-                            }
-                            ParamWriteStatus::Error(e) => {
-                                ui.label(
-                                    RichText::new(icons::CLOSE)
-                                        .size(12.0)
-                                        .strong()
-                                        .color(colors.danger),
-                                )
-                                .on_hover_text(e);
-                            }
+                        let desc = param.description_str();
+                        let resp = ui.label(
+                            RichText::new(desc)
+                                .font(theme::font_meta())
+                                .color(colors.fg_muted),
+                        );
+                        let full_doc = param.full_doc_str();
+                        if !full_doc.is_empty() {
+                            resp.on_hover_text(full_doc);
                         }
-                    }
-                });
-
-                // Col 2: Birim (Units)
-                row.col(|ui| {
-                    ui.label(
-                        RichText::new(param.units_str())
-                            .size(12.0)
-                            .color(colors.fg_muted),
-                    );
-                });
-
-                // Col 3: Aralık (Range)
-                row.col(|ui| {
-                    ui.label(
-                        RichText::new(param.range_str())
-                            .size(12.0)
-                            .color(colors.fg_muted),
-                    );
-                });
-
-                // Col 4: Açıklama (Description)
-                row.col(|ui| {
-                    let desc = param.description_str();
-                    let resp = ui.label(RichText::new(desc).size(12.0).color(colors.fg_muted));
-                    let full_doc = param.full_doc_str();
-                    if !full_doc.is_empty() {
-                        resp.on_hover_text(full_doc);
-                    }
+                    });
                 });
             });
-        });
+    });
+}
+
+fn secondary_button_enabled(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    text: &str,
+    enabled: bool,
+) -> egui::Response {
+    if enabled {
+        shared::secondary_button(ui, colors, text)
+    } else {
+        let btn = egui::Button::new(
+            RichText::new(text)
+                .color(colors.fg_muted.gamma_multiply(0.55))
+                .font(theme::font_body()),
+        )
+        .fill(colors.surface2.gamma_multiply(0.60))
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(6))
+        .min_size(vec2(0.0, 32.0));
+        ui.add_enabled(false, btn)
+    }
 }
 
 fn write_drafts_to_vehicle(

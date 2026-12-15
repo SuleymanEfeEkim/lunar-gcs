@@ -375,16 +375,18 @@ pub fn render_top_bar(
 }
 
 /// Renders the 6-card telemetry KPI strip below the header row and any active detail popup.
+/// When `compact` is true (used on all pages except Fly), each card renders on a single ~32 px row.
 pub fn render_kpi_strip(
     ui: &mut Ui,
     snapshot: &SessionSnapshot,
     settings: &AppSettings,
     active_popup: &mut Option<TopBarPopup>,
+    compact: bool,
     colors: &ThemeColors,
 ) {
     let avail_w = ui.available_width();
     let window_w = avail_w + 20.0;
-    let show_icons = window_w >= 1100.0;
+    let show_icons = !compact && window_w >= 1100.0;
     let gap = 8.0_f32;
     let card_w = ((avail_w - gap * 5.0) / 6.0).max(0.0);
 
@@ -416,7 +418,9 @@ pub fn render_kpi_strip(
             let resp = ui
                 .allocate_ui_with_layout(vec2(card_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(card_w);
-                    if show_icons && t.armed != Some(true) {
+                    if compact {
+                        render_kpi_card_compact(ui, colors, "Uçuş Modu", mode_val, BadgeTone::Muted)
+                    } else if show_icons && t.armed != Some(true) {
                         shared::kpi_card(
                             ui,
                             colors,
@@ -500,6 +504,7 @@ pub fn render_kpi_strip(
                 "Batarya durumu",
                 Some(TopBarPopup::Battery),
                 show_icons,
+                compact,
                 active_popup,
                 &mut clicked_popup,
                 &mut popup_rect,
@@ -535,6 +540,7 @@ pub fn render_kpi_strip(
                 "GPS konumu",
                 Some(TopBarPopup::Gps),
                 show_icons,
+                compact,
                 active_popup,
                 &mut clicked_popup,
                 &mut popup_rect,
@@ -569,6 +575,7 @@ pub fn render_kpi_strip(
                 "EKF varyansı",
                 Some(TopBarPopup::Ekf),
                 show_icons,
+                compact,
                 active_popup,
                 &mut clicked_popup,
                 &mut popup_rect,
@@ -610,6 +617,7 @@ pub fn render_kpi_strip(
                 "Telemetri link kalitesi (100 - paket kaybı %)",
                 Some(TopBarPopup::Link),
                 show_icons,
+                compact,
                 active_popup,
                 &mut clicked_popup,
                 &mut popup_rect,
@@ -667,6 +675,7 @@ pub fn render_kpi_strip(
                 "Bağıl irtifa ve yer hızı",
                 None,
                 show_icons,
+                compact,
                 active_popup,
                 &mut clicked_popup,
                 &mut popup_rect,
@@ -709,6 +718,7 @@ fn render_kpi_slot(
     tooltip: &str,
     popup_kind: Option<TopBarPopup>,
     show_icons: bool,
+    compact: bool,
     active_popup: &Option<TopBarPopup>,
     clicked_popup: &mut Option<TopBarPopup>,
     popup_rect: &mut Rect,
@@ -716,7 +726,9 @@ fn render_kpi_slot(
     let mut resp = ui
         .allocate_ui_with_layout(vec2(card_w, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(card_w);
-            if show_icons {
+            if compact {
+                render_kpi_card_compact(ui, colors, label, value, sub_tone)
+            } else if show_icons {
                 shared::kpi_card(
                     ui,
                     colors,
@@ -757,6 +769,56 @@ fn render_kpi_slot(
         *clicked_popup = popup_kind;
         *popup_rect = resp.rect;
     }
+}
+
+fn render_kpi_card_compact(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    label: &str,
+    value: &str,
+    tone: BadgeTone,
+) -> egui::Response {
+    let display_value = if value.is_empty() { "—" } else { value };
+    let value_color = match tone {
+        BadgeTone::Warn => colors.warn,
+        BadgeTone::Danger => colors.danger,
+        _ => colors.fg,
+    };
+
+    let frame_resp = shared::card_frame(colors)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.set_height(20.0);
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(label)
+                            .color(colors.fg_muted)
+                            .font(theme::font_meta()),
+                    )
+                    .truncate(),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(display_value)
+                                .color(value_color)
+                                .font(FontId::new(13.0, theme::mono())),
+                        )
+                        .truncate(),
+                    );
+                });
+            });
+        });
+
+    ui.interact(
+        frame_resp.response.rect,
+        frame_resp.response.id,
+        Sense::click(),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

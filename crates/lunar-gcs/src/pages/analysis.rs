@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use egui::{
-    Align, Color32, CornerRadius, Frame, Layout, Margin, Pos2, RichText, Sense, Stroke, Ui, vec2,
+    Align, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Stroke, Ui, vec2,
 };
 use egui_extras::{Column, TableBuilder};
 use egui_plot::{Legend, Line, Plot, PlotPoints};
@@ -225,67 +225,28 @@ pub fn render_analysis_page(
 
         // 1. Page Header & Tab Bar
         ui.vertical(|ui| {
-            ui.label(RichText::new("Analiz").size(20.0).strong().color(colors.fg));
+            ui.label(
+                RichText::new("Analiz")
+                    .font(theme::font_page_title())
+                    .color(colors.fg),
+            );
             ui.label(
                 RichText::new(
                     "MAVLink mesaj inceleme, canlı telemetri grafikleri ve uçuş kayıtları",
                 )
-                .size(12.0)
+                .font(theme::font_body())
                 .color(colors.fg_muted),
             );
         });
 
-        ui.add_space(6.0);
+        let tabs = [
+            (AnalysisTab::Inspector, "MAVLink denetleyici"),
+            (AnalysisTab::Plot, "Canlı grafik"),
+            (AnalysisTab::Logs, "Uçuş kayıtları (DataFlash)"),
+        ];
+        shared::tab_bar(ui, colors, &mut state.active_tab, &tabs);
 
-        // Tab bar: segmented text with 2px accent underline, no outer box (Item 4)
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(16.0, 0.0);
-
-            let tabs = [
-                (
-                    AnalysisTab::Inspector,
-                    "MAVLink denetleyici",
-                    icons::ACTIVITY,
-                ),
-                (AnalysisTab::Plot, "Canlı grafik", icons::CHART_BAR),
-                (
-                    AnalysisTab::Logs,
-                    "Uçuş kayıtları (DataFlash)",
-                    icons::FOLDER,
-                ),
-            ];
-
-            for (tab, label, icon) in tabs {
-                let is_active = state.active_tab == tab;
-                let text =
-                    RichText::new(format!("{icon} {label}"))
-                        .size(12.0)
-                        .color(if is_active {
-                            colors.fg
-                        } else {
-                            colors.fg_muted
-                        });
-                let text = if is_active { text.strong() } else { text };
-
-                let resp = ui.add(egui::Label::new(text).sense(Sense::click()));
-                if resp.clicked() {
-                    state.active_tab = tab;
-                }
-                if is_active {
-                    let rect = resp.rect;
-                    let stroke = Stroke::new(2.0_f32, colors.accent);
-                    ui.painter().line_segment(
-                        [
-                            Pos2::new(rect.min.x, rect.max.y + 2.0),
-                            Pos2::new(rect.max.x, rect.max.y + 2.0),
-                        ],
-                        stroke,
-                    );
-                }
-            }
-        });
-
-        ui.separator();
+        ui.add_space(2.0);
 
         // 2. Tab Contents
         match state.active_tab {
@@ -317,14 +278,34 @@ fn render_inspector_tab(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
 
-        // Search Filter box
-        ui.label(RichText::new(icons::SEARCH).color(colors.fg_muted));
-        ui.add_sized(
-            vec2(260.0, 36.0),
-            egui::TextEdit::singleline(&mut state.inspector_filter)
-                .hint_text(RichText::new("Mesaj adı veya ID ara...").color(colors.fg_muted))
-                .vertical_align(egui::Align::Center),
-        );
+        // Search Filter box (surface2 rounded)
+        Frame::NONE
+            .fill(colors.surface2)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.set_height(32.0);
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                    ui.label(
+                        RichText::new(icons::SEARCH)
+                            .size(14.0)
+                            .color(colors.fg_muted),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.inspector_filter)
+                            .frame(false)
+                            .desired_width(220.0)
+                            .hint_text(
+                                RichText::new("Mesaj adı veya ID ara...")
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
+                            )
+                            .vertical_align(egui::Align::Center),
+                    );
+                });
+            });
 
         let filtered_count = stats
             .iter()
@@ -340,7 +321,7 @@ fn render_inspector_tab(
 
         ui.label(
             RichText::new(format!("{filtered_count} / {} mesaj tipi", stats.len()))
-                .size(12.0)
+                .font(theme::font_meta())
                 .color(colors.fg_muted),
         );
 
@@ -358,7 +339,7 @@ fn render_inspector_tab(
     let available_width = ui.available_width();
     let has_selection = state.selected_msg_id.is_some();
     let table_width = if has_selection {
-        (available_width * 0.58).clamp(520.0, (available_width - 320.0).max(520.0))
+        (available_width * 0.56).clamp(440.0, (available_width - 280.0).max(440.0))
     } else {
         available_width
     };
@@ -367,7 +348,7 @@ fn render_inspector_tab(
         ui.set_height(avail_h);
         ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
 
-        // Left Pane: TableBuilder Messages Table
+        // Left Pane: TableBuilder Messages Table inside card_frame
         ui.allocate_ui_with_layout(
             vec2(table_width, avail_h),
             egui::Layout::top_down(egui::Align::Min),
@@ -375,207 +356,194 @@ fn render_inspector_tab(
                 ui.set_width(table_width);
                 ui.set_height(avail_h);
 
-                Frame::NONE
-                    .fill(colors.surface)
-                    .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::same(8))
-                    .show(ui, |ui| {
-                        ui.set_width(non_neg(ui.available_width()));
-                        ui.set_height(non_neg(ui.available_height()));
+                shared::card_frame(colors).show(ui, |ui| {
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.set_height(non_neg(ui.available_height()));
 
-                        let q = state.inspector_filter.trim().to_lowercase();
-                        let filtered_stats: Vec<_> = stats
-                            .iter()
-                            .filter(|s| {
-                                if q.is_empty() {
-                                    true
-                                } else {
-                                    s.name.to_lowercase().contains(&q)
-                                        || s.message_id.to_string().contains(&q)
-                                }
-                            })
-                            .collect();
+                    let q = state.inspector_filter.trim().to_lowercase();
+                    let filtered_stats: Vec<_> = stats
+                        .iter()
+                        .filter(|s| {
+                            if q.is_empty() {
+                                true
+                            } else {
+                                s.name.to_lowercase().contains(&q)
+                                    || s.message_id.to_string().contains(&q)
+                            }
+                        })
+                        .collect();
 
-                        if filtered_stats.is_empty() {
-                            ui.add_space(20.0);
-                            ui.label(
-                                RichText::new("Aramayla eşleşen mesaj bulunamadı")
-                                    .size(12.0)
-                                    .color(colors.fg_muted),
-                            );
-                            return;
-                        }
+                    if filtered_stats.is_empty() {
+                        shared::empty_state(
+                            ui,
+                            colors,
+                            Some(icons::SEARCH),
+                            "Aramayla eşleşen mesaj bulunamadı",
+                            None,
+                            None,
+                        );
+                        return;
+                    }
 
-                        TableBuilder::new(ui)
-                            .id_salt("mavlink_inspector_table")
-                            .striped(false)
-                            .auto_shrink([false, false])
-                            .cell_layout(Layout::left_to_right(Align::Center))
-                            .column(Column::exact(70.0))
-                            .column(Column::remainder().at_least(110.0))
-                            .column(Column::exact(110.0))
-                            .column(Column::exact(110.0))
-                            .column(Column::exact(120.0))
-                            .header(32.0, |mut header| {
-                                header.col(|ui| {
+                    TableBuilder::new(ui)
+                        .id_salt("mavlink_inspector_table")
+                        .striped(false)
+                        .auto_shrink([false, false])
+                        .cell_layout(Layout::left_to_right(Align::Center))
+                        .column(Column::exact(60.0))
+                        .column(Column::remainder().at_least(100.0))
+                        .column(Column::exact(90.0))
+                        .column(Column::exact(90.0))
+                        .column(Column::exact(100.0))
+                        .header(32.0, |mut header| {
+                            header.col(|ui| {
+                                ui.label(
+                                    RichText::new("ID")
+                                        .font(FontId::new(12.0, theme::semibold()))
+                                        .color(colors.fg_muted),
+                                );
+                            });
+                            header.col(|ui| {
+                                ui.label(
+                                    RichText::new("Mesaj adı")
+                                        .font(FontId::new(12.0, theme::semibold()))
+                                        .color(colors.fg_muted),
+                                );
+                            });
+                            header.col(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
-                                        RichText::new("ID")
-                                            .size(12.0)
-                                            .strong()
+                                        RichText::new("Oran (Hz)")
+                                            .font(FontId::new(12.0, theme::semibold()))
                                             .color(colors.fg_muted),
                                     );
                                 });
-                                header.col(|ui| {
+                            });
+                            header.col(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
-                                        RichText::new("Mesaj adı")
-                                            .size(12.0)
-                                            .strong()
+                                        RichText::new("Toplam")
+                                            .font(FontId::new(12.0, theme::semibold()))
                                             .color(colors.fg_muted),
                                     );
                                 });
-                                header.col(|ui| {
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(
-                                            RichText::new("Oran (Hz)")
-                                                .size(12.0)
-                                                .strong()
-                                                .color(colors.fg_muted),
-                                        );
-                                    });
+                            });
+                            header.col(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(
+                                        RichText::new("Son alınan")
+                                            .font(FontId::new(12.0, theme::semibold()))
+                                            .color(colors.fg_muted),
+                                    );
                                 });
-                                header.col(|ui| {
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(
-                                            RichText::new("Toplam")
-                                                .size(12.0)
-                                                .strong()
-                                                .color(colors.fg_muted),
-                                        );
-                                    });
-                                });
-                                header.col(|ui| {
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(
-                                            RichText::new("Son alınan")
-                                                .size(12.0)
-                                                .strong()
-                                                .color(colors.fg_muted),
-                                        );
-                                    });
-                                });
-                            })
-                            .body(|body| {
-                                body.rows(32.0, filtered_stats.len(), |mut row| {
-                                    let Some(&s) = filtered_stats.get(row.index()) else {
-                                        return;
-                                    };
-                                    let is_selected = state.selected_msg_id == Some(s.message_id);
-                                    row.set_selected(is_selected);
+                            });
+                        })
+                        .body(|body| {
+                            body.rows(32.0, filtered_stats.len(), |mut row| {
+                                let Some(&s) = filtered_stats.get(row.index()) else {
+                                    return;
+                                };
+                                let is_selected = state.selected_msg_id == Some(s.message_id);
+                                row.set_selected(is_selected);
 
-                                    row.col(|ui| {
-                                        let cell_rect = ui.available_rect_before_wrap();
-                                        if ui
-                                            .interact(
-                                                cell_rect,
-                                                ui.id().with("cell_id").with(s.message_id),
-                                                egui::Sense::click(),
-                                            )
-                                            .clicked()
-                                        {
-                                            state.selected_msg_id = if is_selected {
-                                                None
+                                row.col(|ui| {
+                                    let cell_rect = ui.available_rect_before_wrap();
+                                    if ui
+                                        .interact(
+                                            cell_rect,
+                                            ui.id().with("cell_id").with(s.message_id),
+                                            egui::Sense::click(),
+                                        )
+                                        .clicked()
+                                    {
+                                        state.selected_msg_id = if is_selected {
+                                            None
+                                        } else {
+                                            Some(s.message_id)
+                                        };
+                                    }
+                                    ui.label(
+                                        RichText::new(s.message_id.to_string())
+                                            .font(theme::font_value_small())
+                                            .color(if is_selected {
+                                                colors.accent
                                             } else {
-                                                Some(s.message_id)
-                                            };
-                                        }
+                                                colors.fg_muted
+                                            }),
+                                    );
+                                });
+
+                                let name_text = if s.name.is_empty() {
+                                    format!("MSG_{}", s.message_id)
+                                } else {
+                                    s.name.clone()
+                                };
+
+                                row.col(|ui| {
+                                    let cell_rect = ui.available_rect_before_wrap();
+                                    if ui
+                                        .interact(
+                                            cell_rect,
+                                            ui.id().with("cell_name").with(s.message_id),
+                                            egui::Sense::click(),
+                                        )
+                                        .clicked()
+                                    {
+                                        state.selected_msg_id = if is_selected {
+                                            None
+                                        } else {
+                                            Some(s.message_id)
+                                        };
+                                    }
+                                    ui.label(
+                                        RichText::new(&name_text)
+                                            .font(theme::font_body_semibold())
+                                            .color(if is_selected {
+                                                colors.accent
+                                            } else {
+                                                colors.fg
+                                            }),
+                                    );
+                                });
+
+                                row.col(|ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let rate_str = format!("{:.1}", s.rate_hz);
                                         ui.label(
-                                            RichText::new(s.message_id.to_string())
+                                            RichText::new(rate_str)
                                                 .font(theme::font_value_small())
-                                                .color(if is_selected {
-                                                    colors.info
+                                                .color(if s.rate_hz > 0.0 {
+                                                    colors.fg
                                                 } else {
                                                     colors.fg_muted
                                                 }),
                                         );
                                     });
+                                });
 
-                                    let name_text = if s.name.is_empty() {
-                                        format!("MSG_{}", s.message_id)
-                                    } else {
-                                        s.name.clone()
-                                    };
-
-                                    row.col(|ui| {
-                                        let cell_rect = ui.available_rect_before_wrap();
-                                        if ui
-                                            .interact(
-                                                cell_rect,
-                                                ui.id().with("cell_name").with(s.message_id),
-                                                egui::Sense::click(),
-                                            )
-                                            .clicked()
-                                        {
-                                            state.selected_msg_id = if is_selected {
-                                                None
-                                            } else {
-                                                Some(s.message_id)
-                                            };
-                                        }
+                                row.col(|ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.label(
-                                            RichText::new(&name_text).size(12.0).strong().color(
-                                                if is_selected { colors.info } else { colors.fg },
-                                            ),
+                                            RichText::new(s.count.to_string())
+                                                .font(theme::font_value_small())
+                                                .color(colors.fg),
                                         );
                                     });
+                                });
 
-                                    row.col(|ui| {
-                                        ui.with_layout(
-                                            Layout::right_to_left(Align::Center),
-                                            |ui| {
-                                                let rate_str = format!("{:.1}", s.rate_hz);
-                                                ui.label(
-                                                    RichText::new(rate_str)
-                                                        .font(theme::font_value_small())
-                                                        .color(if s.rate_hz > 0.0 {
-                                                            colors.info
-                                                        } else {
-                                                            colors.fg_muted
-                                                        }),
-                                                );
-                                            },
-                                        );
-                                    });
-
-                                    row.col(|ui| {
-                                        ui.with_layout(
-                                            Layout::right_to_left(Align::Center),
-                                            |ui| {
-                                                ui.label(
-                                                    RichText::new(s.count.to_string())
-                                                        .font(theme::font_value_small())
-                                                        .color(colors.fg),
-                                                );
-                                            },
-                                        );
-                                    });
-
-                                    row.col(|ui| {
-                                        ui.with_layout(
-                                            Layout::right_to_left(Align::Center),
-                                            |ui| {
-                                                let age_str = format_age(s.last_received_ms_ago);
-                                                ui.label(
-                                                    RichText::new(age_str)
-                                                        .font(theme::font_value_small())
-                                                        .color(colors.fg_muted),
-                                                );
-                                            },
+                                row.col(|ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let age_str = format_age(s.last_received_ms_ago);
+                                        ui.label(
+                                            RichText::new(age_str)
+                                                .font(theme::font_value_small())
+                                                .color(colors.fg_muted),
                                         );
                                     });
                                 });
                             });
-                    });
+                        });
+                });
             },
         );
 
@@ -591,110 +559,95 @@ fn render_inspector_tab(
                     ui.set_width(right_width);
                     ui.set_height(avail_h);
 
-                    Frame::NONE
-                        .fill(colors.surface)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(CornerRadius::same(6))
-                        .inner_margin(Margin::same(12))
-                        .show(ui, |ui| {
-                            ui.set_width(non_neg(ui.available_width()));
-                            ui.set_height(non_neg(ui.available_height()));
+                    shared::card_frame(colors).show(ui, |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        ui.set_height(non_neg(ui.available_height()));
 
-                            let pretty_json = if msg.last_json.trim().is_empty() {
-                                String::new()
-                            } else {
-                                match serde_json::from_str::<serde_json::Value>(&msg.last_json) {
-                                    Ok(v) => serde_json::to_string_pretty(&v)
-                                        .unwrap_or_else(|_| msg.last_json.clone()),
-                                    Err(_) => msg.last_json.clone(),
-                                }
-                            };
+                        let pretty_json = if msg.last_json.trim().is_empty() {
+                            String::new()
+                        } else {
+                            match serde_json::from_str::<serde_json::Value>(&msg.last_json) {
+                                Ok(v) => serde_json::to_string_pretty(&v)
+                                    .unwrap_or_else(|_| msg.last_json.clone()),
+                                Err(_) => msg.last_json.clone(),
+                            }
+                        };
 
-                            ui.vertical(|ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(&msg.name)
-                                            .size(14.0)
-                                            .strong()
-                                            .color(colors.info),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!("(ID {})", msg.message_id))
-                                            .size(12.0)
-                                            .color(colors.fg_muted),
-                                    );
-
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if ui
-                                                .button(
-                                                    RichText::new(icons::CLOSE)
-                                                        .size(12.0)
-                                                        .color(colors.fg_muted),
-                                                )
-                                                .clicked()
-                                            {
-                                                state.selected_msg_id = None;
-                                            }
-
-                                            if shared::secondary_button(
-                                                ui,
-                                                colors,
-                                                format!("{} Kopyala", icons::COPY),
-                                            )
-                                            .clicked()
-                                            {
-                                                ui.ctx().copy_text(pretty_json.clone());
-                                                state.copy_toast = Some((
-                                                    format!(
-                                                        "'{}' JSON panoya kopyalandı",
-                                                        msg.name
-                                                    ),
-                                                    Instant::now(),
-                                                ));
-                                            }
-                                        },
-                                    );
-                                });
-
-                                ui.separator();
-
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new("Son alınan mesaj içeriği:")
-                                        .size(11.0)
+                                    RichText::new(&msg.name)
+                                        .font(FontId::new(14.0, theme::semibold()))
+                                        .color(colors.fg),
+                                );
+                                ui.label(
+                                    RichText::new(format!("(ID {})", msg.message_id))
+                                        .font(FontId::new(11.5, theme::mono()))
                                         .color(colors.fg_muted),
                                 );
-                                ui.add_space(4.0);
 
-                                egui::ScrollArea::vertical()
-                                    .id_salt("inspector_json_scroll")
-                                    .auto_shrink([false, false])
-                                    .show(ui, |ui| {
-                                        Frame::NONE
-                                            .fill(colors.surface2)
-                                            .corner_radius(CornerRadius::same(4))
-                                            .inner_margin(Margin::same(8))
-                                            .show(ui, |ui| {
-                                                ui.set_width(non_neg(ui.available_width()));
-                                                if pretty_json.is_empty() {
-                                                    ui.label(
-                                                        RichText::new("Henüz veri kaydedilmedi")
-                                                            .size(12.0)
-                                                            .color(colors.fg_muted),
-                                                    );
-                                                } else {
-                                                    ui.label(
-                                                        RichText::new(&pretty_json)
-                                                            .size(12.0)
-                                                            .monospace()
-                                                            .color(colors.fg),
-                                                    );
-                                                }
-                                            });
-                                    });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if shared::icon_button(ui, colors, icons::CLOSE).clicked() {
+                                            state.selected_msg_id = None;
+                                        }
+
+                                        if shared::secondary_button(
+                                            ui,
+                                            colors,
+                                            format!("{} Kopyala", icons::COPY),
+                                        )
+                                        .clicked()
+                                        {
+                                            ui.ctx().copy_text(pretty_json.clone());
+                                            state.copy_toast = Some((
+                                                format!("'{}' JSON panoya kopyalandı", msg.name),
+                                                Instant::now(),
+                                            ));
+                                        }
+                                    },
+                                );
                             });
+
+                            ui.add_space(6.0);
+                            ui.separator();
+                            ui.add_space(6.0);
+
+                            ui.label(
+                                RichText::new("Son alınan mesaj içeriği:")
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
+                            );
+                            ui.add_space(4.0);
+
+                            egui::ScrollArea::vertical()
+                                .id_salt("inspector_json_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    Frame::NONE
+                                        .fill(colors.surface2)
+                                        .corner_radius(CornerRadius::same(8))
+                                        .inner_margin(Margin::same(10))
+                                        .show(ui, |ui| {
+                                            ui.set_width(non_neg(ui.available_width()));
+                                            if pretty_json.is_empty() {
+                                                ui.label(
+                                                    RichText::new("Henüz veri kaydedilmedi")
+                                                        .font(theme::font_body())
+                                                        .color(colors.fg_muted),
+                                                );
+                                            } else {
+                                                ui.label(
+                                                    RichText::new(&pretty_json)
+                                                        .font(FontId::new(12.0, theme::mono()))
+                                                        .color(colors.fg),
+                                                );
+                                            }
+                                        });
+                                });
                         });
+                    });
                 },
             );
         }
@@ -723,14 +676,34 @@ fn render_plot_tab(
 ) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-
         ui.label(
             RichText::new("Grafik Serileri (en fazla 4):")
-                .size(12.0)
+                .font(theme::font_meta())
                 .color(colors.fg_muted),
         );
 
-        // Toggle buttons for series
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Clear button
+            if shared::secondary_button(ui, colors, "Temizle").clicked() {
+                state.plot_samples.clear();
+            }
+
+            // Pause / Resume button
+            let pause_label = if state.plot_paused {
+                format!("{} Devam et", icons::PLAY)
+            } else {
+                format!("{} Duraklat", icons::PAUSE)
+            };
+            if shared::secondary_button(ui, colors, pause_label).clicked() {
+                state.plot_paused = !state.plot_paused;
+            }
+        });
+    });
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+
+        // Toggle pill buttons for series
         for &field in &PlotField::ALL {
             let is_selected = state.plot_fields.contains(&field);
             let btn_color = if is_selected {
@@ -752,8 +725,11 @@ fn render_plot_tab(
 
             let btn = egui::Button::new(
                 RichText::new(field_label)
-                    .size(11.0)
-                    .strong()
+                    .font(if is_selected {
+                        theme::font_body_semibold()
+                    } else {
+                        theme::font_meta()
+                    })
                     .color(btn_color),
             )
             .fill(if is_selected {
@@ -761,7 +737,9 @@ fn render_plot_tab(
             } else {
                 Color32::TRANSPARENT
             })
-            .stroke(btn_stroke);
+            .stroke(btn_stroke)
+            .corner_radius(CornerRadius::same(255))
+            .min_size(vec2(0.0, 28.0));
 
             if ui.add(btn).clicked() {
                 if is_selected {
@@ -773,85 +751,63 @@ fn render_plot_tab(
                 }
             }
         }
-
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Clear button
-            if shared::secondary_button(ui, colors, "Temizle").clicked() {
-                state.plot_samples.clear();
-            }
-
-            // Pause / Resume button
-            let pause_label = if state.plot_paused {
-                format!("{} Devam et", icons::PLAY)
-            } else {
-                format!("{} Duraklat", icons::PAUSE)
-            };
-            if shared::secondary_button(ui, colors, pause_label).clicked() {
-                state.plot_paused = !state.plot_paused;
-            }
-        });
     });
 
     ui.add_space(6.0);
 
-    // Plot View using egui_plot
-    Frame::NONE
-        .fill(colors.surface)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_width(non_neg(ui.available_width()));
-            ui.set_height(non_neg(ui.available_height() - 8.0));
+    // Plot View using egui_plot inside card_frame
+    shared::card_frame(colors).show(ui, |ui| {
+        ui.set_width(non_neg(ui.available_width()));
+        ui.set_height(non_neg(ui.available_height()));
 
-            let now = Instant::now();
-            let plot = Plot::new("analysis_live_plot")
-                .legend(Legend::default())
-                .x_axis_label("Son 60 saniye (s)")
-                .show_x(true)
-                .show_y(true)
-                .include_y(0.0)
-                .auto_bounds([true, true]);
+        let now = Instant::now();
+        let plot = Plot::new("analysis_live_plot")
+            .legend(Legend::default())
+            .x_axis_label("Son 60 saniye (s)")
+            .show_x(true)
+            .show_y(true)
+            .include_y(0.0)
+            .auto_bounds([true, true]);
 
-            plot.show(ui, |plot_ui| {
-                for &field in &state.plot_fields {
-                    let mut pts = Vec::with_capacity(state.plot_samples.len());
-                    for sample in &state.plot_samples {
-                        let t_offset = -(now.saturating_duration_since(sample.time).as_secs_f64());
-                        let val_opt = match field {
-                            PlotField::Alt => sample.alt.map(|v| match settings.alt_unit {
-                                lunar_app::settings::AltUnit::Meters => v,
-                                lunar_app::settings::AltUnit::Feet => v * 3.28084,
-                            }),
-                            PlotField::Speed => sample.speed.map(|v| match settings.speed_unit {
-                                lunar_app::settings::SpeedUnit::MetersPerSecond => v,
-                                lunar_app::settings::SpeedUnit::KilometersPerHour => v * 3.6,
-                            }),
-                            PlotField::Climb => sample.climb,
-                            PlotField::Roll => sample.roll,
-                            PlotField::Pitch => sample.pitch,
-                            PlotField::Battery => sample.battery,
-                            PlotField::Loss => sample.loss,
-                        };
-
-                        if let Some(v) = val_opt {
-                            pts.push([t_offset, v]);
-                        }
-                    }
-
-                    let label = match field {
-                        PlotField::Alt => format!("İrtifa ({})", settings.alt_unit.as_str()),
-                        PlotField::Speed => format!("Hız ({})", settings.speed_unit.as_str()),
-                        _ => field.label_tr().to_string(),
+        plot.show(ui, |plot_ui| {
+            for &field in &state.plot_fields {
+                let mut pts = Vec::with_capacity(state.plot_samples.len());
+                for sample in &state.plot_samples {
+                    let t_offset = -(now.saturating_duration_since(sample.time).as_secs_f64());
+                    let val_opt = match field {
+                        PlotField::Alt => sample.alt.map(|v| match settings.alt_unit {
+                            lunar_app::settings::AltUnit::Meters => v,
+                            lunar_app::settings::AltUnit::Feet => v * 3.28084,
+                        }),
+                        PlotField::Speed => sample.speed.map(|v| match settings.speed_unit {
+                            lunar_app::settings::SpeedUnit::MetersPerSecond => v,
+                            lunar_app::settings::SpeedUnit::KilometersPerHour => v * 3.6,
+                        }),
+                        PlotField::Climb => sample.climb,
+                        PlotField::Roll => sample.roll,
+                        PlotField::Pitch => sample.pitch,
+                        PlotField::Battery => sample.battery,
+                        PlotField::Loss => sample.loss,
                     };
 
-                    let line = Line::new(label, PlotPoints::new(pts))
-                        .color(field.color(colors))
-                        .width(2.0_f32);
-                    plot_ui.line(line);
+                    if let Some(v) = val_opt {
+                        pts.push([t_offset, v]);
+                    }
                 }
-            });
+
+                let label = match field {
+                    PlotField::Alt => format!("İrtifa ({})", settings.alt_unit.as_str()),
+                    PlotField::Speed => format!("Hız ({})", settings.speed_unit.as_str()),
+                    _ => field.label_tr().to_string(),
+                };
+
+                let line = Line::new(label, PlotPoints::new(pts))
+                    .color(field.color(colors))
+                    .width(2.0_f32);
+                plot_ui.line(line);
+            }
         });
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -880,8 +836,15 @@ fn render_logs_tab(
         } else {
             ui.add_enabled(
                 false,
-                egui::Button::new(RichText::new(btn_label).size(12.0).color(colors.fg_muted))
-                    .fill(colors.surface2),
+                egui::Button::new(
+                    RichText::new(btn_label)
+                        .font(theme::font_body_semibold())
+                        .color(colors.fg_muted.gamma_multiply(0.55)),
+                )
+                .fill(colors.surface2.gamma_multiply(0.60))
+                .stroke(Stroke::NONE)
+                .corner_radius(CornerRadius::same(6))
+                .min_size(vec2(0.0, 32.0)),
             )
             .clicked()
         };
@@ -913,15 +876,27 @@ fn render_logs_tab(
         // Folder selection picker
         ui.label(
             RichText::new("Kayıt Klasörü:")
-                .size(12.0)
+                .font(theme::font_meta())
                 .color(colors.fg_muted),
         );
-        let folder_str = state.dest_folder.to_string_lossy();
-        ui.add(
-            egui::TextEdit::singleline(&mut folder_str.to_string())
-                .desired_width(220.0)
-                .interactive(false),
-        );
+        let folder_str = state.dest_folder.to_string_lossy().to_string();
+        Frame::NONE
+            .fill(colors.surface2)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.set_height(32.0);
+                ui.horizontal_centered(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut folder_str.clone())
+                            .frame(false)
+                            .desired_width(220.0)
+                            .interactive(false)
+                            .vertical_align(egui::Align::Center),
+                    );
+                });
+            });
 
         if shared::secondary_button(ui, colors, "Klasör Seç...").clicked()
             && let Some(folder) = rfd::FileDialog::new()
@@ -942,52 +917,39 @@ fn render_logs_tab(
     // Active download progress bar if downloading
     let progress_opt = session.logs_progress();
     if let Some(prog) = progress_opt {
-        let resp = Frame::NONE
-            .fill(colors.surface2)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(2))
-            .inner_margin(Margin::same(10))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("Log #{} İndiriliyor: {:.1}%", prog.id, prog.pct))
-                            .size(12.0)
-                            .strong()
-                            .color(colors.info),
-                    );
+        shared::card_frame(colors).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Log #{} İndiriliyor: {:.1}%", prog.id, prog.pct))
+                        .font(theme::font_body_semibold())
+                        .color(colors.accent),
+                );
 
-                    let recv_kb = prog.received_bytes / 1024;
-                    let total_kb = prog.total_bytes / 1024;
-                    ui.label(
-                        RichText::new(format!("({recv_kb} KB / {total_kb} KB)"))
-                            .size(11.0)
-                            .color(colors.fg_muted),
-                    );
+                let recv_kb = prog.received_bytes / 1024;
+                let total_kb = prog.total_bytes / 1024;
+                ui.label(
+                    RichText::new(format!("({recv_kb} KB / {total_kb} KB)"))
+                        .font(FontId::new(11.5, theme::mono()))
+                        .color(colors.fg_muted),
+                );
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if shared::danger_button(ui, colors, "İptal Et").clicked()
-                            && let Some(rt) = session.rt_handle()
-                        {
-                            let log_client = session.log_client();
-                            rt.spawn(async move {
-                                if let Some(c) = log_client {
-                                    c.cancel_download().await;
-                                }
-                            });
-                        }
-                    });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if shared::danger_button(ui, colors, "İptal Et").clicked()
+                        && let Some(rt) = session.rt_handle()
+                    {
+                        let log_client = session.log_client();
+                        rt.spawn(async move {
+                            if let Some(c) = log_client {
+                                c.cancel_download().await;
+                            }
+                        });
+                    }
                 });
-
-                ui.add_space(4.0);
-                ui.add(egui::ProgressBar::new(prog.pct / 100.0).show_percentage());
             });
 
-        // 3px left indicator bar in colors.info (Item 1 callout style)
-        let rect = resp.response.rect;
-        ui.painter().line_segment(
-            [rect.left_top(), rect.left_bottom()],
-            Stroke::new(3.0_f32, colors.info),
-        );
+            ui.add_space(6.0);
+            ui.add(egui::ProgressBar::new(prog.pct / 100.0).show_percentage());
+        });
 
         ui.add_space(8.0);
     }
@@ -997,34 +959,45 @@ fn render_logs_tab(
         ui.add_space(4.0);
     }
 
-    // Logs Table
-    Frame::NONE
-        .fill(colors.surface)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_width(non_neg(ui.available_width()));
-            ui.set_height(non_neg(ui.available_height() - 8.0));
+    // Logs Table inside card_frame
+    shared::card_frame(colors).show(ui, |ui| {
+        ui.set_width(non_neg(ui.available_width()));
+        ui.set_height(non_neg(ui.available_height()));
 
-            egui::ScrollArea::vertical()
-                .id_salt("analysis_logs_scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("analysis_logs_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Log ID").size(11.0).strong().color(colors.fg_muted));
+                    ui.label(
+                        RichText::new("Log ID")
+                            .font(FontId::new(12.0, theme::semibold()))
+                            .color(colors.fg_muted),
+                    );
                     ui.add_space(20.0);
-                    ui.label(RichText::new("Boyut").size(11.0).strong().color(colors.fg_muted));
+                    ui.label(
+                        RichText::new("Boyut")
+                            .font(FontId::new(12.0, theme::semibold()))
+                            .color(colors.fg_muted),
+                    );
                     ui.add_space(40.0);
-                    ui.label(RichText::new("Zaman damgası").size(11.0).strong().color(colors.fg_muted));
+                    ui.label(
+                        RichText::new("Zaman damgası")
+                            .font(FontId::new(12.0, theme::semibold()))
+                            .color(colors.fg_muted),
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new("İşlem").size(11.0).strong().color(colors.fg_muted));
+                        ui.label(
+                            RichText::new("İşlem")
+                                .font(FontId::new(12.0, theme::semibold()))
+                                .color(colors.fg_muted),
+                        );
                     });
                 });
+                ui.add_space(4.0);
                 ui.separator();
 
                 if state.logs.is_empty() {
-                    ui.add_space(20.0);
                     let msg = if snapshot.status != SessionStatus::Connected {
                         "Araç bağlı değil. Log listesi için araca bağlanın."
                     } else if state.logs_fetching {
@@ -1032,7 +1005,7 @@ fn render_logs_tab(
                     } else {
                         "Henüz log listesi çekilmedi veya araçta log yok. 'Log Listesini Al' butonuna tıklayın."
                     };
-                    ui.label(RichText::new(msg).size(12.0).color(colors.fg_muted));
+                    shared::empty_state(ui, colors, Some(icons::FOLDER), msg, None, None);
                 } else {
                     for log in &state.logs {
                         let is_downloading = state.active_download_id == Some(log.id);
@@ -1065,13 +1038,23 @@ fn render_logs_tab(
                             );
 
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let btn_text = if is_downloading { "İndiriliyor..." } else { "İndir" };
+                                let btn_text = if is_downloading {
+                                    "İndiriliyor..."
+                                } else {
+                                    "İndir"
+                                };
                                 let btn_clicked = if is_downloading {
                                     ui.add_enabled(
                                         false,
                                         egui::Button::new(
-                                            RichText::new(btn_text).size(11.0).color(colors.fg_muted),
-                                        ),
+                                            RichText::new(btn_text)
+                                                .font(theme::font_body())
+                                                .color(colors.fg_muted.gamma_multiply(0.55)),
+                                        )
+                                        .fill(colors.surface2.gamma_multiply(0.60))
+                                        .stroke(Stroke::NONE)
+                                        .corner_radius(CornerRadius::same(6))
+                                        .min_size(vec2(0.0, 32.0)),
                                     )
                                     .clicked()
                                 } else {
@@ -1083,7 +1066,8 @@ fn render_logs_tab(
                                     state.download_error = None;
                                     let log_id = log.id;
                                     let log_size = log.size;
-                                    let dest_file = state.dest_folder.join(format!("log_{log_id}.bin"));
+                                    let dest_file =
+                                        state.dest_folder.join(format!("log_{log_id}.bin"));
 
                                     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
                                     state.download_rx = Some(rx);
@@ -1108,7 +1092,7 @@ fn render_logs_tab(
                     }
                 }
             });
-        });
+    });
 }
 
 fn format_bytes(bytes: u32) -> String {

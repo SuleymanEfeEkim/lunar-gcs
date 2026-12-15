@@ -468,8 +468,29 @@ pub fn render_map(
         state.following_vehicle = false;
     }
 
+    render_map_overlays(
+        ui,
+        state,
+        response.rect,
+        vehicle_pos,
+        home_pos,
+        "fly",
+        colors,
+    );
+}
+
+/// Renders floating map overlay controls: bottom-left `[− | + | Ortala]`, `[Uydu | Sokak]`,
+/// zoom/scale chip, and bottom-right attribution chip.
+pub fn render_map_overlays(
+    ui: &mut Ui,
+    state: &mut MapState,
+    map_rect: egui::Rect,
+    vehicle_pos: Option<Position>,
+    home_pos: Option<Position>,
+    id_prefix: &str,
+    colors: &ThemeColors,
+) {
     // Floating UI overlays on top of main map (skip in small PiP)
-    let map_rect = response.rect;
     if map_rect.width() <= 360.0 {
         return;
     }
@@ -490,7 +511,7 @@ pub fn render_map(
         (map_rect.min.x + 12.0) - screen_rect.min.x,
         (map_rect.max.y - 12.0) - screen_rect.max.y,
     );
-    Area::new(Id::new("fly_map_controls_area"))
+    Area::new(Id::new(format!("{id_prefix}_map_controls_area")))
         .order(Order::Foreground)
         .anchor(Align2::LEFT_BOTTOM, bl_offset)
         .show(ui.ctx(), |ui| {
@@ -668,7 +689,7 @@ pub fn render_map(
         (map_rect.max.x - 12.0) - screen_rect.max.x,
         (map_rect.max.y - 12.0 - state.pip_reserved_height) - screen_rect.max.y,
     );
-    Area::new(Id::new("fly_map_attribution_area"))
+    Area::new(Id::new(format!("{id_prefix}_map_attribution_area")))
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, br_offset)
         .show(ui.ctx(), |ui| {
