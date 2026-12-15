@@ -8,7 +8,7 @@ use crate::pages::Page;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::pill_nav_item;
 
-const PAGES: [(Page, &str, &str, &str); 7] = [
+const PAGES: [(Page, &str, &str, &str); 8] = [
     (Page::Fly, icons::FLY, "Uçuş", "Uçuş ekranı ve harita"),
     (Page::Plan, icons::PLAN, "Plan", "Görev ve rota planlama"),
     (
@@ -29,6 +29,12 @@ const PAGES: [(Page, &str, &str, &str); 7] = [
         "Analiz",
         "MAVLink mesaj inceleyici ve grafik",
     ),
+    (
+        Page::Simulation,
+        icons::SIMULATION,
+        "Simülasyon",
+        "Yerleşik ArduPilot SITL simülasyonu",
+    ),
     (Page::Plugins, icons::PLUGINS, "Eklenti", "Yüklü eklentiler"),
     (
         Page::Settings,
@@ -41,7 +47,10 @@ const PAGES: [(Page, &str, &str, &str); 7] = [
 fn is_hidden(page: Page, role: Option<Role>) -> bool {
     match role {
         Some(Role::Moderator | Role::Viewer) => {
-            matches!(page, Page::Setup | Page::Parameters | Page::Plugins)
+            matches!(
+                page,
+                Page::Setup | Page::Parameters | Page::Simulation | Page::Plugins
+            )
         }
         _ => false,
     }

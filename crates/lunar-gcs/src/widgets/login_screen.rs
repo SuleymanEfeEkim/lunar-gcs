@@ -8,6 +8,7 @@ use lunar_app::auth::{Role, UserStore};
 use lunar_app::session::Session;
 use lunar_app::settings::AppSettings;
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, BadgeTone};
@@ -83,9 +84,9 @@ fn render_text_field(
             crate::icons::EYE
         };
         let eye_tooltip = if *show_pw {
-            "Şifreyi gizle"
+            i18n::t(Key::LoginHidePassword)
         } else {
-            "Şifreyi göster"
+            i18n::t(Key::LoginShowPassword)
         };
         let btn = egui::Button::new(
             RichText::new(eye_icon)
@@ -107,7 +108,7 @@ fn render_text_field(
 
     let is_focused = edit_res.has_focus() || request_focus;
     let stroke = if is_focused {
-        Stroke::new(2.0_f32, colors.accent)
+        Stroke::new(2.0_f32, colors.moon)
     } else {
         Stroke::new(1.0_f32, colors.border)
     };
@@ -115,6 +116,66 @@ fn render_text_field(
         .rect_stroke(box_rect, CornerRadius::same(6), stroke, StrokeKind::Inside);
 
     edit_res
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StarSpec {
+    nx: f32,
+    ny: f32,
+    radius: f32,
+    alpha: f32,
+}
+
+fn star_hash(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    x
+}
+
+fn login_star_specs() -> Vec<StarSpec> {
+    const STAR_COUNT: u32 = 60;
+    (0..STAR_COUNT)
+        .map(|i| {
+            let h1 = star_hash(i.wrapping_mul(3).wrapping_add(11));
+            let h2 = star_hash(i.wrapping_mul(3).wrapping_add(29));
+            let h3 = star_hash(i.wrapping_mul(3).wrapping_add(47));
+            let nx = (h1 & 0xFFFF) as f32 / 65535.0;
+            let ny = (h2 & 0xFFFF) as f32 / 65535.0;
+            let alpha = 0.10 + ((h3 & 0xFF) as f32 / 255.0) * 0.25;
+            let radius = if ((h3 >> 8) & 0xF) == 0 {
+                1.35
+            } else if ((h3 >> 8) & 0x3) == 0 {
+                1.0
+            } else {
+                0.75
+            };
+            StarSpec {
+                nx,
+                ny,
+                radius,
+                alpha,
+            }
+        })
+        .collect()
+}
+
+fn paint_login_starfield(painter: &egui::Painter, rect: Rect, colors: &ThemeColors) {
+    let dark_factor = ((128.0 - colors.bg.r() as f32) / 128.0).clamp(0.0, 1.0);
+    if dark_factor <= 0.01 || !rect.is_positive() {
+        return;
+    }
+    let clipped = painter.with_clip_rect(rect);
+    for star in login_star_specs() {
+        let pos = pos2(
+            rect.min.x + star.nx * rect.width(),
+            rect.min.y + star.ny * rect.height(),
+        );
+        let col = colors.moon.gamma_multiply(star.alpha * dark_factor);
+        clipped.circle_filled(pos, star.radius, col);
+    }
 }
 
 /// Renders the centered login / create-admin card on `bg`. Returns `true` when a user is logged in now.
@@ -148,10 +209,9 @@ pub fn render_login_screen(
         }
     });
 
-    // Full canvas background
+    // Full canvas star field over the moonlit window background
     let full_rect = Rect::from_min_size(start_pos, vec2(total_width, total_height));
-    ui.painter()
-        .rect_filled(full_rect, CornerRadius::ZERO, colors.bg);
+    paint_login_starfield(ui.painter(), full_rect, colors);
     ui.allocate_rect(full_rect, egui::Sense::hover());
 
     let card_width = 380.0_f32.min((total_width - 32.0_f32).max(260.0_f32));
@@ -165,7 +225,7 @@ pub fn render_login_screen(
         .order(Order::Middle)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(&ctx, |ui| {
-            Frame::NONE
+            let card_resp = Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
                 .corner_radius(CornerRadius::same(14))
@@ -188,48 +248,48 @@ pub fn render_login_screen(
                             ui.set_width(form_width);
                             ui.spacing_mut().item_spacing.y = 0.0;
 
-                            // Logo tile + app name
+                            // 64 px Lunar GCS brand mark + app name
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = vec2(10.0_f32, 0.0);
+                                ui.spacing_mut().item_spacing = vec2(12.0_f32, 0.0);
                                 let (tile_rect, _) = ui.allocate_exact_size(
-                                    vec2(36.0_f32, 36.0_f32),
+                                    vec2(64.0_f32, 64.0_f32),
                                     egui::Sense::hover(),
                                 );
                                 if ui.is_rect_visible(tile_rect) {
-                                    ui.painter().rect_filled(
+                                    ui.painter().rect(
                                         tile_rect,
-                                        CornerRadius::same(8),
-                                        colors.accent,
+                                        CornerRadius::same(12),
+                                        colors.bg,
+                                        Stroke::new(1.0_f32, colors.border),
+                                        StrokeKind::Inside,
                                     );
-                                    ui.painter().text(
-                                        tile_rect.center(),
-                                        Align2::CENTER_CENTER,
-                                        icons::FLY,
-                                        FontId::new(18.0_f32, egui::FontFamily::Proportional),
-                                        colors.accent_fg,
+                                    crate::widgets::illustrations::draw_lunar_mark(
+                                        ui.painter(),
+                                        tile_rect.shrink(6.0_f32),
+                                        colors,
                                     );
                                 }
                                 ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing = vec2(0.0, 1.0_f32);
+                                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0_f32);
                                     ui.label(
                                         RichText::new("Lunar GCS")
-                                            .font(FontId::new(16.0_f32, theme::semibold()))
+                                            .font(FontId::new(18.0_f32, theme::semibold()))
                                             .color(colors.fg),
                                     );
                                     ui.label(
-                                        RichText::new("Yer kontrol istasyonu")
+                                        RichText::new(i18n::t(Key::LoginBrandSubtitle))
                                             .font(theme::font_meta())
                                             .color(colors.fg_muted),
                                     );
                                 });
                             });
 
-                            ui.add_space(16.0_f32);
+                            ui.add_space(12.0_f32);
 
                             let title_text = if !has_admin {
-                                "İlk yönetici hesabı"
+                                i18n::t(Key::LoginCreateAdminTitle)
                             } else {
-                                "Giriş yap"
+                                i18n::t(Key::LoginSignInTitle)
                             };
                             ui.label(
                                 RichText::new(title_text)
@@ -239,9 +299,9 @@ pub fn render_login_screen(
 
                             ui.add_space(6.0_f32);
                             let subtitle_text = if !has_admin {
-                                "Kullanıcı girişi açıldı ama henüz hesap yok. Bu hesap diğer kullanıcıları ekler ve tüm komutları gönderebilir."
+                                i18n::t(Key::LoginCreateAdminSubtitle)
                             } else {
-                                "Bu istasyonda kayıtlı kullanıcı adınız ve şifreniz."
+                                i18n::t(Key::LoginSignInSubtitle)
                             };
                             ui.add(
                                 egui::Label::new(
@@ -257,7 +317,7 @@ pub fn render_login_screen(
                             // Full-width inputs
                             let user_res = render_text_field(
                                 ui,
-                                "Kullanıcı adı",
+                                i18n::t(Key::LoginUsername),
                                 &mut state.username,
                                 None,
                                 None,
@@ -269,7 +329,7 @@ pub fn render_login_screen(
                             ui.add_space(12.0_f32);
                             let pw_res = render_text_field(
                                 ui,
-                                "Şifre",
+                                i18n::t(Key::LoginPassword),
                                 &mut state.password,
                                 Some(!state.show_password),
                                 Some(&mut state.show_password),
@@ -283,7 +343,7 @@ pub fn render_login_screen(
                                 ui.add_space(12.0_f32);
                                 let res = render_text_field(
                                     ui,
-                                    "Şifre (tekrar)",
+                                    i18n::t(Key::LoginPasswordConfirm),
                                     &mut state.password2,
                                     Some(!state.show_password),
                                     Some(&mut state.show_password),
@@ -299,10 +359,7 @@ pub fn render_login_screen(
                             let chk_user = trimmed_u.len() >= 3
                                 && trimmed_u.len() <= 32
                                 && trimmed_u.bytes().all(|b| {
-                                    b.is_ascii_alphanumeric()
-                                        || b == b'.'
-                                        || b == b'_'
-                                        || b == b'-'
+                                    b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-'
                                 });
                             let chk_pw = state.password.chars().count() >= 8;
                             let chk_match =
@@ -312,12 +369,9 @@ pub fn render_login_screen(
                                 ui.add_space(10.0_f32);
 
                                 let items: [(bool, &str); 3] = [
-                                    (
-                                        chk_user,
-                                        "Kullanıcı adı 3–32 karakter: harf, rakam, . _ -",
-                                    ),
-                                    (chk_pw, "Şifre en az 8 karakter"),
-                                    (chk_match, "Şifreler aynı"),
+                                    (chk_user, i18n::t(Key::LoginCheckUsername)),
+                                    (chk_pw, i18n::t(Key::LoginCheckPassword)),
+                                    (chk_match, i18n::t(Key::LoginCheckMatch)),
                                 ];
 
                                 for (satisfied, label) in items {
@@ -344,13 +398,7 @@ pub fn render_login_screen(
                             // Error strip (only after a submit)
                             if let Some(err) = &state.error {
                                 ui.add_space(12.0_f32);
-                                shared::callout(
-                                    ui,
-                                    colors,
-                                    BadgeTone::Danger,
-                                    icons::WARNING,
-                                    err,
-                                );
+                                shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
                             }
 
                             // Full-width accent primary button
@@ -363,9 +411,9 @@ pub fn render_login_screen(
                             };
 
                             let btn_text = if !has_admin {
-                                "Hesabı oluştur ve giriş yap"
+                                i18n::t(Key::LoginCreateAndSignIn)
                             } else {
-                                "Giriş yap"
+                                i18n::t(Key::LoginSignInButton)
                             };
 
                             let (btn_fill, btn_text_color) = if button_enabled {
@@ -394,11 +442,9 @@ pub fn render_login_screen(
                             if has_admin {
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(
-                                            "Şifrenizi unuttuysanız istasyon yöneticisine başvurun.",
-                                        )
-                                        .font(theme::font_meta())
-                                        .color(colors.fg_muted),
+                                        RichText::new(i18n::t(Key::LoginForgotPassword))
+                                            .font(theme::font_meta())
+                                            .color(colors.fg_muted),
                                     )
                                     .wrap(),
                                 );
@@ -406,12 +452,9 @@ pub fn render_login_screen(
                             }
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(format!(
-                                        "Sürüm {} · Her giriş denetim kaydına yazılır.",
-                                        env!("CARGO_PKG_VERSION")
-                                    ))
-                                    .font(theme::font_meta())
-                                    .color(colors.fg_muted),
+                                    RichText::new(i18n::login_footer(env!("CARGO_PKG_VERSION")))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
                                 )
                                 .wrap(),
                             );
@@ -455,6 +498,12 @@ pub fn render_login_screen(
                             }
                         });
                 });
+            shared::paint_overlay_top_highlight(
+                ui.painter(),
+                card_resp.response.rect,
+                14.0,
+                colors,
+            );
         });
 
     if action_submitted {
@@ -464,7 +513,7 @@ pub fn render_login_screen(
 
         if !has_admin {
             if pw1 != pw2 {
-                state.error = Some("Şifreler aynı değil".to_string());
+                state.error = Some(i18n::t(Key::LoginPasswordsMismatch).to_string());
                 return false;
             }
             match store.create_user(&username, Role::Admin, &pw1) {
@@ -518,5 +567,19 @@ mod tests {
         assert!(state.password2.is_empty());
         assert_eq!(state.error, None);
         assert!(!state.show_password);
+    }
+
+    #[test]
+    fn test_login_star_specs_deterministic_and_bounded() {
+        let a = login_star_specs();
+        let b = login_star_specs();
+        assert_eq!(a.len(), 60);
+        assert_eq!(a, b);
+        for s in &a {
+            assert!((0.0..=1.0).contains(&s.nx));
+            assert!((0.0..=1.0).contains(&s.ny));
+            assert!((0.10..=0.35).contains(&s.alpha));
+            assert!(s.radius > 0.0);
+        }
     }
 }

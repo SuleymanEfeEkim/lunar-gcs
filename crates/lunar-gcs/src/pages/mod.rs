@@ -7,6 +7,7 @@ pub mod plan;
 pub mod plugins;
 pub mod settings;
 pub mod setup;
+pub mod simulation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Page {
@@ -16,6 +17,7 @@ pub enum Page {
     Setup,
     Parameters,
     Analysis,
+    Simulation,
     Plugins,
     Settings,
 }
@@ -29,6 +31,7 @@ impl Page {
             Page::Setup => "Kurulum",
             Page::Parameters => "Parametreler",
             Page::Analysis => "Analiz",
+            Page::Simulation => "Simülasyon",
             Page::Plugins => "Eklentiler",
             Page::Settings => "Ayarlar",
         }

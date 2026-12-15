@@ -1,8 +1,8 @@
 # Lunar GCS — Tasarım sistemi
 
-> **Karakter:** Pilotun yaptığı sakin uçuş göstergesi — siyaha yakın (veya açık gri) zemin üzerinde net hiyerarşi, tek sıcak turuncu vurgu, sabit genişlikli (mono) sayılar, tek çubuklu telemetri şeridi.
+> **Karakter:** Ay ışığıyla aydınlanan havaalanı gece gökyüzü — koyu mavi-arduvaz (veya ay tozu açık) zemin üzerinde net hiyerarşi, tek sıcak turuncu eylem vurgusu, ikincil ay ışığı (`moon`) odak/bilgi vurgusu, sabit genişlikli (mono) sayılar, tek çubuklu telemetri şeridi.
 > Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kalabalık dekoratif grafikler referans **değil**.
-> Revizyon 5 (tasarım sistemi v3.1): gömülü Plus Jakarta Sans ve JetBrains Mono yazı tipleri, 10/8/6/4 köşe ölçeği, sıkı turuncu vurgu disiplini, tek gösterge çubuğu.
+> Revizyon 6 (Moonlight teması): soğuk mavi-arduvaz koyu yüzeyler ve ay tozu açık yüzeyler, `moon` / `moon_soft` ikinci vurgu token'ları (odak, seçim, aktif sekme, KPI vurgu, bilgi tonu), kartlarda üst ay ışığı parlaması ve hilal + quad marka işareti (`draw_lunar_mark`).
 
 Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileşen kurallarını kullanır. agy görev dosyaları bu belgeye ve `.claude/skills/human-made-design` kurallarına atıf yapar.
 
@@ -19,36 +19,41 @@ Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli dekoratif ikon yok.
 
 | Token | Rol | Açık | Koyu |
 |---|---|---|---|
-| `bg` | Uygulama zemini | `#F2F4F7` | `#090A0D` |
-| `surface` | Kartlar, paneller | `#FFFFFF` | `#12141A` |
-| `surface2` | Girişler, pasif butonlar, segmente kapsayıcı | `#F3F4F6` | `#1D212B` |
-| `surface_hover` | Üzerine gelinen kart ve satırlar | `#F9FAFB` | `#171A22` |
-| `border` | Ayraç, kenarlık | `#E5E7EB` | `#272C3A` |
-| `fg` | Ana metin, değer | `#111827` | `#F3F4F6` |
-| `fg_muted` | Etiket, birim, meta | `#4B5563` | `#9CA3AF` |
+| `bg` | Uygulama zemini | `#EEF0F4` | `#07090F` |
+| `surface` | Kartlar, paneller | `#FAFBFC` | `#0F131C` |
+| `surface2` | Girişler, pasif butonlar, segmente kapsayıcı | `#E6E9EF` | `#171C28` |
+| `surface_hover` | Üzerine gelinen kart ve satırlar | `#F1F3F7` | `#141924` |
+| `border` | Ayraç, kenarlık | `#D5DAE3` | `#232A3A` |
+| `fg` | Ana metin, değer | `#141821` | `#E8ECF4` |
+| `fg_muted` | Etiket, birim, meta | `#5A6275` | `#8B93A7` |
 | `fg_on_solid` | Katı dolgu üstü metin | `#FFFFFF` | `#FFFFFF` |
-| `accent` | Ana vurgu (sıcak turuncu) | `#EA580C` | `#F97316` |
-| `accent_fg` | Vurgu dolgu üstü metin | `#FFFFFF` | `#090A0D` |
+| `accent` | Ana vurgu (sıcak turuncu — eylem) | `#EA580C` | `#F97316` |
+| `accent_fg` | Vurgu dolgu üstü metin | `#FFFFFF` | `#07090F` |
+| `moon` | İkinci vurgu (ay ışığı — odak, seçim, aktif sekme, bilgi) | `#4A5A80` | `#C9D6F2` |
+| `moon_soft` | Ay ışığı yumuşak dolgu (~%10 alfa) | `#4A5A80` (%10) | `#C9D6F2` (%10) |
 | `ok` / `ok_bg` | Normal / hazır | `#15803D` / `#DCFCE7` | `#4ADE80` / `#092917` |
 | `warn` / `warn_bg` | Dikkat (amber) | `#B45309` / `#FEF3C7` | `#FBBF24` / `#3B1F06` |
 | `danger` / `danger_bg` | Tehlike, bağlantı yok | `#B91C1C` / `#FEE2E2` | `#F87171` / `#2A1215` |
 | `danger_solid` | Kritik dolgu (onay pencerelerinde beyaz metinle) | `#B91C1C` | `#DC2626` |
-| `info` / `info_bg` | Bilgi rozeti | `#1D4ED8` / `#DBEAFE` | `#60A5FA` / `#0F1B2E` |
-| `map_halo` | Harita çizgisi konturu | `#FFFFFF` | `#090A0D` |
+| `info` / `info_bg` | Bilgi rozeti (`moon` tonunda) | `#4A5A80` / `#E4E9F5` | `#C9D6F2` / `#161E30` |
+| `map_halo` | Harita çizgisi konturu | `#FAFBFC` | `#07090F` |
 | `attitude_sky` | Yapay ufuk gökyüzü | `#2B6CB0` | `#2A5F86` |
 | `attitude_ground` | Yapay ufuk yeryüzü | `#7B582F` | `#6B4A26` |
 | `attitude_symbol` | Uçak ve yön simgesi | `#B45309` | `#FBBF24` |
 | `plot_alt` | Grafik: irtifa (`accent`) | `#EA580C` | `#F97316` |
 | `plot_speed` | Grafik: yer hızı (`ok`) | `#15803D` | `#4ADE80` |
 | `plot_climb` | Grafik: tırmanma | `#6D28D9` | `#A78BFA` |
-| `plot_roll` | Grafik: roll açısı (`fg_muted`) | `#4B5563` | `#9CA3AF` |
+| `plot_roll` | Grafik: roll açısı (`fg_muted`) | `#5A6275` | `#8B93A7` |
 | `plot_pitch` | Grafik: pitch açısı | `#BE185D` | `#F472B6` |
 | `plot_battery` | Grafik: batarya (`warn`) | `#B45309` | `#FBBF24` |
 | `plot_loss` | Grafik: paket kaybı (`danger`) | `#B91C1C` | `#F87171` |
 
 - Tüm metin/zemin çiftleri WCAG AA (≥ 4.5:1; büyük değerler ve grafik çizgileri ≥ 3:1). Amber açık temada koyu (`#B45309`) — açık sarı metin güneşte okunmaz.
 - `danger` (kırmızı) **yalnızca** tehlike ve bağlantı yok için. Yıkıcı ama güvenli eylemler (ör. "Temizle") kırmızı değildir.
-- Ana vurgu rengi (`accent`, sıcak turuncu) **yalnızca** şu üç yerde kullanılır: (a) etkin gezinme sekmesi, (b) ekranın tek birincil eylemi (Arm / Yükle / İleri / Bağlan), (c) haritada araç işareti ve rota çizgisi. Segmente anahtarlar, harita kontrolleri ve ikincil bağlantılar nötrdür; `info` bilgi rozetleri ve bağlantılar için mavidir.
+- **Vurgu kuralı — turuncu = eylem, ay ışığı (`moon`) = odak / bilgi:**
+  - Ana vurgu rengi (`accent`, sıcak turuncu) **yalnızca** eylem ve aktif araç için kullanılır: ekranın birincil eylemi (Arm / Yükle / İleri / Bağlan), haritada araç işareti ve rota çizgisi, marka işaretindeki quad silüeti.
+  - İkinci vurgu (`moon` / `moon_soft`) **yalnızca** şu beş yerde kullanılır: seçim halkaları, klavye odak çerçeveleri, etkin gezinme sekmesinin (`pill_nav_item`) metin ve alt çizgi parıltısı, üst KPI çubuğu ayraçlarının tepe vurgusu ve `info` tonu (artı koyu temada kartların 1 px üst iç parlaması ve pencere arka planının sağ-üst köşeden yayılan çok yumuşak radyal parıltısı).
+  - Segmente anahtarlar, harita kontrolleri ve ikincil butonlar nötrdür.
 
 ## 3. Yazı
 
@@ -73,7 +78,7 @@ Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli dekoratif ikon yok.
 ## 4. Boşluk, köşe, derinlik ve paylaşılan bileşenler
 
 - **Boşluk adımları:** 4 · 8 · 12 · 16 px. `item_spacing` (8, 6), `button_padding` (12, 6), `interact_size` (40, 30).
-- **Gruplama:** Net hiyerarşili kartlar (`card_frame`, `section_card`) — `surface` dolgu, 1 px `border` kenarlık, 10 px köşe yarıçapı, 12 px iç boşluk. Harita üstünde yüzen kartlar (`float_card_frame`) hafif yarı saydam `surface` (~%89 koyuda / ~%92 açıkta) + koyu temada üst iç kenarda 1 px açık parlama (`fg` %8) + yumuşak gölge kullanır. Ekstra kutular yerine ince 1 px ayraç çizgileri kullanılır.
+- **Gruplama ve ay ışığı parıltısı:** Net hiyerarşili kartlar (`card_frame`, `section_card`) — `surface` dolgu, 1 px `border` kenarlık, 10 px köşe yarıçapı, 12 px iç boşluk. Harita üstünde yüzen kartlar (`float_card_frame`) hafif yarı saydam `surface` (~%89 koyuda / ~%92 açıkta) + yumuşak gölge kullanır. Koyu temada kartlar ve yüzen paneller üst iç kenarda `moon` (%8 alfa) ile 1 px ince tepe parlaması alır; pencere zemini sağ-üst köşeden `moon_soft` ile çok hafif bir radyal parıltı taşır. Ekstra kutular yerine ince 1 px ayraç çizgileri kullanılır.
 - **Köşe yarıçapı:** kartlar ve pencereler (`card_frame`, `float_card_frame`, `callout`, `modal`) `10px`, harita üstü kontrol grupları `8px`, kontroller (butonlar, girişler, seçiciler, `icon_button`, `tab_bar`) `6px`, çipler ve küçük etiketler (`toast_banner`, harita atıf/waypoint çipleri) `4px`, tam yuvarlak (`full`) **yalnızca** `pill_nav_item` ve `status_badge` içindir.
 - **Derinlik ve gölgeler:** 1 px `border` kenarlık + pencerelerde/açılır menülerde/harita kartlarında yumuşak gölge (`offset [0, 4]`, `blur 16`, koyuda alpha ~40 / açıkta alpha ~18). Pasif kontroller `surface2` dolgulu ve kenarlıksız; üzerine gelindiğinde `surface_hover` + `border` kenarlık; aktif/seçili durumda nötr yükseltilmiş yüzey (`surface2` koyuda / `surface` açıkta + `1 px border`); turuncu yalnızca birincil eylem ve etkin gezinme içindir; seçim vurgusu `%35` alpha `accent` dolgu + `accent` kenarlık.
 - **Paylaşılan bileşen kuralları (`shared.rs`):**
@@ -86,11 +91,11 @@ Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli dekoratif ikon yok.
   - `tab_bar`: 6 px köşeli segmentli kontrol — kapsayıcı koyuda `surface` (+ `1 px border`) / açıkta `surface2`, 3 px iç boşluk; aktif sekme koyuda `surface2` / açıkta `surface` (+ `1 px border`, `4 px` köşe) ve `fg` metin; pasif sekmeler `fg_muted`.
   - `callout`: tam kullanılabilir genişlik, 10 px köşe, ton arka planı, ton ikonu, `fg` metin (13 body, sarar), sol çubuk yok.
   - `card_frame` / `float_card_frame`: `surface` (veya harita üstünde yarı saydam `surface` + koyuda 1 px üst iç parlama + yumuşak gölge), 1 px `border`, 10 px köşe, 12 px iç boşluk.
-  - `pill_nav_item`: tam yuvarlak buton; aktifken `accent` dolgu + `accent_fg`, pasifken şeffaf + `fg_muted`, üzerine gelindiğinde `surface2`.
-  - `kpi_card` (ve üst gösterge çubuğu): üst şerit 6 ayrı kutu yerine `10 px` köşeli tek `surface` çubuktur; 6 hücre 1 px `border` dikey ayraçla bölünür; üstte `11 px fg_muted` etiket, altta `mono` değer + satır içi `fg_muted` alt bilgi; ton yalnızca değeri renklendirir (`warn`/`danger` durumunda solda 3 px dikey çizgi). Diğer sayfalarda 32 px yüksekliğinde kompakt satır varyantı kullanılır.
+  - `pill_nav_item`: tam yuvarlak buton; aktifken `moon_soft` dolgu + `moon` semibold metin + `moon` alt çizgi parıltısı, pasifken şeffaf + `fg_muted`, üzerine gelindiğinde `surface2`.
+  - `kpi_card` (ve üst gösterge çubuğu): üst şerit 6 ayrı kutu yerine `10 px` köşeli tek `surface` çubuktur; 6 hücre 1 px `border` dikey ayraçla bölünür (ayraç tepesinde `moon` vurgusu); üstte `11 px fg_muted` etiket, altta `mono` değer + satır içi `fg_muted` alt bilgi; ton yalnızca değeri renklendirir (`warn`/`danger` durumunda solda 3 px dikey çizgi). Diğer sayfalarda 32 px yüksekliğinde kompakt satır varyantı kullanılır.
   - `empty_state`: Başlık fontu `font_body_semibold()`.
 - **Hareket:** Yalnız geri bildirim, 120–160 ms. Kritik uyarıda 1 Hz nabız (`prefers-reduced-motion` ise yok).
-- Dokunma hedefi ≥ 40 px. Klavye odağı görünür: 2 px `accent` halka.
+- Dokunma hedefi ≥ 40 px. Klavye odağı görünür: 2 px `moon` halka.
 
 ## 5. Durum renkleri ve eşikler
 

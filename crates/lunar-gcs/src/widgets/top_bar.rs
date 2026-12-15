@@ -11,6 +11,7 @@ use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, FlyLayoutProfile, ThemeSetting};
 use lunar_app::{Tone, connection_state};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::pages::Page;
 use crate::theme::{self, ThemeColors};
@@ -48,7 +49,7 @@ pub fn format_gps_fix_short(fix: Option<&str>) -> &'static str {
             } else if upper.contains("DGPS") {
                 "DGPS"
             } else {
-                "Fix yok"
+                i18n::t(Key::GpsNoFix)
             }
         }
         None => "—",
@@ -115,9 +116,9 @@ pub fn render_top_bar(
             // User chip (only when session.auth_required())
             if session.auth_required() {
                 let (username, role_label) = if let Some(user) = session.current_user() {
-                    (user.username.clone(), user.role.label())
+                    (user.username.clone(), i18n::role_label(user.role))
                 } else if let Some((actor, role)) = session.actor() {
-                    (actor.to_string(), role.label())
+                    (actor.to_string(), i18n::role_label(role))
                 } else {
                     ("—".to_string(), "—")
                 };
@@ -136,7 +137,8 @@ pub fn render_top_bar(
                         ui.menu_button(chip_text, |ui| {
                             ui.set_min_width(130.0);
                             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-                            if shared::popup_menu_item(ui, colors, "Çıkış yap", false).clicked()
+                            if shared::popup_menu_item(ui, colors, i18n::t(Key::SignOut), false)
+                                .clicked()
                             {
                                 session.logout();
                                 ui.close();
@@ -155,9 +157,9 @@ pub fn render_top_bar(
             let total_count = snapshot.events.len() + snapshot.alerts.len();
             let has_danger = snapshot.danger_alerts_count > 0;
             let bell_tooltip = if has_danger {
-                format!("{} kritik güvenlik uyarısı!", snapshot.danger_alerts_count)
+                i18n::critical_alerts_tooltip(snapshot.danger_alerts_count)
             } else {
-                "Mesajlar ve Güvenlik Uyarıları".to_string()
+                i18n::t(Key::MessagesAndAlerts).to_string()
             };
 
             let bell_resp = if total_count == 0 && !has_danger {
@@ -193,9 +195,15 @@ pub fn render_top_bar(
             // Theme toggle button
             let is_dark = settings.theme == ThemeSetting::Dark;
             let (theme_icon, theme_tooltip) = if is_dark {
-                (egui_phosphor::regular::SUN, "Açık temaya geç")
+                (
+                    egui_phosphor::regular::SUN,
+                    i18n::t(Key::SwitchToLightTheme),
+                )
             } else {
-                (egui_phosphor::regular::MOON, "Koyu temaya geç")
+                (
+                    egui_phosphor::regular::MOON,
+                    i18n::t(Key::SwitchToDarkTheme),
+                )
             };
             if shared::icon_button(ui, colors, theme_icon)
                 .on_hover_text(theme_tooltip)
@@ -211,9 +219,9 @@ pub fn render_top_bar(
 
             // Layout Profile Pencil Menu
             let current_profile_name = match settings.fly_layout {
-                FlyLayoutProfile::Default => "Varsayılan",
+                FlyLayoutProfile::Default => i18n::t(Key::LayoutDefault),
                 FlyLayoutProfile::Teknofest => "TEKNOFEST",
-                FlyLayoutProfile::TestFlight => "Test uçuşu",
+                FlyLayoutProfile::TestFlight => i18n::t(Key::LayoutTestFlight),
             };
 
             let profile_label = if density == BarDensity::Full {
@@ -236,14 +244,14 @@ pub fn render_top_bar(
                         ui.set_min_width(170.0);
                         ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
                         ui.label(
-                            RichText::new("Uçuş Ekranı Düzeni")
+                            RichText::new(i18n::t(Key::FlyLayoutTitle))
                                 .font(theme::font_meta())
                                 .color(colors.fg_muted),
                         );
                         if shared::popup_menu_item(
                             ui,
                             colors,
-                            "Varsayılan",
+                            i18n::t(Key::LayoutDefault),
                             settings.fly_layout == FlyLayoutProfile::Default,
                         )
                         .clicked()
@@ -267,7 +275,7 @@ pub fn render_top_bar(
                         if shared::popup_menu_item(
                             ui,
                             colors,
-                            "Test uçuşu",
+                            i18n::t(Key::LayoutTestFlight),
                             settings.fly_layout == FlyLayoutProfile::TestFlight,
                         )
                         .clicked()
@@ -283,7 +291,7 @@ pub fn render_top_bar(
             if density != BarDensity::Full {
                 profile_combo_res
                     .response
-                    .on_hover_text(format!("Uçuş ekranı düzeni: {current_profile_name}"));
+                    .on_hover_text(i18n::fly_layout_tooltip(current_profile_name));
             }
 
             // Connection Bar (lays out right-to-left with its parent)
@@ -308,8 +316,13 @@ pub fn render_top_bar(
                 Tone::Warn => BadgeTone::Warn,
                 Tone::Danger | Tone::Critical => BadgeTone::Danger,
             };
-            shared::status_badge_h(ui, colors, badge_tone, &conn_state.text, 32.0)
-                .on_hover_text(&conn_state.hint);
+            let (conn_text, conn_hint) = i18n::connection_badge(
+                snapshot.status,
+                snapshot.is_signing,
+                snapshot.lost_silent_for_s,
+            );
+            shared::status_badge_h(ui, colors, badge_tone, &conn_text, 32.0)
+                .on_hover_text(conn_hint);
         },
     );
 
@@ -345,12 +358,10 @@ pub fn render_top_bar(
                     Stroke::new(1.0_f32, colors.border),
                     egui::StrokeKind::Inside,
                 );
-                ui.painter().text(
-                    tile_rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    icons::FLY,
-                    FontId::new(16.0, egui::FontFamily::Proportional),
-                    colors.fg,
+                crate::widgets::illustrations::draw_lunar_mark(
+                    ui.painter(),
+                    tile_rect.shrink(3.0),
+                    colors,
                 );
             }
 
@@ -438,16 +449,16 @@ pub fn render_window_controls(ui: &mut Ui, is_maximized: bool, colors: &ThemeCol
         ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
 
         if ghost_window_btn(ui, colors, icons::WIN_CLOSE, true)
-            .on_hover_text("Kapat")
+            .on_hover_text(i18n::t(Key::Close))
             .clicked()
         {
             close_clicked = true;
         }
 
         let (max_icon, max_tooltip) = if is_maximized {
-            (icons::WIN_RESTORE, "Önceki boyut")
+            (icons::WIN_RESTORE, i18n::t(Key::WindowRestore))
         } else {
-            (icons::WIN_MAXIMIZE, "Ekranı kapla")
+            (icons::WIN_MAXIMIZE, i18n::t(Key::WindowMaximize))
         };
         if ghost_window_btn(ui, colors, max_icon, false)
             .on_hover_text(max_tooltip)
@@ -458,7 +469,7 @@ pub fn render_window_controls(ui: &mut Ui, is_maximized: bool, colors: &ThemeCol
         }
 
         if ghost_window_btn(ui, colors, icons::WIN_MINIMIZE, false)
-            .on_hover_text("Küçült")
+            .on_hover_text(i18n::t(Key::WindowMinimize))
             .clicked()
         {
             ui.ctx()
@@ -550,10 +561,26 @@ pub fn render_kpi_strip(
                         let (div_rect, _) =
                             ui.allocate_exact_size(vec2(1.0, cell_h), Sense::hover());
                         if ui.is_rect_visible(div_rect) {
+                            let x = div_rect.center().x;
                             ui.painter().vline(
-                                div_rect.center().x,
+                                x,
                                 div_rect.y_range(),
                                 Stroke::new(1.0_f32, colors.border),
+                            );
+                            let tip_h = (cell_h * 0.25).min(10.0);
+                            let tip_col = Color32::from_rgba_unmultiplied(
+                                colors.moon.r(),
+                                colors.moon.g(),
+                                colors.moon.b(),
+                                64,
+                            );
+                            ui.painter().vline(
+                                x,
+                                egui::Rangef::new(
+                                    div_rect.min.y + 1.0,
+                                    div_rect.min.y + 1.0 + tip_h,
+                                ),
+                                Stroke::new(1.0_f32, tip_col),
                             );
                         }
                     }
@@ -566,10 +593,12 @@ pub fn render_kpi_strip(
                             let mode_val = t.mode_name.unwrap_or("—");
                             let (arm_text, arm_hint) = match t.armed {
                                 Some(true) => {
-                                    ("Arm", "Uçuş modu · Motorlar arm: pervaneler dönebilir")
+                                    (i18n::t(Key::KpiArmedText), i18n::t(Key::KpiArmedHint))
                                 }
-                                Some(false) => ("Disarm", "Uçuş modu · Arm durumu: disarm"),
-                                None => ("—", "Uçuş modu"),
+                                Some(false) => {
+                                    (i18n::t(Key::KpiDisarmedText), i18n::t(Key::KpiDisarmedHint))
+                                }
+                                None => ("—", i18n::t(Key::KpiModeHint)),
                             };
                             render_instrument_cell(
                                 ui,
@@ -580,7 +609,7 @@ pub fn render_kpi_strip(
                                 is_last,
                                 compact,
                                 colors,
-                                "Uçuş Modu",
+                                i18n::t(Key::KpiFlightMode),
                                 mode_val,
                                 arm_text,
                                 BadgeTone::Muted,
@@ -625,11 +654,11 @@ pub fn render_kpi_strip(
                                 is_last,
                                 compact,
                                 colors,
-                                "Batarya",
+                                i18n::t(Key::KpiBattery),
                                 &batt_val,
                                 &batt_sub,
                                 batt_tone,
-                                "Batarya durumu",
+                                i18n::t(Key::KpiBatteryHint),
                                 Some(TopBarPopup::Battery),
                                 active_popup,
                                 &mut clicked_popup,
@@ -665,7 +694,7 @@ pub fn render_kpi_strip(
                                 &gps_val,
                                 &gps_sub,
                                 gps_tone,
-                                "GPS konumu",
+                                i18n::t(Key::KpiGpsHint),
                                 Some(TopBarPopup::Gps),
                                 active_popup,
                                 &mut clicked_popup,
@@ -681,8 +710,10 @@ pub fn render_kpi_strip(
                                 .map(|var| format!("{var:.2}"))
                                 .unwrap_or_else(|| "—".to_string());
                             let ekf_sub = match ekf_level {
-                                HealthLevel::Ok => "Normal",
-                                HealthLevel::Warn | HealthLevel::Crit => "Eşik üstünde",
+                                HealthLevel::Ok => i18n::t(Key::KpiEkfNormal),
+                                HealthLevel::Warn | HealthLevel::Crit => {
+                                    i18n::t(Key::KpiEkfAboveThreshold)
+                                }
                                 HealthLevel::Unknown => "—",
                             };
 
@@ -699,7 +730,7 @@ pub fn render_kpi_strip(
                                 &ekf_val,
                                 ekf_sub,
                                 ekf_tone,
-                                "EKF varyansı",
+                                i18n::t(Key::KpiEkfHint),
                                 Some(TopBarPopup::Ekf),
                                 active_popup,
                                 &mut clicked_popup,
@@ -711,7 +742,7 @@ pub fn render_kpi_strip(
                             let link_level = health::link_level(snapshot.status, loss_pct, age_ms);
                             let link_tone = health_to_badge_tone(link_level);
                             let link_val = match (snapshot.status, loss_pct) {
-                                (SessionStatus::Lost, _) => "Kayıp".to_string(),
+                                (SessionStatus::Lost, _) => i18n::t(Key::KpiLinkLost).to_string(),
                                 (SessionStatus::Connected, Some(loss)) => {
                                     format!("{:.0}%", (100.0 - loss).clamp(0.0, 100.0))
                                 }
@@ -719,12 +750,18 @@ pub fn render_kpi_strip(
                             };
                             let link_sub = match (snapshot.status, snapshot.link_stats.as_ref()) {
                                 (SessionStatus::Connected | SessionStatus::Lost, Some(stats)) => {
-                                    format!("{} kayıp", stats.lost_packets)
+                                    i18n::kpi_link_lost_packets(stats.lost_packets)
                                 }
-                                (SessionStatus::Lost, None) => "Bağlantı koptu".to_string(),
-                                (SessionStatus::Connecting, _) => "Bağlanıyor".to_string(),
-                                (SessionStatus::Waiting, _) => "Bekleniyor".to_string(),
-                                _ => "Bağlı değil".to_string(),
+                                (SessionStatus::Lost, None) => {
+                                    i18n::t(Key::KpiLinkConnLost).to_string()
+                                }
+                                (SessionStatus::Connecting, _) => {
+                                    i18n::t(Key::KpiLinkConnecting).to_string()
+                                }
+                                (SessionStatus::Waiting, _) => {
+                                    i18n::t(Key::KpiLinkWaiting).to_string()
+                                }
+                                _ => i18n::t(Key::Disconnected).to_string(),
                             };
 
                             render_instrument_cell(
@@ -740,7 +777,7 @@ pub fn render_kpi_strip(
                                 &link_val,
                                 &link_sub,
                                 link_tone,
-                                "Telemetri link kalitesi (100 - paket kaybı %)",
+                                i18n::t(Key::KpiLinkHint),
                                 Some(TopBarPopup::Link),
                                 active_popup,
                                 &mut clicked_popup,
@@ -792,11 +829,11 @@ pub fn render_kpi_strip(
                                 is_last,
                                 compact,
                                 colors,
-                                "İrtifa · Hız",
+                                i18n::t(Key::KpiAltSpeed),
                                 &alt_val,
                                 &speed_sub,
                                 BadgeTone::Muted,
-                                "Bağıl irtifa ve yer hızı",
+                                i18n::t(Key::KpiAltSpeedHint),
                                 None,
                                 active_popup,
                                 &mut clicked_popup,
@@ -807,6 +844,8 @@ pub fn render_kpi_strip(
                 }
             });
         });
+
+    shared::paint_overlay_top_highlight(ui.painter(), strip_resp.response.rect, 10.0, colors);
 
     shared::set_header_bottom(ui.ctx(), strip_resp.response.rect.max.y + 8.0);
 
@@ -1034,7 +1073,7 @@ fn format_header_link_string(
     cli_connect: Option<&str>,
 ) -> String {
     if snapshot.status == SessionStatus::Idle {
-        return "Bağlı değil".to_string();
+        return i18n::t(Key::Disconnected).to_string();
     }
 
     if let Some(link) = cli_connect
@@ -1047,7 +1086,7 @@ fn format_header_link_string(
         if snapshot.is_usb_link {
             format!("USB · {} · MAVLink2", state.baud)
         } else {
-            format!("Otomatik · {} · MAVLink2", state.baud)
+            i18n::header_link_auto(state.baud)
         }
     } else if state.selected_port_key == "udp" {
         format!("UDP {} · MAVLink2", state.network_address)
@@ -1141,19 +1180,23 @@ fn render_topbar_popup_contents(
                             );
                             let level = health::fresh(raw_batt_level, age_ms);
                             let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => ("Normal", colors.ok),
-                                HealthLevel::Warn => ("Düşük — dönüşü planlayın", colors.warn),
-                                HealthLevel::Crit => {
-                                    ("Kritik — hemen inin veya RTL yapın", colors.danger)
-                                }
-                                HealthLevel::Unknown => ("Veri yok", colors.fg_muted),
+                                HealthLevel::Ok => (i18n::t(Key::PopupNormal), colors.ok),
+                                HealthLevel::Warn => (i18n::t(Key::PopupBattLow), colors.warn),
+                                HealthLevel::Crit => (i18n::t(Key::PopupBattCrit), colors.danger),
+                                HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
                             };
 
-                            render_popup_header(ui, "Batarya", summary_text, summary_color, colors);
+                            render_popup_header(
+                                ui,
+                                i18n::t(Key::KpiBattery),
+                                summary_text,
+                                summary_color,
+                                colors,
+                            );
 
                             render_detail_row(
                                 ui,
-                                "Gerilim",
+                                i18n::t(Key::PopupBattVoltage),
                                 &t.battery_voltage_v
                                     .map(|v| format!("{v:.2} V"))
                                     .unwrap_or_else(|| "—".to_string()),
@@ -1161,7 +1204,7 @@ fn render_topbar_popup_contents(
                             );
                             render_detail_row(
                                 ui,
-                                "Akım",
+                                i18n::t(Key::PopupBattCurrent),
                                 &t.battery_current_a
                                     .map(|a| format!("{a:.1} A"))
                                     .unwrap_or_else(|| "—".to_string()),
@@ -1169,39 +1212,49 @@ fn render_topbar_popup_contents(
                             );
                             render_detail_row(
                                 ui,
-                                "Kalan",
+                                i18n::t(Key::PopupBattRemaining),
                                 &t.battery_remaining_pct
                                     .map(|p| format!("{p} %"))
                                     .unwrap_or_else(|| "—".to_string()),
                                 colors,
                             );
-                            render_detail_row(ui, "Dikkat eşiği", "10.5 V (yedek: %30)", colors);
-                            render_detail_row(ui, "Kritik eşik", "10.0 V (yedek: %15)", colors);
+                            render_detail_row(
+                                ui,
+                                i18n::t(Key::PopupBattWarnThreshold),
+                                i18n::t(Key::PopupBattWarnThresholdVal),
+                                colors,
+                            );
+                            render_detail_row(
+                                ui,
+                                i18n::t(Key::PopupBattCritThreshold),
+                                i18n::t(Key::PopupBattCritThresholdVal),
+                                colors,
+                            );
                         }
                         TopBarPopup::Gps => {
                             let raw_gps_level =
                                 health::gps_level(t.gps_fix.as_deref(), t.satellites, t.hdop);
                             let level = health::fresh(raw_gps_level, age_ms);
                             let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => ("İyi — konum güvenilir", colors.ok),
-                                HealthLevel::Warn => ("Zayıf — dikkatli uçun", colors.warn),
+                                HealthLevel::Ok => (i18n::t(Key::PopupGpsGood), colors.ok),
+                                HealthLevel::Warn => (i18n::t(Key::PopupGpsWarn), colors.warn),
                                 HealthLevel::Crit => {
-                                    ("Güvenilmez — konum modlarında uçmayın", colors.danger)
+                                    (i18n::t(Key::PopupPosUnreliable), colors.danger)
                                 }
-                                HealthLevel::Unknown => ("Veri yok", colors.fg_muted),
+                                HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
                             };
 
                             render_popup_header(ui, "GPS", summary_text, summary_color, colors);
 
                             render_detail_row(
                                 ui,
-                                "Fix durumu",
+                                i18n::t(Key::PopupGpsFixStatus),
                                 format_gps_fix_short(t.gps_fix.as_deref()),
                                 colors,
                             );
                             render_detail_row(
                                 ui,
-                                "Uydu sayısı",
+                                i18n::t(Key::PopupGpsSatellites),
                                 &t.satellites
                                     .map(|s| s.to_string())
                                     .unwrap_or_else(|| "—".to_string()),
@@ -1217,7 +1270,7 @@ fn render_topbar_popup_contents(
                             );
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("İyi: 3D fix, en az 8 uydu, HDOP en fazla 1.4")
+                                RichText::new(i18n::t(Key::PopupGpsCriteria))
                                     .size(11.0)
                                     .color(colors.fg_muted),
                             );
@@ -1226,17 +1279,17 @@ fn render_topbar_popup_contents(
                             let raw_ekf_level = health::ekf_level(t.ekf_variance_max, t.ekf_flags);
                             let level = health::fresh(raw_ekf_level, age_ms);
                             let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => ("Normal — konum kestirimi sağlıklı", colors.ok),
-                                HealthLevel::Warn => ("Dikkat — kestirim zayıflıyor", colors.warn),
+                                HealthLevel::Ok => (i18n::t(Key::PopupEkfGood), colors.ok),
+                                HealthLevel::Warn => (i18n::t(Key::PopupEkfWarn), colors.warn),
                                 HealthLevel::Crit => {
-                                    ("Güvenilmez — konum modlarında uçmayın", colors.danger)
+                                    (i18n::t(Key::PopupPosUnreliable), colors.danger)
                                 }
-                                HealthLevel::Unknown => ("Veri yok", colors.fg_muted),
+                                HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
                             };
 
                             render_popup_header(
                                 ui,
-                                "EKF (Konum Kestirimi)",
+                                i18n::t(Key::PopupEkfTitle),
                                 summary_text,
                                 summary_color,
                                 colors,
@@ -1244,7 +1297,7 @@ fn render_topbar_popup_contents(
 
                             render_detail_row(
                                 ui,
-                                "En kötü varyans",
+                                i18n::t(Key::PopupEkfWorstVariance),
                                 &t.ekf_variance_max
                                     .map(|v| format!("{v:.2}"))
                                     .unwrap_or_else(|| "—".to_string()),
@@ -1252,7 +1305,7 @@ fn render_topbar_popup_contents(
                             );
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("0.5 üstü dikkat, 0.8 üstü kritik.")
+                                RichText::new(i18n::t(Key::PopupEkfCriteria))
                                     .size(11.0)
                                     .color(colors.fg_muted),
                             );
@@ -1261,19 +1314,17 @@ fn render_topbar_popup_contents(
                             let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
                             let level = health::link_level(snapshot.status, loss_pct, age_ms);
                             let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => ("İyi", colors.ok),
-                                HealthLevel::Warn => {
-                                    ("Zayıf — paket kaybı var, menzile dikkat", colors.warn)
+                                HealthLevel::Ok => (i18n::t(Key::PopupLinkGood), colors.ok),
+                                HealthLevel::Warn => (i18n::t(Key::PopupLinkWarn), colors.warn),
+                                HealthLevel::Crit => (i18n::t(Key::PopupLinkCrit), colors.danger),
+                                HealthLevel::Unknown => {
+                                    (i18n::t(Key::Disconnected), colors.fg_muted)
                                 }
-                                HealthLevel::Crit => {
-                                    ("Kritik — bağlantı kopuyor veya koptu", colors.danger)
-                                }
-                                HealthLevel::Unknown => ("Bağlı değil", colors.fg_muted),
                             };
 
                             render_popup_header(
                                 ui,
-                                "Telemetri Bağlantısı",
+                                i18n::t(Key::PopupLinkTitle),
                                 summary_text,
                                 summary_color,
                                 colors,
@@ -1282,37 +1333,37 @@ fn render_topbar_popup_contents(
                             if let Some(stats) = &snapshot.link_stats {
                                 render_detail_row(
                                     ui,
-                                    "Paket kaybı",
+                                    i18n::t(Key::PopupLinkPacketLoss),
                                     &format!("{:.1} %", stats.loss_percent),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    "Alınan paket",
+                                    i18n::t(Key::PopupLinkRxPackets),
                                     &stats.rx_packets.to_string(),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    "Gönderilen paket",
+                                    i18n::t(Key::PopupLinkTxPackets),
                                     &stats.tx_packets.to_string(),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    "Kayıp paket",
+                                    i18n::t(Key::PopupLinkLostPackets),
                                     &stats.lost_packets.to_string(),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    "Veri hızı",
+                                    i18n::t(Key::PopupLinkDataRate),
                                     &format!("{:.1} kB/s", stats.rx_bytes_per_sec / 1000.0),
                                     colors,
                                 );
                             } else {
                                 ui.label(
-                                    RichText::new("Bağlantı istatistiği yok")
+                                    RichText::new(i18n::t(Key::PopupLinkNoStats))
                                         .size(12.0)
                                         .color(colors.fg_muted),
                                 );

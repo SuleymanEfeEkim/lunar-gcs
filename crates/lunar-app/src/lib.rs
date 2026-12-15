@@ -14,6 +14,7 @@ pub mod plugins;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod sim;
 pub mod sound;
 pub mod telemetry;
 
@@ -52,6 +53,12 @@ pub use setup::{
     CalibStatus, CompassCalUiStatus, CompassProgressUi, CompassReportUi, DetectedBoardInfo,
     FlashProgressUi, FlashStage, MotorTestUiStatus, SetupSnapshot, SetupStep, board_id_name,
     calculate_volt_mult, compute_active_slot,
+};
+pub use sim::{
+    SimChannel, SimConfig, SimError, SimFrame, SimHome, SimManager, SimSnapshot, SimStatus,
+    SimVehicleType, TargetOs, UdpClientRegistry, build_sitl_args, collect_lan_ipv4_addrs,
+    format_lan_share_uri, gcs_connect_link, has_instance_eeprom, is_sitl_cached,
+    read_cached_version, sitl_channel_dir, sitl_tcp_port,
 };
 pub use sound::SoundManager;
 pub use telemetry::{Telemetry, apply};

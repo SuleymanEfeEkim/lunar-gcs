@@ -2,6 +2,7 @@
 
 use egui::{CornerRadius, Frame, Id, Margin, RichText, Stroke, vec2};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, ModalResult, ModalSpec, ModalTone, non_neg};
@@ -90,16 +91,16 @@ pub fn is_dangerous_action(state: &ConfirmDialogState) -> bool {
 
 fn action_label_for(action_id: &str) -> &'static str {
     match action_id {
-        "disconnect" => "Bağlantıyı kes",
-        "delete_profile" | "delete_key" | "delete_user" | "delete_view" => "Sil",
-        "delete_close_app" => "Kapat",
-        "reset_layout" => "Varsayılana dön",
-        "disable_plugin" => "Devre dışı bırak",
-        "land" => "İniş",
+        "disconnect" => i18n::t(Key::ActionDisconnect),
+        "delete_profile" | "delete_key" | "delete_user" | "delete_view" => i18n::t(Key::Delete),
+        "delete_close_app" => i18n::t(Key::Close),
+        "reset_layout" => i18n::t(Key::ActionResetLayout),
+        "disable_plugin" => i18n::t(Key::ActionDisablePlugin),
+        "land" => i18n::t(Key::ActionLand),
         "rtl" => "RTL",
-        "pause" => "Duraklat",
+        "pause" => i18n::t(Key::ActionPause),
         "disarm" => "Disarm",
-        _ => "Onayla",
+        _ => i18n::t(Key::Confirm),
     }
 }
 
@@ -159,7 +160,7 @@ pub fn render_confirm_dialog(
                     colors,
                     shared::BadgeTone::Danger,
                     icons::WARNING,
-                    "Pervanelerin çevresinde kimse olmadığından emin olun",
+                    i18n::t(Key::PropellerWarning),
                 );
             }
 
@@ -167,7 +168,7 @@ pub fn render_confirm_dialog(
             if state.has_altitude {
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("Hedef irtifa (1 – 120 m)")
+                    RichText::new(i18n::t(Key::TargetAltitudeLabel))
                         .font(theme::font_body_semibold())
                         .color(colors.fg),
                 );
@@ -181,7 +182,7 @@ pub fn render_confirm_dialog(
                             .suffix(" m"),
                     );
                     ui.label(
-                        RichText::new("metre (1 – 120 m)")
+                        RichText::new(i18n::t(Key::TargetAltitudeUnitHint))
                             .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
@@ -208,7 +209,7 @@ pub fn render_confirm_dialog(
                                         .color(colors.danger),
                                 );
                                 ui.label(
-                                    RichText::new("Arm engelleri:")
+                                    RichText::new(i18n::t(Key::ArmBlockersHeader))
                                         .font(theme::font_body_semibold())
                                         .color(colors.fg),
                                 );
@@ -225,7 +226,7 @@ pub fn render_confirm_dialog(
                             }
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new("Güvenlik engelleri nedeniyle işlem engellendi.")
+                                    RichText::new(i18n::t(Key::ArmBlockersFooter))
                                         .font(theme::font_meta())
                                         .color(colors.fg_muted),
                                 )
@@ -255,7 +256,7 @@ pub fn render_confirm_dialog(
                                         .color(colors.danger),
                                 );
                                 ui.label(
-                                    RichText::new("Araç reddetti (Pre-arm kontrolleri):")
+                                    RichText::new(i18n::t(Key::VehicleRejectedHeader))
                                         .font(theme::font_body_semibold())
                                         .color(colors.fg),
                                 );
@@ -278,9 +279,9 @@ pub fn render_confirm_dialog(
             if state.require_slide {
                 ui.add_space(14.0);
                 let slide_label = if is_blocked {
-                    "Engellendi"
+                    i18n::t(Key::SlideBlocked)
                 } else {
-                    "Kaydırarak onayla"
+                    i18n::t(Key::SlideToConfirm)
                 };
 
                 let confirmed = render_slide_to_confirm(
@@ -301,14 +302,14 @@ pub fn render_confirm_dialog(
 
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Klavyeden: Enter veya Boşluk tuşuna 1,5 sn basılı tutun")
+                    RichText::new(i18n::t(Key::SlideKeyboardHint))
                         .font(theme::font_meta())
                         .color(colors.fg_muted),
                 );
 
                 ui.add_space(12.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if shared::secondary_button(ui, colors, "Vazgeç").clicked() {
+                    if shared::secondary_button(ui, colors, i18n::t(Key::ConfirmCancel)).clicked() {
                         slide_cancelled = true;
                     }
                 });

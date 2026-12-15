@@ -23,6 +23,8 @@ pub struct ThemeColors {
     pub fg_on_solid: Color32,
     pub accent: Color32,
     pub accent_fg: Color32,
+    pub moon: Color32,
+    pub moon_soft: Color32,
     pub ok: Color32,
     pub ok_bg: Color32,
     pub warn: Color32,
@@ -46,16 +48,18 @@ pub struct ThemeColors {
 }
 
 pub const DARK_COLORS: ThemeColors = ThemeColors {
-    bg: Color32::from_rgb(0x09, 0x0A, 0x0D),
-    surface: Color32::from_rgb(0x12, 0x14, 0x1A),
-    surface2: Color32::from_rgb(0x1D, 0x21, 0x2B),
-    surface_hover: Color32::from_rgb(0x17, 0x1A, 0x22),
-    border: Color32::from_rgb(0x27, 0x2C, 0x3A),
-    fg: Color32::from_rgb(0xF3, 0xF4, 0xF6),
-    fg_muted: Color32::from_rgb(0x9C, 0xA3, 0xAF),
+    bg: Color32::from_rgb(0x07, 0x09, 0x0F),
+    surface: Color32::from_rgb(0x0F, 0x13, 0x1C),
+    surface2: Color32::from_rgb(0x17, 0x1C, 0x28),
+    surface_hover: Color32::from_rgb(0x14, 0x19, 0x24),
+    border: Color32::from_rgb(0x23, 0x2A, 0x3A),
+    fg: Color32::from_rgb(0xE8, 0xEC, 0xF4),
+    fg_muted: Color32::from_rgb(0x8B, 0x93, 0xA7),
     fg_on_solid: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     accent: Color32::from_rgb(0xF9, 0x73, 0x16),
-    accent_fg: Color32::from_rgb(0x09, 0x0A, 0x0D),
+    accent_fg: Color32::from_rgb(0x07, 0x09, 0x0F),
+    moon: Color32::from_rgb(0xC9, 0xD6, 0xF2),
+    moon_soft: Color32::from_rgba_premultiplied(20, 22, 25, 26),
     ok: Color32::from_rgb(0x4A, 0xDE, 0x80),
     ok_bg: Color32::from_rgb(0x09, 0x29, 0x17),
     warn: Color32::from_rgb(0xFB, 0xBF, 0x24),
@@ -63,32 +67,34 @@ pub const DARK_COLORS: ThemeColors = ThemeColors {
     danger: Color32::from_rgb(0xF8, 0x71, 0x71),
     danger_bg: Color32::from_rgb(0x2A, 0x12, 0x15),
     danger_solid: Color32::from_rgb(0xDC, 0x26, 0x26),
-    info: Color32::from_rgb(0x60, 0xA5, 0xFA),
-    info_bg: Color32::from_rgb(0x0F, 0x1B, 0x2E),
-    map_halo: Color32::from_rgb(0x09, 0x0A, 0x0D),
+    info: Color32::from_rgb(0xC9, 0xD6, 0xF2),
+    info_bg: Color32::from_rgb(0x16, 0x1E, 0x30),
+    map_halo: Color32::from_rgb(0x07, 0x09, 0x0F),
     attitude_sky: Color32::from_rgb(0x2A, 0x5F, 0x86),
     attitude_ground: Color32::from_rgb(0x6B, 0x4A, 0x26),
     attitude_symbol: Color32::from_rgb(0xFB, 0xBF, 0x24),
     plot_alt: Color32::from_rgb(0xF9, 0x73, 0x16),
     plot_speed: Color32::from_rgb(0x4A, 0xDE, 0x80),
     plot_climb: Color32::from_rgb(0xA7, 0x8B, 0xFA),
-    plot_roll: Color32::from_rgb(0x9C, 0xA3, 0xAF),
+    plot_roll: Color32::from_rgb(0x8B, 0x93, 0xA7),
     plot_pitch: Color32::from_rgb(0xF4, 0x72, 0xB6),
     plot_battery: Color32::from_rgb(0xFB, 0xBF, 0x24),
     plot_loss: Color32::from_rgb(0xF8, 0x71, 0x71),
 };
 
 pub const LIGHT_COLORS: ThemeColors = ThemeColors {
-    bg: Color32::from_rgb(0xF2, 0xF4, 0xF7),
-    surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    surface2: Color32::from_rgb(0xF3, 0xF4, 0xF6),
-    surface_hover: Color32::from_rgb(0xF9, 0xFA, 0xFB),
-    border: Color32::from_rgb(0xE5, 0xE7, 0xEB),
-    fg: Color32::from_rgb(0x11, 0x18, 0x27),
-    fg_muted: Color32::from_rgb(0x4B, 0x55, 0x63),
+    bg: Color32::from_rgb(0xEE, 0xF0, 0xF4),
+    surface: Color32::from_rgb(0xFA, 0xFB, 0xFC),
+    surface2: Color32::from_rgb(0xE6, 0xE9, 0xEF),
+    surface_hover: Color32::from_rgb(0xF1, 0xF3, 0xF7),
+    border: Color32::from_rgb(0xD5, 0xDA, 0xE3),
+    fg: Color32::from_rgb(0x14, 0x18, 0x21),
+    fg_muted: Color32::from_rgb(0x5A, 0x62, 0x75),
     fg_on_solid: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     accent: Color32::from_rgb(0xEA, 0x58, 0x0C),
     accent_fg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    moon: Color32::from_rgb(0x4A, 0x5A, 0x80),
+    moon_soft: Color32::from_rgba_premultiplied(8, 9, 13, 26),
     ok: Color32::from_rgb(0x15, 0x80, 0x3D),
     ok_bg: Color32::from_rgb(0xDC, 0xFC, 0xE7),
     warn: Color32::from_rgb(0xB4, 0x53, 0x09),
@@ -96,16 +102,16 @@ pub const LIGHT_COLORS: ThemeColors = ThemeColors {
     danger: Color32::from_rgb(0xB9, 0x1C, 0x1C),
     danger_bg: Color32::from_rgb(0xFE, 0xE2, 0xE2),
     danger_solid: Color32::from_rgb(0xB9, 0x1C, 0x1C),
-    info: Color32::from_rgb(0x1D, 0x4E, 0xD8),
-    info_bg: Color32::from_rgb(0xDB, 0xEA, 0xFE),
-    map_halo: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    info: Color32::from_rgb(0x4A, 0x5A, 0x80),
+    info_bg: Color32::from_rgb(0xE4, 0xE9, 0xF5),
+    map_halo: Color32::from_rgb(0xFA, 0xFB, 0xFC),
     attitude_sky: Color32::from_rgb(0x2B, 0x6C, 0xB0),
     attitude_ground: Color32::from_rgb(0x7B, 0x58, 0x2F),
     attitude_symbol: Color32::from_rgb(0xB4, 0x53, 0x09),
     plot_alt: Color32::from_rgb(0xEA, 0x58, 0x0C),
     plot_speed: Color32::from_rgb(0x15, 0x80, 0x3D),
     plot_climb: Color32::from_rgb(0x6D, 0x28, 0xD9),
-    plot_roll: Color32::from_rgb(0x4B, 0x55, 0x63),
+    plot_roll: Color32::from_rgb(0x5A, 0x62, 0x75),
     plot_pitch: Color32::from_rgb(0xBE, 0x18, 0x5D),
     plot_battery: Color32::from_rgb(0xB4, 0x53, 0x09),
     plot_loss: Color32::from_rgb(0xB9, 0x1C, 0x1C),
@@ -154,6 +160,8 @@ pub fn lerp_colors(a: &ThemeColors, b: &ThemeColors, t: f32) -> ThemeColors {
         fg_on_solid: lerp_color(a.fg_on_solid, b.fg_on_solid, t),
         accent: lerp_color(a.accent, b.accent, t),
         accent_fg: lerp_color(a.accent_fg, b.accent_fg, t),
+        moon: lerp_color(a.moon, b.moon, t),
+        moon_soft: lerp_color(a.moon_soft, b.moon_soft, t),
         ok: lerp_color(a.ok, b.ok, t),
         ok_bg: lerp_color(a.ok_bg, b.ok_bg, t),
         warn: lerp_color(a.warn, b.warn, t),
@@ -225,14 +233,10 @@ pub fn apply_colors(ctx: &egui::Context, colors: &ThemeColors, dark: bool) {
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, colors.border);
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, colors.fg);
 
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(
-        colors.accent.r(),
-        colors.accent.g(),
-        colors.accent.b(),
-        89,
-    );
-    visuals.selection.stroke = Stroke::new(1.0_f32, colors.accent);
-    visuals.hyperlink_color = colors.accent;
+    visuals.selection.bg_fill =
+        Color32::from_rgba_unmultiplied(colors.moon.r(), colors.moon.g(), colors.moon.b(), 56);
+    visuals.selection.stroke = Stroke::new(1.0_f32, colors.moon);
+    visuals.hyperlink_color = colors.info;
     visuals.window_stroke = Stroke::new(1.0_f32, colors.border);
 
     let shadow_alpha = if dark { 40 } else { 18 };
@@ -425,20 +429,38 @@ mod tests {
     #[test]
     fn test_theme_colors() {
         let dark = DARK_COLORS;
-        assert_eq!(dark.bg, Color32::from_rgb(0x09, 0x0A, 0x0D));
-        assert_eq!(dark.surface, Color32::from_rgb(0x12, 0x14, 0x1A));
-        assert_eq!(dark.surface_hover, Color32::from_rgb(0x17, 0x1A, 0x22));
+        assert_eq!(dark.bg, Color32::from_rgb(0x07, 0x09, 0x0F));
+        assert_eq!(dark.surface, Color32::from_rgb(0x0F, 0x13, 0x1C));
+        assert_eq!(dark.surface2, Color32::from_rgb(0x17, 0x1C, 0x28));
+        assert_eq!(dark.surface_hover, Color32::from_rgb(0x14, 0x19, 0x24));
+        assert_eq!(dark.border, Color32::from_rgb(0x23, 0x2A, 0x3A));
+        assert_eq!(dark.fg, Color32::from_rgb(0xE8, 0xEC, 0xF4));
+        assert_eq!(dark.fg_muted, Color32::from_rgb(0x8B, 0x93, 0xA7));
         assert_eq!(dark.accent, Color32::from_rgb(0xF9, 0x73, 0x16));
-        assert_eq!(dark.accent_fg, Color32::from_rgb(0x09, 0x0A, 0x0D));
-        assert_eq!(dark.info, Color32::from_rgb(0x60, 0xA5, 0xFA));
+        assert_eq!(dark.accent_fg, Color32::from_rgb(0x07, 0x09, 0x0F));
+        assert_eq!(dark.moon, Color32::from_rgb(0xC9, 0xD6, 0xF2));
+        assert_eq!(
+            dark.moon_soft,
+            Color32::from_rgba_unmultiplied(0xC9, 0xD6, 0xF2, 26)
+        );
+        assert_eq!(dark.info, Color32::from_rgb(0xC9, 0xD6, 0xF2));
 
         let light = LIGHT_COLORS;
-        assert_eq!(light.bg, Color32::from_rgb(0xF2, 0xF4, 0xF7));
-        assert_eq!(light.surface, Color32::from_rgb(0xFF, 0xFF, 0xFF));
-        assert_eq!(light.surface_hover, Color32::from_rgb(0xF9, 0xFA, 0xFB));
+        assert_eq!(light.bg, Color32::from_rgb(0xEE, 0xF0, 0xF4));
+        assert_eq!(light.surface, Color32::from_rgb(0xFA, 0xFB, 0xFC));
+        assert_eq!(light.surface2, Color32::from_rgb(0xE6, 0xE9, 0xEF));
+        assert_eq!(light.surface_hover, Color32::from_rgb(0xF1, 0xF3, 0xF7));
+        assert_eq!(light.border, Color32::from_rgb(0xD5, 0xDA, 0xE3));
+        assert_eq!(light.fg, Color32::from_rgb(0x14, 0x18, 0x21));
+        assert_eq!(light.fg_muted, Color32::from_rgb(0x5A, 0x62, 0x75));
         assert_eq!(light.accent, Color32::from_rgb(0xEA, 0x58, 0x0C));
         assert_eq!(light.accent_fg, Color32::from_rgb(0xFF, 0xFF, 0xFF));
-        assert_eq!(light.info, Color32::from_rgb(0x1D, 0x4E, 0xD8));
+        assert_eq!(light.moon, Color32::from_rgb(0x4A, 0x5A, 0x80));
+        assert_eq!(
+            light.moon_soft,
+            Color32::from_rgba_unmultiplied(0x4A, 0x5A, 0x80, 26)
+        );
+        assert_eq!(light.info, Color32::from_rgb(0x4A, 0x5A, 0x80));
     }
 
     #[test]
@@ -481,8 +503,9 @@ mod tests {
         assert_eq!(lerp_colors(&a, &b, 1.5), b);
 
         let mid = lerp_colors(&a, &b, 0.5);
-        assert_eq!(mid.bg, Color32::from_rgb(126, 127, 130));
+        assert_eq!(mid.bg, Color32::from_rgb(123, 125, 130));
         assert_eq!(mid.accent, Color32::from_rgb(242, 102, 17));
+        assert_eq!(mid.moon, Color32::from_rgb(138, 152, 185));
         assert_eq!(mid.fg_on_solid, Color32::from_rgb(0xFF, 0xFF, 0xFF));
     }
 }

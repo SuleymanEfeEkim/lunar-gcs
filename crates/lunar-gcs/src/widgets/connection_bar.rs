@@ -11,6 +11,7 @@ use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, LastConnectionSetting};
 use lunar_core::link::usb_ids::{self, PortClassification, SerialPortDescriptor};
 
+use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
@@ -120,7 +121,7 @@ pub fn render_connection_bar(
             .min_size(vec2(32.0, 32.0))
         } else {
             egui::Button::new(
-                RichText::new("Bağlantıyı kes")
+                RichText::new(i18n::t(Key::ConnDisconnect))
                     .font(theme::font_body_semibold())
                     .color(colors.danger),
             )
@@ -131,9 +132,9 @@ pub fn render_connection_bar(
         .corner_radius(CornerRadius::same(255));
 
         let disconnect_tooltip = if density == BarDensity::Tight {
-            "Bağlantıyı kes"
+            i18n::t(Key::ConnDisconnect)
         } else {
-            "Araç bağlantısını sonlandır"
+            i18n::t(Key::ConnDisconnectTooltip)
         };
 
         if ui
@@ -143,18 +144,21 @@ pub fn render_connection_bar(
         {
             let armed = snapshot.telemetry.armed == Some(true);
             let consequence = if armed {
-                "Araç ARMED durumda! Bağlantı kesilirse telemetri ve komut gönderme durur; araçta GCS failsafe (FS_GCS_ENABLE) tetiklenebilir."
+                i18n::t(Key::ConnDisconnectArmedConsequence)
             } else {
-                "Telemetri akışı durur ve araca komut gönderilemez."
+                i18n::t(Key::ConnDisconnectDisarmedConsequence)
             };
-            state
-                .disconnect_dialog
-                .open("disconnect", "Bağlantı kesilsin mi?", consequence, false);
+            state.disconnect_dialog.open(
+                "disconnect",
+                i18n::t(Key::ConnDisconnectDialogTitle),
+                consequence,
+                false,
+            );
         }
 
         // Active connection display (second in right_to_left layout, so it appears on the left)
         let active_link_text = if state.selected_port_key == "auto" {
-            "Otomatik bağlantı".to_string()
+            i18n::t(Key::ConnAutoConnection).to_string()
         } else if state.selected_port_key == "udp" {
             format!("UDP: {}", state.network_address)
         } else if state.selected_port_key == "udpout" {
@@ -167,7 +171,7 @@ pub fn render_connection_bar(
                 .iter()
                 .find(|p| p.id == stripped)
                 .map(|p| p.name.as_str())
-                .unwrap_or("Profil");
+                .unwrap_or_else(|| i18n::t(Key::ConnProfileFallback));
             format!("{prof_name}: {}", state.network_address)
         } else {
             format!("{}:{}", state.selected_port_key, state.baud)
@@ -198,9 +202,9 @@ pub fn render_connection_bar(
         frame_resp.response.on_hover_text(&active_link_text);
     } else {
         // Idle / Disconnected controls in reversed order for right_to_left layout:
-        // 1. "Bağlan" button (first in right_to_left, so appears on the right)
+        // 1. Connect button (first in right_to_left, so appears on the right)
         let btn_connect = egui::Button::new(
-            RichText::new("Bağlan")
+            RichText::new(i18n::t(Key::ConnConnect))
                 .font(theme::font_body_semibold())
                 .color(colors.accent_fg),
         )
@@ -244,14 +248,14 @@ pub fn render_connection_bar(
             let (btn_icon, tooltip, btn_color, btn_bg) = if state.signing_enabled {
                 (
                     icons::SHIELD_CHECK,
-                    format!("MAVLink İmzalama: Aktif ({key_name})"),
+                    i18n::conn_signing_active_tooltip(key_name),
                     colors.ok,
                     colors.ok_bg,
                 )
             } else {
                 (
                     icons::SHIELD,
-                    "MAVLink İmzalama: Devre dışı".to_string(),
+                    i18n::t(Key::ConnSigningDisabled).to_string(),
                     colors.fg_muted,
                     colors.surface,
                 )
@@ -318,20 +322,20 @@ pub fn render_connection_bar(
 
         // 4. Port selector ComboBox
         let current_port_label = if state.selected_port_key == "auto" {
-            "Otomatik".to_string()
+            i18n::t(Key::ConnAuto).to_string()
         } else if state.selected_port_key == "udp" {
-            "UDP Dinle".to_string()
+            i18n::t(Key::ConnUdpListen).to_string()
         } else if state.selected_port_key == "udpout" {
-            "UDP Gönder".to_string()
+            i18n::t(Key::ConnUdpSend).to_string()
         } else if state.selected_port_key == "tcp" {
-            "TCP İstemci".to_string()
+            i18n::t(Key::ConnTcpClient).to_string()
         } else if let Some(stripped) = state.selected_port_key.strip_prefix("profile:") {
             settings
                 .connection_profiles
                 .iter()
                 .find(|p| p.id == stripped)
-                .map(|p| format!("Profil: {}", p.name))
-                .unwrap_or_else(|| "Bilinmeyen Profil".to_string())
+                .map(|p| i18n::conn_profile_label(&p.name))
+                .unwrap_or_else(|| i18n::t(Key::ConnUnknownProfile).to_string())
         } else if let Some(p) = state
             .ports
             .iter()
@@ -363,11 +367,11 @@ pub fn render_connection_bar(
                     ui.set_min_width(240.0);
                     ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
 
-                    // Otomatik option
+                    // Auto option
                     if shared::popup_menu_item(
                         ui,
                         colors,
-                        "Otomatik",
+                        i18n::t(Key::ConnAuto),
                         state.selected_port_key == "auto",
                     )
                     .clicked()
@@ -378,14 +382,14 @@ pub fn render_connection_bar(
 
                     ui.separator();
                     ui.label(
-                        RichText::new("Seri Portlar")
+                        RichText::new(i18n::t(Key::ConnSerialPorts))
                             .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
 
                     if state.ports.is_empty() {
                         ui.label(
-                            RichText::new("Port bulunamadı")
+                            RichText::new(i18n::t(Key::ConnNoPortsFound))
                                 .font(theme::font_meta())
                                 .color(colors.fg_muted),
                         );
@@ -405,7 +409,7 @@ pub fn render_connection_bar(
 
                     ui.separator();
                     ui.label(
-                        RichText::new("Ağ Bağlantıları")
+                        RichText::new(i18n::t(Key::ConnNetworkLinks))
                             .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
@@ -413,7 +417,7 @@ pub fn render_connection_bar(
                     if shared::popup_menu_item(
                         ui,
                         colors,
-                        "UDP Dinle (0.0.0.0:14550)",
+                        i18n::t(Key::ConnUdpListenOption),
                         state.selected_port_key == "udp",
                     )
                     .clicked()
@@ -431,7 +435,7 @@ pub fn render_connection_bar(
                     if shared::popup_menu_item(
                         ui,
                         colors,
-                        "UDP Gönder (192.168.4.1:14550)",
+                        i18n::t(Key::ConnUdpSendOption),
                         state.selected_port_key == "udpout",
                     )
                     .clicked()
@@ -449,7 +453,7 @@ pub fn render_connection_bar(
                     if shared::popup_menu_item(
                         ui,
                         colors,
-                        "TCP İstemci (127.0.0.1:5760)",
+                        i18n::t(Key::ConnTcpClientOption),
                         state.selected_port_key == "tcp",
                     )
                     .clicked()
@@ -467,7 +471,7 @@ pub fn render_connection_bar(
                     if !settings.connection_profiles.is_empty() {
                         ui.separator();
                         ui.label(
-                            RichText::new("Kayıtlı Profiller")
+                            RichText::new(i18n::t(Key::ConnSavedProfiles))
                                 .font(theme::font_meta())
                                 .color(colors.fg_muted),
                         );
@@ -497,14 +501,16 @@ pub fn render_connection_bar(
         }
 
         let port_tooltip = if state.selected_port_key == "auto" {
-            "Otomatik bağlantı"
+            i18n::t(Key::ConnAutoConnection)
         } else {
             &current_port_label
         };
         if density != BarDensity::Full {
             response.response.on_hover_text(port_tooltip);
         } else {
-            response.response.on_hover_text("Bağlantı portu seçin");
+            response
+                .response
+                .on_hover_text(i18n::t(Key::ConnSelectPortTooltip));
         }
 
         // 5. Show last connection error if any (last in right_to_left, so appears on the left)
@@ -547,10 +553,10 @@ fn apply_pill_widget_style(ui: &mut Ui, colors: &ThemeColors) {
 
 fn format_port_item_label(p: &SerialPortDescriptor) -> String {
     let kind_label = match p.kind {
-        PortClassification::Autopilot => "Otopilot",
-        PortClassification::Radio => "Radyo",
+        PortClassification::Autopilot => i18n::t(Key::ConnPortAutopilot),
+        PortClassification::Radio => i18n::t(Key::ConnPortRadio),
         PortClassification::Bluetooth => "Bluetooth",
-        PortClassification::Other => "Seri",
+        PortClassification::Other => i18n::t(Key::ConnPortSerial),
     };
     if let Some(ap) = p.autopilot {
         format!("{} ({})", p.name, ap)
@@ -587,7 +593,7 @@ fn resolve_target_link(
             };
             Ok(format!("serial:{}:{}", port.name, baud))
         } else {
-            Err("Bağlanacak uygun seri port veya otopilot bulunamadı".to_string())
+            Err(i18n::t(Key::ConnErrNoPort).to_string())
         }
     } else if state.selected_port_key == "udp" {
         let addr = state.network_address.trim();
@@ -606,7 +612,7 @@ fn resolve_target_link(
             .connection_profiles
             .iter()
             .find(|p| p.id == stripped)
-            .ok_or_else(|| "Seçilen bağlantı profili bulunamadı".to_string())?;
+            .ok_or_else(|| i18n::t(Key::ConnErrProfileNotFound).to_string())?;
 
         let kind = prof.kind.to_lowercase();
         if kind == "serial" {
@@ -624,17 +630,17 @@ fn resolve_target_link(
 
 fn validate_host_port(addr: &str) -> Result<(), String> {
     if addr.is_empty() {
-        return Err("Adres alanı boş olamaz".to_string());
+        return Err(i18n::t(Key::ConnErrEmptyAddress).to_string());
     }
     let parts: Vec<&str> = addr.split(':').collect();
     if parts.len() != 2 {
-        return Err("Geçersiz host:port biçimi (örnek: 0.0.0.0:14550)".to_string());
+        return Err(i18n::t(Key::ConnErrInvalidHostPort).to_string());
     }
     let port_num: u16 = parts[1]
         .parse()
-        .map_err(|_| "Port 1-65535 arasında geçerli bir sayı olmalıdır".to_string())?;
+        .map_err(|_| i18n::t(Key::ConnErrInvalidPortRange).to_string())?;
     if port_num == 0 {
-        return Err("Port numarası 0 olamaz".to_string());
+        return Err(i18n::t(Key::ConnErrPortZero).to_string());
     }
     Ok(())
 }

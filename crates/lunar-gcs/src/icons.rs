@@ -10,6 +10,7 @@ pub const PLAN: &str = ph::MAP_TRIFOLD;
 pub const SETUP: &str = ph::WRENCH;
 pub const PARAMS: &str = ph::SLIDERS_HORIZONTAL;
 pub const ANALYSIS: &str = ph::CHART_LINE;
+pub const SIMULATION: &str = ph::FLASK;
 pub const PLUGINS: &str = ph::PUZZLE_PIECE;
 pub const SETTINGS: &str = ph::GEAR;
 

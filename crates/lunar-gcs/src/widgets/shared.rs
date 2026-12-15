@@ -253,7 +253,7 @@ pub fn float_card_frame(colors: &ThemeColors) -> egui::Frame {
         })
 }
 
-/// Draws a subtle 1 px light inner top highlight on translucent map overlay cards in dark mode.
+/// Draws a subtle 1 px moonlit inner top highlight on cards and overlays in dark mode.
 pub fn paint_overlay_top_highlight(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -269,7 +269,7 @@ pub fn paint_overlay_top_highlight(
     if x1 > x0 {
         let y = rect.min.y + 1.5;
         let highlight =
-            Color32::from_rgba_unmultiplied(colors.fg.r(), colors.fg.g(), colors.fg.b(), 20);
+            Color32::from_rgba_unmultiplied(colors.moon.r(), colors.moon.g(), colors.moon.b(), 20);
         painter.line_segment(
             [Pos2::new(x0, y), Pos2::new(x1, y)],
             Stroke::new(1.0_f32, highlight),
@@ -277,8 +277,9 @@ pub fn paint_overlay_top_highlight(
     }
 }
 
-/// Pill-shaped navigation item (rounded-full): active uses `accent` fill and `accent_fg` text;
-/// inactive uses transparent fill and `fg_muted` text (with `surface2` fill on hover).
+/// Pill-shaped navigation item (rounded-full): active uses `moon_soft` fill, `moon` text,
+/// and a moonlight underline glow; inactive uses transparent fill and `fg_muted` text
+/// (with `surface2` fill on hover).
 pub fn pill_nav_item(
     ui: &mut Ui,
     colors: &ThemeColors,
@@ -312,14 +313,14 @@ pub fn pill_nav_item(
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered();
         let bg = if active {
-            colors.accent
+            colors.moon_soft
         } else if hovered {
             colors.surface2
         } else {
             Color32::TRANSPARENT
         };
         let fg = if active {
-            colors.accent_fg
+            colors.moon
         } else if hovered {
             colors.fg
         } else {
@@ -344,6 +345,26 @@ pub fn pill_nav_item(
             .layout_no_wrap(label.to_string(), label_font, fg);
         let lbl_pos = Pos2::new(x, rect.center().y - lbl_g.size().y * 0.5);
         ui.painter().galley(lbl_pos, lbl_g, fg);
+
+        if active {
+            let ul_inset = (pad_x - 2.0).min(rect.width() * 0.25);
+            let ul_x0 = rect.min.x + ul_inset;
+            let ul_x1 = rect.max.x - ul_inset;
+            if ul_x1 > ul_x0 {
+                let glow_rect = egui::Rect::from_min_max(
+                    Pos2::new(ul_x0 - 2.0, rect.max.y - 5.0),
+                    Pos2::new(ul_x1 + 2.0, rect.max.y - 1.0),
+                );
+                ui.painter()
+                    .rect_filled(glow_rect, CornerRadius::same(2), colors.moon_soft);
+                let ul_rect = egui::Rect::from_min_max(
+                    Pos2::new(ul_x0, rect.max.y - 4.0),
+                    Pos2::new(ul_x1, rect.max.y - 2.2),
+                );
+                ui.painter()
+                    .rect_filled(ul_rect, CornerRadius::same(1), colors.moon);
+            }
+        }
     }
 
     response
@@ -414,6 +435,8 @@ pub fn kpi_card(
             });
         });
 
+    paint_overlay_top_highlight(ui.painter(), frame_resp.response.rect, 10.0, colors);
+
     ui.interact(
         frame_resp.response.rect,
         frame_resp.response.id,
@@ -441,34 +464,33 @@ pub fn section_card_with_meta<R>(
     meta: Option<&str>,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let res = card_frame(colors)
-        .show(ui, |ui| {
-            if title.is_some() || meta.is_some() {
-                ui.horizontal(|ui| {
-                    if let Some(t) = title {
+    let frame_resp = card_frame(colors).show(ui, |ui| {
+        if title.is_some() || meta.is_some() {
+            ui.horizontal(|ui| {
+                if let Some(t) = title {
+                    ui.label(
+                        RichText::new(t)
+                            .color(colors.fg_muted)
+                            .font(theme::font_card_title()),
+                    );
+                }
+                if let Some(m) = meta {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(t)
+                            RichText::new(m)
                                 .color(colors.fg_muted)
-                                .font(theme::font_card_title()),
+                                .font(FontId::new(11.5, theme::mono())),
                         );
-                    }
-                    if let Some(m) = meta {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(m)
-                                    .color(colors.fg_muted)
-                                    .font(FontId::new(11.5, theme::mono())),
-                            );
-                        });
-                    }
-                });
-                ui.add_space(8.0);
-            }
-            add_contents(ui)
-        })
-        .inner;
+                    });
+                }
+            });
+            ui.add_space(8.0);
+        }
+        add_contents(ui)
+    });
+    paint_overlay_top_highlight(ui.painter(), frame_resp.response.rect, 10.0, colors);
     ui.add_space(12.0);
-    res
+    frame_resp.inner
 }
 
 /// Segmented control tab bar: 6 px radius container with 3 px padding;
@@ -856,7 +878,7 @@ pub fn modal_with(
         .pivot(Align2::CENTER_CENTER)
         .fixed_pos(screen_rect.center())
         .show(ctx, |ui| {
-            egui::Frame::NONE
+            let modal_resp = egui::Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
                 .corner_radius(CornerRadius::same(10))
@@ -951,6 +973,7 @@ pub fn modal_with(
                         });
                     }
                 });
+            paint_overlay_top_highlight(ui.painter(), modal_resp.response.rect, 10.0, colors);
         });
 
     result
@@ -1127,6 +1150,286 @@ pub fn paint_sparkline(painter: &egui::Painter, rect: egui::Rect, samples: &[f32
     }
 }
 
+/// Width-bounded segmented control wrapper around [`tab_bar`] so it aligns cleanly inside
+/// right-to-left layouts without expanding to the full remaining width.
+pub fn segmented_control<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    current: &mut T,
+    tabs: &[(T, &str)],
+) {
+    let mut tabs_w = 0.0_f32;
+    for &(_, label) in tabs {
+        let text_w = ui
+            .painter()
+            .layout_no_wrap(label.to_string(), theme::font_body_semibold(), colors.fg)
+            .size()
+            .x;
+        tabs_w += text_w + 24.0;
+    }
+    let gaps = 2.0 * (tabs.len().saturating_sub(1) as f32);
+    let total_w = tabs_w + gaps + 6.0;
+    ui.allocate_ui(vec2(total_w, 36.0), |ui| {
+        tab_bar(ui, colors, current, tabs);
+    });
+}
+
+/// Compact pill toggle switch (38x22 px) using theme tokens.
+pub fn toggle_switch(ui: &mut Ui, colors: &ThemeColors, value: &mut bool) -> Response {
+    let size = vec2(38.0, 22.0);
+    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
+    response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+
+    if ui.is_rect_visible(rect) {
+        let (fill, stroke, knob_color) = if *value {
+            (colors.accent, Stroke::NONE, colors.accent_fg)
+        } else {
+            (
+                colors.surface2,
+                Stroke::new(1.0_f32, colors.border),
+                colors.fg_muted,
+            )
+        };
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(255),
+            fill,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+        let knob_r = 7.0_f32;
+        let knob_x = if *value {
+            rect.max.x - 4.0 - knob_r
+        } else {
+            rect.min.x + 4.0 + knob_r
+        };
+        ui.painter()
+            .circle_filled(Pos2::new(knob_x, rect.center().y), knob_r, knob_color);
+    }
+
+    response
+}
+
+/// Small 11.5 px uppercase-free group label used above setting rows.
+pub fn setting_group_label(ui: &mut Ui, colors: &ThemeColors, label: &str) {
+    ui.label(
+        RichText::new(label)
+            .font(FontId::new(11.5, theme::semibold()))
+            .color(colors.fg_muted),
+    );
+}
+
+/// Full-width 1 px hairline divider in `colors.border`.
+pub fn hairline_divider(ui: &mut Ui, colors: &ThemeColors) {
+    let w = non_neg(ui.available_width());
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 1.0), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let y = rect.center().y;
+        ui.painter().line_segment(
+            [Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)],
+            Stroke::new(1.0_f32, colors.border),
+        );
+    }
+}
+
+/// Clean setting row: title (13 semibold) + description (12 `fg_muted`) on the left,
+/// control right-aligned, followed by a 1 px hairline divider.
+pub fn setting_row<R>(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    title: &str,
+    description: &str,
+    add_control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let row_w = non_neg(ui.available_width());
+    let left_max_w = (row_w * 0.54).clamp(160.0, 440.0);
+
+    ui.add_space(10.0);
+    let ctrl_res = ui
+        .horizontal(|ui| {
+            ui.set_width(row_w);
+            ui.vertical(|ui| {
+                ui.set_max_width(left_max_w);
+                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(title)
+                            .font(theme::font_body_semibold())
+                            .color(colors.fg),
+                    )
+                    .wrap(),
+                );
+                if !description.is_empty() {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(description)
+                                .font(FontId::new(12.0, egui::FontFamily::Proportional))
+                                .color(colors.fg_muted),
+                        )
+                        .wrap(),
+                    );
+                }
+            });
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                add_control(ui)
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(10.0);
+    hairline_divider(ui, colors);
+    ctrl_res
+}
+
+/// Key-value definition row with a fixed-width muted label on the left, custom value UI on the right,
+/// and a 1 px bottom hairline divider.
+pub fn definition_row<R>(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    label: &str,
+    label_width: f32,
+    add_value: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let row_w = non_neg(ui.available_width());
+    ui.add_space(8.0);
+    let out = ui
+        .horizontal(|ui| {
+            ui.set_width(row_w);
+            ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
+            ui.allocate_ui_with_layout(
+                vec2(label_width, 20.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.label(
+                        RichText::new(label)
+                            .font(FontId::new(12.5, egui::FontFamily::Proportional))
+                            .color(colors.fg_muted),
+                    );
+                },
+            );
+            ui.vertical(|ui| {
+                ui.set_width(non_neg(row_w - label_width - 12.0));
+                add_value(ui)
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(8.0);
+    hairline_divider(ui, colors);
+    out
+}
+
+/// Extracts up to 2 uppercase initials from a plugin display name (falling back to `id`).
+pub fn plugin_initials(name: &str, id: &str) -> String {
+    let source = if name.trim().is_empty() { id } else { name };
+    let words: Vec<&str> = source
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    if words.len() >= 2 {
+        let first = words[0].chars().next();
+        let last = words[words.len() - 1].chars().next();
+        if let (Some(a), Some(b)) = (first, last) {
+            return format!(
+                "{}{}",
+                a.to_uppercase().collect::<String>(),
+                b.to_uppercase().collect::<String>()
+            );
+        }
+    }
+
+    let chars: String = words
+        .first()
+        .copied()
+        .unwrap_or(source.trim())
+        .chars()
+        .take(2)
+        .flat_map(|c| c.to_uppercase())
+        .collect();
+    if chars.is_empty() {
+        "?".to_string()
+    } else {
+        chars
+    }
+}
+
+/// Deterministic index into the 6 muted tile tones derived from a plugin ID.
+pub fn plugin_tone_index(id: &str) -> usize {
+    let mut hash: u32 = 2_166_136_261;
+    for b in id.as_bytes() {
+        hash ^= *b as u32;
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    (hash as usize) % 6
+}
+
+fn mix_color(base: Color32, tint: Color32, alpha_ratio: f32) -> Color32 {
+    let t = alpha_ratio.clamp(0.0, 1.0);
+    let inv = 1.0 - t;
+    let r = (base.r() as f32 * inv + tint.r() as f32 * t)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    let g = (base.g() as f32 * inv + tint.g() as f32 * t)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    let b = (base.b() as f32 * inv + tint.b() as f32 * t)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(r, g, b)
+}
+
+/// Returns `(fg, bg)` from 6 muted theme-derived tones for plugin icon tiles.
+pub fn plugin_tile_colors(id: &str, colors: &ThemeColors) -> (Color32, Color32) {
+    let fg = match plugin_tone_index(id) {
+        0 => colors.info,
+        1 => colors.ok,
+        2 => colors.warn,
+        3 => colors.plot_climb,
+        4 => colors.plot_pitch,
+        _ => colors.accent,
+    };
+    let bg = mix_color(colors.surface2, fg, 0.16);
+    (fg, bg)
+}
+
+/// Rounded square icon tile showing a plugin's initials in a hash-derived muted tone.
+pub fn initials_tile(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    id: &str,
+    name: &str,
+    size: f32,
+    radius: u8,
+) {
+    let (fg, bg) = plugin_tile_colors(id, colors);
+    let initials = plugin_initials(name, id);
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(radius),
+            bg,
+            Stroke::new(1.0_f32, mix_color(colors.border, fg, 0.22)),
+            egui::StrokeKind::Inside,
+        );
+        let font_size = (size * 0.36).clamp(12.0, 18.0);
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            initials,
+            FontId::new(font_size, theme::semibold()),
+            fg,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1205,5 +1508,18 @@ mod tests {
 
         let single = sparkline_points(rect, &[4.0]);
         assert_eq!(single.len(), 2);
+    }
+
+    #[test]
+    fn test_plugin_initials_and_tones() {
+        assert_eq!(plugin_initials("Örnek Eklenti A", "ornek-a"), "ÖA");
+        assert_eq!(plugin_initials("Uzaktan erişim", "remote"), "UE");
+        assert_eq!(plugin_initials("Telemetry", "telemetry"), "TE");
+        assert_eq!(plugin_initials("", "ornek-b"), "OB");
+        assert_eq!(plugin_initials("", ""), "?");
+
+        let idx_a = plugin_tone_index("ornek-a");
+        assert!(idx_a < 6);
+        assert_eq!(idx_a, plugin_tone_index("ornek-a"));
     }
 }

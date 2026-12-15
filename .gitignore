@@ -49,3 +49,4 @@ lunaruav-drone-framework.zip
 docs/design/wip/
 
 plugins/*/bin/
+dist/

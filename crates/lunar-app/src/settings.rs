@@ -17,6 +17,15 @@ pub enum ThemeSetting {
     Light,
 }
 
+/// UI language preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Tr,
+    En,
+}
+
 /// Measurement unit for altitude values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -168,6 +177,8 @@ pub struct AppSettings {
     pub video_enabled: bool,
     #[serde(default = "default_video_url")]
     pub video_url: String,
+    #[serde(default)]
+    pub language: Language,
 }
 
 impl Default for AppSettings {
@@ -200,6 +211,7 @@ impl Default for AppSettings {
             auth_required: false,
             video_enabled: false,
             video_url: default_video_url(),
+            language: Language::Tr,
         }
     }
 }
@@ -341,5 +353,42 @@ mod tests {
         let settings: AppSettings = serde_json::from_str(json).expect("should parse old settings");
         assert!(!settings.video_enabled);
         assert_eq!(settings.video_url, "udp://0.0.0.0:5600");
+        assert_eq!(settings.language, Language::Tr);
+    }
+
+    #[test]
+    fn test_language_default_when_missing() {
+        let json = r#"{
+            "theme": "dark",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default"
+        }"#;
+        let settings: AppSettings = serde_json::from_str(json).expect("should parse");
+        assert_eq!(settings.language, Language::Tr);
+    }
+
+    #[test]
+    fn test_language_roundtrip() {
+        for lang in [Language::Tr, Language::En] {
+            let settings = AppSettings {
+                language: lang,
+                ..AppSettings::default()
+            };
+            let json = serde_json::to_string(&settings).expect("serialize");
+            let parsed: AppSettings = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(parsed.language, lang);
+        }
+        let en_json = serde_json::to_string(&AppSettings {
+            language: Language::En,
+            ..AppSettings::default()
+        })
+        .expect("serialize en");
+        assert!(en_json.contains(r#""language":"en""#));
     }
 }

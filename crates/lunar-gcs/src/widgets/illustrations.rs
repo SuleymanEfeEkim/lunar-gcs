@@ -2483,6 +2483,128 @@ pub fn draw_esc_calibration(ui: &mut Ui, size: Vec2, colors: &ThemeColors) -> Re
 }
 
 // ---------------------------------------------------------------------------
+// 11. Lunar GCS Brand Mark
+// ---------------------------------------------------------------------------
+
+/// Computes the outer and inner arc points of the crescent moon inside `rect`
+/// (`(outer_points, inner_points)` from upper cusp to lower cusp).
+fn lunar_crescent_arcs(rect: Rect) -> (Vec<Pos2>, Vec<Pos2>) {
+    const SEGMENTS: usize = 24;
+    let s = rect.width().min(rect.height());
+    let c = rect.center();
+    let r = s * 0.44;
+    let moon_center = Pos2::new(c.x - r * 0.08, c.y + r * 0.06);
+    let offset = vec2(r * 0.42, -r * 0.26);
+    let cut_center = moon_center + offset;
+    let r_cut = r * 0.82;
+
+    let d = offset.length();
+    let cos_alpha = ((r * r + d * d - r_cut * r_cut) / (2.0 * r * d)).clamp(-1.0, 1.0);
+    let alpha = cos_alpha.acos();
+    let phi = offset.y.atan2(offset.x);
+
+    let a1_start = phi - alpha;
+    let a1_end = phi + alpha - 2.0 * PI;
+
+    let cusp_a = Pos2::new(
+        moon_center.x + r * a1_start.cos(),
+        moon_center.y + r * a1_start.sin(),
+    );
+    let cusp_b = Pos2::new(
+        moon_center.x + r * a1_end.cos(),
+        moon_center.y + r * a1_end.sin(),
+    );
+
+    let a2_start = (cusp_a.y - cut_center.y).atan2(cusp_a.x - cut_center.x);
+    let mut a2_end = (cusp_b.y - cut_center.y).atan2(cusp_b.x - cut_center.x);
+    if a2_end > a2_start {
+        a2_end -= 2.0 * PI;
+    }
+
+    let mut outer = Vec::with_capacity(SEGMENTS + 1);
+    let mut inner = Vec::with_capacity(SEGMENTS + 1);
+    for i in 0..=SEGMENTS {
+        let t = i as f32 / SEGMENTS as f32;
+        let a1 = a1_start + (a1_end - a1_start) * t;
+        let a2 = a2_start + (a2_end - a2_start) * t;
+        outer.push(Pos2::new(
+            moon_center.x + r * a1.cos(),
+            moon_center.y + r * a1.sin(),
+        ));
+        inner.push(Pos2::new(
+            cut_center.x + r_cut * a2.cos(),
+            cut_center.y + r_cut * a2.sin(),
+        ));
+    }
+    (outer, inner)
+}
+
+/// Draws the Lunar GCS vector brand mark inside `rect`:
+/// a crescent moon (`colors.moon`) cradling a small quadrotor silhouette (`colors.accent`).
+pub fn draw_lunar_mark(painter: &egui::Painter, rect: Rect, colors: &ThemeColors) {
+    let s = rect.width().min(rect.height());
+    if s <= 2.0 {
+        return;
+    }
+
+    let (outer, inner) = lunar_crescent_arcs(rect);
+    let n = outer.len().saturating_sub(1);
+    if n >= 2 {
+        let mut mesh = egui::Mesh::default();
+        for (p_out, p_in) in outer.iter().zip(inner.iter()) {
+            mesh.colored_vertex(*p_out, colors.moon);
+            mesh.colored_vertex(*p_in, colors.moon);
+        }
+        for i in 0..n as u32 {
+            let o0 = 2 * i;
+            let i0 = 2 * i + 1;
+            let o1 = 2 * (i + 1);
+            let i1 = 2 * (i + 1) + 1;
+            if i > 0 {
+                mesh.add_triangle(o0, o1, i0);
+            }
+            if (i + 1) < n as u32 {
+                mesh.add_triangle(o1, i1, i0);
+            }
+        }
+        painter.add(Shape::mesh(std::sync::Arc::new(mesh)));
+
+        // Subtle contour stroke for crisp anti-aliased cusps at 32 px and 64 px
+        let mut outline = Vec::with_capacity(outer.len() + inner.len());
+        outline.extend_from_slice(&outer);
+        outline.extend(inner.iter().rev().copied());
+        painter.add(Shape::closed_line(outline, stroke(0.75, colors.moon)));
+    }
+
+    // Small quadrotor silhouette nestled in the crescent's upper-right bay
+    let c = rect.center();
+    let r = s * 0.44;
+    let quad_c = Pos2::new(c.x + r * 0.42, c.y - r * 0.32);
+    let arm_reach = r * 0.28;
+    let arm_w = (s * 0.055).max(1.3);
+    let rotor_r = (s * 0.068).max(1.6);
+    let arm_stroke = stroke(arm_w, colors.accent);
+
+    for &(dx, dy) in &[(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let tip = Pos2::new(quad_c.x + dx * arm_reach, quad_c.y + dy * arm_reach);
+        painter.line_segment([quad_c, tip], arm_stroke);
+        painter.circle_filled(tip, rotor_r, colors.accent);
+    }
+
+    let hub_r = (s * 0.075).max(1.8);
+    painter.add(Shape::convex_polygon(
+        vec![
+            Pos2::new(quad_c.x, quad_c.y - hub_r * 1.15),
+            Pos2::new(quad_c.x + hub_r * 0.85, quad_c.y),
+            Pos2::new(quad_c.x, quad_c.y + hub_r * 1.15),
+            Pos2::new(quad_c.x - hub_r * 0.85, quad_c.y),
+        ],
+        colors.accent,
+        Stroke::NONE,
+    ));
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -2531,6 +2653,19 @@ mod tests {
             let (title, hint) = accel_pose_info(p);
             assert!(!title.is_empty());
             assert!(!hint.is_empty());
+        }
+    }
+
+    #[test]
+    fn lunar_crescent_arcs_stay_inside_rect_and_meet_at_cusps() {
+        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), vec2(64.0, 64.0));
+        let (outer, inner) = lunar_crescent_arcs(rect);
+        assert_eq!(outer.len(), 25);
+        assert_eq!(inner.len(), 25);
+        assert!((outer[0] - inner[0]).length() < 0.05);
+        assert!((outer[24] - inner[24]).length() < 0.05);
+        for p in outer.iter().chain(inner.iter()) {
+            assert!(rect.contains(*p), "crescent point {p:?} outside {rect:?}");
         }
     }
 }

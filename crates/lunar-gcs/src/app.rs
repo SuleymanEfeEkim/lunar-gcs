@@ -11,7 +11,9 @@ use lunar_app::layout::LayoutStore;
 use lunar_app::plugins::PluginManager;
 use lunar_app::session::{Session, SessionStatus};
 use lunar_app::settings::{AppSettings, ThemeSetting};
+use lunar_app::sim::SimManager;
 
+use crate::i18n::{self, Key};
 use crate::pages::Page;
 use crate::pages::analysis::{AnalysisPageState, render_analysis_page};
 use crate::pages::fly::{FlyPageState, render_fly_page};
@@ -20,6 +22,7 @@ use crate::pages::plan::{PlanPageState, render_plan_page};
 use crate::pages::plugins::{PluginsPageState, render_plugins_page};
 use crate::pages::settings::{SettingsPageState, render_settings_page};
 use crate::pages::setup::{SetupPageState, render_setup_page};
+use crate::pages::simulation::{SimulationPageState, render_simulation_page};
 use crate::theme::{self, Theme, ThemeColors};
 use crate::video::VideoView;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
@@ -113,6 +116,7 @@ pub fn parse_page_name(name: &str) -> Page {
         "setup" => Page::Setup,
         "params" => Page::Parameters,
         "analysis" => Page::Analysis,
+        "sim" | "simulation" => Page::Simulation,
         "plugins" => Page::Plugins,
         "settings" => Page::Settings,
         _ => Page::Fly,
@@ -200,6 +204,7 @@ where
 pub struct LunarGcsApp {
     session: Arc<Session>,
     plugin_manager: PluginManager,
+    sim_manager: SimManager,
     user_store: Arc<std::sync::Mutex<UserStore>>,
     remote: RemoteAccess,
     login_state: LoginScreenState,
@@ -211,6 +216,7 @@ pub struct LunarGcsApp {
     setup_page_state: SetupPageState,
     params_page_state: ParametersPageState,
     analysis_page_state: AnalysisPageState,
+    simulation_page_state: SimulationPageState,
     plugins_page_state: PluginsPageState,
     settings_page_state: SettingsPageState,
     messages_window_state: MessagesWindowState,
@@ -245,6 +251,7 @@ impl LunarGcsApp {
             }
             s
         };
+        i18n::set_lang(settings.language.into());
         let layout_store = LayoutStore::load();
         let theme = match settings.theme {
             ThemeSetting::Light => Theme::Light,
@@ -322,6 +329,11 @@ impl LunarGcsApp {
         };
         plugin_manager.start_all();
 
+        let sim_repaint_ctx = cc.egui_ctx.clone();
+        let sim_manager = SimManager::new(session.runtime_handle(), move || {
+            sim_repaint_ctx.request_repaint();
+        });
+
         let user_store = Arc::new(std::sync::Mutex::new(user_store));
         let remote = RemoteAccess::new();
 
@@ -338,6 +350,7 @@ impl LunarGcsApp {
         Self {
             session,
             plugin_manager,
+            sim_manager,
             user_store,
             remote,
             login_state: LoginScreenState::default(),
@@ -349,6 +362,7 @@ impl LunarGcsApp {
             setup_page_state: SetupPageState::default(),
             params_page_state: ParametersPageState::default(),
             analysis_page_state: AnalysisPageState::default(),
+            simulation_page_state: SimulationPageState::default(),
             plugins_page_state: PluginsPageState::default(),
             settings_page_state: SettingsPageState::default(),
             messages_window_state: MessagesWindowState::default(),
@@ -391,6 +405,11 @@ impl App for LunarGcsApp {
 
         // Drain pending host calls from running plugins each frame
         self.plugin_manager.drain_host_calls(&self.session);
+
+        // Connect GCS automatically when the built-in SITL simulator becomes ready
+        if let Some(sim_link) = self.sim_manager.take_pending_connect() {
+            self.session.connect(&sim_link, None);
+        }
 
         // Synchronize video view if settings changed (unless overridden by CLI --video)
         if self.cli.video.is_none() {
@@ -556,6 +575,7 @@ impl App for LunarGcsApp {
         }
 
         let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        paint_moonlight_background(ctx, &self.current_colors);
         let snapshot = self.session.snapshot();
         let is_connected_and_armed =
             snapshot.status == SessionStatus::Connected && snapshot.telemetry.armed == Some(true);
@@ -589,7 +609,7 @@ impl App for LunarGcsApp {
 
             let mut logged_in_now = false;
             CentralPanel::default()
-                .frame(egui::Frame::NONE.fill(self.current_colors.bg))
+                .frame(egui::Frame::NONE.fill(egui::Color32::TRANSPARENT))
                 .show(ctx, |ui| {
                     let mut store = self
                         .user_store
@@ -697,7 +717,7 @@ impl App for LunarGcsApp {
         if snapshot.status == SessionStatus::Lost && !self.fly_page_state.dismissed_lost {
             show_alert_strip = true;
             let secs = snapshot.lost_silent_for_s.unwrap_or(3.0);
-            alert_strip_text = format!("Bağlantı koptu ({:.0} sn sessiz)", secs);
+            alert_strip_text = i18n::alert_link_lost(secs);
         } else if let Some(alert) = &snapshot.newest_danger_alert {
             show_alert_strip = true;
             alert_strip_text = if alert.hint.is_empty() {
@@ -718,7 +738,7 @@ impl App for LunarGcsApp {
             .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
-                    .fill(colors.bg)
+                    .fill(egui::Color32::TRANSPARENT)
                     .inner_margin(egui::Margin {
                         left: 10,
                         right: 10,
@@ -786,7 +806,7 @@ impl App for LunarGcsApp {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         let close_btn = egui::Button::new(
-                                            egui::RichText::new("Kapat")
+                                            egui::RichText::new(i18n::t(Key::Close))
                                                 .font(crate::theme::font_meta())
                                                 .color(colors.fg),
                                         )
@@ -811,7 +831,7 @@ impl App for LunarGcsApp {
 
         // 3. Central area: active page routing (10 px side/bottom margins on all pages)
         let frame = egui::Frame::NONE
-            .fill(colors.bg)
+            .fill(egui::Color32::TRANSPARENT)
             .inner_margin(egui::Margin {
                 left: 10,
                 right: 10,
@@ -876,6 +896,17 @@ impl App for LunarGcsApp {
                         colors,
                     );
                 }
+                Page::Simulation => {
+                    render_simulation_page(
+                        ui,
+                        &mut self.simulation_page_state,
+                        &self.sim_manager,
+                        &self.session,
+                        &snapshot,
+                        &mut self.map_state,
+                        colors,
+                    );
+                }
                 Page::Plugins => {
                     render_plugins_page(
                         ui,
@@ -934,6 +965,7 @@ impl App for LunarGcsApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let _ = self.layout_store.save();
+        self.sim_manager.stop_blocking(Duration::from_millis(500));
         self.video_view.stop();
         self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
@@ -942,9 +974,77 @@ impl App for LunarGcsApp {
 
 impl Drop for LunarGcsApp {
     fn drop(&mut self) {
+        self.sim_manager.stop_blocking(Duration::from_millis(500));
         self.video_view.stop();
         self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
+    }
+}
+
+fn build_moonlight_glow_mesh(rect: egui::Rect, moon_soft: egui::Color32) -> Option<egui::Mesh> {
+    if !rect.is_positive() || moon_soft.a() == 0 {
+        return None;
+    }
+
+    let origin = egui::pos2(rect.max.x, rect.min.y);
+    let radius = rect.width().max(rect.height()) * 0.65;
+    if radius <= 1.0 {
+        return None;
+    }
+
+    const SEGMENTS: usize = 16;
+    const RINGS: [(f32, f32); 3] = [(0.35, 0.45), (0.70, 0.12), (1.0, 0.0)];
+
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(origin, moon_soft);
+
+    for &(r_frac, alpha_scale) in &RINGS {
+        let r = radius * r_frac;
+        let col = if alpha_scale <= 0.0 {
+            egui::Color32::TRANSPARENT
+        } else {
+            moon_soft.gamma_multiply(alpha_scale)
+        };
+        for i in 0..=SEGMENTS {
+            let t = i as f32 / SEGMENTS as f32;
+            let angle = std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_2 * t;
+            let pos = egui::pos2(origin.x + angle.cos() * r, origin.y + angle.sin() * r);
+            mesh.colored_vertex(pos, col);
+        }
+    }
+
+    let ring_stride = (SEGMENTS + 1) as u32;
+    for i in 0..SEGMENTS as u32 {
+        mesh.add_triangle(0, 1 + i, 1 + i + 1);
+    }
+    for ring_idx in 0..2_u32 {
+        let r0 = 1 + ring_idx * ring_stride;
+        let r1 = 1 + (ring_idx + 1) * ring_stride;
+        for i in 0..SEGMENTS as u32 {
+            let a = r0 + i;
+            let b = r0 + i + 1;
+            let c = r1 + i;
+            let d = r1 + i + 1;
+            mesh.add_triangle(a, c, b);
+            mesh.add_triangle(b, c, d);
+        }
+    }
+
+    Some(mesh)
+}
+
+fn paint_moonlight_background(ctx: &Context, colors: &ThemeColors) {
+    let rect = ctx.content_rect();
+    if !rect.is_positive() {
+        return;
+    }
+    let painter = ctx
+        .layer_painter(egui::LayerId::background())
+        .with_clip_rect(rect);
+
+    painter.rect_filled(rect, egui::CornerRadius::ZERO, colors.bg);
+    if let Some(mesh) = build_moonlight_glow_mesh(rect, colors.moon_soft) {
+        painter.add(egui::Shape::mesh(Arc::new(mesh)));
     }
 }
 
@@ -952,8 +1052,8 @@ fn open_close_guard_dialog(dialog: &mut ConfirmDialogState) {
     // `confirm_dialog.rs` styles `delete_*` actions with `danger_solid`.
     dialog.open(
         "delete_close_app",
-        "Araç arm durumda",
-        "Yer istasyonu kapanırsa telemetri ve komut bağlantısı kesilir. Yine de kapatılsın mı?",
+        i18n::t(Key::CloseGuardTitle),
+        i18n::t(Key::CloseGuardConsequence),
         false,
     );
 }
@@ -1177,5 +1277,20 @@ mod tests {
         assert_eq!(ease_in_out_cubic(1.5), 1.0);
         assert!(ease_in_out_cubic(0.25) < 0.25);
         assert!(ease_in_out_cubic(0.75) > 0.75);
+    }
+
+    #[test]
+    fn test_build_moonlight_glow_mesh() {
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 800.0));
+        let mesh = build_moonlight_glow_mesh(rect, theme::DARK_COLORS.moon_soft)
+            .expect("glow mesh should be generated for non-empty rect");
+        assert_eq!(mesh.vertices.len(), 52);
+        assert_eq!(mesh.indices.len(), 240);
+        for &idx in &mesh.indices {
+            assert!((idx as usize) < mesh.vertices.len());
+        }
+        assert!(
+            build_moonlight_glow_mesh(egui::Rect::ZERO, theme::DARK_COLORS.moon_soft).is_none()
+        );
     }
 }

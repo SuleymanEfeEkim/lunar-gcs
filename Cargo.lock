@@ -2907,10 +2907,12 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "directories",
+ "if-addrs",
  "lunar-core",
  "lunar-firmware",
  "lunar-plugin-host",
  "mavlink",
+ "reqwest",
  "rodio",
  "serde",
  "serde_json",

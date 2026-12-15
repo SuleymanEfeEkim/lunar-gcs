@@ -10,6 +10,7 @@ use egui::{
 use lunar_app::alerts::{AlertSeverity, SecurityAlertItem};
 use lunar_app::session::{EventItem, EventSeverity, EventSource, Session, SessionSnapshot};
 
+use crate::i18n::{self, Key as I18nKey};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, BadgeTone, non_neg};
@@ -144,7 +145,7 @@ pub fn render_messages_window(
                     ui.horizontal(|ui| {
                         ui.set_width(inner_w);
                         ui.label(
-                            RichText::new("Mesajlar ve Güvenlik Uyarıları")
+                            RichText::new(i18n::t(I18nKey::MessagesAndAlerts))
                                 .font(FontId::new(16.0, theme::semibold()))
                                 .color(colors.fg),
                         );
@@ -185,13 +186,15 @@ fn render_messages_content(
         ui.horizontal(|ui| {
             ui.set_width(avail_w);
             ui.label(
-                RichText::new(format!("Güvenlik Uyarıları ({})", undismissed_alerts.len()))
+                RichText::new(i18n::messages_alerts_header(undismissed_alerts.len()))
                     .font(theme::font_body_semibold())
                     .color(colors.danger),
             );
 
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                if shared::secondary_button(ui, colors, "Tümünü Temizle").clicked() {
+                if shared::secondary_button(ui, colors, i18n::t(I18nKey::MessagesClearAll))
+                    .clicked()
+                {
                     session.clear_alerts();
                 }
             });
@@ -243,9 +246,9 @@ fn render_messages_content(
         ui.vertical_centered(|ui| {
             ui.add_space(30.0);
             let msg = if !has_any_events {
-                "Henüz olay veya mesaj yok."
+                i18n::t(I18nKey::MessagesEmpty)
             } else {
-                "Filtreye uygun mesaj bulunamadı."
+                i18n::t(I18nKey::MessagesEmptyFiltered)
             };
             ui.label(
                 RichText::new(msg)
@@ -369,7 +372,7 @@ fn render_alert_row(
                     .min_size(vec2(24.0, 24.0));
                     if ui
                         .add(close_btn)
-                        .on_hover_text("Bu uyarıyı kapat")
+                        .on_hover_text(i18n::t(I18nKey::MessagesDismissAlert))
                         .clicked()
                     {
                         session.dismiss_alert(alert.id);
@@ -455,10 +458,10 @@ fn render_log_toolbar(
 
         // 1. Segmented filter tabs
         let filters = [
-            (EventFilter::All, "Tümü"),
-            (EventFilter::Crit, "Kritik"),
-            (EventFilter::Warn, "Uyarı"),
-            (EventFilter::Info, "Bilgi"),
+            (EventFilter::All, i18n::t(I18nKey::MessagesFilterAll)),
+            (EventFilter::Crit, i18n::t(I18nKey::MessagesFilterCrit)),
+            (EventFilter::Warn, i18n::t(I18nKey::MessagesFilterWarn)),
+            (EventFilter::Info, i18n::t(I18nKey::MessagesFilterInfo)),
             (EventFilter::Gcs, "GCS"),
         ];
         shared::tab_bar(ui, colors, &mut state.filter, &filters);
@@ -484,7 +487,7 @@ fn render_log_toolbar(
                         egui::TextEdit::singleline(&mut state.search_query)
                             .frame(false)
                             .hint_text(
-                                RichText::new("Ara… (ör. PreArm)")
+                                RichText::new(i18n::t(I18nKey::MessagesSearchHint))
                                     .font(theme::font_body())
                                     .color(colors.fg_muted),
                             )
@@ -494,23 +497,27 @@ fn render_log_toolbar(
                 });
             });
 
-        // 3. Overflow action row on ONE line: Dondur, Kopyala, Kaydet as ghost icon+text buttons
+        // 3. Overflow action row on ONE line: Freeze, Copy, Save as ghost icon+text buttons
         ui.horizontal(|ui| {
             ui.set_width(avail_w);
             ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
 
             let is_frozen = state.is_frozen();
             let (freeze_icon, freeze_label, freeze_tone) = if is_frozen {
-                (icons::PLAY, "Devam", Some(BadgeTone::Warn))
+                (
+                    icons::PLAY,
+                    i18n::t(I18nKey::MessagesResume),
+                    Some(BadgeTone::Warn),
+                )
             } else {
-                (icons::PAUSE, "Dondur", None)
+                (icons::PAUSE, i18n::t(I18nKey::MessagesFreeze), None)
             };
 
             if ghost_toolbar_button(ui, colors, freeze_icon, freeze_label, freeze_tone)
                 .on_hover_text(if is_frozen {
-                    "Akışı devam ettir"
+                    i18n::t(I18nKey::MessagesResumeTooltip)
                 } else {
-                    "Listeyi dondur (okurken kaymasın)"
+                    i18n::t(I18nKey::MessagesFreezeTooltip)
                 })
                 .clicked()
             {
@@ -526,13 +533,17 @@ fn render_log_toolbar(
                 .map(|t| t.elapsed().as_millis() < 1500)
                 .unwrap_or(false);
             let (copy_icon, copy_label, copy_tone) = if copied_recent {
-                (icons::CHECK, "Kopyalandı", Some(BadgeTone::Ok))
+                (
+                    icons::CHECK,
+                    i18n::t(I18nKey::MessagesCopied),
+                    Some(BadgeTone::Ok),
+                )
             } else {
-                (icons::COPY, "Kopyala", None)
+                (icons::COPY, i18n::t(I18nKey::MessagesCopy), None)
             };
 
             if ghost_toolbar_button(ui, colors, copy_icon, copy_label, copy_tone)
-                .on_hover_text("Görünen satırları panoya kopyala")
+                .on_hover_text(i18n::t(I18nKey::MessagesCopyTooltip))
                 .clicked()
             {
                 let text = format_current_events(snapshot, state);
@@ -540,22 +551,24 @@ fn render_log_toolbar(
                 state.copied_feedback = Some(Instant::now());
             }
 
-            if ghost_toolbar_button(ui, colors, icons::SAVE, "Kaydet", None)
-                .on_hover_text("Görünen satırları .txt olarak kaydet")
+            if ghost_toolbar_button(ui, colors, icons::SAVE, i18n::t(I18nKey::Save), None)
+                .on_hover_text(i18n::t(I18nKey::MessagesSaveTooltip))
                 .clicked()
             {
                 let text = format_current_events(snapshot, state);
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Metin", &["txt"])
-                    .set_file_name("lunaruav-olaylar.txt")
+                    .add_filter(i18n::t(I18nKey::MessagesFileFilterText), &["txt"])
+                    .set_file_name(i18n::t(I18nKey::MessagesDefaultFilename))
                     .save_file()
                 {
                     if let Err(e) = std::fs::write(&path, text) {
                         state.status_message =
-                            Some((format!("Kaydedilemedi: {e}"), Instant::now()));
+                            Some((i18n::messages_save_error(&e.to_string()), Instant::now()));
                     } else {
-                        state.status_message =
-                            Some(("Dosya başarıyla kaydedildi".to_string(), Instant::now()));
+                        state.status_message = Some((
+                            i18n::t(I18nKey::MessagesFileSaved).to_string(),
+                            Instant::now(),
+                        ));
                     }
                 }
             }
@@ -588,14 +601,16 @@ fn format_current_events(snapshot: &SessionSnapshot, state: &MessagesWindowState
     {
         let time = format_system_time(e.time);
         let src = match e.source {
-            EventSource::Vehicle => "Araç",
+            EventSource::Vehicle => i18n::t(I18nKey::MessagesSourceVehicle),
             EventSource::Gcs => "GCS",
         };
         let level = match e.severity {
-            EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical => "Kritik",
-            EventSeverity::Error | EventSeverity::Warning => "Uyarı",
-            EventSeverity::Notice | EventSeverity::Info => "Bilgi",
-            EventSeverity::Debug => "Ayrıntı",
+            EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical => {
+                i18n::t(I18nKey::MessagesFilterCrit)
+            }
+            EventSeverity::Error | EventSeverity::Warning => i18n::t(I18nKey::MessagesFilterWarn),
+            EventSeverity::Notice | EventSeverity::Info => i18n::t(I18nKey::MessagesFilterInfo),
+            EventSeverity::Debug => i18n::t(I18nKey::MessagesLevelDebug),
         };
         out.push_str(&format!("{time}\t{src}\t{level}\t{}\n", e.text));
     }
@@ -625,15 +640,19 @@ fn matches_filter(event: &EventItem, filter: EventFilter) -> bool {
 fn render_event_row(ui: &mut Ui, width: f32, event: &EventItem, colors: &ThemeColors) {
     let (level_text, level_color) = match event.severity {
         EventSeverity::Emergency | EventSeverity::Alert | EventSeverity::Critical => {
-            ("Kritik", colors.danger)
+            (i18n::t(I18nKey::MessagesFilterCrit), colors.danger)
         }
-        EventSeverity::Error | EventSeverity::Warning => ("Uyarı", colors.warn),
-        EventSeverity::Notice | EventSeverity::Info => ("Bilgi", colors.fg_muted),
-        EventSeverity::Debug => ("Ayrıntı", colors.fg_muted),
+        EventSeverity::Error | EventSeverity::Warning => {
+            (i18n::t(I18nKey::MessagesFilterWarn), colors.warn)
+        }
+        EventSeverity::Notice | EventSeverity::Info => {
+            (i18n::t(I18nKey::MessagesFilterInfo), colors.fg_muted)
+        }
+        EventSeverity::Debug => (i18n::t(I18nKey::MessagesLevelDebug), colors.fg_muted),
     };
 
     let source_str = match event.source {
-        EventSource::Vehicle => "Araç",
+        EventSource::Vehicle => i18n::t(I18nKey::MessagesSourceVehicle),
         EventSource::Gcs => "GCS",
     };
 

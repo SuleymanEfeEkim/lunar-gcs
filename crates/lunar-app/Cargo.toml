@@ -11,9 +11,11 @@ lunar-core = { workspace = true }
 lunar-firmware = { workspace = true }
 lunar-plugin-host = { workspace = true }
 directories = { workspace = true }
+if-addrs = { workspace = true }
+reqwest = { workspace = true }
 thiserror.workspace = true
 tracing.workspace = true
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "macros", "net"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "macros", "net", "process", "io-util", "fs"] }
 rodio = { workspace = true }
 tts = { workspace = true }
 serde = { workspace = true }

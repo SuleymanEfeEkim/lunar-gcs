@@ -3,6 +3,7 @@
 use egui::{Align2, CornerRadius, FontId, Id, Key, Pos2, Rect, RichText, Sense, Ui, vec2};
 use lunar_core::vehicle::COPTER_MODES;
 
+use crate::i18n::{self, Key as I18nKey};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, non_neg};
@@ -21,34 +22,35 @@ const PRIMARY_MODES: &[&str] = &[
 ];
 
 pub fn mode_hint(mode_name: &str) -> Option<&'static str> {
-    match mode_name {
-        "GUIDED" => Some("GCS komutlarıyla uçar (Buraya git, kalkış)"),
-        "LOITER" => Some("Konumu ve irtifayı GPS ile tutar"),
-        "POSHOLD" => Some("Kumandayla uçar, bırakınca durur"),
-        "ALT_HOLD" => Some("İrtifayı tutar, konumu tutmaz"),
-        "AUTO" => Some("Yüklü görevi uçar"),
-        "RTL" => Some("Eve döner ve iner"),
-        "SMART_RTL" => Some("Geldiği yoldan eve döner"),
-        "LAND" => Some("Bulunduğu yere iner"),
-        "BRAKE" => Some("Hemen durur ve yerinde kalır"),
-        "STABILIZE" => Some("Elle uçuş, sadece denge"),
-        "ACRO" => Some("Elle akro uçuş (deneyimli pilot)"),
-        "CIRCLE" => Some("Bir nokta etrafında döner"),
-        "DRIFT" => Some("Uçak gibi yönlendirmeli elle uçuş"),
-        "SPORT" => Some("Hıza dayalı elle uçuş"),
-        "FLIP" => Some("Takla atar (tehlikeli)"),
-        "AUTOTUNE" => Some("PID otomatik ayar uçuşu"),
-        "THROW" => Some("Fırlatarak kalkış"),
-        "GUIDED_NOGPS" => Some("GPS olmadan GCS kontrolü"),
-        "FLOWHOLD" => Some("Optik akışla konum tutar"),
-        "FOLLOW" => Some("Başka bir aracı takip eder"),
-        "ZIGZAG" => Some("Zigzag tarama"),
-        "SYSTEMID" => Some("Sistem tanılama (test)"),
-        "AUTOROTATE" => Some("Helikopter otorotasyon"),
-        "AUTO_RTL" => Some("Görev sonunda eve dönüş"),
-        "TURTLE" => Some("Ters dönmüş aracı çevirir"),
-        _ => None,
-    }
+    let key = match mode_name {
+        "GUIDED" => I18nKey::ModeHintGuided,
+        "LOITER" => I18nKey::ModeHintLoiter,
+        "POSHOLD" => I18nKey::ModeHintPoshold,
+        "ALT_HOLD" => I18nKey::ModeHintAltHold,
+        "AUTO" => I18nKey::ModeHintAuto,
+        "RTL" => I18nKey::ModeHintRtl,
+        "SMART_RTL" => I18nKey::ModeHintSmartRtl,
+        "LAND" => I18nKey::ModeHintLand,
+        "BRAKE" => I18nKey::ModeHintBrake,
+        "STABILIZE" => I18nKey::ModeHintStabilize,
+        "ACRO" => I18nKey::ModeHintAcro,
+        "CIRCLE" => I18nKey::ModeHintCircle,
+        "DRIFT" => I18nKey::ModeHintDrift,
+        "SPORT" => I18nKey::ModeHintSport,
+        "FLIP" => I18nKey::ModeHintFlip,
+        "AUTOTUNE" => I18nKey::ModeHintAutotune,
+        "THROW" => I18nKey::ModeHintThrow,
+        "GUIDED_NOGPS" => I18nKey::ModeHintGuidedNogps,
+        "FLOWHOLD" => I18nKey::ModeHintFlowhold,
+        "FOLLOW" => I18nKey::ModeHintFollow,
+        "ZIGZAG" => I18nKey::ModeHintZigzag,
+        "SYSTEMID" => I18nKey::ModeHintSystemid,
+        "AUTOROTATE" => I18nKey::ModeHintAutorotate,
+        "AUTO_RTL" => I18nKey::ModeHintAutoRtl,
+        "TURTLE" => I18nKey::ModeHintTurtle,
+        _ => return None,
+    };
+    Some(i18n::t(key))
 }
 
 pub fn render_mode_menu_popup(
@@ -94,7 +96,7 @@ pub fn render_mode_menu_popup(
                     ui.horizontal(|ui| {
                         ui.set_width(menu_width);
                         ui.label(
-                            RichText::new("Uçuş modu")
+                            RichText::new(i18n::t(I18nKey::ModeMenuTitle))
                                 .font(FontId::new(16.0, theme::semibold()))
                                 .color(colors.fg),
                         );
@@ -119,7 +121,7 @@ pub fn render_mode_menu_popup(
 
                             // 1. Primary modes
                             ui.label(
-                                RichText::new("Sık kullanılan modlar")
+                                RichText::new(i18n::t(I18nKey::ModeMenuPrimary))
                                     .font(theme::font_meta())
                                     .color(colors.fg_muted),
                             );
@@ -147,7 +149,7 @@ pub fn render_mode_menu_popup(
 
                             // 2. Other modes
                             ui.label(
-                                RichText::new("Diğer modlar")
+                                RichText::new(i18n::t(I18nKey::ModeMenuOther))
                                     .font(theme::font_meta())
                                     .color(colors.fg_muted),
                             );
