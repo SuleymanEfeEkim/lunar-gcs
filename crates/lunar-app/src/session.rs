@@ -2683,7 +2683,7 @@ async fn run_session_worker(
                             if let MavMessage::AUTOPILOT_VERSION(av) = &frame.message
                                 && av.board_version > 0
                             {
-                                let bid = av.board_version;
+                                let bid = crate::setup::board_id_from_autopilot_version(av.board_version);
                                 let label = format!("{} (Board {bid})", crate::setup::board_id_name(bid));
                                 let mut cur = lock.setup.detected_board.clone().unwrap_or(crate::setup::DetectedBoardInfo {
                                     board_id: bid,

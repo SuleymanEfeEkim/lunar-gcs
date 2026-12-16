@@ -502,7 +502,29 @@ async fn request_streams(sender: &LinkSender, target: &VehicleIdentity) {
             return;
         }
     }
+    // AUTOPILOT_VERSION (148) is only sent on request; it carries the board ID that the
+    // firmware page needs (without it "Flash firmware" stays disabled).
+    if let Err(err) = sender.send(&request_message(target, 148)).await {
+        tracing::warn!(%err, "failed to queue AUTOPILOT_VERSION request");
+    }
     tracing::info!(sysid = target.system_id, "requested telemetry rates");
+}
+
+/// `MAV_CMD_REQUEST_MESSAGE` for one message id (fire-and-forget; the message is the reply).
+pub fn request_message(target: &VehicleIdentity, message_id: u32) -> MavMessage {
+    MavMessage::COMMAND_LONG(mavlink::dialects::ardupilotmega::COMMAND_LONG_DATA {
+        target_system: target.system_id,
+        target_component: target.component_id,
+        command: mavlink::dialects::ardupilotmega::MavCmd::MAV_CMD_REQUEST_MESSAGE,
+        confirmation: 0,
+        param1: message_id as f32,
+        param2: 0.0,
+        param3: 0.0,
+        param4: 0.0,
+        param5: 0.0,
+        param6: 0.0,
+        param7: 0.0,
+    })
 }
 
 // Snapshot of many independent loop variables; a struct would just mirror them.

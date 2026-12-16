@@ -250,23 +250,50 @@ pub struct DetectedBoardInfo {
     pub is_bootloader: bool,
 }
 
-/// Human-readable board name by USB board ID.
+/// Human-readable board name by ArduPilot board ID (`APJ_BOARD_ID`).
+/// Source: ArduPilot `Tools/AP_Bootloader/board_types.txt`.
 pub fn board_id_name(id: u32) -> &'static str {
     match id {
-        9 => "Pixhawk1 (FMUv2 / FMUv3)",
-        10 => "Pixhawk4",
-        11 => "Pixracer",
-        1016 => "CubeOrange",
-        1017 => "CubeYellow",
-        1018 => "CubeOrangePlus",
-        1020 => "CubeBlack",
-        1021 => "CubePurple",
-        1022 => "CubeBlue",
-        1040 => "Holybro Durandal",
-        1041 => "Holybro KakuteF7",
-        1050 => "MatekH743",
-        1051 => "MatekF405",
+        9 => "Pixhawk1 / Cube Black (FMUv2/v3)",
+        11 => "Pixracer (FMUv4)",
+        50 => "Pixhawk4 (FMUv5)",
+        52 => "Pixhawk6 (FMUv6)",
+        53 => "Pixhawk6X",
+        56 => "Pixhawk6C",
+        120 => "CubeYellow",
+        123 => "KakuteF7",
+        125 => "MatekF405",
+        139 => "Holybro Durandal",
+        140 => "CubeOrange",
+        1003 => "CubeBlack+",
+        1013 => "MatekH743",
+        1048 => "KakuteH7",
+        1063 => "CubeOrangePlus",
         _ => lunar_core::lang::pick("ArduPilot Kartı", "ArduPilot Board"),
+    }
+}
+
+/// ArduPilot puts `APJ_BOARD_ID << 16` (+ subtype in the low bits) into
+/// `AUTOPILOT_VERSION.board_version` (GCS_Common.cpp). Returns the board ID.
+pub fn board_id_from_autopilot_version(board_version: u32) -> u32 {
+    if board_version > 0xFFFF {
+        board_version >> 16
+    } else {
+        board_version
+    }
+}
+
+#[cfg(test)]
+mod board_id_tests {
+    use super::*;
+
+    #[test]
+    fn cube_orange_plus_from_autopilot_version() {
+        // Real Cube Orange+ (ArduCopter 4.4.4) reports 1063 << 16.
+        assert_eq!(board_id_from_autopilot_version(1063 << 16), 1063);
+        assert_eq!(board_id_name(1063), "CubeOrangePlus");
+        assert_eq!(board_id_name(140), "CubeOrange");
+        assert_eq!(board_id_from_autopilot_version(140), 140);
     }
 }
 
