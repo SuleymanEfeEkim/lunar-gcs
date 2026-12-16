@@ -151,6 +151,27 @@ impl Default for LastConnectionSetting {
     }
 }
 
+/// Default opacity for panels floating over the map on the Fly page.
+pub const DEFAULT_PANEL_OPACITY: f32 = 0.78;
+/// Minimum allowed panel opacity.
+pub const PANEL_OPACITY_MIN: f32 = 0.40;
+/// Maximum allowed panel opacity.
+pub const PANEL_OPACITY_MAX: f32 = 1.00;
+
+/// Clamps `val` into [`PANEL_OPACITY_MIN`, `PANEL_OPACITY_MAX`], returning [`DEFAULT_PANEL_OPACITY`]
+/// if `val` is non-finite.
+pub fn clamp_panel_opacity(val: f32) -> f32 {
+    if val.is_finite() {
+        val.clamp(PANEL_OPACITY_MIN, PANEL_OPACITY_MAX)
+    } else {
+        DEFAULT_PANEL_OPACITY
+    }
+}
+
+fn default_panel_opacity() -> f32 {
+    DEFAULT_PANEL_OPACITY
+}
+
 fn default_video_url() -> String {
     "udp://0.0.0.0:5600".to_string()
 }
@@ -179,6 +200,10 @@ pub struct AppSettings {
     pub video_url: String,
     #[serde(default)]
     pub language: Language,
+    #[serde(default = "default_panel_opacity")]
+    pub panel_opacity: f32,
+    #[serde(default)]
+    pub reduce_motion: bool,
 }
 
 impl Default for AppSettings {
@@ -212,6 +237,8 @@ impl Default for AppSettings {
             video_enabled: false,
             video_url: default_video_url(),
             language: Language::Tr,
+            panel_opacity: default_panel_opacity(),
+            reduce_motion: false,
         }
     }
 }
@@ -230,9 +257,15 @@ impl AppSettings {
     /// Loads settings from disk, returning defaults on any failure.
     pub fn load() -> Self {
         let path = Self::settings_path();
-        if let Ok(content) = std::fs::read_to_string(&path)
-            && let Ok(settings) = serde_json::from_str::<AppSettings>(&content)
+        Self::load_from_path(&path)
+    }
+
+    /// Loads settings from a specific path, clamping values and falling back to defaults on error.
+    pub fn load_from_path(path: &std::path::Path) -> Self {
+        if let Ok(content) = std::fs::read_to_string(path)
+            && let Ok(mut settings) = serde_json::from_str::<AppSettings>(&content)
         {
+            settings.panel_opacity = clamp_panel_opacity(settings.panel_opacity);
             return settings;
         }
         Self::default()
@@ -390,5 +423,71 @@ mod tests {
         })
         .expect("serialize en");
         assert!(en_json.contains(r#""language":"en""#));
+    }
+
+    #[test]
+    fn test_settings_without_motion_and_opacity_load_defaults() {
+        let json = r#"{
+            "theme": "dark",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default"
+        }"#;
+        let settings: AppSettings = serde_json::from_str(json).expect("should parse old settings");
+        assert!((settings.panel_opacity - DEFAULT_PANEL_OPACITY).abs() < 1e-6);
+        assert!(!settings.reduce_motion);
+    }
+
+    #[test]
+    fn test_panel_opacity_clamped_on_load() {
+        let dir =
+            std::env::temp_dir().join(format!("lunaruav_settings_clamp_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("settings.json");
+
+        let json_low = r#"{
+            "theme": "dark",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default",
+            "panel_opacity": 0.10,
+            "reduce_motion": true
+        }"#;
+        std::fs::write(&file, json_low).unwrap();
+        let low = AppSettings::load_from_path(&file);
+        assert!((low.panel_opacity - PANEL_OPACITY_MIN).abs() < 1e-6);
+        assert!(low.reduce_motion);
+
+        let json_high = r#"{
+            "theme": "light",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default",
+            "panel_opacity": 2.50
+        }"#;
+        std::fs::write(&file, json_high).unwrap();
+        let high = AppSettings::load_from_path(&file);
+        assert!((high.panel_opacity - PANEL_OPACITY_MAX).abs() < 1e-6);
+        assert!(!high.reduce_motion);
+
+        assert!((clamp_panel_opacity(f32::NAN) - DEFAULT_PANEL_OPACITY).abs() < 1e-6);
+
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

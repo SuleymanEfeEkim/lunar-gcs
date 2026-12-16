@@ -2,6 +2,38 @@
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+pub const DEFAULT_PANEL_OPACITY: f32 = 0.78;
+pub const MIN_PANEL_OPACITY: f32 = 0.40;
+pub const MAX_PANEL_OPACITY: f32 = 1.00;
+
+static PANEL_OPACITY_BITS: AtomicU32 = AtomicU32::new(DEFAULT_PANEL_OPACITY.to_bits());
+
+/// Updates the process-wide opacity applied to floating panels above the map (clamped 0.40–1.00).
+pub fn set_panel_opacity(opacity: f32) {
+    let clamped = if opacity.is_finite() {
+        opacity.clamp(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY)
+    } else {
+        DEFAULT_PANEL_OPACITY
+    };
+    PANEL_OPACITY_BITS.store(clamped.to_bits(), Ordering::Relaxed);
+}
+
+/// Returns the current floating map panel opacity in `0.40..=1.00`.
+pub fn panel_opacity() -> f32 {
+    let v = f32::from_bits(PANEL_OPACITY_BITS.load(Ordering::Relaxed));
+    if v.is_finite() {
+        v.clamp(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY)
+    } else {
+        DEFAULT_PANEL_OPACITY
+    }
+}
+
+/// Returns the alpha byte (`0..=255`) corresponding to [`panel_opacity`].
+pub fn panel_alpha() -> u8 {
+    (panel_opacity() * 255.0).round().clamp(0.0, 255.0) as u8
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Theme {
@@ -507,5 +539,22 @@ mod tests {
         assert_eq!(mid.accent, Color32::from_rgb(242, 102, 17));
         assert_eq!(mid.moon, Color32::from_rgb(138, 152, 185));
         assert_eq!(mid.fg_on_solid, Color32::from_rgb(0xFF, 0xFF, 0xFF));
+    }
+
+    #[test]
+    fn test_panel_opacity_store() {
+        set_panel_opacity(0.78);
+        assert!((panel_opacity() - 0.78).abs() < 1e-6);
+        assert_eq!(panel_alpha(), 199);
+
+        set_panel_opacity(0.10);
+        assert!((panel_opacity() - MIN_PANEL_OPACITY).abs() < 1e-6);
+
+        set_panel_opacity(1.80);
+        assert!((panel_opacity() - MAX_PANEL_OPACITY).abs() < 1e-6);
+        assert_eq!(panel_alpha(), 255);
+
+        set_panel_opacity(f32::NAN);
+        assert!((panel_opacity() - DEFAULT_PANEL_OPACITY).abs() < 1e-6);
     }
 }

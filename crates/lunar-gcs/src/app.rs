@@ -36,6 +36,8 @@ use crate::widgets::top_bar::{
 };
 
 const THEME_TRANSITION_SECS: f32 = 0.280;
+const PAGE_TRANSITION_SECS: f64 = 0.180;
+const PAGE_SLIDE_PX: f32 = 14.0;
 const RESIZE_EDGE_PX: f32 = 6.0;
 
 #[derive(Clone, Copy)]
@@ -53,6 +55,24 @@ fn ease_in_out_cubic(t: f32) -> f32 {
         4.0 * t * t * t
     } else {
         1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+    }
+}
+
+fn ease_out_cubic(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+const fn page_index(page: Page) -> usize {
+    match page {
+        Page::Fly => 0,
+        Page::Plan => 1,
+        Page::Setup => 2,
+        Page::Parameters => 3,
+        Page::Analysis => 4,
+        Page::Simulation => 5,
+        Page::Plugins => 6,
+        Page::Settings => 7,
     }
 }
 
@@ -74,6 +94,8 @@ pub struct CliArgs {
     pub setup_step: Option<usize>,
     /// `--plan FILE`: load a QGC `.plan` into the Plan page draft at startup (not uploaded).
     pub plan_file: Option<std::path::PathBuf>,
+    /// `--edit-layout`: open the Fly page screen editor at startup, e.g. for screenshots.
+    pub edit_layout: bool,
 }
 
 impl Default for CliArgs {
@@ -89,6 +111,7 @@ impl Default for CliArgs {
             theme: None,
             lang: None,
             setup_step: None,
+            edit_layout: false,
             plan_file: None,
         }
     }
@@ -153,6 +176,8 @@ where
             if let Some(next) = iter.next() {
                 result.plan_file = Some(std::path::PathBuf::from(next.as_ref()));
             }
+        } else if arg_str == "--edit-layout" {
+            result.edit_layout = true;
         } else if arg_str == "--setup-step" {
             if let Some(next) = iter.next() {
                 result.setup_step = next.as_ref().trim().parse::<usize>().ok();
@@ -248,6 +273,9 @@ pub struct LunarGcsApp {
     settings_page_state: SettingsPageState,
     messages_window_state: MessagesWindowState,
     current_page: Page,
+    prev_page: Page,
+    page_change_time: Option<f64>,
+    page_slide_dir: f32,
     connection_bar_state: ConnectionBarState,
     settings: AppSettings,
     layout_store: LayoutStore,
@@ -291,6 +319,7 @@ impl LunarGcsApp {
             s
         };
         i18n::set_lang(settings.language.into());
+        theme::set_panel_opacity(settings.panel_opacity);
         let layout_store = LayoutStore::load();
         let theme = match settings.theme {
             ThemeSetting::Light => Theme::Light,
@@ -409,7 +438,10 @@ impl LunarGcsApp {
             pre_login_zoom: None,
             pending_connect,
             map_state,
-            fly_page_state: FlyPageState::default(),
+            fly_page_state: FlyPageState {
+                edit_mode: cli.edit_layout,
+                ..FlyPageState::default()
+            },
             plan_page_state,
             setup_page_state: {
                 let mut s = SetupPageState::default();
@@ -429,6 +461,9 @@ impl LunarGcsApp {
             settings_page_state: SettingsPageState::default(),
             messages_window_state: MessagesWindowState::default(),
             current_page: start_page,
+            prev_page: start_page,
+            page_change_time: None,
+            page_slide_dir: 1.0,
             connection_bar_state,
             settings,
             layout_store,
@@ -591,6 +626,9 @@ impl App for LunarGcsApp {
             }
         }
 
+        // Keep floating map panel opacity synchronized with current settings
+        theme::set_panel_opacity(self.settings.panel_opacity);
+
         // Apply dynamic theme changes if altered in Settings or Top Bar
         let desired_theme = match self.settings.theme {
             ThemeSetting::Light => Theme::Light,
@@ -598,7 +636,7 @@ impl App for LunarGcsApp {
         };
         if self.theme != desired_theme {
             let target_dark = desired_theme == Theme::Dark;
-            if self.cli.screenshot.is_some() {
+            if self.cli.screenshot.is_some() || self.settings.reduce_motion {
                 self.theme = desired_theme;
                 self.current_colors = *desired_theme.colors();
                 self.theme_anim = None;
@@ -892,6 +930,38 @@ impl App for LunarGcsApp {
             });
 
         // 3. Central area: active page routing (10 px side/bottom margins on all pages)
+        let now_time = ctx.input(|i| i.time);
+        if self.current_page != self.prev_page {
+            let new_idx = page_index(self.current_page);
+            let old_idx = page_index(self.prev_page);
+            self.page_slide_dir = if new_idx > old_idx { 1.0 } else { -1.0 };
+            self.prev_page = self.current_page;
+            if self.settings.reduce_motion || self.cli.screenshot.is_some() {
+                self.page_change_time = None;
+            } else {
+                self.page_change_time = Some(now_time);
+            }
+        }
+
+        let page_transition = if self.settings.reduce_motion || self.cli.screenshot.is_some() {
+            self.page_change_time = None;
+            None
+        } else if let Some(started) = self.page_change_time {
+            let elapsed = (now_time - started).max(0.0);
+            if elapsed < PAGE_TRANSITION_SECS {
+                let raw_t = (elapsed / PAGE_TRANSITION_SECS) as f32;
+                let eased = ease_out_cubic(raw_t);
+                let dx = self.page_slide_dir * PAGE_SLIDE_PX * (1.0 - eased);
+                ctx.request_repaint();
+                Some((eased, dx))
+            } else {
+                self.page_change_time = None;
+                None
+            }
+        } else {
+            None
+        };
+
         let frame = egui::Frame::NONE
             .fill(egui::Color32::TRANSPARENT)
             .inner_margin(egui::Margin {
@@ -900,102 +970,26 @@ impl App for LunarGcsApp {
                 top: 0,
                 bottom: 10,
             });
-        CentralPanel::default()
-            .frame(frame)
-            .show(ctx, |ui| match self.current_page {
-                Page::Fly => {
-                    let video_enabled = self.cli.video.is_some() || self.settings.video_enabled;
-                    render_fly_page(
-                        ui,
-                        &mut self.fly_page_state,
-                        &mut self.layout_store,
-                        &self.session,
-                        &snapshot,
-                        &mut self.map_state,
-                        self.armed_since,
-                        &self.settings,
-                        &mut self.video_view,
-                        video_enabled,
-                        &mut self.current_page,
-                        colors,
-                    );
-                }
-                Page::Plan => {
-                    render_plan_page(
-                        ui,
-                        &mut self.plan_page_state,
-                        &self.session,
-                        &snapshot,
-                        colors,
-                    );
-                }
-                Page::Setup => {
-                    render_setup_page(
-                        ui,
-                        &mut self.setup_page_state,
-                        &self.session,
-                        &snapshot,
-                        colors,
-                        ctx,
-                    );
-                }
-                Page::Parameters => {
-                    render_parameters_page(
-                        ui,
-                        &mut self.params_page_state,
-                        &self.session,
-                        &snapshot,
-                        colors,
-                    );
-                }
-                Page::Analysis => {
-                    render_analysis_page(
-                        ui,
-                        &mut self.analysis_page_state,
-                        &self.session,
-                        &snapshot,
-                        &self.settings,
-                        colors,
-                    );
-                }
-                Page::Simulation => {
-                    render_simulation_page(
-                        ui,
-                        &mut self.simulation_page_state,
-                        &self.sim_manager,
-                        &self.session,
-                        &snapshot,
-                        &mut self.map_state,
-                        colors,
-                    );
-                }
-                Page::Plugins => {
-                    render_plugins_page(
-                        ui,
-                        &mut self.plugins_page_state,
-                        &self.plugin_manager,
-                        &self.session,
-                        &mut self.remote,
-                        &self.user_store,
-                        colors,
-                    );
-                }
-                Page::Settings => {
-                    let mut store = self
-                        .user_store
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    render_settings_page(
-                        ui,
-                        &mut self.settings_page_state,
-                        &mut self.settings,
-                        &self.session,
-                        &mut store,
-                        &self.video_view,
-                        colors,
-                    );
-                }
-            });
+        CentralPanel::default().frame(frame).show(ctx, |ui| {
+            if let Some((opacity, dx)) = page_transition {
+                let orig_rect = ui.available_rect_before_wrap();
+                ui.set_clip_rect(orig_rect);
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(orig_rect.translate(egui::vec2(dx, 0.0))),
+                    |ui| {
+                        ui.set_clip_rect(orig_rect);
+                        ui.multiply_opacity(opacity);
+                        self.render_active_page(ui, ctx, &snapshot);
+                    },
+                );
+            } else {
+                self.render_active_page(ui, ctx, &snapshot);
+            }
+        });
+
+        if self.current_page != self.prev_page {
+            ctx.request_repaint();
+        }
 
         // 4. Collapsible Messages window
         render_messages_window(
@@ -1004,7 +998,7 @@ impl App for LunarGcsApp {
             &snapshot,
             &mut self.messages_window_state,
             &mut self.show_messages,
-            colors,
+            &self.current_colors,
         );
 
         if close_clicked {
@@ -1031,6 +1025,111 @@ impl App for LunarGcsApp {
         self.video_view.stop();
         self.remote.stop_server(&self.session);
         self.plugin_manager.stop_all();
+    }
+}
+
+impl LunarGcsApp {
+    fn render_active_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &Context,
+        snapshot: &lunar_app::session::SessionSnapshot,
+    ) {
+        let colors = &self.current_colors;
+        match self.current_page {
+            Page::Fly => {
+                let video_enabled = self.cli.video.is_some() || self.settings.video_enabled;
+                render_fly_page(
+                    ui,
+                    &mut self.fly_page_state,
+                    &mut self.layout_store,
+                    &self.session,
+                    snapshot,
+                    &mut self.map_state,
+                    self.armed_since,
+                    &self.settings,
+                    &mut self.video_view,
+                    video_enabled,
+                    &mut self.current_page,
+                    colors,
+                );
+            }
+            Page::Plan => {
+                render_plan_page(
+                    ui,
+                    &mut self.plan_page_state,
+                    &self.session,
+                    snapshot,
+                    colors,
+                );
+            }
+            Page::Setup => {
+                render_setup_page(
+                    ui,
+                    &mut self.setup_page_state,
+                    &self.session,
+                    snapshot,
+                    colors,
+                    ctx,
+                );
+            }
+            Page::Parameters => {
+                render_parameters_page(
+                    ui,
+                    &mut self.params_page_state,
+                    &self.session,
+                    snapshot,
+                    colors,
+                );
+            }
+            Page::Analysis => {
+                render_analysis_page(
+                    ui,
+                    &mut self.analysis_page_state,
+                    &self.session,
+                    snapshot,
+                    &self.settings,
+                    colors,
+                );
+            }
+            Page::Simulation => {
+                render_simulation_page(
+                    ui,
+                    &mut self.simulation_page_state,
+                    &self.sim_manager,
+                    &self.session,
+                    snapshot,
+                    &mut self.map_state,
+                    colors,
+                );
+            }
+            Page::Plugins => {
+                render_plugins_page(
+                    ui,
+                    &mut self.plugins_page_state,
+                    &self.plugin_manager,
+                    &self.session,
+                    &mut self.remote,
+                    &self.user_store,
+                    colors,
+                );
+            }
+            Page::Settings => {
+                let mut store = self
+                    .user_store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                render_settings_page(
+                    ui,
+                    &mut self.settings_page_state,
+                    &mut self.settings,
+                    &self.session,
+                    &mut store,
+                    &self.video_view,
+                    colors,
+                );
+            }
+        }
     }
 }
 
@@ -1339,6 +1438,19 @@ mod tests {
         assert_eq!(ease_in_out_cubic(1.5), 1.0);
         assert!(ease_in_out_cubic(0.25) < 0.25);
         assert!(ease_in_out_cubic(0.75) > 0.75);
+    }
+
+    #[test]
+    fn test_ease_out_cubic_and_page_order() {
+        assert_eq!(ease_out_cubic(-0.5), 0.0);
+        assert_eq!(ease_out_cubic(0.0), 0.0);
+        assert!((ease_out_cubic(0.5) - 0.875).abs() < 1e-6);
+        assert_eq!(ease_out_cubic(1.0), 1.0);
+        assert_eq!(ease_out_cubic(1.5), 1.0);
+        assert!(ease_out_cubic(0.25) > 0.25);
+
+        assert!(page_index(Page::Fly) < page_index(Page::Plan));
+        assert!(page_index(Page::Plan) < page_index(Page::Settings));
     }
 
     #[test]

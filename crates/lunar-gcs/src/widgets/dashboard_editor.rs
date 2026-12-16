@@ -35,6 +35,8 @@ pub enum DragAction {
 #[derive(Default)]
 pub struct DashboardEditorState {
     pub selected_widget_id: Option<u32>,
+    pub hovered_row_widget_id: Option<u32>,
+    pub hovered_canvas_widget_id: Option<u32>,
     pub active_drag: Option<DragAction>,
     pub renaming_view: Option<usize>,
     pub rename_buf: String,
@@ -46,6 +48,8 @@ pub struct DashboardEditorState {
 
 impl DashboardEditorState {
     pub fn reset_transient(&mut self) {
+        self.hovered_row_widget_id = None;
+        self.hovered_canvas_widget_id = None;
         self.active_drag = None;
         self.renaming_view = None;
         self.rename_buf.clear();
@@ -74,6 +78,8 @@ pub fn render_edit_canvas_overlay(
         return;
     }
 
+    state.hovered_canvas_widget_id = None;
+    let modal_blocking = state.confirm_dialog.is_open;
     let mut bring_to_front_id: Option<u32> = None;
 
     Area::new(Id::new("dashboard_edit_canvas_overlay"))
@@ -83,40 +89,91 @@ pub fn render_edit_canvas_overlay(
             ui.set_clip_rect(content_rect);
             // Absorb all background pointer events so the map and its controls receive no clicks.
             let bg_resp = ui.allocate_rect(content_rect, Sense::click_and_drag());
-            if bg_resp.clicked() {
+            if !modal_blocking && bg_resp.clicked() {
                 state.selected_widget_id = None;
             }
 
             // Faint dotted grid aligned with the 8 px snap grid.
             draw_faint_grid(ui.painter(), content_rect, colors);
 
-            let widgets_snapshot: Vec<(u32, WidgetKind, NormRect)> = layout_store
+            // Compute top hint bar rect early so widget tags never collide with it.
+            let hint_text = i18n::t(I18nKey::EditorCanvasHint);
+            let hint_galley =
+                ui.painter()
+                    .layout_no_wrap(hint_text.to_string(), theme::font_meta(), colors.fg);
+            let hint_pad = vec2(12.0, 5.0);
+            let hint_size = hint_galley.size() + hint_pad * 2.0;
+            let hint_center_y =
+                (content_rect.min.y + 8.0 + hint_size.y * 0.5).min(content_rect.max.y);
+            let hint_rect = Rect::from_center_size(
+                Pos2::new(content_rect.center().x, hint_center_y),
+                vec2(hint_size.x.min(content_rect.width() - 16.0), hint_size.y),
+            );
+
+            let widgets_snapshot: Vec<(u32, WidgetKind, NormRect, bool)> = layout_store
                 .active_view()
                 .widgets
                 .iter()
-                .map(|w| (w.id, w.kind, w.rect))
+                .map(|w| (w.id, w.kind, w.rect, w.collapsed))
                 .collect();
 
-            for (widget_id, kind, norm_rect) in widgets_snapshot {
+            for (widget_id, kind, norm_rect, collapsed) in widgets_snapshot {
                 let rect = norm_to_pixel_rect(&norm_rect, content_rect);
                 if rect.width() < 2.0 || rect.height() < 2.0 {
                     continue;
                 }
 
+                let is_selected = state.selected_widget_id == Some(widget_id);
+                let is_row_hovered = state.hovered_row_widget_id == Some(widget_id);
+
+                if collapsed && kind != WidgetKind::Map {
+                    if is_selected || is_row_hovered {
+                        let painter = ui.painter().with_clip_rect(content_rect);
+                        let stroke_w = if is_row_hovered { 2.0_f32 } else { 1.5_f32 };
+                        painter.rect_stroke(
+                            rect,
+                            CornerRadius::same(10),
+                            Stroke::new(stroke_w, colors.accent.gamma_multiply(0.65)),
+                            StrokeKind::Inside,
+                        );
+                        draw_name_chip(
+                            &painter,
+                            content_rect,
+                            rect,
+                            hint_rect,
+                            i18n::widget_kind_label(kind),
+                            colors.surface,
+                            colors.fg_muted,
+                            Some(colors.accent.gamma_multiply(0.65)),
+                            false,
+                        );
+                    }
+                    continue;
+                }
+
                 if kind == WidgetKind::Map {
+                    let stroke_w = if is_row_hovered { 2.0_f32 } else { 1.0_f32 };
+                    let stroke_color = if is_row_hovered {
+                        colors.accent
+                    } else {
+                        colors.accent.gamma_multiply(0.55)
+                    };
                     ui.painter().rect_stroke(
                         rect,
                         CornerRadius::same(6),
-                        Stroke::new(1.0_f32, colors.accent.gamma_multiply(0.55)),
+                        Stroke::new(stroke_w, stroke_color),
                         StrokeKind::Inside,
                     );
                     draw_name_chip(
                         ui.painter(),
+                        content_rect,
                         rect,
+                        hint_rect,
                         i18n::widget_kind_label(kind),
                         colors.surface,
                         colors.fg_muted,
                         Some(colors.accent.gamma_multiply(0.6)),
+                        true,
                     );
                     continue;
                 }
@@ -146,40 +203,68 @@ pub fn render_edit_canvas_overlay(
                     )
                     .on_hover_cursor(CursorIcon::ResizeNwSe);
 
-                if body_resp.clicked() || grip_resp.clicked() {
-                    state.selected_widget_id = Some(widget_id);
-                }
-                if body_resp.double_clicked() {
-                    state.selected_widget_id = Some(widget_id);
-                    bring_to_front_id = Some(widget_id);
-                }
-
-                if grip_resp.drag_started() {
-                    if let Some(ptr) = ui.ctx().pointer_latest_pos() {
+                if !modal_blocking {
+                    if body_resp.clicked() || grip_resp.clicked() {
                         state.selected_widget_id = Some(widget_id);
-                        state.active_drag = Some(DragAction::Resize {
+                    }
+                    if body_resp.double_clicked() {
+                        state.selected_widget_id = Some(widget_id);
+                        bring_to_front_id = Some(widget_id);
+                    }
+
+                    if grip_resp.drag_started() {
+                        if let Some(ptr) = ui.ctx().pointer_latest_pos() {
+                            state.selected_widget_id = Some(widget_id);
+                            state.active_drag = Some(DragAction::Resize {
+                                widget_id,
+                                start_rect: rect,
+                                start_pointer: ptr,
+                            });
+                        }
+                    } else if body_resp.drag_started()
+                        && let Some(ptr) = ui.ctx().pointer_latest_pos()
+                    {
+                        state.selected_widget_id = Some(widget_id);
+                        state.active_drag = Some(DragAction::Move {
                             widget_id,
                             start_rect: rect,
                             start_pointer: ptr,
                         });
                     }
-                } else if body_resp.drag_started()
-                    && let Some(ptr) = ui.ctx().pointer_latest_pos()
-                {
-                    state.selected_widget_id = Some(widget_id);
-                    state.active_drag = Some(DragAction::Move {
-                        widget_id,
-                        start_rect: rect,
-                        start_pointer: ptr,
-                    });
                 }
 
-                let is_selected = state.selected_widget_id == Some(widget_id);
-                let is_hovered = body_resp.hovered() || grip_resp.hovered();
+                let is_canvas_hovered = !modal_blocking && (body_resp.hovered() || grip_resp.hovered());
+                if is_canvas_hovered {
+                    state.hovered_canvas_widget_id = Some(widget_id);
+                }
+                let is_highlighted = is_row_hovered || is_canvas_hovered;
                 let painter = ui.painter().with_clip_rect(content_rect);
 
-                if is_selected || is_hovered {
-                    let tint_alpha = if is_selected { 0.08 } else { 0.04 };
+                // Translucent dim layer over the widget's content so tag & resize grip read clearly.
+                let dim_alpha = if colors.bg.r() < 128 { 165 } else { 180 };
+                let dim_color = Color32::from_rgba_unmultiplied(
+                    colors.bg.r(),
+                    colors.bg.g(),
+                    colors.bg.b(),
+                    dim_alpha,
+                );
+                painter.rect_filled(rect, CornerRadius::same(10), dim_color);
+                // Near-opaque band over the widget's own title row: the orange tag names the
+                // widget, so the faded title underneath must not show through (it looked doubled).
+                let title_band = Rect::from_min_size(rect.min, vec2(rect.width(), 46.0_f32.min(rect.height())));
+                painter.rect_filled(
+                    title_band,
+                    CornerRadius {
+                        nw: 10,
+                        ne: 10,
+                        sw: 0,
+                        se: 0,
+                    },
+                    colors.bg.gamma_multiply(0.94),
+                );
+
+                if is_highlighted || is_selected {
+                    let tint_alpha = if is_highlighted { 0.14 } else { 0.08 };
                     painter.rect_filled(
                         rect,
                         CornerRadius::same(10),
@@ -187,31 +272,58 @@ pub fn render_edit_canvas_overlay(
                     );
                 }
 
-                // 1 px accent outline
+                // Accent outline (thicker when hovered from row or canvas)
+                let stroke_w = if is_highlighted {
+                    2.5_f32
+                } else if is_selected {
+                    2.0_f32
+                } else {
+                    1.25_f32
+                };
                 painter.rect_stroke(
                     rect,
                     CornerRadius::same(10),
-                    Stroke::new(1.0_f32, colors.accent),
+                    Stroke::new(stroke_w, colors.accent),
                     StrokeKind::Inside,
                 );
 
-                // Top-left name chip
+                // Name tag outside top-left corner when there's room, else inside dimmed overlay.
                 draw_name_chip(
                     &painter,
+                    content_rect,
                     rect,
+                    hint_rect,
                     i18n::widget_kind_label(kind),
                     colors.accent,
                     colors.accent_fg,
                     None,
+                    false,
                 );
 
-                // Bottom-right resize grip
+                // Bottom-right resize grip on top of dim layer
                 draw_resize_grip(&painter, rect, colors.accent);
             }
+
+            // Thin top hint bar drawn last so it stays crisp and unobstructed.
+            let hint_painter = ui.painter().with_clip_rect(content_rect);
+            hint_painter.rect(
+                hint_rect,
+                CornerRadius::same(6),
+                colors.surface,
+                Stroke::new(1.0_f32, colors.border),
+                StrokeKind::Inside,
+            );
+            let text_pos = Pos2::new(
+                hint_rect.center().x - hint_galley.size().x * 0.5,
+                hint_rect.center().y - hint_galley.size().y * 0.5,
+            );
+            hint_painter
+                .with_clip_rect(hint_rect.shrink2(vec2(6.0, 0.0)))
+                .galley(text_pos, hint_galley, colors.fg);
         });
 
     // Apply ongoing move/resize drag with 8 px grid snapping
-    if !ui.ctx().input(|i| i.pointer.primary_down()) {
+    if modal_blocking || !ui.ctx().input(|i| i.pointer.primary_down()) {
         state.active_drag = None;
     } else if let Some(drag) = state.active_drag
         && let Some(ptr) = ui.ctx().pointer_latest_pos()
@@ -405,6 +517,25 @@ pub fn render_editor_panel(
     outcome
 }
 
+fn render_section_title_with_help(ui: &mut Ui, title: &str, help: &str, colors: &ThemeColors) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+        ui.label(
+            RichText::new(title)
+                .font(theme::font_body_semibold())
+                .color(colors.fg),
+        );
+        ui.add(
+            egui::Label::new(
+                RichText::new(help)
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            )
+            .wrap(),
+        );
+    });
+}
+
 fn render_views_section(
     ui: &mut Ui,
     inner_w: f32,
@@ -413,10 +544,11 @@ fn render_views_section(
     outcome: &mut DashboardEditorOutcome,
     colors: &ThemeColors,
 ) {
-    ui.label(
-        RichText::new(i18n::t(I18nKey::EditorViewsHeader))
-            .font(theme::font_body_semibold())
-            .color(colors.fg),
+    render_section_title_with_help(
+        ui,
+        i18n::t(I18nKey::EditorSectionView),
+        i18n::t(I18nKey::EditorSectionViewHelp),
+        colors,
     );
 
     let active_idx = layout_store.active;
@@ -549,20 +681,17 @@ fn render_views_section(
         state.renaming_view = None;
     }
 
-    // View management buttons (2 clean rows of 3)
-    let btn_w = non_neg((inner_w - 8.0) / 3.0);
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+    // View management buttons in a wrapping layout so labels never clip
+    ui.allocate_ui(vec2(inner_w, 0.0), |ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+        ui.horizontal_wrapped(|ui| {
             if compact_action_btn(
                 ui,
                 colors,
-                btn_w,
                 icons::PLUS,
                 i18n::t(I18nKey::EditorViewNew),
                 true,
-                None,
+                i18n::t(I18nKey::EditorViewNewTip),
             )
             .clicked()
             {
@@ -571,14 +700,14 @@ fn render_views_section(
                 state.selected_widget_id = None;
                 state.import_error = None;
             }
+
             if compact_action_btn(
                 ui,
                 colors,
-                btn_w,
                 icons::COPY,
                 i18n::t(I18nKey::EditorViewDuplicate),
                 true,
-                None,
+                i18n::t(I18nKey::EditorViewDuplicateTip),
             )
             .clicked()
             {
@@ -586,14 +715,14 @@ fn render_views_section(
                 state.selected_widget_id = None;
                 state.import_error = None;
             }
+
             if compact_action_btn(
                 ui,
                 colors,
-                btn_w,
                 icons::PENCIL,
                 i18n::t(I18nKey::EditorViewRename),
                 true,
-                None,
+                i18n::t(I18nKey::EditorViewRenameTip),
             )
             .clicked()
             {
@@ -602,24 +731,20 @@ fn render_views_section(
                 state.rename_buf = layout_store.active_view().name.clone();
                 state.rename_just_started = true;
             }
-        });
 
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
             let can_delete = layout_store.views.len() > 1;
-            let del_hint = if can_delete {
-                None
+            let del_tip = if can_delete {
+                i18n::t(I18nKey::EditorViewDeleteTip)
             } else {
-                Some(i18n::t(I18nKey::EditorMinOneView))
+                i18n::t(I18nKey::EditorMinOneView)
             };
             if compact_action_btn(
                 ui,
                 colors,
-                btn_w,
                 icons::TRASH,
                 i18n::t(I18nKey::Delete),
                 can_delete,
-                del_hint,
+                del_tip,
             )
             .clicked()
                 && can_delete
@@ -638,11 +763,10 @@ fn render_views_section(
             if compact_action_btn(
                 ui,
                 colors,
-                btn_w,
                 icons::DOWNLOAD,
                 i18n::t(I18nKey::EditorExport),
                 true,
-                None,
+                i18n::t(I18nKey::EditorViewExportTip),
             )
             .clicked()
             {
@@ -686,11 +810,10 @@ fn render_views_section(
             if compact_action_btn(
                 ui,
                 colors,
-                btn_w,
                 icons::UPLOAD,
                 i18n::t(I18nKey::EditorImport),
                 true,
-                None,
+                i18n::t(I18nKey::EditorViewImportTip),
             )
             .clicked()
                 && let Some(path) = rfd::FileDialog::new()
@@ -729,28 +852,33 @@ fn render_active_widgets_section(
     state: &mut DashboardEditorState,
     colors: &ThemeColors,
 ) {
-    ui.label(
-        RichText::new(i18n::t(I18nKey::EditorActiveWidgets))
-            .font(theme::font_body_semibold())
-            .color(colors.fg),
+    render_section_title_with_help(
+        ui,
+        i18n::t(I18nKey::EditorSectionPanels),
+        i18n::t(I18nKey::EditorSectionPanelsHelp),
+        colors,
     );
 
-    let widgets: Vec<(u32, WidgetKind)> = layout_store
+    let widgets: Vec<(u32, WidgetKind, bool)> = layout_store
         .active_view()
         .widgets
         .iter()
-        .map(|w| (w.id, w.kind))
+        .map(|w| (w.id, w.kind, w.collapsed))
         .collect();
-    let front_id = widgets.last().map(|(id, _)| *id);
 
-    let mut bring_front_id: Option<u32> = None;
+    let mut toggle_vis_id: Option<u32> = None;
     let mut remove_id: Option<u32> = None;
+    let mut new_hovered_row: Option<u32> = None;
 
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
         // Display front-to-back so the top-most widget appears first and Map at the bottom.
-        for &(id, kind) in widgets.iter().rev() {
+        for &(id, kind, is_hidden) in widgets.iter().rev() {
             let is_selected = state.selected_widget_id == Some(id);
+            let is_canvas_hovered = state.hovered_canvas_widget_id == Some(id);
+            let is_prev_row_hovered = state.hovered_row_widget_id == Some(id);
+            let is_highlighted = is_canvas_hovered || is_prev_row_hovered;
+
             let fill = if is_selected {
                 Color32::from_rgba_unmultiplied(
                     colors.accent.r(),
@@ -758,34 +886,74 @@ fn render_active_widgets_section(
                     colors.accent.b(),
                     28,
                 )
+            } else if is_highlighted {
+                colors.surface_hover
             } else {
                 colors.surface2
             };
-            Frame::NONE
+            let stroke = if is_selected || is_highlighted {
+                Stroke::new(1.0_f32, colors.accent)
+            } else {
+                Stroke::NONE
+            };
+
+            let row_inner_w = non_neg(inner_w - 18.0);
+            let frame_resp = Frame::NONE
                 .fill(fill)
-                .stroke(if is_selected {
-                    Stroke::new(1.0_f32, colors.accent)
-                } else {
-                    Stroke::NONE
-                })
+                .stroke(stroke)
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::symmetric(8, 4))
                 .show(ui, |ui| {
-                    ui.set_width(non_neg(inner_w - 18.0));
+                    ui.set_width(row_inner_w);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
-                        let label_w = non_neg(inner_w - 78.0);
-                        let lbl = ui.add_sized(
+                        let icon_color = if is_hidden {
+                            colors.fg_muted.gamma_multiply(0.65)
+                        } else if is_selected {
+                            colors.accent
+                        } else {
+                            colors.fg_muted
+                        };
+                        let name_color = if is_hidden {
+                            colors.fg_muted
+                        } else {
+                            colors.fg
+                        };
+
+                        let label_w = non_neg(row_inner_w - 52.0);
+                        let left_resp = ui.allocate_ui_with_layout(
                             vec2(label_w, 22.0),
-                            egui::Label::new(
-                                RichText::new(i18n::widget_kind_label(kind))
-                                    .font(theme::font_body())
-                                    .color(colors.fg),
-                            )
-                            .truncate()
-                            .sense(Sense::click()),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                ui.label(
+                                    RichText::new(widget_kind_icon(kind))
+                                        .size(13.0)
+                                        .color(icon_color),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(i18n::widget_kind_label(kind))
+                                            .font(if is_selected {
+                                                theme::font_body_semibold()
+                                            } else {
+                                                theme::font_body()
+                                            })
+                                            .color(name_color),
+                                    )
+                                    .truncate(),
+                                );
+                            },
                         );
-                        if lbl.clicked() {
+                        if ui
+                            .interact(
+                                left_resp.response.rect,
+                                Id::new(("editor_widget_row_select", id)),
+                                Sense::click(),
+                            )
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .clicked()
+                        {
                             state.selected_widget_id = Some(id);
                         }
 
@@ -793,9 +961,9 @@ fn render_active_widgets_section(
                             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
                             let can_remove = !kind.is_protected();
                             let del_tip = if can_remove {
-                                i18n::t(I18nKey::Delete)
+                                i18n::t(I18nKey::EditorRemovePanel)
                             } else {
-                                i18n::t(I18nKey::EditorProtectedTooltip)
+                                i18n::t(I18nKey::EditorPanelRequiredTooltip)
                             };
                             if mini_icon_btn(
                                 ui,
@@ -811,35 +979,58 @@ fn render_active_widgets_section(
                                 remove_id = Some(id);
                             }
 
-                            let can_bring_front = kind != WidgetKind::Map && front_id != Some(id);
-                            let front_tip = if kind == WidgetKind::Map {
-                                i18n::t(I18nKey::EditorMapBgTooltip)
-                            } else if front_id == Some(id) {
-                                i18n::t(I18nKey::EditorAlreadyFrontTooltip)
+                            let can_toggle_vis = kind != WidgetKind::Map;
+                            let (eye_icon, eye_tip, eye_color) = if !can_toggle_vis {
+                                (
+                                    icons::EYE,
+                                    i18n::t(I18nKey::EditorPanelRequiredTooltip),
+                                    colors.fg_muted,
+                                )
+                            } else if is_hidden {
+                                (
+                                    icons::EYE_SLASH,
+                                    i18n::t(I18nKey::EditorShowPanel),
+                                    colors.fg_muted,
+                                )
                             } else {
-                                i18n::t(I18nKey::EditorBringFrontTooltip)
+                                (icons::EYE, i18n::t(I18nKey::EditorHidePanel), colors.fg)
                             };
                             if mini_icon_btn(
                                 ui,
                                 colors,
-                                icons::STACK,
-                                front_tip,
-                                can_bring_front,
-                                colors.fg,
+                                eye_icon,
+                                eye_tip,
+                                can_toggle_vis,
+                                eye_color,
                             )
                             .clicked()
-                                && can_bring_front
+                                && can_toggle_vis
                             {
-                                bring_front_id = Some(id);
+                                toggle_vis_id = Some(id);
                             }
                         });
                     });
                 });
+
+            if !state.confirm_dialog.is_open && ui.rect_contains_pointer(frame_resp.response.rect) {
+                new_hovered_row = Some(id);
+            }
         }
     });
 
-    if let Some(id) = bring_front_id {
-        layout_store.bring_to_front(id);
+    if new_hovered_row != state.hovered_row_widget_id {
+        state.hovered_row_widget_id = new_hovered_row;
+        ui.ctx().request_repaint();
+    }
+
+    if let Some(id) = toggle_vis_id
+        && let Some(widget) = layout_store
+            .active_view_mut()
+            .widgets
+            .iter_mut()
+            .find(|w| w.id == id)
+    {
+        widget.collapsed = !widget.collapsed;
         state.selected_widget_id = Some(id);
     }
     if let Some(id) = remove_id {
@@ -857,10 +1048,11 @@ fn render_catalog_section(
     state: &mut DashboardEditorState,
     colors: &ThemeColors,
 ) {
-    ui.label(
-        RichText::new(i18n::t(I18nKey::EditorAddHeader))
-            .font(theme::font_body_semibold())
-            .color(colors.fg),
+    render_section_title_with_help(
+        ui,
+        i18n::t(I18nKey::EditorSectionAddPanel),
+        i18n::t(I18nKey::EditorSectionAddPanelHelp),
+        colors,
     );
 
     let tile_w = non_neg((inner_w - 6.0) / 2.0);
@@ -880,6 +1072,24 @@ fn render_catalog_section(
                     .clicked()
                     {
                         let id = layout_store.add_widget(kind);
+                        let (w, h) = kind.default_size();
+                        let mut x = (0.5 - w * 0.5).clamp(0.04, (0.96 - w).max(0.04));
+                        let mut y = (0.5 - h * 0.5).clamp(0.08, (0.96 - h).max(0.08));
+                        for _ in 0..6 {
+                            let collides =
+                                layout_store.active_view().widgets.iter().any(|existing| {
+                                    existing.id != id
+                                        && existing.kind != WidgetKind::Map
+                                        && (existing.rect.x - x).abs() < 0.025
+                                        && (existing.rect.y - y).abs() < 0.025
+                                });
+                            if !collides {
+                                break;
+                            }
+                            x = (x + 0.03).clamp(0.04, (0.96 - w).max(0.04));
+                            y = (y + 0.03).clamp(0.08, (0.96 - h).max(0.08));
+                        }
+                        layout_store.set_widget_rect(id, NormRect::new(x, y, w, h));
                         state.selected_widget_id = Some(id);
                     }
                 }
@@ -894,10 +1104,11 @@ fn render_kpi_section(
     layout_store: &mut LayoutStore,
     colors: &ThemeColors,
 ) {
-    ui.label(
-        RichText::new(i18n::t(I18nKey::EditorKpiCardsHeader))
-            .font(theme::font_body_semibold())
-            .color(colors.fg),
+    render_section_title_with_help(
+        ui,
+        i18n::t(I18nKey::EditorSectionKpi),
+        i18n::t(I18nKey::EditorSectionKpiHelp),
+        colors,
     );
 
     let enabled: Vec<KpiKind> = layout_store.kpi_cards.clone();
@@ -1036,22 +1247,37 @@ fn draw_faint_grid(painter: &egui::Painter, rect: Rect, colors: &ThemeColors) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_name_chip(
     painter: &egui::Painter,
+    content_rect: Rect,
     widget_rect: Rect,
+    hint_rect: Rect,
     label: &str,
     bg: Color32,
     fg: Color32,
     border: Option<Color32>,
+    force_inside: bool,
 ) {
     let galley =
         painter.layout_no_wrap(label.to_string(), FontId::new(11.5, theme::semibold()), fg);
-    let pad = vec2(6.0, 2.0);
+    let pad = vec2(7.0, 2.5);
     let chip_size = galley.size() + pad * 2.0;
-    let chip_pos = Pos2::new(widget_rect.min.x + 6.0, widget_rect.min.y + 6.0);
+
+    let outside_pos = Pos2::new(widget_rect.min.x, widget_rect.min.y - chip_size.y - 3.0);
+    let outside_rect = Rect::from_min_size(outside_pos, chip_size);
+    let can_place_outside = !force_inside
+        && outside_rect.min.y >= content_rect.min.y + 2.0
+        && !outside_rect.intersects(hint_rect.expand(2.0));
+
+    let chip_pos = if can_place_outside {
+        outside_pos
+    } else {
+        Pos2::new(widget_rect.min.x + 8.0, widget_rect.min.y + 8.0)
+    };
     let chip_rect = Rect::from_min_size(chip_pos, chip_size);
     let stroke = border.map_or(Stroke::NONE, |c| Stroke::new(1.0_f32, c));
-    let scoped = painter.with_clip_rect(widget_rect);
+    let scoped = painter.with_clip_rect(content_rect);
     scoped.rect(
         chip_rect,
         CornerRadius::same(6),
@@ -1088,11 +1314,10 @@ fn widget_kind_icon(kind: WidgetKind) -> &'static str {
 fn compact_action_btn(
     ui: &mut Ui,
     colors: &ThemeColors,
-    width: f32,
     icon: &str,
     label: &str,
     enabled: bool,
-    disabled_hint: Option<&str>,
+    tooltip: &str,
 ) -> egui::Response {
     let text_color = if enabled {
         colors.fg
@@ -1112,15 +1337,14 @@ fn compact_action_btn(
     .fill(fill)
     .stroke(Stroke::NONE)
     .corner_radius(CornerRadius::same(6))
-    .min_size(vec2(width, 28.0));
+    .min_size(vec2(0.0, 28.0));
 
     let resp = ui.add_enabled(enabled, btn);
     if enabled {
         resp.on_hover_cursor(CursorIcon::PointingHand)
-    } else if let Some(hint) = disabled_hint {
-        resp.on_disabled_hover_text(hint)
+            .on_hover_text(tooltip)
     } else {
-        resp
+        resp.on_disabled_hover_text(tooltip)
     }
 }
 
@@ -1159,7 +1383,7 @@ fn catalog_tile(
     icon: &str,
     label: &str,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 50.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 54.0), Sense::click());
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();

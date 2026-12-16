@@ -506,22 +506,11 @@ pub fn render_map_overlays(
 
     let screen_rect = ui.ctx().content_rect();
     let is_dark = colors.bg.r() < 128;
-    let float_alpha = if is_dark { 228 } else { 235 };
-    let float_bg = Color32::from_rgba_unmultiplied(
-        colors.surface.r(),
-        colors.surface.g(),
-        colors.surface.b(),
-        float_alpha,
-    );
+    let float_bg = crate::widgets::shared::float_fill(colors.surface);
     let track_bg = if is_dark {
         float_bg
     } else {
-        Color32::from_rgba_unmultiplied(
-            colors.surface2.r(),
-            colors.surface2.g(),
-            colors.surface2.b(),
-            float_alpha,
-        )
+        crate::widgets::shared::float_fill(colors.surface2)
     };
     let max_zoom = if state.is_satellite { 17.0 } else { 19.0 };
     let current_zoom = state.map_memory.zoom();
@@ -590,11 +579,11 @@ pub fn render_map_overlays(
 
                             let can_center = center_target.is_some();
                             let follow_active = state.following_vehicle && vehicle_pos.is_some();
-                            let active_fill = if is_dark {
+                            let active_fill = crate::widgets::shared::float_fill(if is_dark {
                                 colors.surface2
                             } else {
                                 colors.surface
-                            };
+                            });
                             let (center_icon_color, center_text_color) = if !can_center {
                                 let disabled = colors.fg_muted.gamma_multiply(0.45);
                                 (disabled, disabled)
@@ -792,11 +781,11 @@ fn control_divider(ui: &mut Ui, colors: &ThemeColors) {
 
 fn map_layer_segment(ui: &mut Ui, label: &str, active: bool, colors: &ThemeColors) -> bool {
     let is_dark = colors.bg.r() < 128;
-    let active_fill = if is_dark {
+    let active_fill = crate::widgets::shared::float_fill(if is_dark {
         colors.surface2
     } else {
         colors.surface
-    };
+    });
     let font = if active {
         theme::font_body_semibold()
     } else {

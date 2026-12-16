@@ -25,6 +25,10 @@ fn main() -> eframe::Result {
         .with_inner_size(inner_size)
         .with_min_inner_size(min_size)
         .with_maximized(maximized);
+    // Taskbar / title-bar icon (otherwise eframe shows its default "e" icon).
+    if let Some(icon) = app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     // Screenshot runs are unattended: keep the window off-screen, out of the taskbar
     // and unfocused so it never pops up over the user's work.
     if args.screenshot.is_some() {
@@ -43,4 +47,16 @@ fn main() -> eframe::Result {
         native_options,
         Box::new(move |cc| Ok(Box::new(app::LunarGcsApp::new(cc, args)))),
     )
+}
+
+/// The LUNAR UAV mark, embedded in the binary.
+fn app_icon() -> Option<egui::IconData> {
+    let bytes = include_bytes!("../assets/icon-256.png");
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let (width, height) = img.dimensions();
+    Some(egui::IconData {
+        rgba: img.into_raw(),
+        width,
+        height,
+    })
 }

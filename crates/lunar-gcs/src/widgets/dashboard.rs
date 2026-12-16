@@ -63,8 +63,11 @@ pub fn render_dashboard(
     view: &DashboardView,
     ctx: DashboardContext<'_>,
 ) -> DashboardOutcome {
-    let has_active_video =
-        ctx.video_enabled && view.widgets.iter().any(|w| w.kind == WidgetKind::Video);
+    let has_active_video = ctx.video_enabled
+        && view
+            .widgets
+            .iter()
+            .any(|w| w.kind == WidgetKind::Video && !w.collapsed);
     if !has_active_video {
         ctx.state.video_swapped = false;
     }
@@ -72,7 +75,7 @@ pub fn render_dashboard(
     ctx.map_state.pip_reserved_height = if has_active_video {
         view.widgets
             .iter()
-            .find(|w| w.kind == WidgetKind::Video)
+            .find(|w| w.kind == WidgetKind::Video && !w.collapsed)
             .map(|w| norm_to_pixel_rect(&w.rect, content_rect).height() + 8.0)
             .unwrap_or(0.0)
     } else {
@@ -84,6 +87,9 @@ pub fn render_dashboard(
     let mut map_rect = content_rect;
 
     for widget in &view.widgets {
+        if widget.collapsed && widget.kind != WidgetKind::Map {
+            continue;
+        }
         let rect = norm_to_pixel_rect(&widget.rect, content_rect);
         match widget.kind {
             WidgetKind::Map => {

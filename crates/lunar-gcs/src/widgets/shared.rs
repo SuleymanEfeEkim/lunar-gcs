@@ -119,12 +119,21 @@ pub fn danger_button(ui: &mut Ui, colors: &ThemeColors, text: impl Into<String>)
 
 /// Icon button: 32x32 px control (radius 6), `colors.surface` fill, 1 px `colors.border` stroke, single Phosphor icon.
 pub fn icon_button(ui: &mut Ui, colors: &ThemeColors, icon: &str) -> Response {
+    icon_button_with_fill(ui, colors, icon, colors.surface)
+}
+
+/// Floating icon button above the map: same geometry as [`icon_button`] with translucent surface fill.
+pub fn float_icon_button(ui: &mut Ui, colors: &ThemeColors, icon: &str) -> Response {
+    icon_button_with_fill(ui, colors, icon, float_fill(colors.surface))
+}
+
+fn icon_button_with_fill(ui: &mut Ui, colors: &ThemeColors, icon: &str, fill: Color32) -> Response {
     let button = egui::Button::new(
         RichText::new(icon)
             .color(colors.fg)
             .font(FontId::new(16.0, egui::FontFamily::Proportional)),
     )
-    .fill(colors.surface)
+    .fill(fill)
     .stroke(Stroke::new(1.0_f32, colors.border))
     .corner_radius(CornerRadius::same(6))
     .min_size(vec2(32.0, 32.0));
@@ -228,17 +237,28 @@ pub fn card_frame(colors: &ThemeColors) -> egui::Frame {
         .inner_margin(egui::Margin::same(12))
 }
 
-/// Floating card frame for overlays above the map: translucent `surface` (~89% dark / ~92% light),
+/// Applies the current floating map panel opacity to an opaque theme background color.
+pub fn float_fill(color: Color32) -> Color32 {
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), theme::panel_alpha())
+}
+
+/// Applies a lighter translucent alpha for inner sub-boxes inside floating map cards
+/// (remains opaque when `panel_opacity` is 100%).
+pub fn float_sub_fill(color: Color32) -> Color32 {
+    let op = theme::panel_opacity();
+    let alpha = if op >= 0.999 {
+        255
+    } else {
+        (op * 0.55 * 255.0).round().clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+}
+
+/// Floating card frame for overlays above the map: translucent `surface` (`panel_opacity * 255`),
 /// 1 px `border`, 10 px corner radius, and a soft drop shadow.
 pub fn float_card_frame(colors: &ThemeColors) -> egui::Frame {
     let is_dark = colors.bg.r() < 128;
-    let fill_alpha = if is_dark { 228 } else { 235 };
-    let fill = Color32::from_rgba_unmultiplied(
-        colors.surface.r(),
-        colors.surface.g(),
-        colors.surface.b(),
-        fill_alpha,
-    );
+    let fill = float_fill(colors.surface);
     let shadow_alpha = if is_dark { 40 } else { 18 };
     egui::Frame::NONE
         .fill(fill)

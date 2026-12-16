@@ -62,7 +62,7 @@ fn render_card_in_rect(
         ui.set_clip_rect(rect);
         let inner_w = non_neg(rect.width() - 26.0);
         let inner_h = non_neg(rect.height() - 26.0);
-        shared::card_frame(colors).show(ui, |ui| {
+        let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
             ui.set_min_size(vec2(inner_w, inner_h));
             ui.set_max_size(vec2(inner_w, inner_h));
             egui::ScrollArea::vertical()
@@ -75,6 +75,7 @@ fn render_card_in_rect(
                     body(ui, inner_w);
                 });
         });
+        shared::paint_overlay_top_highlight(ui.painter(), card_resp.response.rect, 10.0, colors);
     });
 }
 
@@ -156,7 +157,7 @@ pub fn render_attitude_card(
         ui.set_clip_rect(rect);
         let inner_w = non_neg(rect.width() - 26.0);
         let inner_h = non_neg(rect.height() - 26.0);
-        shared::card_frame(colors).show(ui, |ui| {
+        let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
             ui.set_min_size(vec2(inner_w, inner_h));
             ui.set_max_size(vec2(inner_w, inner_h));
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -166,6 +167,7 @@ pub fn render_attitude_card(
             let (att_rect, _) = ui.allocate_exact_size(vec2(inner_w, avail_h), Sense::hover());
             draw_attitude(ui, att_rect, attitude, colors);
         });
+        shared::paint_overlay_top_highlight(ui.painter(), card_resp.response.rect, 10.0, colors);
     });
 }
 
@@ -186,7 +188,7 @@ pub fn render_compass_card(
         ui.set_clip_rect(rect);
         let inner_w = non_neg(rect.width() - 26.0);
         let inner_h = non_neg(rect.height() - 26.0);
-        shared::card_frame(colors).show(ui, |ui| {
+        let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
             ui.set_min_size(vec2(inner_w, inner_h));
             ui.set_max_size(vec2(inner_w, inner_h));
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -196,6 +198,7 @@ pub fn render_compass_card(
             let (cmp_rect, _) = ui.allocate_exact_size(vec2(inner_w, avail_h), Sense::hover());
             draw_compass(ui, cmp_rect, heading, home.map(|(_, b)| b), colors);
         });
+        shared::paint_overlay_top_highlight(ui.painter(), card_resp.response.rect, 10.0, colors);
     });
 }
 
@@ -249,7 +252,7 @@ fn render_flight_indicator_card(
     colors: &ThemeColors,
 ) {
     let inner_w = (col_w - 26.0).max(0.0);
-    shared::card_frame(colors).show(ui, |ui| {
+    let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
         ui.set_width(inner_w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         render_flight_indicator_body(
@@ -263,6 +266,7 @@ fn render_flight_indicator_card(
             colors,
         );
     });
+    shared::paint_overlay_top_highlight(ui.painter(), card_resp.response.rect, 10.0, colors);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -435,11 +439,12 @@ fn render_health_card(
     colors: &ThemeColors,
 ) {
     let inner_w = (col_w - 26.0).max(0.0);
-    shared::card_frame(colors).show(ui, |ui| {
+    let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
         ui.set_width(inner_w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         render_health_body(ui, inner_w, snapshot, age_ms, is_fresh, colors);
     });
+    shared::paint_overlay_top_highlight(ui.painter(), card_resp.response.rect, 10.0, colors);
 }
 
 fn render_health_body(
@@ -583,11 +588,12 @@ fn render_messages_card(
     colors: &ThemeColors,
 ) {
     let inner_w = (col_w - 26.0).max(0.0);
-    shared::card_frame(colors).show(ui, |ui| {
+    let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
         ui.set_width(inner_w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         render_messages_body(ui, inner_w, snapshot, open_messages, colors);
     });
+    shared::paint_overlay_top_highlight(ui.painter(), card_resp.response.rect, 10.0, colors);
 }
 
 fn render_messages_body(
@@ -879,7 +885,11 @@ fn small_pair(
 
 fn no_data(ui: &Ui, rect: Rect, colors: &ThemeColors) {
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(6), colors.surface2);
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(6),
+        shared::float_sub_fill(colors.surface2),
+    );
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -1024,7 +1034,11 @@ fn draw_compass(
         return;
     };
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, CornerRadius::ZERO, colors.surface2);
+    painter.rect_filled(
+        rect,
+        CornerRadius::ZERO,
+        shared::float_sub_fill(colors.surface2),
+    );
 
     let center = rect.center() + vec2(0.0, 10.0);
     let radius = (rect.height() * 0.5 - 20.0)

@@ -585,6 +585,57 @@ fn render_general_tab(
     shared::setting_row(
         ui,
         colors,
+        i18n::t(Key::SettingsPanelOpacityLabel),
+        i18n::t(Key::SettingsPanelOpacityDesc),
+        |ui| {
+            let mut opacity_pct =
+                (settings.panel_opacity * 100.0).round().clamp(40.0, 100.0) as u32;
+            ui.allocate_ui_with_layout(
+                vec2(44.0, 20.0),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    ui.label(
+                        RichText::new(format!("{opacity_pct}%"))
+                            .font(FontId::new(13.0, theme::mono()))
+                            .color(colors.fg),
+                    );
+                },
+            );
+
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = 20.0;
+                ui.spacing_mut().slider_width = 180.0;
+                ui.visuals_mut().slider_trailing_fill = true;
+                ui.visuals_mut().selection.bg_fill = colors.accent;
+
+                let slider = egui::Slider::new(&mut opacity_pct, 40..=100)
+                    .show_value(false)
+                    .trailing_fill(true)
+                    .step_by(1.0);
+                if ui.add(slider).changed() {
+                    settings.panel_opacity = (opacity_pct as f32 / 100.0).clamp(0.40, 1.00);
+                    theme::set_panel_opacity(settings.panel_opacity);
+                    let _ = settings.save();
+                }
+            });
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsReduceMotionLabel),
+        i18n::t(Key::SettingsReduceMotionDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.reduce_motion).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
         i18n::t(Key::SettingsLangLabel),
         i18n::t(Key::SettingsLangDesc),
         |ui| {

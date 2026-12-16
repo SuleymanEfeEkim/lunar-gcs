@@ -242,7 +242,7 @@ pub fn render_fly_page(
     let full_rect = ui.available_rect_before_wrap();
     shared::set_header_bottom(ui.ctx(), full_rect.min.y);
     let (editor_panel_rect, content_rect) = if state.edit_mode {
-        let panel_w = 260.0_f32.min(shared::non_neg(full_rect.width() * 0.4));
+        let panel_w = 280.0_f32.min(shared::non_neg(full_rect.width() * 0.4));
         let gap = 8.0_f32;
         let p_rect = Rect::from_min_size(full_rect.min, vec2(panel_w, full_rect.height()));
         let c_min_x = (p_rect.max.x + gap).min(full_rect.max.x);
@@ -759,12 +759,7 @@ pub fn render_fly_page(
             chips_right_x - screen_rect.max.x,
             (outcome.map_rect.min.y + 12.0) - screen_rect.min.y,
         );
-        let float_bg = Color32::from_rgba_unmultiplied(
-            colors.surface.r(),
-            colors.surface.g(),
-            colors.surface.b(),
-            240,
-        );
+        let float_bg = shared::float_fill(colors.surface);
         Area::new(Id::new("fly_map_mission_chips_area"))
             .order(Order::Middle)
             .anchor(Align2::RIGHT_TOP, chip_offset)
@@ -813,7 +808,7 @@ pub fn render_fly_page(
 
                     let edit_btn = ui
                         .add_enabled_ui(!is_armed, |ui| {
-                            shared::icon_button(ui, colors, icons::PENCIL)
+                            shared::float_icon_button(ui, colors, icons::PENCIL)
                         })
                         .inner;
                     let edit_btn = if is_armed {
