@@ -22,6 +22,8 @@ use lunar_core::logs::dataflash::DfLog;
 use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
+use crate::widgets::map_view::MapState;
+use crate::widgets::replay_view::{ReplayState, render_replay_tab};
 use crate::widgets::shared::{self, BadgeTone, non_neg};
 
 const INSPECTOR_LIST_WIDTH: f32 = 340.0;
@@ -35,6 +37,7 @@ pub enum AnalysisTab {
     Inspector,
     Plot,
     LogCharts,
+    Replay,
     Logs,
 }
 
@@ -236,6 +239,9 @@ pub struct AnalysisPageState {
     pub download_error: Option<String>,
     pub logs_rx: Option<tokio::sync::mpsc::UnboundedReceiver<Result<Vec<LogEntry>, String>>>,
     pub download_rx: Option<tokio::sync::mpsc::UnboundedReceiver<Result<(), String>>>,
+
+    // Telemetry (.tlog) Replay
+    pub replay: ReplayState,
 }
 
 impl Default for AnalysisPageState {
@@ -285,6 +291,7 @@ impl Default for AnalysisPageState {
             download_error: None,
             logs_rx: None,
             download_rx: None,
+            replay: ReplayState::default(),
         }
     }
 }
@@ -474,11 +481,20 @@ pub fn render_analysis_page(
     session: &Session,
     snapshot: &SessionSnapshot,
     settings: &AppSettings,
+    map_state: &mut MapState,
     colors: &ThemeColors,
 ) {
     if let Some(path) = state.pending_open.take() {
-        start_loading_bin_file(state, ui.ctx(), path);
-        state.active_tab = AnalysisTab::LogCharts;
+        let is_tlog = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("tlog"));
+        if is_tlog {
+            crate::widgets::replay_view::open_tlog(&mut state.replay, ui.ctx(), path);
+            state.active_tab = AnalysisTab::Replay;
+        } else {
+            start_loading_bin_file(state, ui.ctx(), path);
+            state.active_tab = AnalysisTab::LogCharts;
+        }
     }
     // Process background log responses
     if let Some(rx) = &mut state.logs_rx {
@@ -598,6 +614,7 @@ pub fn render_analysis_page(
             (AnalysisTab::Inspector, i18n::t(Key::AnalysisTabInspector)),
             (AnalysisTab::Plot, i18n::t(Key::AnalysisTabPlot)),
             (AnalysisTab::LogCharts, i18n::t(Key::AnalysisTabLogCharts)),
+            (AnalysisTab::Replay, i18n::t(Key::AnalysisTabReplay)),
             (AnalysisTab::Logs, i18n::t(Key::AnalysisTabLogs)),
         ];
         shared::tab_bar(ui, colors, &mut state.active_tab, &tabs);
@@ -614,6 +631,9 @@ pub fn render_analysis_page(
             }
             AnalysisTab::LogCharts => {
                 render_log_charts_tab(ui, state, colors);
+            }
+            AnalysisTab::Replay => {
+                render_replay_tab(ui, &mut state.replay, map_state, settings, colors);
             }
             AnalysisTab::Logs => {
                 render_logs_tab(ui, state, session, snapshot, colors);

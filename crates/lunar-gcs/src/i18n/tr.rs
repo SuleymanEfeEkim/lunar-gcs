@@ -272,6 +272,9 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsVolumeLabel => "Uyarı ses düzeyi",
         Key::SettingsVolumeDesc => "Kritik ve dikkat uyarılarının ses yüksekliği",
         Key::SettingsVolumeTest => "Dene",
+        Key::SettingsGroupRecording => "Telemetri kaydı",
+        Key::SettingsTlogLabel => "Telemetri kaydı (.tlog)",
+        Key::SettingsTlogDesc => "Her bağlantıda ~/.lunaruav/tlogs klasörüne kaydedilir",
         Key::SettingsProfilesSubtitle => {
             "Hızlı bağlantı için sık kullanılan seri port ve ağ adreslerini kaydedin"
         }
@@ -593,6 +596,7 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisTabInspector => "MAVLink denetleyici",
         Key::AnalysisTabPlot => "Canlı grafik",
         Key::AnalysisTabLogCharts => "Log grafikleri",
+        Key::AnalysisTabReplay => "Uçuş tekrarı",
         Key::AnalysisTabLogs => "Uçuş kayıtları",
         Key::AnalysisSearchPlaceholder => "Mesaj adı veya ID ara…",
         Key::AnalysisClearSearch => "Aramayı temizle",
@@ -684,6 +688,33 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisBinXAxis => "Zaman (s)",
         Key::AnalysisBinNoMatchingMsgs => "Eşleşen mesaj bulunamadı.",
         Key::AnalysisBinInstanceLabel => "Örnek:",
+        Key::AnalysisReplayOpenBtn => "Tlog aç",
+        Key::AnalysisReplayFileFilter => "Telemetri Kaydı (.tlog)",
+        Key::AnalysisReplayRecentPlaceholder => "Kayıtlı .tlog seçin…",
+        Key::AnalysisReplayNoSavedFiles => "~/.lunaruav/tlogs klasöründe kayıt yok",
+        Key::AnalysisReplayRefreshTooltip => "Klasörü yenile",
+        Key::AnalysisReplayBadge => "TEKRAR — canlı değil",
+        Key::AnalysisReplayEmptyTitle => "Tekrar oynatmak için bir .tlog dosyası açın",
+        Key::AnalysisReplayEmptyDesc => {
+            "Her bağlantıda kaydedilen telemetri dosyalarını harita ve göstergelerle izleyin."
+        }
+        Key::AnalysisReplayNoValidPackets => {
+            "Bu dosyada geçerli MAVLink telemetri paketi bulunamadı."
+        }
+        Key::AnalysisReplayFitTrack => "Rotayı sığdır",
+        Key::AnalysisReplayNoTrack => "Bu kayıtta GPS konum verisi yok",
+        Key::AnalysisReplayPlay => "Oynat",
+        Key::AnalysisReplayPause => "Duraklat",
+        Key::AnalysisReplayValuesTitle => "Uçuş değerleri",
+        Key::AnalysisReplayModeLabel => "Mod",
+        Key::AnalysisReplayAltLabel => "Bağıl irtifa",
+        Key::AnalysisReplaySpeedLabel => "Yer hızı",
+        Key::AnalysisReplayClimbLabel => "Tırmanma",
+        Key::AnalysisReplayHeadingLabel => "Yön",
+        Key::AnalysisReplayBatteryLabel => "Batarya",
+        Key::AnalysisReplayGpsLabel => "GPS",
+        Key::AnalysisReplayMessagesTitle => "Araç mesajları",
+        Key::AnalysisReplayNoMessages => "Bu ana kadar mesaj yok",
 
         // Simulation
         Key::SimErrLatNan => "Enlem geçerli bir sayı olmalı",

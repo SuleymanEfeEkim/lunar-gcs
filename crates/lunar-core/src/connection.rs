@@ -34,6 +34,8 @@ pub struct ConnectionOptions {
     pub allow_blocked_arm: bool,
     /// Start a full parameter pull once when a vehicle connects. Default false (the GCS bridge turns it on).
     pub auto_param_pull: bool,
+    /// Optional `.tlog` sink for recording accepted incoming MAVLink packets.
+    pub tlog: Option<crate::logs::tlog::TlogSink>,
 }
 
 impl Default for ConnectionOptions {
@@ -47,6 +49,7 @@ impl Default for ConnectionOptions {
             monitor: crate::security::MonitorConfig::default(),
             allow_blocked_arm: false,
             auto_param_pull: false,
+            tlog: None,
         }
     }
 }
@@ -626,6 +629,9 @@ async fn run(
                     }
                     Some(Incoming::Frame(frame)) => *frame,
                 };
+                if let Some(sink) = &options.tlog {
+                    sink.record(frame.header, &frame.message);
+                }
                 let now = Instant::now();
 
                 let msg_id = mavlink::Message::message_id(&frame.message);
@@ -1233,6 +1239,7 @@ mod tests {
             monitor: crate::security::MonitorConfig::default(),
             allow_blocked_arm: false,
             auto_param_pull: false,
+            tlog: None,
         }
     }
 

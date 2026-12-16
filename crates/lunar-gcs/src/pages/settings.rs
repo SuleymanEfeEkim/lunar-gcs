@@ -756,6 +756,26 @@ fn render_general_tab(
             });
         },
     );
+
+    ui.add_space(16.0);
+
+    // Group: Telemetry recording
+    shared::setting_group_label(ui, colors, i18n::t(Key::SettingsGroupRecording));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsTlogLabel),
+        i18n::t(Key::SettingsTlogDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.tlog_enabled).changed() {
+                session.set_tlog_enabled(settings.tlog_enabled);
+                let _ = settings.save();
+            }
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------

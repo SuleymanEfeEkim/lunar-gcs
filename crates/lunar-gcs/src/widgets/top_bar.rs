@@ -357,6 +357,10 @@ pub fn render_top_bar(
             );
             shared::status_badge_h(ui, colors, badge_tone, &conn_text, 32.0)
                 .on_hover_text(conn_hint);
+
+            if let Some(tlog_path) = &snapshot.recording_tlog {
+                render_recording_chip(ui, colors, tlog_path, density == BarDensity::Full);
+            }
         },
     );
 
@@ -498,6 +502,27 @@ pub fn render_top_bar(
     }
 
     close_clicked
+}
+
+fn render_recording_chip(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    path: &std::path::Path,
+    show_text: bool,
+) {
+    let tip = path.display().to_string();
+    if show_text {
+        shared::status_badge_h(ui, colors, BadgeTone::Danger, "REC", 32.0).on_hover_text(tip);
+    } else {
+        let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+        if ui.is_rect_visible(rect) {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(255), colors.danger_bg);
+            ui.painter()
+                .circle_filled(rect.center(), 3.5, colors.danger);
+        }
+        resp.on_hover_text(tip);
+    }
 }
 
 /// Renders the three 32x32 ghost window control buttons (minimize, maximize/restore, close)

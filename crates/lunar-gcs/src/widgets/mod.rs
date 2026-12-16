@@ -11,6 +11,7 @@ pub mod messages_window;
 pub mod mode_menu;
 pub mod nav_rail;
 pub mod remote_access;
+pub mod replay_view;
 pub mod shared;
 pub mod slide_to_confirm;
 pub mod tools_strip;

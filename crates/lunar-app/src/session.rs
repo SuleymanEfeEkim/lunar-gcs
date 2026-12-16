@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use lunar_core::command::CommandClient;
@@ -116,6 +117,7 @@ pub struct SessionSnapshot {
     pub mission_reached_seq: Option<u16>,
     pub setup: crate::setup::SetupSnapshot,
     pub is_usb_link: bool,
+    pub recording_tlog: Option<PathBuf>,
 }
 
 impl Default for SessionSnapshot {
@@ -144,6 +146,7 @@ impl Default for SessionSnapshot {
             mission_reached_seq: None,
             setup: crate::setup::SetupSnapshot::default(),
             is_usb_link: false,
+            recording_tlog: None,
         }
     }
 }
@@ -254,6 +257,7 @@ pub struct Session {
     outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
     auth: Arc<std::sync::RwLock<AuthState>>,
+    tlog_enabled: Arc<AtomicBool>,
     rt_handle: Option<tokio::runtime::Handle>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     _bg_thread: Option<std::thread::JoinHandle<()>>,
@@ -297,6 +301,8 @@ impl Session {
             user: None,
             audit_path: None,
         }));
+        let tlog_enabled = Arc::new(AtomicBool::new(false));
+        let tlog_enabled_clone = Arc::clone(&tlog_enabled);
         let repaint_box: Arc<dyn Fn() + Send + Sync> = Arc::new(repaint);
         let repaint_for_thread = Arc::clone(&repaint_box);
 
@@ -332,6 +338,7 @@ impl Session {
                         repaint_for_thread,
                         custom_opts,
                         sound_clone,
+                        tlog_enabled_clone,
                     )
                     .await;
                 });
@@ -354,6 +361,7 @@ impl Session {
             outcome_tx,
             outcome_rx,
             auth,
+            tlog_enabled,
             rt_handle,
             repaint: repaint_box,
             _bg_thread: bg_thread,
@@ -2307,6 +2315,16 @@ impl Session {
         crate::commands::arm_blockers(client.as_ref())
     }
 
+    /// Sets whether automatic `.tlog` telemetry recording is enabled on connections.
+    pub fn set_tlog_enabled(&self, enabled: bool) {
+        self.tlog_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Returns whether automatic `.tlog` telemetry recording is enabled on connections.
+    pub fn tlog_enabled(&self) -> bool {
+        self.tlog_enabled.load(Ordering::Relaxed)
+    }
+
     /// Asynchronously initiates a connection to the specified link target with an optional signing key.
     pub fn connect(&self, link: &str, key_name: Option<&str>) {
         if !self.authorize(
@@ -2464,6 +2482,7 @@ async fn run_session_worker(
     repaint: Arc<dyn Fn() + Send + Sync>,
     default_custom_opts: Option<ConnectionOptions>,
     sound_mgr: crate::sound::SoundManager,
+    tlog_enabled: Arc<AtomicBool>,
 ) {
     let mut current_conn: Option<Connection> = None;
     let mut calib_rx: Option<
@@ -2493,8 +2512,9 @@ async fn run_session_worker(
                                 let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 lock.setup.reset_transient();
                                 lock.is_usb_link = false;
+                                lock.recording_tlog = None;
                             }
-                            handle_connect(&link, key_name, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, &repaint, &mut current_conn, &mut calib_rx).await;
+                            handle_connect(&link, key_name, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled).await;
                         }
                         SessionCmd::Disconnect => {
                             current_conn = None;
@@ -2512,6 +2532,7 @@ async fn run_session_worker(
                             lock.mission_read_error = None;
                             lock.setup.reset_transient();
                             lock.is_usb_link = false;
+                            lock.recording_tlog = None;
                             lock.push_event(
                                 EventSeverity::Info,
                                 lunar_core::lang::pick("Bağlantı kesildi", "Disconnected")
@@ -2792,6 +2813,7 @@ async fn run_session_worker(
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
+                            lock.recording_tlog = None;
                             lock.push_event(
                                 EventSeverity::Warning,
                                 lunar_core::lang::pick("Bağlantı kapandı", "Connection closed")
@@ -2907,6 +2929,7 @@ async fn run_session_worker(
                         &repaint,
                         &mut current_conn,
                         &mut calib_rx,
+                        &tlog_enabled,
                     )
                     .await;
                 }
@@ -2939,6 +2962,7 @@ async fn run_session_worker(
                     lock.mission_read_error = None;
                     lock.setup.reset_transient();
                     lock.is_usb_link = false;
+                    lock.recording_tlog = None;
                     drop(lock);
                     repaint();
                 }
@@ -2990,6 +3014,48 @@ async fn run_session_worker(
     }
 }
 
+/// Canonical directory for recorded `.tlog` files (`~/.lunaruav/tlogs`).
+pub fn tlogs_dir() -> PathBuf {
+    let home = directories::BaseDirs::new()
+        .map(|b| b.home_dir().to_path_buf())
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".lunaruav").join("tlogs")
+}
+
+/// Converts Unix seconds (UTC) into `(year, month, day, hour, minute, second)`.
+pub fn utc_ymdhms_from_unix_secs(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = (rem / 3_600) as u32;
+    let min = ((rem % 3_600) / 60) as u32;
+    let sec = (rem % 60) as u32;
+
+    // Howard Hinnant's civil_from_days algorithm (Unix epoch 1970-01-01).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    (year, m as u32, d as u32, hour, min, sec)
+}
+
+/// Formats `YYYY-MM-DD_HH-MM-SS.tlog` from a `SystemTime` (UTC).
+pub fn format_tlog_filename(now: SystemTime) -> String {
+    let secs = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (year, month, day, hour, min, sec) = utc_ymdhms_from_unix_secs(secs);
+    format!("{year:04}-{month:02}-{day:02}_{hour:02}-{min:02}-{sec:02}.tlog")
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_connect(
     link_str: &str,
@@ -3007,6 +3073,7 @@ async fn handle_connect(
     calib_rx_out: &mut Option<
         tokio::sync::broadcast::Receiver<lunar_core::calibration::CalibrationEvent>,
     >,
+    tlog_enabled: &Arc<AtomicBool>,
 ) {
     {
         let mut lock = shared
@@ -3042,11 +3109,42 @@ async fn handle_connect(
         }
     };
 
-    let opts = options.unwrap_or_else(|| ConnectionOptions {
-        request_streams: true,
-        auto_param_pull: true,
-        ..Default::default()
-    });
+    let mut recording_tlog_path = None;
+    let opts = match options {
+        Some(o) => o,
+        None => {
+            let tlog = if tlog_enabled.load(Ordering::Relaxed) {
+                let path = tlogs_dir().join(format_tlog_filename(SystemTime::now()));
+                match lunar_core::logs::tlog::TlogSink::create(&path) {
+                    Ok(sink) => {
+                        recording_tlog_path = Some(path);
+                        Some(sink)
+                    }
+                    Err(err) => {
+                        tracing::warn!(%err, path = %path.display(), "Failed to create telemetry .tlog file");
+                        let msg = if lunar_core::lang::is_english() {
+                            format!("Telemetry recording could not start ({err})")
+                        } else {
+                            format!("Telemetri kaydı başlatılamadı ({err})")
+                        };
+                        let mut lock = shared
+                            .write()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        lock.push_event(EventSeverity::Warning, msg, EventSource::Gcs);
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            ConnectionOptions {
+                request_streams: true,
+                auto_param_pull: true,
+                tlog,
+                ..Default::default()
+            }
+        }
+    };
 
     let signer = match key_name.as_deref().filter(|s| !s.is_empty()) {
         Some(name) => {
@@ -3121,6 +3219,7 @@ async fn handle_connect(
             lock.status = SessionStatus::Waiting;
             lock.is_signing = is_signing;
             lock.is_usb_link = is_usb;
+            lock.recording_tlog = recording_tlog_path;
             lock.last_error = None;
             lock.push_event(
                 EventSeverity::Info,
@@ -3155,10 +3254,16 @@ async fn handle_connect(
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             *calib_rx_out = None;
+            if let Some(p) = recording_tlog_path
+                && std::fs::metadata(&p).is_ok_and(|m| m.len() == 0)
+            {
+                let _ = std::fs::remove_file(&p);
+            }
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             lock.status = SessionStatus::Idle;
+            lock.recording_tlog = None;
             lock.last_error = Some(err_msg.clone());
             lock.push_event(EventSeverity::Error, err_msg, EventSource::Gcs);
             drop(lock);
@@ -4054,5 +4159,16 @@ mod session_auth_tests {
         assert!(session.poll_outcomes().is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_format_tlog_filename() {
+        assert_eq!(
+            format_tlog_filename(SystemTime::UNIX_EPOCH),
+            "1970-01-01_00-00-00.tlog"
+        );
+        // 2026-12-16 14:08:56 UTC = 1797430136 s
+        let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_430_136);
+        assert_eq!(format_tlog_filename(ts), "2026-12-16_14-08-56.tlog");
     }
 }

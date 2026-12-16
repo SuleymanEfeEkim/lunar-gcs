@@ -899,7 +899,7 @@ fn no_data(ui: &Ui, rect: Rect, colors: &ThemeColors) {
     );
 }
 
-fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &ThemeColors) {
+pub fn draw_attitude(ui: &Ui, rect: Rect, attitude: Option<(f32, f32)>, colors: &ThemeColors) {
     let Some((roll, pitch)) = attitude else {
         no_data(ui, rect, colors);
         return;

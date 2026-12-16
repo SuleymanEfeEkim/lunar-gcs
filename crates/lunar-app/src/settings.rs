@@ -176,6 +176,10 @@ fn default_video_url() -> String {
     "udp://0.0.0.0:5600".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Complete persisted application settings model.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppSettings {
@@ -204,6 +208,8 @@ pub struct AppSettings {
     pub panel_opacity: f32,
     #[serde(default)]
     pub reduce_motion: bool,
+    #[serde(default = "default_true")]
+    pub tlog_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -239,6 +245,7 @@ impl Default for AppSettings {
             language: Language::Tr,
             panel_opacity: default_panel_opacity(),
             reduce_motion: false,
+            tlog_enabled: true,
         }
     }
 }
@@ -441,6 +448,7 @@ mod tests {
         let settings: AppSettings = serde_json::from_str(json).expect("should parse old settings");
         assert!((settings.panel_opacity - DEFAULT_PANEL_OPACITY).abs() < 1e-6);
         assert!(!settings.reduce_motion);
+        assert!(settings.tlog_enabled);
     }
 
     #[test]

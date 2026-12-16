@@ -378,29 +378,18 @@ impl Plugin for FlightMapPlugin {
         // 4. Draw vehicle marker
         if let Some(vpos) = self.vehicle_pos {
             let p = projector.project(vpos).to_pos2();
-            let heading = self.heading_deg.unwrap_or(0.0).to_radians();
 
             if self.is_lost {
                 painter.circle_stroke(p, 22.0_f32, Stroke::new(3.0_f32, self.colors.danger));
             }
 
-            let tip_len = 16.0;
-            let wing_len = 12.0;
-            let wing_angle = 145.0_f32.to_radians();
-
-            let tip = p + egui::vec2(heading.sin(), -heading.cos()) * tip_len;
-            let left = p + egui::vec2((heading + wing_angle).sin(), -(heading + wing_angle).cos())
-                * wing_len;
-            let right = p + egui::vec2((heading - wing_angle).sin(), -(heading - wing_angle).cos())
-                * wing_len;
-            let center_notch = p - egui::vec2(heading.sin(), -heading.cos()) * 4.0;
-
-            let arrow = vec![tip, right, center_notch, left];
-            painter.add(egui::Shape::convex_polygon(
-                arrow,
+            draw_vehicle_arrow(
+                painter,
+                p,
+                self.heading_deg,
                 self.colors.accent,
-                Stroke::new(2.0_f32, self.colors.fg_on_solid),
-            ));
+                self.colors.fg_on_solid,
+            );
         }
 
         // 5. Detect secondary click (right-click) for "Buraya git"
@@ -413,6 +402,34 @@ impl Plugin for FlightMapPlugin {
             }
         }
     }
+}
+
+/// Draws the standard directional vehicle arrow at screen position `p`.
+pub fn draw_vehicle_arrow(
+    painter: &egui::Painter,
+    p: Pos2,
+    heading_deg: Option<f32>,
+    fill: Color32,
+    stroke_color: Color32,
+) {
+    let heading = heading_deg.unwrap_or(0.0).to_radians();
+    let tip_len = 16.0;
+    let wing_len = 12.0;
+    let wing_angle = 145.0_f32.to_radians();
+
+    let tip = p + egui::vec2(heading.sin(), -heading.cos()) * tip_len;
+    let left =
+        p + egui::vec2((heading + wing_angle).sin(), -(heading + wing_angle).cos()) * wing_len;
+    let right =
+        p + egui::vec2((heading - wing_angle).sin(), -(heading - wing_angle).cos()) * wing_len;
+    let center_notch = p - egui::vec2(heading.sin(), -heading.cos()) * 4.0;
+
+    let arrow = vec![tip, right, center_notch, left];
+    painter.add(egui::Shape::convex_polygon(
+        arrow,
+        fill,
+        Stroke::new(2.0_f32, stroke_color),
+    ));
 }
 
 /// walkers moves only one downloaded tile into its cache per frame, so with the app's low idle

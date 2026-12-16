@@ -272,6 +272,9 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsVolumeLabel => "Alert volume",
         Key::SettingsVolumeDesc => "Volume for critical and caution alerts",
         Key::SettingsVolumeTest => "Test",
+        Key::SettingsGroupRecording => "Telemetry recording",
+        Key::SettingsTlogLabel => "Record telemetry (.tlog)",
+        Key::SettingsTlogDesc => "Saved to ~/.lunaruav/tlogs on every connection",
         Key::SettingsProfilesSubtitle => {
             "Save frequently used serial ports and network addresses for quick connection"
         }
@@ -587,6 +590,7 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisTabInspector => "MAVLink inspector",
         Key::AnalysisTabPlot => "Live plot",
         Key::AnalysisTabLogCharts => "Log charts",
+        Key::AnalysisTabReplay => "Replay",
         Key::AnalysisTabLogs => "Flight logs",
         Key::AnalysisSearchPlaceholder => "Search message name or ID…",
         Key::AnalysisClearSearch => "Clear search",
@@ -672,6 +676,33 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisBinXAxis => "Time (s)",
         Key::AnalysisBinNoMatchingMsgs => "No matching messages found.",
         Key::AnalysisBinInstanceLabel => "Inst:",
+        Key::AnalysisReplayOpenBtn => "Open tlog",
+        Key::AnalysisReplayFileFilter => "Telemetry Log (.tlog)",
+        Key::AnalysisReplayRecentPlaceholder => "Select saved .tlog…",
+        Key::AnalysisReplayNoSavedFiles => "No recordings in ~/.lunaruav/tlogs",
+        Key::AnalysisReplayRefreshTooltip => "Refresh folder",
+        Key::AnalysisReplayBadge => "REPLAY — not live",
+        Key::AnalysisReplayEmptyTitle => "Open a .tlog file to replay",
+        Key::AnalysisReplayEmptyDesc => {
+            "Watch recorded telemetry sessions with map track and flight instruments."
+        }
+        Key::AnalysisReplayNoValidPackets => {
+            "No valid MAVLink telemetry packets found in this file."
+        }
+        Key::AnalysisReplayFitTrack => "Fit track",
+        Key::AnalysisReplayNoTrack => "No GPS position data in this recording",
+        Key::AnalysisReplayPlay => "Play",
+        Key::AnalysisReplayPause => "Pause",
+        Key::AnalysisReplayValuesTitle => "Flight values",
+        Key::AnalysisReplayModeLabel => "Mode",
+        Key::AnalysisReplayAltLabel => "Rel. altitude",
+        Key::AnalysisReplaySpeedLabel => "Ground speed",
+        Key::AnalysisReplayClimbLabel => "Climb",
+        Key::AnalysisReplayHeadingLabel => "Heading",
+        Key::AnalysisReplayBatteryLabel => "Battery",
+        Key::AnalysisReplayGpsLabel => "GPS",
+        Key::AnalysisReplayMessagesTitle => "Vehicle messages",
+        Key::AnalysisReplayNoMessages => "No messages up to this point",
 
         // Simulation
         Key::SimErrLatNan => "Latitude must be a valid number",

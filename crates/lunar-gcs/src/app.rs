@@ -96,7 +96,7 @@ pub struct CliArgs {
     pub plan_file: Option<std::path::PathBuf>,
     /// `--edit-layout`: open the Fly page screen editor at startup, e.g. for screenshots.
     pub edit_layout: bool,
-    /// `--log FILE`: open an ArduPilot `.bin` log in Analysis → Log charts at startup.
+    /// `--log FILE`: open a `.bin` log (Log charts) or a `.tlog` (Replay) in Analysis at startup.
     pub log_file: Option<std::path::PathBuf>,
 }
 
@@ -340,6 +340,8 @@ impl LunarGcsApp {
             ctx.request_repaint();
         }));
         session.sound().set_volume(settings.alert_volume);
+        // The library default is off (tests must not write into ~/.lunaruav/tlogs); the app opts in.
+        session.set_tlog_enabled(settings.tlog_enabled);
 
         let default_user_path = UserStore::default_path();
         let audit_path = default_user_path.parent().map(|p| p.join("audit.log"));
@@ -609,6 +611,9 @@ impl App for LunarGcsApp {
                 }
             }
 
+            // Unattended screenshot run: skip the "vehicle is armed" close guard, which
+            // otherwise kept the process (and its .tlog recording) running after the capture.
+            self.close_confirmed = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
@@ -1189,6 +1194,7 @@ impl LunarGcsApp {
                     &self.session,
                     snapshot,
                     &self.settings,
+                    &mut self.map_state,
                     colors,
                 );
             }

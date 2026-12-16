@@ -323,6 +323,9 @@ define_keys!(
     SettingsVolumeLabel,
     SettingsVolumeDesc,
     SettingsVolumeTest,
+    SettingsGroupRecording,
+    SettingsTlogLabel,
+    SettingsTlogDesc,
     SettingsProfilesSubtitle,
     SettingsProfilesAddBtn,
     SettingsProfilesNewDefault,
@@ -598,6 +601,7 @@ define_keys!(
     AnalysisTabInspector,
     AnalysisTabPlot,
     AnalysisTabLogCharts,
+    AnalysisTabReplay,
     AnalysisTabLogs,
     AnalysisSearchPlaceholder,
     AnalysisClearSearch,
@@ -677,6 +681,29 @@ define_keys!(
     AnalysisBinXAxis,
     AnalysisBinNoMatchingMsgs,
     AnalysisBinInstanceLabel,
+    AnalysisReplayOpenBtn,
+    AnalysisReplayFileFilter,
+    AnalysisReplayRecentPlaceholder,
+    AnalysisReplayNoSavedFiles,
+    AnalysisReplayRefreshTooltip,
+    AnalysisReplayBadge,
+    AnalysisReplayEmptyTitle,
+    AnalysisReplayEmptyDesc,
+    AnalysisReplayNoValidPackets,
+    AnalysisReplayFitTrack,
+    AnalysisReplayNoTrack,
+    AnalysisReplayPlay,
+    AnalysisReplayPause,
+    AnalysisReplayValuesTitle,
+    AnalysisReplayModeLabel,
+    AnalysisReplayAltLabel,
+    AnalysisReplaySpeedLabel,
+    AnalysisReplayClimbLabel,
+    AnalysisReplayHeadingLabel,
+    AnalysisReplayBatteryLabel,
+    AnalysisReplayGpsLabel,
+    AnalysisReplayMessagesTitle,
+    AnalysisReplayNoMessages,
     // Simulation
     SimErrLatNan,
     SimErrLonNan,
@@ -1655,6 +1682,22 @@ pub fn analysis_bin_vibe_limit(limit: f64) -> String {
     match current_lang() {
         Lang::Tr => format!("Titreşim sınırı ({limit:.0} m/s²)"),
         Lang::En => format!("Vibration limit ({limit:.0} m/s²)"),
+    }
+}
+
+/// Parsing status message while reading a `.tlog` file for replay.
+pub fn analysis_replay_parsing(file_name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Yükleniyor: {file_name}…"),
+        Lang::En => format!("Loading: {file_name}…"),
+    }
+}
+
+/// File read error in `.tlog` replay loader thread.
+pub fn analysis_replay_file_read_err(err: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Tr => format!("Dosya okunamadı: {err}"),
+        Lang::En => format!("Failed to read file: {err}"),
     }
 }
 

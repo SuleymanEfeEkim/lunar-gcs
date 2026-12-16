@@ -239,6 +239,7 @@ pub fn render_connection_bar(
                     });
                     let _ = settings.save();
 
+                    session.set_tlog_enabled(settings.tlog_enabled);
                     session.connect(&link, signing_key_name.as_deref());
                 }
                 Err(err) => {
