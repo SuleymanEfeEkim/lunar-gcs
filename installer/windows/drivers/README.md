@@ -1,34 +1,36 @@
 # Windows USB Drivers for Lunar GCS
 
-**Do not commit driver binaries (`.inf`, `.cat`, `.sys`, `.dll`, `.exe`) to git.**
+**Do not commit driver files (`.inf`, `.cat`, `.sys`, `.dll`, `.exe`) to git.** `scripts/build-installer.ps1`
+downloads them at build time into `installer/windows/drivers/<package>/` (ignored by `.gitignore`).
 
-## Why drivers may or may not be needed
+## Which drivers are needed
 
-- **Windows 10 / 11 (USB CDC flight controllers):** Modern ArduPilot ChibiOS boards (CubePilot, Pixhawk 6, Matek, Holybro, etc.) expose standard USB CDC serial interfaces. Windows 10 and 11 bind them automatically to the built-in `usbser.sys` driver, so no third-party driver is required for normal telemetry and bootloader serial connections.
-- **STM32 DFU / Bootloader mode:** Flashing firmware via STM32 ROM DFU mode (when no ArduPilot serial bootloader is present or during recovery) requires an STM32 DFU / WinUSB driver.
-- **Windows 7 / 8 legacy boards:** Legacy PX4 / 3DR FMU v2 boards require a signed CDC `.inf` on Windows 7 and 8.
+- **ArduPilot flight controllers on Windows 10 / 11** (CubePilot, Pixhawk, Holybro, Matek, ...): the board is a
+  USB CDC serial device and Windows binds it to its built-in `usbser.sys`. No extra driver is needed.
+- **FTDI / CP210x / CH340 telemetry radios and USB-serial adapters**: Windows Update installs the vendor
+  drivers automatically the first time the device is plugged in.
+- **STM32 DFU (ROM bootloader, firmware recovery)**: needs the STM32 DFU driver. This is the only package
+  the installer bundles.
+
+## What is bundled
+
+| Package     | Files                                          | Signature              | Source |
+|-------------|------------------------------------------------|------------------------|--------|
+| `stm32-dfu` | `STM32Bootloader.inf`, `stm32bootloader.cat`   | Microsoft WHQL         | Mission Planner repo, pinned commit |
+
+The build script pins the Mission Planner commit, checks each file's SHA-256 and stops if anything differs.
+It also writes a `NOTICE.txt` into the package: the driver is STMicroelectronics software under its own
+licence (SLA0048), is not covered by the GPL, and is only shipped alongside Lunar GCS (mere aggregation).
+
+## What is deliberately not bundled
+
+- Mission Planner's ChibiOS / CubePilot / Holybro driver catalogs: they are signed by a self-signed
+  certificate, which Windows only trusts on PCs where Mission Planner added it to the root store. Lunar GCS
+  never installs root certificates, and these boards don't need them on Windows 10 / 11 anyway.
+- ImpulseRC Driver Fixer: not redistributable; link it to users for manual DFU repair instead.
 
 ## How the installer uses this directory
 
-Place each official, signed, redistributable driver package inside its own subfolder:
-
-```text
-installer/windows/drivers/
-  README.md
-  ardupilot-cdc/
-    ... (.inf, .cat, etc.)
-  stm32-dfu/
-    ... (.inf, .cat, .sys/.dll, etc.)
-```
-
-When `scripts/build-installer.ps1` runs, `lunaruav.iss` bundles any files found under `installer/windows/drivers/*/` (excluding this `README.md`). During installation, if the USB drivers task is checked (default), the installer runs `pnputil /add-driver <inf> /install` elevated for every `.inf` found and writes output to `<install-dir>\driver-install.log`. If no `.inf` files are present, the step is skipped silently.
-
-## Where to obtain official driver packages
-
-- **ArduPilot / Mission Planner signed USB driver package (legacy CDC `.inf` / `.cat`):**
-  Obtained from the official ArduPilot / Mission Planner driver distribution:
-  - <https://ardupilot.org/copter/docs/common-loading-firmware-onto-pixhawk.html>
-  - <https://github.com/ArduPilot/MissionPlanner/tree/master/Drivers> (verify license and Microsoft WHQL signatures before redistributing)
-- **STM32 DFU driver:**
-  - **ImpulseRC Driver Fixer** (<https://impulserc.com/pages/downloads>) is **NOT redistributable** — share the link with users for manual DFU driver repair rather than bundling it here.
-  - For redistributable DFU drivers, use STMicroelectronics' official signed STM32CubeProgrammer / DfuSe USB driver package (<https://www.st.com/en/development-tools/stm32cubeprog.html>) in accordance with ST's redistribution terms.
+If the "Install the STM32 DFU bootloader driver" task is checked, the installer asks for administrator
+rights and runs `pnputil /add-driver <inf> /install` for every bundled `.inf`, logging to
+`<install-dir>\driver-install.log`. If no `.inf` is present, the step is skipped.
