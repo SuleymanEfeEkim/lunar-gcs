@@ -10,8 +10,8 @@
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use egui::{
-    Align, Align2, Area, Color32, CornerRadius, FontId, Id, Key, Layout, Margin, Order, Pos2,
-    Response, RichText, Sense, Stroke, Ui, vec2,
+    Align, Align2, Area, Color32, CornerRadius, FontId, Id, Key, Layout, Margin, Mesh, Order, Pos2,
+    Rect, Response, RichText, Sense, Shape, Stroke, Ui, emath::TSTransform, vec2,
 };
 
 /// Clamps a scalar dimension to be non-negative (>= 0.0). Returns 0.0 for negative numbers or non-finite floats.
@@ -74,70 +74,551 @@ impl BadgeTone {
     }
 }
 
-/// Primary button: 32 px min height, `colors.accent` fill, `colors.accent_fg` text, semibold, 6 px corners.
-pub fn primary_button(ui: &mut Ui, colors: &ThemeColors, text: impl Into<String>) -> Response {
-    let button = egui::Button::new(
-        RichText::new(text.into())
-            .color(colors.accent_fg)
-            .font(theme::font_body_semibold()),
-    )
-    .fill(colors.accent)
-    .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(6))
-    .min_size(vec2(0.0, 32.0));
-    ui.add(button)
+/// Increments the per-frame sequence counter used to detect freshly opened popups/modals/toasts.
+pub fn begin_frame(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        let id = Id::new("lunar_frame_seq");
+        let next = d.get_temp::<u64>(id).unwrap_or(0).wrapping_add(1);
+        d.insert_temp(id, next);
+    });
 }
 
-/// Secondary button: 32 px min height, `colors.surface2` fill, no stroke, `colors.fg` text, 6 px corners.
-pub fn secondary_button(ui: &mut Ui, colors: &ThemeColors, text: impl Into<String>) -> Response {
-    let button = egui::Button::new(
-        RichText::new(text.into())
-            .color(colors.fg)
-            .font(theme::font_body()),
+/// Returns the current frame sequence counter (0 if `begin_frame` has not run).
+pub fn current_frame_seq(ctx: &egui::Context) -> u64 {
+    ctx.data(|d| d.get_temp::<u64>(Id::new("lunar_frame_seq")))
+        .unwrap_or(0)
+}
+
+#[derive(Clone, Copy, Default)]
+struct OpenAnimState {
+    opened_at: f64,
+    last_seen_frame: u64,
+}
+
+/// Returns `0.0..=1.0` (eased with `ease_out_quint`) for an element that animates on open over `duration_secs`.
+/// Returns `1.0` immediately when `theme::reduce_motion()` is active.
+pub fn open_anim_progress(ctx: &egui::Context, id: Id, duration_secs: f64) -> f32 {
+    if theme::reduce_motion() || duration_secs <= 0.0 {
+        ctx.data_mut(|d| d.remove_temp::<OpenAnimState>(id));
+        return 1.0;
+    }
+    let frame = current_frame_seq(ctx);
+    let now = ctx.input(|i| i.time);
+    let state = ctx.data_mut(|d| {
+        let prev = d.get_temp::<OpenAnimState>(id);
+        let mut next = match prev {
+            Some(s) if s.last_seen_frame == frame || s.last_seen_frame.wrapping_add(1) == frame => {
+                s
+            }
+            _ => OpenAnimState {
+                opened_at: now,
+                last_seen_frame: frame,
+            },
+        };
+        next.last_seen_frame = frame;
+        d.insert_temp(id, next);
+        next
+    });
+    let elapsed = (now - state.opened_at).max(0.0);
+    if elapsed < duration_secs {
+        ctx.request_repaint();
+        theme::ease_out_quint((elapsed / duration_secs) as f32)
+    } else {
+        1.0
+    }
+}
+
+/// Animates a popup container (`popup_frame` user) on open: 140 ms fade + 6 px drop-in.
+pub fn animate_popup_open<R>(ui: &mut Ui, id: Id, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let t = open_anim_progress(ui.ctx(), id, 0.140);
+    if t >= 0.9999 {
+        return add_contents(ui);
+    }
+    let dy = -6.0 * (1.0 - t);
+    ui.multiply_opacity(t);
+    ui.with_visual_transform(TSTransform::from_translation(vec2(0.0, dy)), add_contents)
+        .inner
+}
+
+/// Animates popup content inside an outer `ComboBox` / `menu_button` frame (140 ms fade-in).
+pub fn animate_combo_open<R>(ui: &mut Ui, id: Id, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let t = open_anim_progress(ui.ctx(), id, 0.140);
+    if t < 0.9999 {
+        ui.multiply_opacity(t);
+    }
+    add_contents(ui)
+}
+
+/// Per-frame hover and press animation factors for custom buttons.
+#[derive(Debug, Clone, Copy)]
+pub struct ButtonMotion {
+    pub hover_t: f32,
+    pub press_t: f32,
+    pub scale: f32,
+}
+
+/// Computes smooth hover (120 ms) and press (90 ms in / 160 ms out) factors for a button response.
+pub fn button_motion(ui: &Ui, response: &Response, enabled: bool) -> ButtonMotion {
+    button_motion_with_scale(ui, response, enabled, 0.96)
+}
+
+/// Computes hover/press factors with a configurable press scale target (e.g. `0.94` for nav pills).
+pub fn button_motion_with_scale(
+    ui: &Ui,
+    response: &Response,
+    enabled: bool,
+    press_scale: f32,
+) -> ButtonMotion {
+    if !enabled {
+        return ButtonMotion {
+            hover_t: 0.0,
+            press_t: 0.0,
+            scale: 1.0,
+        };
+    }
+    if theme::reduce_motion() {
+        return ButtonMotion {
+            hover_t: if response.hovered() { 1.0 } else { 0.0 },
+            press_t: if response.is_pointer_button_down_on() {
+                1.0
+            } else {
+                0.0
+            },
+            scale: 1.0,
+        };
+    }
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(response.id.with("btn_hover"), response.hovered(), 0.12);
+    let pressed = response.is_pointer_button_down_on();
+    let press_t = ui.ctx().animate_bool_with_time(
+        response.id.with("btn_press"),
+        pressed,
+        if pressed { 0.09 } else { 0.16 },
+    );
+    let scale = 1.0 - (1.0 - press_scale) * theme::ease_out_cubic(press_t);
+    ButtonMotion {
+        hover_t,
+        press_t,
+        scale,
+    }
+}
+
+/// Applies a visual scale transform around `center` without shifting layout or hit-testing.
+pub fn paint_with_scale<R>(
+    ui: &mut Ui,
+    center: Pos2,
+    scale: f32,
+    paint_fn: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    if (scale - 1.0).abs() <= 1e-4 {
+        paint_fn(ui)
+    } else {
+        let tr = TSTransform::new(center.to_vec2() * (1.0 - scale), scale);
+        ui.with_visual_transform(tr, paint_fn).inner
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct RippleState {
+    origin: Pos2,
+    started_at: f64,
+}
+
+fn clamp_point_to_rounded_rect(p: Pos2, rect: Rect, radius: f32) -> Pos2 {
+    let r = radius
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5)
+        .max(0.0);
+    let inner = rect.shrink(r);
+    let q = Pos2::new(
+        p.x.clamp(inner.min.x, inner.max.x),
+        p.y.clamp(inner.min.y, inner.max.y),
+    );
+    let delta = p - q;
+    let len = delta.length();
+    if len > r && len > 1e-5 {
+        q + delta * (r / len)
+    } else {
+        p
+    }
+}
+
+/// Emits and renders a click ripple clipped to the button's rounded rectangle (or circle).
+pub fn press_feedback(
+    ui: &mut Ui,
+    response: &Response,
+    rect: Rect,
+    corner_radius_px: f32,
+    ripple_color: Color32,
+    enabled: bool,
+) {
+    let ripple_id = response.id.with("btn_ripple");
+    if !enabled || theme::reduce_motion() {
+        ui.ctx()
+            .data_mut(|d| d.remove_temp::<RippleState>(ripple_id));
+        return;
+    }
+
+    let now = ui.ctx().input(|i| i.time);
+    if response.clicked() {
+        let origin = ui
+            .ctx()
+            .input(|i| i.pointer.interact_pos())
+            .filter(|p| rect.contains(*p))
+            .unwrap_or_else(|| rect.center());
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(
+                ripple_id,
+                RippleState {
+                    origin,
+                    started_at: now,
+                },
+            );
+        });
+    }
+
+    let Some(state) = ui.ctx().data(|d| d.get_temp::<RippleState>(ripple_id)) else {
+        return;
+    };
+
+    const RIPPLE_SECS: f64 = 0.260;
+    let elapsed = (now - state.started_at).max(0.0);
+    if elapsed >= RIPPLE_SECS {
+        ui.ctx()
+            .data_mut(|d| d.remove_temp::<RippleState>(ripple_id));
+        return;
+    }
+
+    ui.ctx().request_repaint();
+    let raw_t = (elapsed / RIPPLE_SECS) as f32;
+    let eased = theme::ease_out_cubic(raw_t);
+    let origin = clamp_point_to_rounded_rect(state.origin, rect, corner_radius_px);
+
+    let max_r = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.left_bottom(),
+        rect.right_bottom(),
+    ]
+    .into_iter()
+    .map(|c| c.distance(origin))
+    .fold(0.0_f32, f32::max)
+    .max(6.0);
+
+    let radius = max_r * (0.15 + 0.85 * eased);
+    let is_small = rect.width() <= 34.0 && rect.height() <= 34.0;
+    let base_alpha = if is_small { 0.14 } else { 0.22 };
+    let alpha = base_alpha * (1.0 - raw_t).powi(2);
+    let fill = ripple_color.gamma_multiply(alpha);
+    if fill.a() == 0 {
+        return;
+    }
+
+    const SEGMENTS: usize = 24;
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(origin, fill);
+    for i in 0..=SEGMENTS {
+        let angle = (i as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
+        let raw_pt = origin + vec2(angle.cos() * radius, angle.sin() * radius);
+        let pt = clamp_point_to_rounded_rect(raw_pt, rect, corner_radius_px);
+        mesh.colored_vertex(pt, fill);
+    }
+    for i in 0..SEGMENTS as u32 {
+        mesh.add_triangle(0, 1 + i, 1 + i + 1);
+    }
+    ui.painter().add(Shape::mesh(mesh));
+}
+
+/// Visual configuration for [`animated_button`].
+pub struct AnimatedButtonStyle {
+    pub fill: Color32,
+    pub hover_fill: Color32,
+    pub stroke: Stroke,
+    pub hover_stroke: Stroke,
+    pub fg: Color32,
+    pub hover_fg: Color32,
+    pub ripple_color: Color32,
+    pub font: FontId,
+    pub corner_radius_px: f32,
+    pub min_size: egui::Vec2,
+    pub padding: egui::Vec2,
+    pub enabled: bool,
+}
+
+/// Renders a custom button with smooth 120 ms hover blend, 90/160 ms press scale (0.96) + ~8% fill
+/// shift, and a clipped click ripple (disabled buttons skip all hover/press motion).
+pub fn animated_button(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    style: AnimatedButtonStyle,
+) -> Response {
+    let enabled = style.enabled && ui.is_enabled();
+    let text_str = text.into();
+    let fg_rest = style.fg;
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text_str.clone(), style.font.clone(), fg_rest);
+
+    let size = vec2(
+        (galley.size().x + style.padding.x * 2.0).max(style.min_size.x),
+        (galley.size().y + style.padding.y * 2.0).max(style.min_size.y),
+    );
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+
+    if ui.is_rect_visible(rect) {
+        let motion = button_motion(ui, &response, enabled);
+        let mut fill = if enabled {
+            theme::lerp_color(style.fill, style.hover_fill, motion.hover_t)
+        } else {
+            style.fill
+        };
+        if enabled && motion.press_t > 0.001 {
+            let press_target = if fill.a() == 0 {
+                theme::adjust_fill_press(style.hover_fill)
+            } else {
+                theme::adjust_fill_press(fill)
+            };
+            fill = theme::lerp_color(fill, press_target, motion.press_t);
+        }
+
+        let stroke = if enabled {
+            let sw = style.stroke.width
+                + (style.hover_stroke.width - style.stroke.width) * motion.hover_t;
+            let sc =
+                theme::lerp_color(style.stroke.color, style.hover_stroke.color, motion.hover_t);
+            if sw > 0.01 && sc.a() > 0 {
+                Stroke::new(sw, sc)
+            } else {
+                Stroke::NONE
+            }
+        } else {
+            style.stroke
+        };
+
+        let fg = if enabled {
+            theme::lerp_color(style.fg, style.hover_fg, motion.hover_t)
+        } else {
+            style.fg
+        };
+        let cr_u8 = style.corner_radius_px.round().clamp(0.0, 255.0) as u8;
+        let corner_radius = CornerRadius::same(cr_u8);
+
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            ui.painter()
+                .rect(rect, corner_radius, fill, stroke, egui::StrokeKind::Inside);
+            press_feedback(
+                ui,
+                &response,
+                rect,
+                style.corner_radius_px,
+                style.ripple_color,
+                enabled,
+            );
+            let fg_galley = ui.painter().layout_no_wrap(text_str, style.font, fg);
+            let text_pos = Pos2::new(
+                rect.center().x - fg_galley.size().x * 0.5,
+                rect.center().y - fg_galley.size().y * 0.5,
+            );
+            ui.painter().galley(text_pos, fg_galley, fg);
+        });
+    }
+
+    response
+}
+
+/// Pill-shaped action button (full-radius) with animated hover, press, and ripple.
+pub fn pill_button(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    fill: Color32,
+    hover_fill: Color32,
+    stroke: Stroke,
+    fg: Color32,
+    font: FontId,
+) -> Response {
+    animated_button(
+        ui,
+        text,
+        AnimatedButtonStyle {
+            fill,
+            hover_fill,
+            stroke,
+            hover_stroke: stroke,
+            fg,
+            hover_fg: fg,
+            ripple_color: fg,
+            font,
+            corner_radius_px: 255.0,
+            min_size: vec2(0.0, 32.0),
+            padding: ui.spacing().button_padding,
+            enabled: true,
+        },
     )
-    .fill(colors.surface2)
-    .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(6))
-    .min_size(vec2(0.0, 32.0));
-    ui.add(button)
+}
+
+/// Primary button: 32 px min height, `colors.accent` fill, `colors.accent_fg` text, semibold, 6 px corners.
+pub fn primary_button(ui: &mut Ui, colors: &ThemeColors, text: impl Into<String>) -> Response {
+    let enabled = ui.is_enabled();
+    let (fill, fg) = if enabled {
+        (colors.accent, colors.accent_fg)
+    } else {
+        (
+            colors.accent.gamma_multiply(0.35),
+            colors.accent_fg.gamma_multiply(0.55),
+        )
+    };
+    let hover_fill = theme::lerp_color(colors.accent, Color32::WHITE, 0.08);
+    animated_button(
+        ui,
+        text,
+        AnimatedButtonStyle {
+            fill,
+            hover_fill,
+            stroke: Stroke::NONE,
+            hover_stroke: Stroke::NONE,
+            fg,
+            hover_fg: fg,
+            ripple_color: colors.accent_fg,
+            font: theme::font_body_semibold(),
+            corner_radius_px: 6.0,
+            min_size: vec2(0.0, 32.0),
+            padding: ui.spacing().button_padding,
+            enabled,
+        },
+    )
+}
+
+/// Secondary button: 32 px min height, `colors.surface2` fill, no stroke at rest (`surface_hover` + `border` on hover), `colors.fg` text, 6 px corners.
+pub fn secondary_button(ui: &mut Ui, colors: &ThemeColors, text: impl Into<String>) -> Response {
+    let enabled = ui.is_enabled();
+    let (fill, fg) = if enabled {
+        (colors.surface2, colors.fg)
+    } else {
+        (
+            colors.surface2.gamma_multiply(0.60),
+            colors.fg_muted.gamma_multiply(0.55),
+        )
+    };
+    animated_button(
+        ui,
+        text,
+        AnimatedButtonStyle {
+            fill,
+            hover_fill: colors.surface_hover,
+            stroke: Stroke::new(0.0_f32, colors.border.gamma_multiply(0.0)),
+            hover_stroke: Stroke::new(1.0_f32, colors.border),
+            fg,
+            hover_fg: colors.fg,
+            ripple_color: colors.fg,
+            font: theme::font_body(),
+            corner_radius_px: 6.0,
+            min_size: vec2(0.0, 32.0),
+            padding: ui.spacing().button_padding,
+            enabled,
+        },
+    )
 }
 
 /// Danger button: 32 px min height, `colors.danger_bg` fill, `colors.danger` text, 6 px corners.
 /// (Solid red `danger_solid` is reserved for confirmation dialogs.)
 pub fn danger_button(ui: &mut Ui, colors: &ThemeColors, text: impl Into<String>) -> Response {
-    let button = egui::Button::new(
-        RichText::new(text.into())
-            .color(colors.danger)
-            .font(theme::font_body_semibold()),
+    let enabled = ui.is_enabled();
+    let (fill, fg) = if enabled {
+        (colors.danger_bg, colors.danger)
+    } else {
+        (
+            colors.danger_bg.gamma_multiply(0.50),
+            colors.danger.gamma_multiply(0.45),
+        )
+    };
+    let hover_fill = theme::lerp_color(colors.danger_bg, colors.danger, 0.10);
+    let hover_border = colors.danger.gamma_multiply(0.35);
+    animated_button(
+        ui,
+        text,
+        AnimatedButtonStyle {
+            fill,
+            hover_fill,
+            stroke: Stroke::new(0.0_f32, hover_border.gamma_multiply(0.0)),
+            hover_stroke: Stroke::new(1.0_f32, hover_border),
+            fg,
+            hover_fg: colors.danger,
+            ripple_color: colors.danger,
+            font: theme::font_body_semibold(),
+            corner_radius_px: 6.0,
+            min_size: vec2(0.0, 32.0),
+            padding: ui.spacing().button_padding,
+            enabled,
+        },
     )
-    .fill(colors.danger_bg)
-    .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(6))
-    .min_size(vec2(0.0, 32.0));
-    ui.add(button)
 }
 
 /// Icon button: 32x32 px control (radius 6), `colors.surface` fill, 1 px `colors.border` stroke, single Phosphor icon.
 pub fn icon_button(ui: &mut Ui, colors: &ThemeColors, icon: &str) -> Response {
-    icon_button_with_fill(ui, colors, icon, colors.surface)
+    icon_button_with_fill(ui, colors, icon, colors.surface, colors.surface_hover)
 }
 
 /// Floating icon button above the map: same geometry as [`icon_button`] with translucent surface fill.
 pub fn float_icon_button(ui: &mut Ui, colors: &ThemeColors, icon: &str) -> Response {
-    icon_button_with_fill(ui, colors, icon, float_fill(colors.surface))
+    icon_button_with_fill(
+        ui,
+        colors,
+        icon,
+        float_fill(colors.surface),
+        float_fill(colors.surface_hover),
+    )
 }
 
-fn icon_button_with_fill(ui: &mut Ui, colors: &ThemeColors, icon: &str, fill: Color32) -> Response {
-    let button = egui::Button::new(
-        RichText::new(icon)
-            .color(colors.fg)
-            .font(FontId::new(16.0, egui::FontFamily::Proportional)),
+fn icon_button_with_fill(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    icon: &str,
+    fill: Color32,
+    hover_fill: Color32,
+) -> Response {
+    let enabled = ui.is_enabled();
+    let (rest_fill, rest_stroke, fg) = if enabled {
+        (fill, Stroke::new(1.0_f32, colors.border), colors.fg)
+    } else {
+        (
+            fill.gamma_multiply(0.55),
+            Stroke::new(1.0_f32, colors.border.gamma_multiply(0.55)),
+            colors.fg_muted.gamma_multiply(0.45),
+        )
+    };
+    let hover_stroke = Stroke::new(
+        1.0_f32,
+        theme::lerp_color(colors.border, colors.fg_muted, 0.35),
+    );
+    animated_button(
+        ui,
+        icon,
+        AnimatedButtonStyle {
+            fill: rest_fill,
+            hover_fill,
+            stroke: rest_stroke,
+            hover_stroke,
+            fg,
+            hover_fg: colors.fg,
+            ripple_color: colors.fg,
+            font: FontId::new(16.0, egui::FontFamily::Proportional),
+            corner_radius_px: 6.0,
+            min_size: vec2(32.0, 32.0),
+            padding: vec2(6.0, 6.0),
+            enabled,
+        },
     )
-    .fill(fill)
-    .stroke(Stroke::new(1.0_f32, colors.border))
-    .corner_radius(CornerRadius::same(6))
-    .min_size(vec2(32.0, 32.0));
-    ui.add(button)
 }
 
 /// Status badge: full-radius pill, height 20, tone background + tone text, 6 px dot before text.
@@ -297,10 +778,9 @@ pub fn paint_overlay_top_highlight(
     }
 }
 
-/// Pill-shaped navigation item (rounded-full): active uses `moon_soft` fill, `moon` text,
-/// and a moonlight underline glow; inactive uses transparent fill and `fg_muted` text
-/// (with `surface2` fill on hover). `pad_x` is the padding on each side (12 normally, less when
-/// the header is short of room).
+/// Pill-shaped navigation item (rounded-full): items draw hover background (120 ms fade),
+/// icon (1 px lift on hover), label, and 0.94 press scale. The active background pill and
+/// underline glow are drawn once behind the items in `nav_rail.rs`.
 pub fn pill_nav_item(
     ui: &mut Ui,
     colors: &ThemeColors,
@@ -334,60 +814,40 @@ pub fn pill_nav_item(
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
 
     if ui.is_rect_visible(rect) {
-        let hovered = response.hovered();
-        let bg = if active {
-            colors.moon_soft
-        } else if hovered {
-            colors.surface2
-        } else {
-            Color32::TRANSPARENT
-        };
+        let motion = button_motion_with_scale(ui, &response, true, 0.94);
+        let hover_bg_t = if active { 0.0 } else { motion.hover_t };
         let fg = if active {
             colors.moon
-        } else if hovered {
-            colors.fg
         } else {
-            colors.fg_muted
+            theme::lerp_color(colors.fg_muted, colors.fg, motion.hover_t)
+        };
+        let icon_lift = if theme::reduce_motion() {
+            if response.hovered() { 1.0 } else { 0.0 }
+        } else {
+            theme::ease_out_cubic(motion.hover_t)
         };
 
-        if bg != Color32::TRANSPARENT {
-            ui.painter().rect_filled(rect, CornerRadius::same(255), bg);
-        }
-
-        let mut x = rect.min.x + pad_x;
-        if !icon.is_empty() {
-            let ic_g = ui.painter().layout_no_wrap(icon.to_string(), icon_font, fg);
-            let ic_w = ic_g.size().x;
-            let ic_pos = Pos2::new(x, rect.center().y - ic_g.size().y * 0.5);
-            ui.painter().galley(ic_pos, ic_g, fg);
-            x += ic_w + icon_gap;
-        }
-
-        let lbl_g = ui
-            .painter()
-            .layout_no_wrap(label.to_string(), label_font, fg);
-        let lbl_pos = Pos2::new(x, rect.center().y - lbl_g.size().y * 0.5);
-        ui.painter().galley(lbl_pos, lbl_g, fg);
-
-        if active {
-            let ul_inset = (pad_x - 2.0).min(rect.width() * 0.25);
-            let ul_x0 = rect.min.x + ul_inset;
-            let ul_x1 = rect.max.x - ul_inset;
-            if ul_x1 > ul_x0 {
-                let glow_rect = egui::Rect::from_min_max(
-                    Pos2::new(ul_x0 - 2.0, rect.max.y - 5.0),
-                    Pos2::new(ul_x1 + 2.0, rect.max.y - 1.0),
-                );
-                ui.painter()
-                    .rect_filled(glow_rect, CornerRadius::same(2), colors.moon_soft);
-                let ul_rect = egui::Rect::from_min_max(
-                    Pos2::new(ul_x0, rect.max.y - 4.0),
-                    Pos2::new(ul_x1, rect.max.y - 2.2),
-                );
-                ui.painter()
-                    .rect_filled(ul_rect, CornerRadius::same(1), colors.moon);
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            if hover_bg_t > 0.001 {
+                let bg = colors.surface2.gamma_multiply(hover_bg_t);
+                ui.painter().rect_filled(rect, CornerRadius::same(255), bg);
             }
-        }
+
+            let mut x = rect.min.x + pad_x;
+            if !icon.is_empty() {
+                let ic_g = ui.painter().layout_no_wrap(icon.to_string(), icon_font, fg);
+                let ic_w = ic_g.size().x;
+                let ic_pos = Pos2::new(x, rect.center().y - ic_g.size().y * 0.5 - icon_lift);
+                ui.painter().galley(ic_pos, ic_g, fg);
+                x += ic_w + icon_gap;
+            }
+
+            let lbl_g = ui
+                .painter()
+                .layout_no_wrap(label.to_string(), label_font, fg);
+            let lbl_pos = Pos2::new(x, rect.center().y - lbl_g.size().y * 0.5);
+            ui.painter().galley(lbl_pos, lbl_g, fg);
+        });
     }
 
     response
@@ -516,9 +976,22 @@ pub fn section_card_with_meta<R>(
     frame_resp.inner
 }
 
+#[derive(Clone, Copy, Default)]
+struct TabSlideState {
+    last_idx: usize,
+    from_rel_x: f32,
+    from_w: f32,
+    cur_rel_x: f32,
+    cur_w: f32,
+    target_rel_x: f32,
+    target_w: f32,
+    started_at: Option<f64>,
+    tab_count: usize,
+}
+
 /// Segmented control tab bar: 6 px radius container with 3 px padding;
-/// active tab uses raised surface (`surface2` dark / `surface` light) with 1 px `border` and `fg` text;
-/// inactive tabs use `fg_muted`.
+/// active tab slides smoothly between options using raised surface (`surface2` dark / `surface` light)
+/// with 1 px `border` and `fg` text; inactive tabs use `fg_muted` with hover/press feedback.
 pub fn tab_bar<T: Copy + PartialEq>(
     ui: &mut Ui,
     colors: &ThemeColors,
@@ -545,6 +1018,10 @@ pub fn tab_bar<T: Copy + PartialEq>(
     container.show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+            let bar_id = ui.id().with("tab_bar_slide");
+            let highlight_idx = ui.painter().add(Shape::Noop);
+            let mut tab_rects: Vec<Rect> = Vec::with_capacity(tabs.len());
+
             for &(tab_val, label) in tabs {
                 let is_selected = *current == tab_val;
                 let text_size = ui
@@ -558,38 +1035,116 @@ pub fn tab_bar<T: Copy + PartialEq>(
                 if response.clicked() {
                     *current = tab_val;
                 }
+                tab_rects.push(rect);
 
-                let hovered = response.hovered();
-                if is_selected {
-                    ui.painter().rect(
-                        rect,
-                        CornerRadius::same(4),
-                        active_fill,
-                        Stroke::new(1.0_f32, colors.border),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-
-                let text_color = if is_selected || hovered {
-                    colors.fg
-                } else {
-                    colors.fg_muted
-                };
-
-                let galley = ui.painter().layout_no_wrap(
-                    label.to_string(),
-                    if is_selected {
+                if ui.is_rect_visible(rect) {
+                    let motion = button_motion(ui, &response, true);
+                    let fg_t = if is_selected { 1.0 } else { motion.hover_t };
+                    let text_color = theme::lerp_color(colors.fg_muted, colors.fg, fg_t);
+                    let font = if is_selected {
                         theme::font_body_semibold()
                     } else {
                         theme::font_body()
-                    },
-                    text_color,
+                    };
+
+                    paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+                        press_feedback(ui, &response, rect, 4.0, colors.fg, true);
+                        let galley =
+                            ui.painter()
+                                .layout_no_wrap(label.to_string(), font, text_color);
+                        let text_pos = Pos2::new(
+                            rect.center().x - galley.size().x * 0.5,
+                            rect.center().y - galley.size().y * 0.5,
+                        );
+                        ui.painter().galley(text_pos, galley, text_color);
+                    });
+                }
+            }
+
+            if let Some(sel_idx) = tabs.iter().position(|(v, _)| *v == *current)
+                && let Some(&target_rect) = tab_rects.get(sel_idx)
+                && let Some(first_rect) = tab_rects.first()
+            {
+                let base_x = first_rect.min.x;
+                let target_rel_x = target_rect.min.x - base_x;
+                let target_w = target_rect.width();
+                let now = ui.ctx().input(|i| i.time);
+                const TAB_SLIDE_SECS: f64 = 0.200;
+
+                let (draw_rel_x, draw_w) = if theme::reduce_motion() {
+                    ui.ctx()
+                        .data_mut(|d| d.remove_temp::<TabSlideState>(bar_id));
+                    (target_rel_x, target_w)
+                } else {
+                    let mut st = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<TabSlideState>(bar_id))
+                        .filter(|s| s.tab_count == tabs.len())
+                        .unwrap_or(TabSlideState {
+                            last_idx: sel_idx,
+                            from_rel_x: target_rel_x,
+                            from_w: target_w,
+                            cur_rel_x: target_rel_x,
+                            cur_w: target_w,
+                            target_rel_x,
+                            target_w,
+                            started_at: None,
+                            tab_count: tabs.len(),
+                        });
+
+                    if st.last_idx != sel_idx {
+                        st.last_idx = sel_idx;
+                        st.from_rel_x = st.cur_rel_x;
+                        st.from_w = st.cur_w;
+                        st.target_rel_x = target_rel_x;
+                        st.target_w = target_w;
+                        st.started_at = Some(now);
+                    } else if st.started_at.is_some() {
+                        st.target_rel_x = target_rel_x;
+                        st.target_w = target_w;
+                    }
+
+                    if let Some(started) = st.started_at {
+                        let elapsed = (now - started).max(0.0);
+                        if elapsed < TAB_SLIDE_SECS {
+                            let raw_t = (elapsed / TAB_SLIDE_SECS) as f32;
+                            let eased = theme::ease_out_quint(raw_t);
+                            st.cur_rel_x = egui::lerp(st.from_rel_x..=st.target_rel_x, eased);
+                            st.cur_w = egui::lerp(st.from_w..=st.target_w, eased);
+                            ui.ctx().request_repaint();
+                        } else {
+                            st.started_at = None;
+                            st.cur_rel_x = target_rel_x;
+                            st.cur_w = target_w;
+                        }
+                    } else {
+                        st.cur_rel_x = target_rel_x;
+                        st.cur_w = target_w;
+                    }
+
+                    let out = (st.cur_rel_x, st.cur_w);
+                    ui.ctx().data_mut(|d| d.insert_temp(bar_id, st));
+                    out
+                };
+
+                let slide_rect = Rect::from_min_size(
+                    Pos2::new(base_x + draw_rel_x, target_rect.min.y),
+                    vec2(draw_w, target_rect.height()),
                 );
-                let text_pos = Pos2::new(
-                    rect.center().x - galley.size().x * 0.5,
-                    rect.center().y - galley.size().y * 0.5,
-                );
-                ui.painter().galley(text_pos, galley, text_color);
+                if ui.is_rect_visible(slide_rect) {
+                    ui.painter().set(
+                        highlight_idx,
+                        Shape::Vec(vec![
+                            Shape::rect_filled(slide_rect, CornerRadius::same(4), active_fill),
+                            Shape::rect_stroke(
+                                slide_rect,
+                                CornerRadius::same(4),
+                                Stroke::new(1.0_f32, colors.border),
+                                egui::StrokeKind::Inside,
+                            ),
+                        ]),
+                    );
+                }
             }
         });
     });
@@ -629,6 +1184,7 @@ pub fn callout(ui: &mut Ui, colors: &ThemeColors, tone: BadgeTone, icon: &str, t
 }
 
 /// Toast banner: surface fill, 1 px border, 4 px corner, left 3 px colored accent line, close button.
+/// Animates in from the right + fades over 220 ms.
 pub fn toast_banner(
     ui: &mut Ui,
     colors: &ThemeColors,
@@ -636,38 +1192,82 @@ pub fn toast_banner(
     message: &str,
     on_close: impl FnOnce(),
 ) {
-    let (accent_color, _) = tone.colors(colors);
-    let frame = egui::Frame::NONE
-        .fill(colors.surface)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(CornerRadius::same(4))
-        .inner_margin(egui::Margin::symmetric(12, 8));
+    toast_banner_with_expiry(ui, colors, tone, message, None, on_close);
+}
 
-    frame.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(3.0, 20.0), Sense::hover());
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(2), accent_color);
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(message)
-                    .color(colors.fg)
-                    .font(theme::font_body()),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let close_btn = egui::Button::new(
-                    RichText::new(crate::icons::CLOSE)
-                        .color(colors.fg_muted)
+/// Toast banner with optional remaining lifetime in seconds so it can fade out over the final 220 ms.
+pub fn toast_banner_with_expiry(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    tone: BadgeTone,
+    message: &str,
+    remaining_secs: Option<f32>,
+    on_close: impl FnOnce(),
+) {
+    const TOAST_ANIM_SECS: f64 = 0.220;
+    let entry_t = open_anim_progress(
+        ui.ctx(),
+        ui.id().with(("toast_banner", message)),
+        TOAST_ANIM_SECS,
+    );
+    let exit_t = if theme::reduce_motion() {
+        1.0
+    } else if let Some(rem) = remaining_secs {
+        if rem < TOAST_ANIM_SECS as f32 {
+            ui.ctx().request_repaint();
+            (rem / TOAST_ANIM_SECS as f32).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    } else {
+        1.0
+    };
+    let opacity = (entry_t * exit_t).clamp(0.0, 1.0);
+    let slide_x = if theme::reduce_motion() {
+        0.0
+    } else {
+        28.0 * (1.0 - entry_t)
+    };
+
+    let (accent_color, _) = tone.colors(colors);
+    let render_inner = |ui: &mut Ui| {
+        if opacity < 0.999 {
+            ui.multiply_opacity(opacity);
+        }
+        let frame = egui::Frame::NONE
+            .fill(colors.surface)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(egui::Margin::symmetric(12, 8));
+
+        frame.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(3.0, 20.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(2), accent_color);
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(message)
+                        .color(colors.fg)
                         .font(theme::font_body()),
-                )
-                .fill(Color32::TRANSPARENT)
-                .stroke(Stroke::NONE);
-                if ui.add(close_btn).clicked() {
-                    on_close();
-                }
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if close_x_button(ui, colors.fg_muted, colors.surface2, 20.0, 12.0).clicked() {
+                        on_close();
+                    }
+                });
             });
         });
-    });
+    };
+
+    if slide_x.abs() > 0.05 {
+        ui.with_visual_transform(
+            TSTransform::from_translation(vec2(slide_x, 0.0)),
+            render_inner,
+        );
+    } else {
+        render_inner(ui);
+    }
 }
 
 /// Visual tone for [`modal_with`].
@@ -751,19 +1351,30 @@ pub fn ghost_close_button(ui: &mut Ui, colors: &ThemeColors) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if ui.is_rect_visible(rect) {
-        let hovered = response.hovered();
-        if hovered {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(6), colors.surface2);
+        let motion = button_motion(ui, &response, true);
+        let mut fill = colors.surface2.gamma_multiply(motion.hover_t);
+        if motion.press_t > 0.001 {
+            fill = theme::lerp_color(
+                fill,
+                theme::adjust_fill_press(colors.surface2),
+                motion.press_t,
+            );
         }
-        let fg = if hovered { colors.fg } else { colors.fg_muted };
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            icons::CLOSE,
-            FontId::new(14.0, egui::FontFamily::Proportional),
-            fg,
-        );
+        let fg = theme::lerp_color(colors.fg_muted, colors.fg, motion.hover_t);
+
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            if fill.a() > 0 {
+                ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+            }
+            press_feedback(ui, &response, rect, 6.0, colors.fg, true);
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                icons::CLOSE,
+                FontId::new(14.0, egui::FontFamily::Proportional),
+                fg,
+            );
+        });
     }
     response.on_hover_text("Kapat")
 }
@@ -796,34 +1407,47 @@ pub fn popup_menu_item(ui: &mut Ui, colors: &ThemeColors, label: &str, selected:
     let icon_slot = 18.0_f32;
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), text_font, text_color);
+        .layout_no_wrap(label.to_string(), text_font.clone(), text_color);
     let desired_w = pad_x * 2.0 + icon_slot + galley.size().x;
     let w = ui.available_width().max(desired_w);
     let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
 
     if ui.is_rect_visible(rect) {
-        if response.hovered() || selected {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(6), colors.surface2);
-        }
-        if selected {
-            let ic_pos = Pos2::new(rect.min.x + pad_x, rect.center().y);
-            ui.painter().text(
-                ic_pos,
-                Align2::LEFT_CENTER,
-                icons::CHECK,
-                FontId::new(13.0, egui::FontFamily::Proportional),
-                colors.fg,
+        let motion = button_motion(ui, &response, true);
+        let bg_t = if selected { 1.0 } else { motion.hover_t };
+        let mut fill = colors.surface2.gamma_multiply(bg_t);
+        if motion.press_t > 0.001 {
+            fill = theme::lerp_color(
+                fill,
+                theme::adjust_fill_press(colors.surface2),
+                motion.press_t,
             );
         }
-        let text_pos = Pos2::new(
-            rect.min.x + pad_x + icon_slot,
-            rect.center().y - galley.size().y * 0.5,
-        );
-        ui.painter()
-            .with_clip_rect(rect.shrink2(vec2(pad_x, 0.0)))
-            .galley(text_pos, galley, text_color);
+
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            if fill.a() > 0 {
+                ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+            }
+            press_feedback(ui, &response, rect, 6.0, colors.fg, true);
+            if selected {
+                let ic_pos = Pos2::new(rect.min.x + pad_x, rect.center().y);
+                ui.painter().text(
+                    ic_pos,
+                    Align2::LEFT_CENTER,
+                    icons::CHECK,
+                    FontId::new(13.0, egui::FontFamily::Proportional),
+                    colors.fg,
+                );
+            }
+            let text_pos = Pos2::new(
+                rect.min.x + pad_x + icon_slot,
+                rect.center().y - galley.size().y * 0.5,
+            );
+            ui.painter()
+                .with_clip_rect(rect.shrink2(vec2(pad_x, 0.0)))
+                .galley(text_pos, galley, text_color);
+        });
     }
 
     response
@@ -878,7 +1502,10 @@ pub fn modal_with(
     }
 
     let screen_rect = ctx.content_rect();
-    let scrim_alpha = modal_scrim_alpha(colors);
+    let anim_t = open_anim_progress(ctx, spec.id.with("open_anim"), 0.180);
+    let scrim_alpha = ((modal_scrim_alpha(colors) as f32) * anim_t)
+        .round()
+        .clamp(0.0, 255.0) as u8;
 
     Area::new(spec.id.with("scrim"))
         .order(Order::Foreground)
@@ -895,108 +1522,115 @@ pub fn modal_with(
 
     let inner_w = modal_inner_width(spec.width, screen_rect.width());
     let shadow_alpha = if colors.bg.r() < 128 { 48 } else { 20 };
+    let dialog_scale = 0.96 + 0.04 * anim_t;
 
     Area::new(spec.id)
         .order(Order::Tooltip)
         .pivot(Align2::CENTER_CENTER)
         .fixed_pos(screen_rect.center())
         .show(ctx, |ui| {
-            let modal_resp = egui::Frame::NONE
-                .fill(colors.surface)
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin::same(16))
-                .shadow(egui::Shadow {
-                    offset: [0, 4],
-                    blur: 16,
-                    spread: 0,
-                    color: Color32::from_black_alpha(shadow_alpha),
-                })
-                .show(ui, |ui| {
-                    ui.set_width(inner_w);
-                    ui.set_max_width(inner_w);
-                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-
-                    // Header: optional danger icon + 16 semibold title left, 28x28 ghost X right
-                    ui.horizontal(|ui| {
+            if anim_t < 0.9999 {
+                ui.multiply_opacity(anim_t);
+            }
+            let render_dialog = |ui: &mut Ui| {
+                let modal_resp = egui::Frame::NONE
+                    .fill(colors.surface)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(16))
+                    .shadow(egui::Shadow {
+                        offset: [0, 4],
+                        blur: 16,
+                        spread: 0,
+                        color: Color32::from_black_alpha(shadow_alpha),
+                    })
+                    .show(ui, |ui| {
                         ui.set_width(inner_w);
-                        let left_max = non_neg(inner_w - 36.0);
-                        ui.allocate_ui_with_layout(
-                            vec2(left_max, 28.0),
-                            Layout::left_to_right(Align::Center),
-                            |ui| {
-                                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                                if spec.tone == ModalTone::Danger {
-                                    ui.label(
-                                        RichText::new(icons::WARNING)
-                                            .size(16.0)
-                                            .color(colors.danger),
+                        ui.set_max_width(inner_w);
+                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+
+                        // Header: optional danger icon + 16 semibold title left, 28x28 ghost X right
+                        ui.horizontal(|ui| {
+                            ui.set_width(inner_w);
+                            let left_max = non_neg(inner_w - 36.0);
+                            ui.allocate_ui_with_layout(
+                                vec2(left_max, 28.0),
+                                Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                                    if spec.tone == ModalTone::Danger {
+                                        ui.label(
+                                            RichText::new(icons::WARNING)
+                                                .size(16.0)
+                                                .color(colors.danger),
+                                        );
+                                    }
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(spec.title)
+                                                .font(FontId::new(16.0, theme::semibold()))
+                                                .color(colors.fg),
+                                        )
+                                        .wrap(),
                                     );
+                                },
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ghost_close_button(ui, colors).clicked() {
+                                    result = ModalResult::Cancelled;
                                 }
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(spec.title)
-                                            .font(FontId::new(16.0, theme::semibold()))
-                                            .color(colors.fg),
-                                    )
-                                    .wrap(),
-                                );
-                            },
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_close_button(ui, colors).clicked() {
-                                result = ModalResult::Cancelled;
-                            }
+                            });
                         });
-                    });
 
-                    ui.add_space(8.0);
-                    body(ui);
+                        ui.add_space(8.0);
+                        body(ui);
 
-                    if let Some(action_label) = spec.action_label {
-                        ui.add_space(16.0);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                        if let Some(action_label) = spec.action_label {
+                            ui.add_space(16.0);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-                            let (btn_fill, btn_fg) = if spec.action_enabled {
-                                match spec.tone {
+                                let (base_fill, btn_fg) = match spec.tone {
                                     ModalTone::Danger => (colors.danger_solid, colors.fg_on_solid),
                                     ModalTone::Neutral => (colors.accent, colors.accent_fg),
+                                };
+                                let (btn_fill, btn_fg) = if spec.action_enabled {
+                                    (base_fill, btn_fg)
+                                } else {
+                                    (base_fill.gamma_multiply(0.35), btn_fg.gamma_multiply(0.55))
+                                };
+                                let hover_fill = theme::lerp_color(base_fill, Color32::WHITE, 0.08);
+                                let action_resp = animated_button(
+                                    ui,
+                                    action_label,
+                                    AnimatedButtonStyle {
+                                        fill: btn_fill,
+                                        hover_fill,
+                                        stroke: Stroke::NONE,
+                                        hover_stroke: Stroke::NONE,
+                                        fg: btn_fg,
+                                        hover_fg: btn_fg,
+                                        ripple_color: btn_fg,
+                                        font: theme::font_body_semibold(),
+                                        corner_radius_px: 6.0,
+                                        min_size: vec2(0.0, 32.0),
+                                        padding: ui.spacing().button_padding,
+                                        enabled: spec.action_enabled,
+                                    },
+                                );
+                                if action_resp.clicked() {
+                                    result = ModalResult::Confirmed;
                                 }
-                            } else {
-                                match spec.tone {
-                                    ModalTone::Danger => (
-                                        colors.danger_solid.gamma_multiply(0.35),
-                                        colors.fg_on_solid.gamma_multiply(0.55),
-                                    ),
-                                    ModalTone::Neutral => (
-                                        colors.accent.gamma_multiply(0.35),
-                                        colors.accent_fg.gamma_multiply(0.55),
-                                    ),
+
+                                if secondary_button(ui, colors, "Vazgeç").clicked() {
+                                    result = ModalResult::Cancelled;
                                 }
-                            };
-
-                            let action_btn = egui::Button::new(
-                                RichText::new(action_label)
-                                    .font(theme::font_body_semibold())
-                                    .color(btn_fg),
-                            )
-                            .fill(btn_fill)
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(6))
-                            .min_size(vec2(0.0, 32.0));
-
-                            if ui.add_enabled(spec.action_enabled, action_btn).clicked() {
-                                result = ModalResult::Confirmed;
-                            }
-
-                            if secondary_button(ui, colors, "Vazgeç").clicked() {
-                                result = ModalResult::Cancelled;
-                            }
-                        });
-                    }
-                });
-            paint_overlay_top_highlight(ui.painter(), modal_resp.response.rect, 10.0, colors);
+                            });
+                        }
+                    });
+                paint_overlay_top_highlight(ui.painter(), modal_resp.response.rect, 10.0, colors);
+            };
+            paint_with_scale(ui, screen_rect.center(), dialog_scale, render_dialog);
         });
 
     result
@@ -1021,6 +1655,7 @@ pub fn ghost_button_enabled(
     text: impl Into<String>,
     enabled: bool,
 ) -> Response {
+    let enabled = enabled && ui.is_enabled();
     let text_str = text.into();
     let fg = if enabled {
         colors.fg
@@ -1058,24 +1693,37 @@ pub fn ghost_button_enabled(
     };
 
     if ui.is_rect_visible(rect) {
-        if enabled && response.hovered() {
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(6),
-                colors.surface_hover,
-                Stroke::new(1.0_f32, colors.border),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let mut x = rect.min.x + pad_x;
-        if let Some(ic) = icon_galley {
-            let ic_w = ic.size().x;
-            let ic_pos = Pos2::new(x, rect.center().y - ic.size().y * 0.5);
-            ui.painter().galley(ic_pos, ic, icon_fg);
-            x += ic_w + icon_gap;
-        }
-        let lbl_pos = Pos2::new(x, rect.center().y - label_galley.size().y * 0.5);
-        ui.painter().galley(lbl_pos, label_galley, fg);
+        let motion = button_motion(ui, &response, enabled);
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            if enabled && (motion.hover_t > 0.001 || motion.press_t > 0.001) {
+                let mut fill = colors.surface_hover.gamma_multiply(motion.hover_t);
+                if motion.press_t > 0.001 {
+                    fill = theme::lerp_color(
+                        fill,
+                        theme::adjust_fill_press(colors.surface_hover),
+                        motion.press_t,
+                    );
+                }
+                let stroke = Stroke::new(1.0_f32, colors.border.gamma_multiply(motion.hover_t));
+                ui.painter().rect(
+                    rect,
+                    CornerRadius::same(6),
+                    fill,
+                    stroke,
+                    egui::StrokeKind::Inside,
+                );
+            }
+            press_feedback(ui, &response, rect, 6.0, colors.fg, enabled);
+            let mut x = rect.min.x + pad_x;
+            if let Some(ic) = icon_galley {
+                let ic_w = ic.size().x;
+                let ic_pos = Pos2::new(x, rect.center().y - ic.size().y * 0.5);
+                ui.painter().galley(ic_pos, ic, icon_fg);
+                x += ic_w + icon_gap;
+            }
+            let lbl_pos = Pos2::new(x, rect.center().y - label_galley.size().y * 0.5);
+            ui.painter().galley(lbl_pos, label_galley, fg);
+        });
     }
 
     response
@@ -1197,41 +1845,77 @@ pub fn segmented_control<T: Copy + PartialEq>(
     });
 }
 
-/// Compact pill toggle switch (38x22 px) using theme tokens.
+/// Compact pill toggle switch (38x22 px) using theme tokens with smooth 160 ms knob slide and track blend.
 pub fn toggle_switch(ui: &mut Ui, colors: &ThemeColors, value: &mut bool) -> Response {
+    let enabled = ui.is_enabled();
     let size = vec2(38.0, 22.0);
-    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
-    response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.clicked() {
-        *value = !*value;
-        response.mark_changed();
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, mut response) = ui.allocate_exact_size(size, sense);
+    if enabled {
+        response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() {
+            *value = !*value;
+            response.mark_changed();
+        }
     }
 
     if ui.is_rect_visible(rect) {
-        let (fill, stroke, knob_color) = if *value {
-            (colors.accent, Stroke::NONE, colors.accent_fg)
+        let motion = button_motion(ui, &response, enabled);
+        let pos_t = if theme::reduce_motion() {
+            if *value { 1.0 } else { 0.0 }
+        } else {
+            let raw =
+                ui.ctx()
+                    .animate_bool_with_time(response.id.with("toggle_slide"), *value, 0.16);
+            if *value {
+                theme::ease_out_cubic(raw)
+            } else {
+                1.0 - theme::ease_out_cubic(1.0 - raw)
+            }
+        };
+
+        let mut fill = theme::lerp_color(colors.surface2, colors.accent, pos_t);
+        if enabled && motion.hover_t > 0.001 && !*value {
+            fill = theme::lerp_color(fill, colors.surface_hover, motion.hover_t * 0.6);
+        }
+        if enabled && motion.press_t > 0.001 {
+            fill = theme::lerp_color(fill, theme::adjust_fill_press(fill), motion.press_t);
+        }
+        let rest_border = theme::lerp_color(colors.border, colors.fg_muted, motion.hover_t * 0.5);
+        let stroke_color = theme::lerp_color(rest_border, colors.accent, pos_t);
+        let stroke = Stroke::new(1.0_f32, stroke_color);
+        let knob_color = theme::lerp_color(colors.fg_muted, colors.accent_fg, pos_t);
+
+        let (fill, stroke, knob_color) = if enabled {
+            (fill, stroke, knob_color)
         } else {
             (
-                colors.surface2,
-                Stroke::new(1.0_f32, colors.border),
-                colors.fg_muted,
+                fill.gamma_multiply(0.55),
+                Stroke::new(1.0_f32, stroke_color.gamma_multiply(0.55)),
+                knob_color.gamma_multiply(0.55),
             )
         };
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(255),
-            fill,
-            stroke,
-            egui::StrokeKind::Inside,
-        );
-        let knob_r = 7.0_f32;
-        let knob_x = if *value {
-            rect.max.x - 4.0 - knob_r
-        } else {
-            rect.min.x + 4.0 + knob_r
-        };
-        ui.painter()
-            .circle_filled(Pos2::new(knob_x, rect.center().y), knob_r, knob_color);
+
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(255),
+                fill,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            press_feedback(ui, &response, rect, 11.0, knob_color, enabled);
+            let knob_r = 7.0_f32;
+            let off_x = rect.min.x + 4.0 + knob_r;
+            let on_x = rect.max.x - 4.0 - knob_r;
+            let knob_x = egui::lerp(off_x..=on_x, pos_t);
+            ui.painter()
+                .circle_filled(Pos2::new(knob_x, rect.center().y), knob_r, knob_color);
+        });
     }
 
     response
@@ -1463,30 +2147,59 @@ pub fn round_icon_button(
     fill: Color32,
     size: f32,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::click());
+    let enabled = ui.is_enabled();
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+
     if ui.is_rect_visible(rect) {
-        let stroke_color = if response.hovered() {
-            colors.fg_muted
+        let motion = button_motion(ui, &response, enabled);
+        let hover_fill = theme::lerp_color(fill, colors.surface_hover, 0.35);
+        let mut cur_fill = if enabled {
+            theme::lerp_color(fill, hover_fill, motion.hover_t)
         } else {
-            colors.border
+            fill.gamma_multiply(0.55)
         };
-        let painter = ui.painter();
-        painter.circle(
-            rect.center(),
-            size / 2.0 - 0.5,
-            fill,
-            Stroke::new(1.0_f32, stroke_color),
-        );
-        painter.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            icon,
-            FontId::new(15.0, egui::FontFamily::Proportional),
-            icon_color,
-        );
-    }
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        if enabled && motion.press_t > 0.001 {
+            cur_fill =
+                theme::lerp_color(cur_fill, theme::adjust_fill_press(cur_fill), motion.press_t);
+        }
+        let stroke_color = if enabled {
+            theme::lerp_color(colors.border, colors.fg_muted, motion.hover_t)
+        } else {
+            colors.border.gamma_multiply(0.55)
+        };
+        let fg = if enabled {
+            icon_color
+        } else {
+            icon_color.gamma_multiply(0.55)
+        };
+
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            let painter = ui.painter();
+            painter.circle(
+                rect.center(),
+                size / 2.0 - 0.5,
+                cur_fill,
+                Stroke::new(1.0_f32, stroke_color),
+            );
+            press_feedback(ui, &response, rect, size * 0.5, icon_color, enabled);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                icon,
+                FontId::new(15.0, egui::FontFamily::Proportional),
+                fg,
+            );
+        });
     }
     response
 }
@@ -1509,22 +2222,43 @@ fn close_x_button(
     size: f32,
     glyph: f32,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    let enabled = ui.is_enabled();
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+
     if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if response.hovered() {
-            painter.circle_filled(rect.center(), size / 2.0, hover_fill);
+        let motion = button_motion(ui, &response, enabled);
+        let mut cur_fill = hover_fill.gamma_multiply(motion.hover_t);
+        if enabled && motion.press_t > 0.001 {
+            cur_fill = theme::lerp_color(
+                cur_fill,
+                theme::adjust_fill_press(hover_fill),
+                motion.press_t,
+            );
         }
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            icons::CLOSE,
-            FontId::new(glyph, egui::FontFamily::Proportional),
-            fg,
-        );
-    }
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            if cur_fill.a() > 0 {
+                ui.painter()
+                    .circle_filled(rect.center(), size / 2.0, cur_fill);
+            }
+            press_feedback(ui, &response, rect, size * 0.5, fg, enabled);
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                icons::CLOSE,
+                FontId::new(glyph, egui::FontFamily::Proportional),
+                fg,
+            );
+        });
     }
     response
 }
@@ -1620,5 +2354,23 @@ mod tests {
         let idx_a = plugin_tone_index("ornek-a");
         assert!(idx_a < 6);
         assert_eq!(idx_a, plugin_tone_index("ornek-a"));
+    }
+
+    #[test]
+    fn test_clamp_point_to_rounded_rect() {
+        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), vec2(100.0, 40.0));
+        let inside = Pos2::new(50.0, 40.0);
+        assert_eq!(clamp_point_to_rounded_rect(inside, rect, 6.0), inside);
+
+        let far_corner = Pos2::new(150.0, 90.0);
+        let clamped = clamp_point_to_rounded_rect(far_corner, rect, 6.0);
+        assert!(rect.contains(clamped));
+        // Distance from inner corner (104, 54) must not exceed corner radius 6.
+        let inner_corner = Pos2::new(104.0, 54.0);
+        assert!(clamped.distance(inner_corner) <= 6.001);
+
+        let circle_rect = Rect::from_min_size(Pos2::new(0.0, 0.0), vec2(32.0, 32.0));
+        let clamped_c = clamp_point_to_rounded_rect(Pos2::new(32.0, 32.0), circle_rect, 16.0);
+        assert!(clamped_c.distance(circle_rect.center()) <= 16.001);
     }
 }

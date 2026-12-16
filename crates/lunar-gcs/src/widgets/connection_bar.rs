@@ -5,7 +5,7 @@
 //! address input for network links, signing key toggle, and connect / disconnect controls
 //! with failsafe confirmation dialogs.
 
-use egui::{CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
+use egui::{Color32, CornerRadius, Frame, Id, Margin, RichText, Stroke, Ui, vec2};
 use lunar_app::keys::{KeyInfo, list_signing_keys};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, LastConnectionSetting};
@@ -111,36 +111,31 @@ pub fn render_connection_bar(
     ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
     if is_active {
-        // Disconnect button (first in right_to_left layout, so it appears on the right)
-        // Compact mode draws a fixed 32x32 round icon button (see below).
-        let btn_disconnect = (density != BarDensity::Tight).then(|| {
-            egui::Button::new(
-                RichText::new(i18n::t(Key::ConnDisconnect))
-                    .font(theme::font_body_semibold())
-                    .color(colors.danger),
-            )
-            .min_size(vec2(0.0, 32.0))
-            .fill(colors.danger_bg)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(255))
-        });
-
         let disconnect_tooltip = if density == BarDensity::Tight {
             i18n::t(Key::ConnDisconnect)
         } else {
             i18n::t(Key::ConnDisconnectTooltip)
         };
 
-        let disconnect_resp = match btn_disconnect {
-            Some(btn) => ui.add(btn),
-            None => shared::round_icon_button(
+        let disconnect_resp = if density != BarDensity::Tight {
+            shared::pill_button(
+                ui,
+                i18n::t(Key::ConnDisconnect),
+                colors.danger_bg,
+                theme::lerp_color(colors.danger_bg, colors.danger, 0.10),
+                Stroke::new(1.0_f32, colors.border),
+                colors.danger,
+                theme::font_body_semibold(),
+            )
+        } else {
+            shared::round_icon_button(
                 ui,
                 colors,
                 icons::DISCONNECT,
                 colors.danger,
                 colors.danger_bg,
                 32.0,
-            ),
+            )
         };
         if disconnect_resp.on_hover_text(disconnect_tooltip).clicked() {
             let armed = snapshot.telemetry.armed == Some(true);
@@ -213,17 +208,17 @@ pub fn render_connection_bar(
     } else {
         // Idle / Disconnected controls in reversed order for right_to_left layout:
         // 1. Connect button (first in right_to_left, so appears on the right)
-        let btn_connect = egui::Button::new(
-            RichText::new(i18n::t(Key::ConnConnect))
-                .font(theme::font_body_semibold())
-                .color(colors.accent_fg),
+        if shared::pill_button(
+            ui,
+            i18n::t(Key::ConnConnect),
+            colors.accent,
+            theme::lerp_color(colors.accent, Color32::WHITE, 0.08),
+            Stroke::NONE,
+            colors.accent_fg,
+            theme::font_body_semibold(),
         )
-        .fill(colors.accent)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(255))
-        .min_size(vec2(0.0, 32.0));
-
-        if ui.add(btn_connect).clicked() {
+        .clicked()
+        {
             state.last_error = None;
             let target_link = resolve_target_link(state, settings);
             match target_link {
@@ -291,16 +286,27 @@ pub fn render_connection_bar(
                             .color(colors.fg),
                     )
                     .show_ui(ui, |ui| {
-                        ui.set_min_width(110.0);
-                        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-                        for &b in SERIAL_BAUDS {
-                            if shared::popup_menu_item(ui, colors, &b.to_string(), state.baud == b)
-                                .clicked()
-                            {
-                                state.baud = b;
-                                ui.close();
-                            }
-                        }
+                        shared::animate_combo_open(
+                            ui,
+                            Id::new("top_connection_baud_combo_anim"),
+                            |ui| {
+                                ui.set_min_width(110.0);
+                                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                                for &b in SERIAL_BAUDS {
+                                    if shared::popup_menu_item(
+                                        ui,
+                                        colors,
+                                        &b.to_string(),
+                                        state.baud == b,
+                                    )
+                                    .clicked()
+                                    {
+                                        state.baud = b;
+                                        ui.close();
+                                    }
+                                }
+                            },
+                        );
                     });
             });
         } else {
@@ -371,132 +377,141 @@ pub fn render_connection_bar(
                     port_combo = port_combo.width(44.0);
                 }
                 port_combo.selected_text(port_combo_text).show_ui(ui, |ui| {
-                    ui.set_min_width(240.0);
-                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-
-                    // Auto option
-                    if shared::popup_menu_item(
+                    shared::animate_combo_open(
                         ui,
-                        colors,
-                        i18n::t(Key::ConnAuto),
-                        state.selected_port_key == "auto",
-                    )
-                    .clicked()
-                    {
-                        state.selected_port_key = "auto".to_string();
-                        ui.close();
-                    }
+                        Id::new("top_connection_port_combo_anim"),
+                        |ui| {
+                            ui.set_min_width(240.0);
+                            ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
 
-                    ui.separator();
-                    ui.label(
-                        RichText::new(i18n::t(Key::ConnSerialPorts))
-                            .font(theme::font_meta())
-                            .color(colors.fg_muted),
-                    );
+                            // Auto option
+                            if shared::popup_menu_item(
+                                ui,
+                                colors,
+                                i18n::t(Key::ConnAuto),
+                                state.selected_port_key == "auto",
+                            )
+                            .clicked()
+                            {
+                                state.selected_port_key = "auto".to_string();
+                                ui.close();
+                            }
 
-                    if state.ports.is_empty() {
-                        ui.label(
-                            RichText::new(i18n::t(Key::ConnNoPortsFound))
-                                .font(theme::font_meta())
-                                .color(colors.fg_muted),
-                        );
-                    } else {
-                        for p in &state.ports {
-                            let is_sel = state.selected_port_key == p.name;
-                            let label = format_port_item_label(p);
-                            if shared::popup_menu_item(ui, colors, &label, is_sel).clicked() {
-                                state.selected_port_key = p.name.clone();
-                                if p.kind == PortClassification::Radio {
-                                    state.baud = 57_600;
+                            ui.separator();
+                            ui.label(
+                                RichText::new(i18n::t(Key::ConnSerialPorts))
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
+                            );
+
+                            if state.ports.is_empty() {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::ConnNoPortsFound))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
+                            } else {
+                                for p in &state.ports {
+                                    let is_sel = state.selected_port_key == p.name;
+                                    let label = format_port_item_label(p);
+                                    if shared::popup_menu_item(ui, colors, &label, is_sel).clicked()
+                                    {
+                                        state.selected_port_key = p.name.clone();
+                                        if p.kind == PortClassification::Radio {
+                                            state.baud = 57_600;
+                                        }
+                                        ui.close();
+                                    }
+                                }
+                            }
+
+                            ui.separator();
+                            ui.label(
+                                RichText::new(i18n::t(Key::ConnNetworkLinks))
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
+                            );
+
+                            if shared::popup_menu_item(
+                                ui,
+                                colors,
+                                i18n::t(Key::ConnUdpListenOption),
+                                state.selected_port_key == "udp",
+                            )
+                            .clicked()
+                            {
+                                state.selected_port_key = "udp".to_string();
+                                if state.network_address.is_empty()
+                                    || state.network_address == "192.168.4.1:14550"
+                                    || state.network_address == "127.0.0.1:5760"
+                                {
+                                    state.network_address = "0.0.0.0:14550".to_string();
                                 }
                                 ui.close();
                             }
-                        }
-                    }
 
-                    ui.separator();
-                    ui.label(
-                        RichText::new(i18n::t(Key::ConnNetworkLinks))
-                            .font(theme::font_meta())
-                            .color(colors.fg_muted),
-                    );
-
-                    if shared::popup_menu_item(
-                        ui,
-                        colors,
-                        i18n::t(Key::ConnUdpListenOption),
-                        state.selected_port_key == "udp",
-                    )
-                    .clicked()
-                    {
-                        state.selected_port_key = "udp".to_string();
-                        if state.network_address.is_empty()
-                            || state.network_address == "192.168.4.1:14550"
-                            || state.network_address == "127.0.0.1:5760"
-                        {
-                            state.network_address = "0.0.0.0:14550".to_string();
-                        }
-                        ui.close();
-                    }
-
-                    if shared::popup_menu_item(
-                        ui,
-                        colors,
-                        i18n::t(Key::ConnUdpSendOption),
-                        state.selected_port_key == "udpout",
-                    )
-                    .clicked()
-                    {
-                        state.selected_port_key = "udpout".to_string();
-                        if state.network_address.is_empty()
-                            || state.network_address == "0.0.0.0:14550"
-                            || state.network_address == "127.0.0.1:5760"
-                        {
-                            state.network_address = "192.168.4.1:14550".to_string();
-                        }
-                        ui.close();
-                    }
-
-                    if shared::popup_menu_item(
-                        ui,
-                        colors,
-                        i18n::t(Key::ConnTcpClientOption),
-                        state.selected_port_key == "tcp",
-                    )
-                    .clicked()
-                    {
-                        state.selected_port_key = "tcp".to_string();
-                        if state.network_address.is_empty()
-                            || state.network_address == "0.0.0.0:14550"
-                            || state.network_address == "192.168.4.1:14550"
-                        {
-                            state.network_address = "127.0.0.1:5760".to_string();
-                        }
-                        ui.close();
-                    }
-
-                    if !settings.connection_profiles.is_empty() {
-                        ui.separator();
-                        ui.label(
-                            RichText::new(i18n::t(Key::ConnSavedProfiles))
-                                .font(theme::font_meta())
-                                .color(colors.fg_muted),
-                        );
-                        for prof in &settings.connection_profiles {
-                            let prof_key = format!("profile:{}", prof.id);
-                            let is_sel = state.selected_port_key == prof_key;
-                            let prof_label =
-                                format!("{} ({}:{})", prof.name, prof.kind, prof.address);
-                            if shared::popup_menu_item(ui, colors, &prof_label, is_sel).clicked() {
-                                state.selected_port_key = prof_key;
-                                state.network_address = prof.address.clone();
-                                if let Some(b) = prof.baud {
-                                    state.baud = b;
+                            if shared::popup_menu_item(
+                                ui,
+                                colors,
+                                i18n::t(Key::ConnUdpSendOption),
+                                state.selected_port_key == "udpout",
+                            )
+                            .clicked()
+                            {
+                                state.selected_port_key = "udpout".to_string();
+                                if state.network_address.is_empty()
+                                    || state.network_address == "0.0.0.0:14550"
+                                    || state.network_address == "127.0.0.1:5760"
+                                {
+                                    state.network_address = "192.168.4.1:14550".to_string();
                                 }
                                 ui.close();
                             }
-                        }
-                    }
+
+                            if shared::popup_menu_item(
+                                ui,
+                                colors,
+                                i18n::t(Key::ConnTcpClientOption),
+                                state.selected_port_key == "tcp",
+                            )
+                            .clicked()
+                            {
+                                state.selected_port_key = "tcp".to_string();
+                                if state.network_address.is_empty()
+                                    || state.network_address == "0.0.0.0:14550"
+                                    || state.network_address == "192.168.4.1:14550"
+                                {
+                                    state.network_address = "127.0.0.1:5760".to_string();
+                                }
+                                ui.close();
+                            }
+
+                            if !settings.connection_profiles.is_empty() {
+                                ui.separator();
+                                ui.label(
+                                    RichText::new(i18n::t(Key::ConnSavedProfiles))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
+                                for prof in &settings.connection_profiles {
+                                    let prof_key = format!("profile:{}", prof.id);
+                                    let is_sel = state.selected_port_key == prof_key;
+                                    let prof_label =
+                                        format!("{} ({}:{})", prof.name, prof.kind, prof.address);
+                                    if shared::popup_menu_item(ui, colors, &prof_label, is_sel)
+                                        .clicked()
+                                    {
+                                        state.selected_port_key = prof_key;
+                                        state.network_address = prof.address.clone();
+                                        if let Some(b) = prof.baud {
+                                            state.baud = b;
+                                        }
+                                        ui.close();
+                                    }
+                                }
+                            }
+                        },
+                    );
                 })
             })
             .inner;

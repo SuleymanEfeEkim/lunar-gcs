@@ -134,14 +134,25 @@ pub fn render_top_bar(
                     .scope(|ui| {
                         apply_control_widget_style(ui, colors);
                         ui.menu_button(chip_text, |ui| {
-                            ui.set_min_width(130.0);
-                            ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-                            if shared::popup_menu_item(ui, colors, i18n::t(Key::SignOut), false)
-                                .clicked()
-                            {
-                                session.logout();
-                                ui.close();
-                            }
+                            shared::animate_combo_open(
+                                ui,
+                                Id::new("top_bar_user_menu_anim"),
+                                |ui| {
+                                    ui.set_min_width(130.0);
+                                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                                    if shared::popup_menu_item(
+                                        ui,
+                                        colors,
+                                        i18n::t(Key::SignOut),
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        session.logout();
+                                        ui.close();
+                                    }
+                                },
+                            );
                         })
                     })
                     .inner;
@@ -174,17 +185,35 @@ pub fn render_top_bar(
                 } else {
                     (colors.surface, colors.fg)
                 };
+                let hover_fill = if has_danger {
+                    theme::lerp_color(colors.danger_bg, colors.danger, 0.10)
+                } else {
+                    colors.surface_hover
+                };
                 let font = if has_danger {
                     theme::font_body_semibold()
                 } else {
                     theme::font_body()
                 };
-                let btn = egui::Button::new(RichText::new(label_text).color(text_color).font(font))
-                    .fill(fill)
-                    .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(CornerRadius::same(6))
-                    .min_size(vec2(32.0, 32.0));
-                ui.add(btn)
+                let hover_border = theme::lerp_color(colors.border, colors.fg_muted, 0.35);
+                shared::animated_button(
+                    ui,
+                    label_text,
+                    shared::AnimatedButtonStyle {
+                        fill,
+                        hover_fill,
+                        stroke: Stroke::new(1.0_f32, colors.border),
+                        hover_stroke: Stroke::new(1.0_f32, hover_border),
+                        fg: text_color,
+                        hover_fg: text_color,
+                        ripple_color: text_color,
+                        font,
+                        corner_radius_px: 6.0,
+                        min_size: vec2(32.0, 32.0),
+                        padding: ui.spacing().button_padding,
+                        enabled: true,
+                    },
+                )
             };
 
             if bell_resp.on_hover_text(bell_tooltip).clicked() {
@@ -240,49 +269,55 @@ pub fn render_top_bar(
                         combo = combo.width(44.0);
                     }
                     combo.show_ui(ui, |ui| {
-                        ui.set_min_width(170.0);
-                        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-                        ui.label(
-                            RichText::new(i18n::t(Key::FlyLayoutTitle))
-                                .font(theme::font_meta())
-                                .color(colors.fg_muted),
+                        shared::animate_combo_open(
+                            ui,
+                            Id::new("top_bar_layout_profile_combo_anim"),
+                            |ui| {
+                                ui.set_min_width(170.0);
+                                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                                ui.label(
+                                    RichText::new(i18n::t(Key::FlyLayoutTitle))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
+                                if shared::popup_menu_item(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::LayoutDefault),
+                                    settings.fly_layout == FlyLayoutProfile::Default,
+                                )
+                                .clicked()
+                                {
+                                    settings.fly_layout = FlyLayoutProfile::Default;
+                                    let _ = settings.save();
+                                    ui.close();
+                                }
+                                if shared::popup_menu_item(
+                                    ui,
+                                    colors,
+                                    "TEKNOFEST",
+                                    settings.fly_layout == FlyLayoutProfile::Teknofest,
+                                )
+                                .clicked()
+                                {
+                                    settings.fly_layout = FlyLayoutProfile::Teknofest;
+                                    let _ = settings.save();
+                                    ui.close();
+                                }
+                                if shared::popup_menu_item(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::LayoutTestFlight),
+                                    settings.fly_layout == FlyLayoutProfile::TestFlight,
+                                )
+                                .clicked()
+                                {
+                                    settings.fly_layout = FlyLayoutProfile::TestFlight;
+                                    let _ = settings.save();
+                                    ui.close();
+                                }
+                            },
                         );
-                        if shared::popup_menu_item(
-                            ui,
-                            colors,
-                            i18n::t(Key::LayoutDefault),
-                            settings.fly_layout == FlyLayoutProfile::Default,
-                        )
-                        .clicked()
-                        {
-                            settings.fly_layout = FlyLayoutProfile::Default;
-                            let _ = settings.save();
-                            ui.close();
-                        }
-                        if shared::popup_menu_item(
-                            ui,
-                            colors,
-                            "TEKNOFEST",
-                            settings.fly_layout == FlyLayoutProfile::Teknofest,
-                        )
-                        .clicked()
-                        {
-                            settings.fly_layout = FlyLayoutProfile::Teknofest;
-                            let _ = settings.save();
-                            ui.close();
-                        }
-                        if shared::popup_menu_item(
-                            ui,
-                            colors,
-                            i18n::t(Key::LayoutTestFlight),
-                            settings.fly_layout == FlyLayoutProfile::TestFlight,
-                        )
-                        .clicked()
-                        {
-                            settings.fly_layout = FlyLayoutProfile::TestFlight;
-                            let _ = settings.save();
-                            ui.close();
-                        }
                     })
                 })
                 .inner;
@@ -512,26 +547,36 @@ fn ghost_window_btn(
     let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if ui.is_rect_visible(rect) {
-        let hovered = response.hovered();
-        let (bg, fg) = if hovered {
-            if is_close {
-                (colors.danger_solid, colors.fg_on_solid)
-            } else {
-                (colors.surface2, colors.fg)
-            }
+        let motion = shared::button_motion(ui, &response, true);
+        let (target_bg, target_fg) = if is_close {
+            (colors.danger_solid, colors.fg_on_solid)
         } else {
-            (Color32::TRANSPARENT, colors.fg)
+            (colors.surface2, colors.fg)
         };
-        if bg != Color32::TRANSPARENT {
-            ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
+        let mut bg = target_bg.gamma_multiply(motion.hover_t);
+        if motion.press_t > 0.001 {
+            bg = theme::lerp_color(bg, theme::adjust_fill_press(target_bg), motion.press_t);
         }
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            icon,
-            FontId::new(15.0, egui::FontFamily::Proportional),
-            fg,
-        );
+        let fg = theme::lerp_color(colors.fg, target_fg, motion.hover_t);
+        let ripple_c = if is_close {
+            colors.fg_on_solid
+        } else {
+            colors.fg
+        };
+
+        shared::paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            if bg.a() > 0 {
+                ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
+            }
+            shared::press_feedback(ui, &response, rect, 6.0, ripple_c, true);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                icon,
+                FontId::new(15.0, egui::FontFamily::Proportional),
+                fg,
+            );
+        });
     }
     response
 }
@@ -934,15 +979,29 @@ fn render_instrument_cell(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter().with_clip_rect(rect);
 
-        if popup_kind.is_some() && (resp.hovered() || *active_popup == popup_kind) {
-            let r = 9_u8;
-            let rounding = CornerRadius {
-                nw: if is_first { r } else { 0 },
-                sw: if is_first { r } else { 0 },
-                ne: if is_last { r } else { 0 },
-                se: if is_last { r } else { 0 },
-            };
-            painter.rect_filled(rect, rounding, colors.surface_hover);
+        if popup_kind.is_some() {
+            let is_active = *active_popup == popup_kind;
+            let motion = shared::button_motion(ui, &resp, true);
+            let bg_t = if is_active { 1.0 } else { motion.hover_t };
+            if bg_t > 0.001 || motion.press_t > 0.001 {
+                let r = 9_u8;
+                let rounding = CornerRadius {
+                    nw: if is_first { r } else { 0 },
+                    sw: if is_first { r } else { 0 },
+                    ne: if is_last { r } else { 0 },
+                    se: if is_last { r } else { 0 },
+                };
+                let mut fill = colors.surface_hover.gamma_multiply(bg_t);
+                if motion.press_t > 0.001 {
+                    fill = theme::lerp_color(
+                        fill,
+                        theme::adjust_fill_press(colors.surface_hover),
+                        motion.press_t,
+                    );
+                }
+                painter.rect_filled(rect, rounding, fill);
+            }
+            shared::press_feedback(ui, &resp, rect, 6.0, colors.fg, true);
         }
 
         let has_tick = matches!(tone, BadgeTone::Warn | BadgeTone::Danger);
@@ -1186,215 +1245,231 @@ fn render_topbar_popup_contents(
         (anchor_rect.max.y + 6.0).min((screen_rect.max.y - 220.0).max(screen_rect.min.y + 8.0)),
     );
 
+    let popup_anim_id = Id::new((
+        "topbar_detail_popup_anim",
+        match popup {
+            TopBarPopup::Battery => 0_u8,
+            TopBarPopup::Gps => 1,
+            TopBarPopup::Ekf => 2,
+            TopBarPopup::Link => 3,
+        },
+    ));
     let area = egui::Area::new(Id::new("topbar_detail_popup"))
         .order(Order::Foreground)
         .fixed_pos(popup_pos)
         .show(ctx, |ui| {
-            shared::popup_frame(colors)
-                .inner_margin(Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(280.0);
+            shared::animate_popup_open(ui, popup_anim_id, |ui| {
+                shared::popup_frame(colors)
+                    .inner_margin(Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_width(280.0);
 
-                    match popup {
-                        TopBarPopup::Battery => {
-                            let raw_batt_level = health::battery_level(
-                                t.battery_voltage_v,
-                                t.battery_remaining_pct,
-                                &BatteryParams::default(),
-                            );
-                            let level = health::fresh(raw_batt_level, age_ms);
-                            let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => (i18n::t(Key::PopupNormal), colors.ok),
-                                HealthLevel::Warn => (i18n::t(Key::PopupBattLow), colors.warn),
-                                HealthLevel::Crit => (i18n::t(Key::PopupBattCrit), colors.danger),
-                                HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
-                            };
+                        match popup {
+                            TopBarPopup::Battery => {
+                                let raw_batt_level = health::battery_level(
+                                    t.battery_voltage_v,
+                                    t.battery_remaining_pct,
+                                    &BatteryParams::default(),
+                                );
+                                let level = health::fresh(raw_batt_level, age_ms);
+                                let (summary_text, summary_color) = match level {
+                                    HealthLevel::Ok => (i18n::t(Key::PopupNormal), colors.ok),
+                                    HealthLevel::Warn => (i18n::t(Key::PopupBattLow), colors.warn),
+                                    HealthLevel::Crit => {
+                                        (i18n::t(Key::PopupBattCrit), colors.danger)
+                                    }
+                                    HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
+                                };
 
-                            render_popup_header(
-                                ui,
-                                i18n::t(Key::KpiBattery),
-                                summary_text,
-                                summary_color,
-                                colors,
-                            );
+                                render_popup_header(
+                                    ui,
+                                    i18n::t(Key::KpiBattery),
+                                    summary_text,
+                                    summary_color,
+                                    colors,
+                                );
 
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupBattVoltage),
-                                &t.battery_voltage_v
-                                    .map(|v| format!("{v:.2} V"))
-                                    .unwrap_or_else(|| "—".to_string()),
-                                colors,
-                            );
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupBattCurrent),
-                                &t.battery_current_a
-                                    .map(|a| format!("{a:.1} A"))
-                                    .unwrap_or_else(|| "—".to_string()),
-                                colors,
-                            );
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupBattRemaining),
-                                &t.battery_remaining_pct
-                                    .map(|p| format!("{p} %"))
-                                    .unwrap_or_else(|| "—".to_string()),
-                                colors,
-                            );
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupBattWarnThreshold),
-                                i18n::t(Key::PopupBattWarnThresholdVal),
-                                colors,
-                            );
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupBattCritThreshold),
-                                i18n::t(Key::PopupBattCritThresholdVal),
-                                colors,
-                            );
-                        }
-                        TopBarPopup::Gps => {
-                            let raw_gps_level =
-                                health::gps_level(t.gps_fix.as_deref(), t.satellites, t.hdop);
-                            let level = health::fresh(raw_gps_level, age_ms);
-                            let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => (i18n::t(Key::PopupGpsGood), colors.ok),
-                                HealthLevel::Warn => (i18n::t(Key::PopupGpsWarn), colors.warn),
-                                HealthLevel::Crit => {
-                                    (i18n::t(Key::PopupPosUnreliable), colors.danger)
-                                }
-                                HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
-                            };
-
-                            render_popup_header(ui, "GPS", summary_text, summary_color, colors);
-
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupGpsFixStatus),
-                                format_gps_fix_short(t.gps_fix.as_deref()),
-                                colors,
-                            );
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupGpsSatellites),
-                                &t.satellites
-                                    .map(|s| s.to_string())
-                                    .unwrap_or_else(|| "—".to_string()),
-                                colors,
-                            );
-                            render_detail_row(
-                                ui,
-                                "HDOP",
-                                &t.hdop
-                                    .map(|h| format!("{h:.2}"))
-                                    .unwrap_or_else(|| "—".to_string()),
-                                colors,
-                            );
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(i18n::t(Key::PopupGpsCriteria))
-                                    .size(11.0)
-                                    .color(colors.fg_muted),
-                            );
-                        }
-                        TopBarPopup::Ekf => {
-                            let raw_ekf_level = health::ekf_level(t.ekf_variance_max, t.ekf_flags);
-                            let level = health::fresh(raw_ekf_level, age_ms);
-                            let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => (i18n::t(Key::PopupEkfGood), colors.ok),
-                                HealthLevel::Warn => (i18n::t(Key::PopupEkfWarn), colors.warn),
-                                HealthLevel::Crit => {
-                                    (i18n::t(Key::PopupPosUnreliable), colors.danger)
-                                }
-                                HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
-                            };
-
-                            render_popup_header(
-                                ui,
-                                i18n::t(Key::PopupEkfTitle),
-                                summary_text,
-                                summary_color,
-                                colors,
-                            );
-
-                            render_detail_row(
-                                ui,
-                                i18n::t(Key::PopupEkfWorstVariance),
-                                &t.ekf_variance_max
-                                    .map(|v| format!("{v:.2}"))
-                                    .unwrap_or_else(|| "—".to_string()),
-                                colors,
-                            );
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(i18n::t(Key::PopupEkfCriteria))
-                                    .size(11.0)
-                                    .color(colors.fg_muted),
-                            );
-                        }
-                        TopBarPopup::Link => {
-                            let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
-                            let level = health::link_level(snapshot.status, loss_pct, age_ms);
-                            let (summary_text, summary_color) = match level {
-                                HealthLevel::Ok => (i18n::t(Key::PopupLinkGood), colors.ok),
-                                HealthLevel::Warn => (i18n::t(Key::PopupLinkWarn), colors.warn),
-                                HealthLevel::Crit => (i18n::t(Key::PopupLinkCrit), colors.danger),
-                                HealthLevel::Unknown => {
-                                    (i18n::t(Key::Disconnected), colors.fg_muted)
-                                }
-                            };
-
-                            render_popup_header(
-                                ui,
-                                i18n::t(Key::PopupLinkTitle),
-                                summary_text,
-                                summary_color,
-                                colors,
-                            );
-
-                            if let Some(stats) = &snapshot.link_stats {
                                 render_detail_row(
                                     ui,
-                                    i18n::t(Key::PopupLinkPacketLoss),
-                                    &format!("{:.1} %", stats.loss_percent),
+                                    i18n::t(Key::PopupBattVoltage),
+                                    &t.battery_voltage_v
+                                        .map(|v| format!("{v:.2} V"))
+                                        .unwrap_or_else(|| "—".to_string()),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    i18n::t(Key::PopupLinkRxPackets),
-                                    &stats.rx_packets.to_string(),
+                                    i18n::t(Key::PopupBattCurrent),
+                                    &t.battery_current_a
+                                        .map(|a| format!("{a:.1} A"))
+                                        .unwrap_or_else(|| "—".to_string()),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    i18n::t(Key::PopupLinkTxPackets),
-                                    &stats.tx_packets.to_string(),
+                                    i18n::t(Key::PopupBattRemaining),
+                                    &t.battery_remaining_pct
+                                        .map(|p| format!("{p} %"))
+                                        .unwrap_or_else(|| "—".to_string()),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    i18n::t(Key::PopupLinkLostPackets),
-                                    &stats.lost_packets.to_string(),
+                                    i18n::t(Key::PopupBattWarnThreshold),
+                                    i18n::t(Key::PopupBattWarnThresholdVal),
                                     colors,
                                 );
                                 render_detail_row(
                                     ui,
-                                    i18n::t(Key::PopupLinkDataRate),
-                                    &format!("{:.1} kB/s", stats.rx_bytes_per_sec / 1000.0),
+                                    i18n::t(Key::PopupBattCritThreshold),
+                                    i18n::t(Key::PopupBattCritThresholdVal),
                                     colors,
                                 );
-                            } else {
+                            }
+                            TopBarPopup::Gps => {
+                                let raw_gps_level =
+                                    health::gps_level(t.gps_fix.as_deref(), t.satellites, t.hdop);
+                                let level = health::fresh(raw_gps_level, age_ms);
+                                let (summary_text, summary_color) = match level {
+                                    HealthLevel::Ok => (i18n::t(Key::PopupGpsGood), colors.ok),
+                                    HealthLevel::Warn => (i18n::t(Key::PopupGpsWarn), colors.warn),
+                                    HealthLevel::Crit => {
+                                        (i18n::t(Key::PopupPosUnreliable), colors.danger)
+                                    }
+                                    HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
+                                };
+
+                                render_popup_header(ui, "GPS", summary_text, summary_color, colors);
+
+                                render_detail_row(
+                                    ui,
+                                    i18n::t(Key::PopupGpsFixStatus),
+                                    format_gps_fix_short(t.gps_fix.as_deref()),
+                                    colors,
+                                );
+                                render_detail_row(
+                                    ui,
+                                    i18n::t(Key::PopupGpsSatellites),
+                                    &t.satellites
+                                        .map(|s| s.to_string())
+                                        .unwrap_or_else(|| "—".to_string()),
+                                    colors,
+                                );
+                                render_detail_row(
+                                    ui,
+                                    "HDOP",
+                                    &t.hdop
+                                        .map(|h| format!("{h:.2}"))
+                                        .unwrap_or_else(|| "—".to_string()),
+                                    colors,
+                                );
+                                ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(i18n::t(Key::PopupLinkNoStats))
-                                        .size(12.0)
+                                    RichText::new(i18n::t(Key::PopupGpsCriteria))
+                                        .size(11.0)
                                         .color(colors.fg_muted),
                                 );
                             }
+                            TopBarPopup::Ekf => {
+                                let raw_ekf_level =
+                                    health::ekf_level(t.ekf_variance_max, t.ekf_flags);
+                                let level = health::fresh(raw_ekf_level, age_ms);
+                                let (summary_text, summary_color) = match level {
+                                    HealthLevel::Ok => (i18n::t(Key::PopupEkfGood), colors.ok),
+                                    HealthLevel::Warn => (i18n::t(Key::PopupEkfWarn), colors.warn),
+                                    HealthLevel::Crit => {
+                                        (i18n::t(Key::PopupPosUnreliable), colors.danger)
+                                    }
+                                    HealthLevel::Unknown => (i18n::t(Key::NoData), colors.fg_muted),
+                                };
+
+                                render_popup_header(
+                                    ui,
+                                    i18n::t(Key::PopupEkfTitle),
+                                    summary_text,
+                                    summary_color,
+                                    colors,
+                                );
+
+                                render_detail_row(
+                                    ui,
+                                    i18n::t(Key::PopupEkfWorstVariance),
+                                    &t.ekf_variance_max
+                                        .map(|v| format!("{v:.2}"))
+                                        .unwrap_or_else(|| "—".to_string()),
+                                    colors,
+                                );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(i18n::t(Key::PopupEkfCriteria))
+                                        .size(11.0)
+                                        .color(colors.fg_muted),
+                                );
+                            }
+                            TopBarPopup::Link => {
+                                let loss_pct = snapshot.link_stats.as_ref().map(|s| s.loss_percent);
+                                let level = health::link_level(snapshot.status, loss_pct, age_ms);
+                                let (summary_text, summary_color) = match level {
+                                    HealthLevel::Ok => (i18n::t(Key::PopupLinkGood), colors.ok),
+                                    HealthLevel::Warn => (i18n::t(Key::PopupLinkWarn), colors.warn),
+                                    HealthLevel::Crit => {
+                                        (i18n::t(Key::PopupLinkCrit), colors.danger)
+                                    }
+                                    HealthLevel::Unknown => {
+                                        (i18n::t(Key::Disconnected), colors.fg_muted)
+                                    }
+                                };
+
+                                render_popup_header(
+                                    ui,
+                                    i18n::t(Key::PopupLinkTitle),
+                                    summary_text,
+                                    summary_color,
+                                    colors,
+                                );
+
+                                if let Some(stats) = &snapshot.link_stats {
+                                    render_detail_row(
+                                        ui,
+                                        i18n::t(Key::PopupLinkPacketLoss),
+                                        &format!("{:.1} %", stats.loss_percent),
+                                        colors,
+                                    );
+                                    render_detail_row(
+                                        ui,
+                                        i18n::t(Key::PopupLinkRxPackets),
+                                        &stats.rx_packets.to_string(),
+                                        colors,
+                                    );
+                                    render_detail_row(
+                                        ui,
+                                        i18n::t(Key::PopupLinkTxPackets),
+                                        &stats.tx_packets.to_string(),
+                                        colors,
+                                    );
+                                    render_detail_row(
+                                        ui,
+                                        i18n::t(Key::PopupLinkLostPackets),
+                                        &stats.lost_packets.to_string(),
+                                        colors,
+                                    );
+                                    render_detail_row(
+                                        ui,
+                                        i18n::t(Key::PopupLinkDataRate),
+                                        &format!("{:.1} kB/s", stats.rx_bytes_per_sec / 1000.0),
+                                        colors,
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new(i18n::t(Key::PopupLinkNoStats))
+                                            .size(12.0)
+                                            .color(colors.fg_muted),
+                                    );
+                                }
+                            }
                         }
-                    }
-                });
+                    });
+            });
         });
 
     if ctx.input(|i| i.pointer.any_pressed())

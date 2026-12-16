@@ -87,90 +87,95 @@ pub fn render_mode_menu_popup(
         .order(egui::Order::Foreground)
         .fixed_pos(menu_pos)
         .show(ctx, |ui| {
-            shared::popup_frame(colors)
-                .inner_margin(egui::Margin::same(12))
-                .show(ui, |ui| {
-                    ui.set_width(menu_width);
-                    ui.set_max_height(max_popup_h);
-
-                    ui.horizontal(|ui| {
+            shared::animate_popup_open(ui, Id::new("mode_menu_popup_anim"), |ui| {
+                shared::popup_frame(colors)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
                         ui.set_width(menu_width);
-                        ui.label(
-                            RichText::new(i18n::t(I18nKey::ModeMenuTitle))
-                                .font(FontId::new(16.0, theme::semibold()))
-                                .color(colors.fg),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if shared::ghost_close_button(ui, colors).clicked() {
-                                *is_open = false;
-                            }
-                        });
-                    });
+                        ui.set_max_height(max_popup_h);
 
-                    ui.add_space(4.0);
-                    ui.separator();
-                    ui.add_space(4.0);
-
-                    let scroll_max_h = non_neg(max_popup_h - 54.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("mode_menu_scroll")
-                        .max_height(scroll_max_h)
-                        .show(ui, |ui| {
+                        ui.horizontal(|ui| {
                             ui.set_width(menu_width);
-                            ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-
-                            // 1. Primary modes
                             ui.label(
-                                RichText::new(i18n::t(I18nKey::ModeMenuPrimary))
-                                    .font(theme::font_meta())
-                                    .color(colors.fg_muted),
+                                RichText::new(i18n::t(I18nKey::ModeMenuTitle))
+                                    .font(FontId::new(16.0, theme::semibold()))
+                                    .color(colors.fg),
                             );
-                            ui.add_space(2.0);
-
-                            for &name in PRIMARY_MODES {
-                                if let Some(&(id, _)) =
-                                    COPTER_MODES.iter().find(|&&(_, n)| n == name)
-                                    && render_mode_item(
-                                        ui,
-                                        id,
-                                        name,
-                                        current_mode == Some(id),
-                                        colors,
-                                    )
-                                {
-                                    selected_mode = Some(id);
-                                    *is_open = false;
-                                }
-                            }
-
-                            ui.add_space(6.0);
-                            ui.separator();
-                            ui.add_space(4.0);
-
-                            // 2. Other modes
-                            ui.label(
-                                RichText::new(i18n::t(I18nKey::ModeMenuOther))
-                                    .font(theme::font_meta())
-                                    .color(colors.fg_muted),
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if shared::ghost_close_button(ui, colors).clicked() {
+                                        *is_open = false;
+                                    }
+                                },
                             );
-                            ui.add_space(2.0);
-
-                            for &(id, name) in COPTER_MODES {
-                                if !PRIMARY_MODES.contains(&name)
-                                    && render_mode_item(
-                                        ui,
-                                        id,
-                                        name,
-                                        current_mode == Some(id),
-                                        colors,
-                                    )
-                                {
-                                    selected_mode = Some(id);
-                                    *is_open = false;
-                                }
-                            }
                         });
-                });
+
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+
+                        let scroll_max_h = non_neg(max_popup_h - 54.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("mode_menu_scroll")
+                            .max_height(scroll_max_h)
+                            .show(ui, |ui| {
+                                ui.set_width(menu_width);
+                                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+
+                                // 1. Primary modes
+                                ui.label(
+                                    RichText::new(i18n::t(I18nKey::ModeMenuPrimary))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
+                                ui.add_space(2.0);
+
+                                for &name in PRIMARY_MODES {
+                                    if let Some(&(id, _)) =
+                                        COPTER_MODES.iter().find(|&&(_, n)| n == name)
+                                        && render_mode_item(
+                                            ui,
+                                            id,
+                                            name,
+                                            current_mode == Some(id),
+                                            colors,
+                                        )
+                                    {
+                                        selected_mode = Some(id);
+                                        *is_open = false;
+                                    }
+                                }
+
+                                ui.add_space(6.0);
+                                ui.separator();
+                                ui.add_space(4.0);
+
+                                // 2. Other modes
+                                ui.label(
+                                    RichText::new(i18n::t(I18nKey::ModeMenuOther))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
+                                ui.add_space(2.0);
+
+                                for &(id, name) in COPTER_MODES {
+                                    if !PRIMARY_MODES.contains(&name)
+                                        && render_mode_item(
+                                            ui,
+                                            id,
+                                            name,
+                                            current_mode == Some(id),
+                                            colors,
+                                        )
+                                    {
+                                        selected_mode = Some(id);
+                                        *is_open = false;
+                                    }
+                                }
+                            });
+                    });
+            });
         });
 
     // Close when clicking outside
@@ -221,32 +226,44 @@ fn render_mode_item(
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
 
     if ui.is_rect_visible(rect) {
-        if response.hovered() {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(6), colors.surface2);
-        }
-
-        let text_x = rect.min.x + pad_x + icon_slot;
-        let top_y = rect.center().y - content_h * 0.5;
-
-        if is_active {
-            ui.painter().text(
-                Pos2::new(rect.min.x + pad_x, top_y + name_galley.size().y * 0.5),
-                Align2::LEFT_CENTER,
-                icons::CHECK,
-                FontId::new(13.0, egui::FontFamily::Proportional),
-                colors.accent,
+        let motion = shared::button_motion(ui, &response, true);
+        let mut fill = colors.surface2.gamma_multiply(motion.hover_t);
+        if motion.press_t > 0.001 {
+            fill = theme::lerp_color(
+                fill,
+                theme::adjust_fill_press(colors.surface2),
+                motion.press_t,
             );
         }
 
-        let name_h = name_galley.size().y;
-        ui.painter()
-            .galley(Pos2::new(text_x, top_y), name_galley, name_color);
+        shared::paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            if fill.a() > 0 {
+                ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+            }
+            shared::press_feedback(ui, &response, rect, 6.0, colors.fg, true);
 
-        if let Some(hg) = hint_galley {
+            let text_x = rect.min.x + pad_x + icon_slot;
+            let top_y = rect.center().y - content_h * 0.5;
+
+            if is_active {
+                ui.painter().text(
+                    Pos2::new(rect.min.x + pad_x, top_y + name_galley.size().y * 0.5),
+                    Align2::LEFT_CENTER,
+                    icons::CHECK,
+                    FontId::new(13.0, egui::FontFamily::Proportional),
+                    colors.accent,
+                );
+            }
+
+            let name_h = name_galley.size().y;
             ui.painter()
-                .galley(Pos2::new(text_x, top_y + name_h + 2.0), hg, colors.fg_muted);
-        }
+                .galley(Pos2::new(text_x, top_y), name_galley, name_color);
+
+            if let Some(hg) = hint_galley {
+                ui.painter()
+                    .galley(Pos2::new(text_x, top_y + name_h + 2.0), hg, colors.fg_muted);
+            }
+        });
     }
 
     response.clicked()

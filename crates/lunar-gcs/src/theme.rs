@@ -2,13 +2,70 @@
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub const DEFAULT_PANEL_OPACITY: f32 = 0.78;
 pub const MIN_PANEL_OPACITY: f32 = 0.40;
 pub const MAX_PANEL_OPACITY: f32 = 1.00;
 
 static PANEL_OPACITY_BITS: AtomicU32 = AtomicU32::new(DEFAULT_PANEL_OPACITY.to_bits());
+static REDUCE_MOTION: AtomicBool = AtomicBool::new(false);
+
+/// Updates whether UI animations and motion feedback are disabled.
+pub fn set_reduce_motion(reduce: bool) {
+    REDUCE_MOTION.store(reduce, Ordering::Relaxed);
+}
+
+/// Returns `true` when motion/animations should be skipped (`settings.reduce_motion` or `--screenshot`).
+pub fn reduce_motion() -> bool {
+    REDUCE_MOTION.load(Ordering::Relaxed)
+}
+
+/// Cubic ease-in-out curve (`0.0..=1.0`).
+#[inline]
+pub fn ease_in_out_cubic(t: f32) -> f32 {
+    if !t.is_finite() {
+        return if t.is_sign_positive() && t.is_infinite() {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+    }
+}
+
+/// Cubic ease-out curve (`0.0..=1.0`).
+#[inline]
+pub fn ease_out_cubic(t: f32) -> f32 {
+    if !t.is_finite() {
+        return if t.is_sign_positive() && t.is_infinite() {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Quintic ease-out curve (`0.0..=1.0`) for snappy, smooth deceleration.
+#[inline]
+pub fn ease_out_quint(t: f32) -> f32 {
+    if !t.is_finite() {
+        return if t.is_sign_positive() && t.is_infinite() {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(5)
+}
 
 /// Updates the process-wide opacity applied to floating panels above the map (clamped 0.40–1.00).
 pub fn set_panel_opacity(opacity: f32) {
@@ -163,7 +220,12 @@ fn lerp_channel(a: u8, b: u8, t: f32) -> u8 {
     v.round().clamp(0.0, 255.0) as u8
 }
 
-fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let [ar, ag, ab, aa] = a.to_array();
     let [br, bg, bb, ba] = b.to_array();
     Color32::from_rgba_premultiplied(
@@ -172,6 +234,25 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
         lerp_channel(ab, bb, t),
         lerp_channel(aa, ba, t),
     )
+}
+
+/// Darkens or brightens a button fill color by ~8 % for press feedback while preserving alpha.
+pub fn adjust_fill_press(fill: Color32) -> Color32 {
+    let a = fill.a();
+    if a == 0 {
+        return fill;
+    }
+    let af = a as f32;
+    let r = (fill.r() as f32 / af).clamp(0.0, 1.0);
+    let g = (fill.g() as f32 / af).clamp(0.0, 1.0);
+    let b = (fill.b() as f32 / af).clamp(0.0, 1.0);
+    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    let target = if luma < 0.25 {
+        Color32::from_rgba_unmultiplied(255, 255, 255, a)
+    } else {
+        Color32::from_rgba_unmultiplied(0, 0, 0, a)
+    };
+    lerp_color(fill, target, 0.08)
 }
 
 /// Linearly interpolates every color token between `a` and `b` (`t` clamped to `0.0..=1.0`).
@@ -286,7 +367,31 @@ pub fn apply_colors(ctx: &egui::Context, colors: &ThemeColors, dark: bool) {
     };
     visuals.striped = false;
 
+    let motion = !reduce_motion();
+    visuals.widgets.hovered.expansion = if motion { 0.5 } else { 0.0 };
+    visuals.widgets.active.expansion = if motion { -1.0 } else { 0.0 };
+
     ctx.set_visuals(visuals);
+}
+
+/// Synchronizes global egui animation timing and widget expansion with the reduce-motion flag.
+pub fn sync_motion_style(ctx: &egui::Context, reduce: bool) {
+    set_reduce_motion(reduce);
+    let desired_anim = if reduce { 0.0 } else { 0.12 };
+    let desired_hover_exp = if reduce { 0.0 } else { 0.5 };
+    let desired_active_exp = if reduce { 0.0 } else { -1.0 };
+
+    let s = ctx.style();
+    let needs_update = (s.animation_time - desired_anim).abs() > 1e-4
+        || (s.visuals.widgets.hovered.expansion - desired_hover_exp).abs() > 1e-4
+        || (s.visuals.widgets.active.expansion - desired_active_exp).abs() > 1e-4;
+    if needs_update {
+        ctx.style_mut(|s| {
+            s.animation_time = desired_anim;
+            s.visuals.widgets.hovered.expansion = desired_hover_exp;
+            s.visuals.widgets.active.expansion = desired_active_exp;
+        });
+    }
 }
 
 /// Applies theme styling, visuals, spacing, text styles, and loads bundled Plus Jakarta Sans and JetBrains Mono fonts.
@@ -333,6 +438,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     style.spacing.scroll.bar_width = 8.0;
     style.spacing.scroll.floating = true;
     style.interaction.selectable_labels = false;
+    style.animation_time = if reduce_motion() { 0.0 } else { 0.12 };
 
     ctx.set_style(style);
 }
@@ -556,5 +662,25 @@ mod tests {
 
         set_panel_opacity(f32::NAN);
         assert!((panel_opacity() - DEFAULT_PANEL_OPACITY).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_easing_and_press_fill() {
+        assert_eq!(ease_out_quint(-0.5), 0.0);
+        assert_eq!(ease_out_quint(0.0), 0.0);
+        assert!((ease_out_quint(0.5) - 0.96875).abs() < 1e-6);
+        assert_eq!(ease_out_quint(1.0), 1.0);
+        assert_eq!(ease_out_quint(1.5), 1.0);
+        assert_eq!(ease_out_quint(f32::NAN), 0.0);
+        assert!(ease_out_quint(0.25) > ease_out_cubic(0.25));
+
+        let dark_press = adjust_fill_press(DARK_COLORS.surface2);
+        assert!(dark_press.r() > DARK_COLORS.surface2.r());
+        let accent_press = adjust_fill_press(DARK_COLORS.accent);
+        assert!(accent_press.r() < DARK_COLORS.accent.r());
+        assert_eq!(
+            adjust_fill_press(Color32::TRANSPARENT),
+            Color32::TRANSPARENT
+        );
     }
 }

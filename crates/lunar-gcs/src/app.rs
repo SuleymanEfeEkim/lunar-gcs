@@ -36,8 +36,9 @@ use crate::widgets::top_bar::{
 };
 
 const THEME_TRANSITION_SECS: f32 = 0.280;
-const PAGE_TRANSITION_SECS: f64 = 0.180;
-const PAGE_SLIDE_PX: f32 = 14.0;
+const PAGE_TRANSITION_SECS: f64 = 0.280;
+const PAGE_SLIDE_PX: f32 = 36.0;
+const PAGE_SCALE_START: f32 = 0.985;
 const RESIZE_EDGE_PX: f32 = 6.0;
 
 #[derive(Clone, Copy)]
@@ -49,19 +50,18 @@ struct ThemeTransition {
     target_dark: bool,
 }
 
-fn ease_in_out_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    if t < 0.5 {
-        4.0 * t * t * t
-    } else {
-        1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
-    }
+#[derive(Clone, Copy)]
+struct PageTransitionState {
+    started_at: f64,
+    start_opacity: f32,
+    start_dx: f32,
+    start_scale: f32,
+    tab_x: Option<f32>,
 }
 
-fn ease_out_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
-}
+use crate::theme::ease_in_out_cubic;
+#[cfg(test)]
+use crate::theme::ease_out_cubic;
 
 const fn page_index(page: Page) -> usize {
     match page {
@@ -282,8 +282,7 @@ pub struct LunarGcsApp {
     messages_window_state: MessagesWindowState,
     current_page: Page,
     prev_page: Page,
-    page_change_time: Option<f64>,
-    page_slide_dir: f32,
+    page_transition: Option<PageTransitionState>,
     connection_bar_state: ConnectionBarState,
     settings: AppSettings,
     layout_store: LayoutStore,
@@ -474,8 +473,7 @@ impl LunarGcsApp {
             messages_window_state: MessagesWindowState::default(),
             current_page: start_page,
             prev_page: start_page,
-            page_change_time: None,
-            page_slide_dir: 1.0,
+            page_transition: None,
             connection_bar_state,
             settings,
             layout_store,
@@ -501,6 +499,10 @@ impl LunarGcsApp {
 
 impl App for LunarGcsApp {
     fn update(&mut self, ctx: &Context, frame: &mut Frame) {
+        crate::widgets::shared::begin_frame(ctx);
+        let motion_disabled = self.settings.reduce_motion || self.cli.screenshot.is_some();
+        theme::sync_motion_style(ctx, motion_disabled);
+
         if !self.window_corners_applied {
             crate::window_corners::apply_rounded_corners(frame);
             self.window_corners_applied = true;
@@ -846,7 +848,7 @@ impl App for LunarGcsApp {
 
         // 2. Shell header row, KPI strip, and optional rounded alert bar inside 10 px canvas margins
         let mut close_clicked = false;
-        TopBottomPanel::top("top_bar")
+        let top_panel_resp = TopBottomPanel::top("top_bar")
             .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
@@ -917,17 +919,28 @@ impl App for LunarGcsApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        let close_btn = egui::Button::new(
-                                            egui::RichText::new(i18n::t(Key::Close))
-                                                .font(crate::theme::font_meta())
-                                                .color(colors.fg),
-                                        )
-                                        .fill(colors.surface)
-                                        .stroke(egui::Stroke::new(1.0_f32, colors.border))
-                                        .corner_radius(egui::CornerRadius::same(255))
-                                        .min_size(egui::vec2(0.0, 22.0));
-
-                                        if ui.add(close_btn).clicked() {
+                                        let close_resp = crate::widgets::shared::animated_button(
+                                            ui,
+                                            i18n::t(Key::Close),
+                                            crate::widgets::shared::AnimatedButtonStyle {
+                                                fill: colors.surface,
+                                                hover_fill: colors.surface_hover,
+                                                stroke: egui::Stroke::new(1.0_f32, colors.border),
+                                                hover_stroke: egui::Stroke::new(
+                                                    1.0_f32,
+                                                    colors.border,
+                                                ),
+                                                fg: colors.fg,
+                                                hover_fg: colors.fg,
+                                                ripple_color: colors.fg,
+                                                font: crate::theme::font_meta(),
+                                                corner_radius_px: 255.0,
+                                                min_size: egui::vec2(0.0, 22.0),
+                                                padding: egui::vec2(10.0, 3.0),
+                                                enabled: true,
+                                            },
+                                        );
+                                        if close_resp.clicked() {
                                             if let Some(id) = alert_strip_id {
                                                 self.session.dismiss_alert(id);
                                             } else {
@@ -943,31 +956,102 @@ impl App for LunarGcsApp {
 
         // 3. Central area: active page routing (10 px side/bottom margins on all pages)
         let now_time = ctx.input(|i| i.time);
+        let in_flight = if motion_disabled {
+            self.page_transition = None;
+            None
+        } else if let Some(tr) = self.page_transition {
+            let elapsed = (now_time - tr.started_at).max(0.0);
+            if elapsed < PAGE_TRANSITION_SECS {
+                let raw_t = (elapsed / PAGE_TRANSITION_SECS) as f32;
+                let eased = theme::ease_out_quint(raw_t);
+                Some((
+                    tr.start_opacity + (1.0 - tr.start_opacity) * eased,
+                    tr.start_dx * (1.0 - eased),
+                    tr.start_scale + (1.0 - tr.start_scale) * eased,
+                ))
+            } else {
+                self.page_transition = None;
+                None
+            }
+        } else {
+            None
+        };
+
         if self.current_page != self.prev_page {
             let new_idx = page_index(self.current_page);
             let old_idx = page_index(self.prev_page);
-            self.page_slide_dir = if new_idx > old_idx { 1.0 } else { -1.0 };
+            let dir = if new_idx > old_idx { 1.0_f32 } else { -1.0_f32 };
             self.prev_page = self.current_page;
-            if self.settings.reduce_motion || self.cli.screenshot.is_some() {
-                self.page_change_time = None;
+            if motion_disabled {
+                self.page_transition = None;
             } else {
-                self.page_change_time = Some(now_time);
+                let tab_x = ctx.data(|d| {
+                    d.get_temp::<f32>(crate::widgets::nav_rail::nav_tab_x_id(self.current_page))
+                });
+                let (start_opacity, start_dx, start_scale) = match in_flight {
+                    Some((op, dx, sc)) => (op, dx, sc),
+                    None => (0.0, dir * PAGE_SLIDE_PX, PAGE_SCALE_START),
+                };
+                self.page_transition = Some(PageTransitionState {
+                    started_at: now_time,
+                    start_opacity,
+                    start_dx,
+                    start_scale,
+                    tab_x,
+                });
             }
         }
 
-        let page_transition = if self.settings.reduce_motion || self.cli.screenshot.is_some() {
-            self.page_change_time = None;
+        let page_transition = if motion_disabled {
+            self.page_transition = None;
             None
-        } else if let Some(started) = self.page_change_time {
-            let elapsed = (now_time - started).max(0.0);
+        } else if let Some(tr) = self.page_transition {
+            let elapsed = (now_time - tr.started_at).max(0.0);
             if elapsed < PAGE_TRANSITION_SECS {
                 let raw_t = (elapsed / PAGE_TRANSITION_SECS) as f32;
-                let eased = ease_out_cubic(raw_t);
-                let dx = self.page_slide_dir * PAGE_SLIDE_PX * (1.0 - eased);
+                let eased = theme::ease_out_quint(raw_t);
+                let opacity = tr.start_opacity + (1.0 - tr.start_opacity) * eased;
+                let dx = tr.start_dx * (1.0 - eased);
+                let scale = tr.start_scale + (1.0 - tr.start_scale) * eased;
+
+                // Soft 2 px accent sweep on the header bottom edge from clicked tab toward center.
+                let top_rect = top_panel_resp.response.rect;
+                if top_rect.is_positive() {
+                    let origin_x = tr.tab_x.unwrap_or_else(|| top_rect.center().x);
+                    let center_x = top_rect.center().x;
+                    let delta = center_x - origin_x;
+                    let (x0, x1) = if delta.abs() < 4.0 {
+                        (origin_x - 72.0 * eased, origin_x + 72.0 * eased)
+                    } else {
+                        let s = delta.signum();
+                        let head = origin_x + (delta + s * 48.0) * eased;
+                        let tail = origin_x + (delta - s * 48.0) * (raw_t * raw_t);
+                        (head.min(tail), head.max(tail))
+                    };
+                    let x0 = x0.clamp(top_rect.min.x, top_rect.max.x);
+                    let x1 = x1.clamp(top_rect.min.x, top_rect.max.x);
+                    let fade = (1.0 - raw_t).clamp(0.0, 1.0) * 0.85;
+                    if x1 > x0 && fade > 0.005 {
+                        let sweep_rect = egui::Rect::from_min_max(
+                            egui::pos2(x0, top_rect.max.y - 2.0),
+                            egui::pos2(x1, top_rect.max.y),
+                        );
+                        let sweep_painter = ctx.layer_painter(egui::LayerId::new(
+                            egui::Order::Foreground,
+                            egui::Id::new("page_transition_sweep"),
+                        ));
+                        sweep_painter.rect_filled(
+                            sweep_rect,
+                            egui::CornerRadius::same(1),
+                            self.current_colors.accent.gamma_multiply(fade),
+                        );
+                    }
+                }
+
                 ctx.request_repaint();
-                Some((eased, dx))
+                Some((opacity, dx, scale))
             } else {
-                self.page_change_time = None;
+                self.page_transition = None;
                 None
             }
         } else {
@@ -983,17 +1067,21 @@ impl App for LunarGcsApp {
                 bottom: 10,
             });
         CentralPanel::default().frame(frame).show(ctx, |ui| {
-            if let Some((opacity, dx)) = page_transition {
+            if let Some((opacity, dx, scale)) = page_transition {
                 let orig_rect = ui.available_rect_before_wrap();
                 ui.set_clip_rect(orig_rect);
-                ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(orig_rect.translate(egui::vec2(dx, 0.0))),
-                    |ui| {
-                        ui.set_clip_rect(orig_rect);
-                        ui.multiply_opacity(opacity);
-                        self.render_active_page(ui, ctx, &snapshot);
-                    },
+                let center = orig_rect.center();
+                let transform = egui::emath::TSTransform::new(
+                    center.to_vec2() * (1.0 - scale) + egui::vec2(dx, 0.0),
+                    scale,
                 );
+                ui.scope(|ui| {
+                    ui.set_clip_rect(orig_rect);
+                    ui.multiply_opacity(opacity);
+                    ui.with_visual_transform(transform, |ui| {
+                        self.render_active_page(ui, ctx, &snapshot);
+                    });
+                });
             } else {
                 self.render_active_page(ui, ctx, &snapshot);
             }
