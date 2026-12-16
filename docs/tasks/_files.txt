@@ -30,6 +30,7 @@ crates/lunar-app/src/lib.rs
 crates/lunar-app/src/mission.rs
 crates/lunar-app/src/params.rs
 crates/lunar-app/src/plugins.rs
+crates/lunar-app/src/servo_functions.rs
 crates/lunar-app/src/session.rs
 crates/lunar-app/src/settings.rs
 crates/lunar-app/src/setup.rs
@@ -392,6 +393,7 @@ docs/tasks/072-survey-grid.md
 docs/tasks/073-camera-gimbal.md
 docs/tasks/074-adsb-traffic.md
 docs/tasks/075-rtk-corrections.md
+docs/tasks/076-servo-outputs.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
