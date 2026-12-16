@@ -8,7 +8,17 @@ Cargo.toml
 LICENSE
 README.md
 clippy.toml
+crates/lunar-agent/Cargo.toml
+crates/lunar-agent/src/auth.rs
+crates/lunar-agent/src/config.rs
+crates/lunar-agent/src/control.rs
+crates/lunar-agent/src/lib.rs
+crates/lunar-agent/src/main.rs
+crates/lunar-agent/src/plugins.rs
+crates/lunar-agent/src/protocol.rs
+crates/lunar-agent/src/runner.rs
 crates/lunar-app/Cargo.toml
+crates/lunar-app/src/agent_client.rs
 crates/lunar-app/src/alerts.rs
 crates/lunar-app/src/auth.rs
 crates/lunar-app/src/commands.rs
@@ -40,6 +50,7 @@ crates/lunar-core/src/calibration/tests.rs
 crates/lunar-core/src/calibration/types.rs
 crates/lunar-core/src/command.rs
 crates/lunar-core/src/connection.rs
+crates/lunar-core/src/identity.rs
 crates/lunar-core/src/lang.rs
 crates/lunar-core/src/lib.rs
 crates/lunar-core/src/link/codec.rs
@@ -368,6 +379,8 @@ docs/tasks/066-bench-test-fixes.md
 docs/tasks/067-toasts-and-splash.md
 docs/tasks/068-offline-map.md
 docs/tasks/069-joystick.md
+docs/tasks/070-lunar-agent.md
+docs/tasks/071-agent-gcs-ui.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -378,4 +391,6 @@ installer/windows/drivers/README.md
 installer/windows/lunaruav.iss
 plugins/ornek-a/plugin.toml
 plugins/ornek-b/plugin.toml
+scripts/agent/README.md
+scripts/agent/install.sh
 scripts/build-installer.ps1
