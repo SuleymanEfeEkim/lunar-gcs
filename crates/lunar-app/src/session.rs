@@ -335,6 +335,8 @@ pub struct SessionSnapshot {
     pub recording_tlog: Option<PathBuf>,
     pub reboot_required: Option<String>,
     pub manual_control_active: bool,
+    pub rtk_active: bool,
+    pub rtk_status: lunar_core::rtk::RtkStatus,
 }
 
 impl Default for SessionSnapshot {
@@ -366,6 +368,8 @@ impl Default for SessionSnapshot {
             recording_tlog: None,
             reboot_required: None,
             manual_control_active: false,
+            rtk_active: false,
+            rtk_status: lunar_core::rtk::RtkStatus::default(),
         }
     }
 }
@@ -480,6 +484,16 @@ pub struct Session {
     manual: ManualControlCoordinator,
     manual_stop_rx:
         Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<ManualControlStopReason>>>,
+    rtk_target: Arc<
+        std::sync::RwLock<
+            Option<(
+                lunar_core::link::LinkSender,
+                lunar_core::connection::VehicleIdentity,
+            )>,
+        >,
+    >,
+    rtk_handle: Arc<std::sync::Mutex<Option<lunar_core::rtk::RtkHandle>>>,
+    rtk_pos_rx: tokio::sync::watch::Receiver<Option<lunar_core::rtk::RtkPosition>>,
     rt_handle: Option<tokio::runtime::Handle>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     _bg_thread: Option<std::thread::JoinHandle<()>>,
@@ -545,6 +559,11 @@ impl Session {
         };
         let manual_for_thread = manual.clone();
         let manual_stop_rx = Arc::new(std::sync::Mutex::new(manual_stop_rx));
+        let rtk_target = Arc::new(std::sync::RwLock::new(None));
+        let rtk_target_clone = Arc::clone(&rtk_target);
+        let rtk_handle = Arc::new(std::sync::Mutex::new(None));
+        let rtk_handle_clone = Arc::clone(&rtk_handle);
+        let (rtk_pos_tx, rtk_pos_rx) = tokio::sync::watch::channel(None);
 
         let (handle_tx, handle_rx) = std::sync::mpsc::sync_channel::<tokio::runtime::Handle>(1);
 
@@ -580,6 +599,9 @@ impl Session {
                         sound_clone,
                         tlog_enabled_clone,
                         manual_for_thread,
+                        rtk_target_clone,
+                        rtk_handle_clone,
+                        rtk_pos_tx,
                     )
                     .await;
                 });
@@ -605,6 +627,9 @@ impl Session {
             tlog_enabled,
             manual,
             manual_stop_rx,
+            rtk_target,
+            rtk_handle,
+            rtk_pos_rx,
             rt_handle,
             repaint: repaint_box,
             _bg_thread: bg_thread,
@@ -2492,6 +2517,125 @@ impl Session {
         out
     }
 
+    /// Starts RTK correction injection from `source` to the connected vehicle.
+    ///
+    /// Requires a connected vehicle and [`Permission::FlightControl`].
+    pub fn start_rtk(&self, source: lunar_core::rtk::RtkSource) -> Result<(), String> {
+        let action = lunar_core::lang::pick("RTK düzeltme başlat", "Start RTK corrections");
+        if !self.authorize(Permission::FlightControl, action) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
+        }
+        if self.snapshot().status != SessionStatus::Connected {
+            return Err(
+                lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string(),
+            );
+        }
+        let target = self
+            .rtk_target
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some((sender, identity)) = target else {
+            return Err(
+                lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string(),
+            );
+        };
+        let Some(rt) = &self.rt_handle else {
+            return Err(lunar_core::lang::pick(
+                "Arka plan çalışma zamanı kullanılamıyor",
+                "Background runtime unavailable",
+            )
+            .to_string());
+        };
+
+        // Stop any previously active injector before starting a new one.
+        if let Some(prev) = self
+            .rtk_handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            prev.stop();
+        }
+
+        let _guard = rt.enter();
+        let handle =
+            lunar_core::rtk::RtkInjector::start(source, sender, identity, self.rtk_pos_rx.clone());
+        let initial_status = handle.status();
+        *self
+            .rtk_handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
+        {
+            let mut lock = self
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.rtk_active = true;
+            lock.rtk_status = initial_status;
+            lock.push_event(
+                EventSeverity::Info,
+                lunar_core::lang::pick("RTK enjeksiyonu başlatıldı", "RTK injection started")
+                    .to_string(),
+                EventSource::Gcs,
+            );
+        }
+        (self.repaint)();
+        Ok(())
+    }
+
+    /// Stops any active RTK correction injection.
+    pub fn stop_rtk(&self) {
+        let prev = self
+            .rtk_handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let had_active = prev.is_some();
+        if let Some(handle) = prev {
+            handle.stop();
+        }
+        {
+            let mut lock = self
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.rtk_active = false;
+            lock.rtk_status.state = lunar_core::rtk::RtkState::Stopped;
+            lock.rtk_status.bytes_per_s = 0.0;
+            if had_active {
+                lock.push_event(
+                    EventSeverity::Info,
+                    lunar_core::lang::pick("RTK enjeksiyonu durduruldu", "RTK injection stopped")
+                        .to_string(),
+                    EventSource::Gcs,
+                );
+            }
+        }
+        (self.repaint)();
+    }
+
+    /// Returns the latest RTK injector status.
+    pub fn rtk_status(&self) -> lunar_core::rtk::RtkStatus {
+        let guard = self
+            .rtk_handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(handle) = guard.as_ref() {
+            handle.status()
+        } else {
+            self.shared
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .rtk_status
+                .clone()
+        }
+    }
+
     /// Dispatches an Arm command.
     pub fn send_arm(&self, force: bool) {
         if !self.authorize(Permission::FlightControl, "Arm") {
@@ -2867,8 +3011,48 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.manual.active.store(false, Ordering::SeqCst);
         self.manual.abort_task();
+        if let Some(h) = self
+            .rtk_handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            h.stop();
+        }
         let _ = self.cmd_tx.send(SessionCmd::Shutdown);
     }
+}
+
+fn stop_active_rtk(
+    rtk_target: &Arc<
+        std::sync::RwLock<
+            Option<(
+                lunar_core::link::LinkSender,
+                lunar_core::connection::VehicleIdentity,
+            )>,
+        >,
+    >,
+    rtk_handle: &Arc<std::sync::Mutex<Option<lunar_core::rtk::RtkHandle>>>,
+    rtk_pos_tx: &tokio::sync::watch::Sender<Option<lunar_core::rtk::RtkPosition>>,
+    shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
+) {
+    *rtk_target
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    rtk_pos_tx.send_replace(None);
+    if let Some(h) = rtk_handle
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+    {
+        h.stop();
+    }
+    let mut lock = shared
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    lock.rtk_active = false;
+    lock.rtk_status.state = lunar_core::rtk::RtkState::Stopped;
+    lock.rtk_status.bytes_per_s = 0.0;
 }
 
 fn sync_alerts_to_snapshot(alert_mgr: &crate::alerts::AlertManager, lock: &mut SessionSnapshot) {
@@ -2893,6 +3077,16 @@ async fn run_session_worker(
     sound_mgr: crate::sound::SoundManager,
     tlog_enabled: Arc<AtomicBool>,
     manual: ManualControlCoordinator,
+    rtk_target: Arc<
+        std::sync::RwLock<
+            Option<(
+                lunar_core::link::LinkSender,
+                lunar_core::connection::VehicleIdentity,
+            )>,
+        >,
+    >,
+    rtk_handle: Arc<std::sync::Mutex<Option<lunar_core::rtk::RtkHandle>>>,
+    rtk_pos_tx: tokio::sync::watch::Sender<Option<lunar_core::rtk::RtkPosition>>,
 ) {
     let mut current_conn: Option<Connection> = None;
     let mut calib_rx: Option<
@@ -2913,6 +3107,7 @@ async fn run_session_worker(
                     match cmd {
                         SessionCmd::Connect { link, options, key_name } => {
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
+                            stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             active_vehicle_sysid = None;
                             current_conn = None;
                             calib_rx = None;
@@ -2940,6 +3135,7 @@ async fn run_session_worker(
                         }
                         SessionCmd::Disconnect => {
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
+                            stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             active_vehicle_sysid = None;
                             current_conn = None;
                             calib_rx = None;
@@ -2976,6 +3172,7 @@ async fn run_session_worker(
                         }
                         SessionCmd::Shutdown => {
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
+                            stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -3014,6 +3211,10 @@ async fn run_session_worker(
                                 manual.stop_with_reason(ManualControlStopReason::VehicleChanged);
                             }
                             active_vehicle_sysid = Some(v.system_id);
+                            *rtk_target
+                                .write()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                Some((conn.sender(), v.clone()));
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             if lock.status == SessionStatus::Lost {
                                 lock.reboot_required = None;
@@ -3100,6 +3301,12 @@ async fn run_session_worker(
                                 ) {
                                     alert_mgr.sync_adsb_alerts(&lock.telemetry);
                                     sync_alerts_to_snapshot(&alert_mgr, &mut lock);
+                                }
+                                if matches!(
+                                    &frame.message,
+                                    MavMessage::GLOBAL_POSITION_INT(_) | MavMessage::GPS_RAW_INT(_)
+                                ) {
+                                    rtk_pos_tx.send_replace(lock.telemetry.to_rtk_position());
                                 }
                                 dirty = true;
                             }
@@ -3257,6 +3464,7 @@ async fn run_session_worker(
                         }
                         Some(ConnectionEvent::LinkClosed) | None => {
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
+                            stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             active_vehicle_sysid = None;
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -3363,6 +3571,31 @@ async fn run_session_worker(
                         sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                     }
 
+                    let rtk_snapshot = {
+                        let mut guard = rtk_handle
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if let Some(h) = guard.as_ref() {
+                            let st = h.status();
+                            if st.state == lunar_core::rtk::RtkState::Stopped {
+                                *guard = None;
+                                Some((false, st))
+                            } else {
+                                Some((true, st))
+                            }
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some((active, st)) = rtk_snapshot {
+                        lock.rtk_active = active;
+                        lock.rtk_status = st;
+                    } else if lock.rtk_active {
+                        lock.rtk_active = false;
+                        lock.rtk_status.state = lunar_core::rtk::RtkState::Stopped;
+                        lock.rtk_status.bytes_per_s = 0.0;
+                    }
+
                     drop(lock);
                     if last_repaint.elapsed() >= Duration::from_millis(33) {
                         last_repaint = Instant::now();
@@ -3400,6 +3633,7 @@ async fn run_session_worker(
                     .await;
                 }
                 SessionCmd::Disconnect => {
+                    stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                     *commands
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -3441,6 +3675,7 @@ async fn run_session_worker(
                     repaint();
                 }
                 SessionCmd::Shutdown => {
+                    stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                     *commands
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -5307,5 +5542,69 @@ mod session_auth_tests {
 
         let err = resolve_auto_serial_link_with("serial:auto", || None).unwrap_err();
         assert!(err.contains("USB'de uçuş kontrolcüsü bulunamadı"), "{err}");
+    }
+
+    #[test]
+    fn test_rtk_refused_without_vehicle_and_without_permission() {
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_rtk_perm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("users.json");
+        let mut store = UserStore::empty(path.clone());
+        store
+            .create_user("admin", Role::Admin, "adminpass123")
+            .unwrap();
+        store
+            .create_user("mod1", Role::Moderator, "modpass12345")
+            .unwrap();
+        store
+            .create_user("view1", Role::Viewer, "viewpass1234")
+            .unwrap();
+
+        let session = Session::new(|| ());
+        let src = lunar_core::rtk::RtkSource::Ntrip {
+            host: "127.0.0.1".to_string(),
+            port: 2101,
+            mountpoint: "MOUNT".to_string(),
+            username: String::new(),
+            password: String::new(),
+            send_gga: false,
+        };
+
+        // 1. No vehicle connected -> refused even without auth
+        let err_no_vehicle = session.start_rtk(src.clone()).unwrap_err();
+        assert!(
+            err_no_vehicle.contains("Bağlı araç yok") || err_no_vehicle.contains("No vehicle"),
+            "{err_no_vehicle}"
+        );
+        assert!(!session.snapshot().rtk_active);
+        assert_eq!(
+            session.rtk_status().state,
+            lunar_core::rtk::RtkState::Stopped
+        );
+
+        // 2. Auth enabled: Viewer and Moderator lack FlightControl -> refused
+        session.set_auth_required(true, &store).unwrap();
+        session.login(&mut store, "view1", "viewpass1234").unwrap();
+        let err_viewer = session.start_rtk(src.clone()).unwrap_err();
+        assert!(
+            err_viewer.contains("yetkiniz yok") || err_viewer.contains("permission"),
+            "{err_viewer}"
+        );
+
+        session.login(&mut store, "mod1", "modpass12345").unwrap();
+        let err_mod = session.start_rtk(src).unwrap_err();
+        assert!(
+            err_mod.contains("yetkiniz yok") || err_mod.contains("permission"),
+            "{err_mod}"
+        );
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

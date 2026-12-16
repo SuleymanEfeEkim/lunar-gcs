@@ -9,7 +9,9 @@ use lunar_app::health::{self, BatteryParams, HealthLevel};
 use lunar_app::layout::KpiKind;
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::{AppSettings, FlyLayoutProfile, ThemeSetting};
+use lunar_app::telemetry::RtkFixStatus;
 use lunar_app::{Tone, connection_state};
+use lunar_core::rtk::RtkState;
 
 use crate::i18n::{self, Key};
 use crate::icons;
@@ -394,6 +396,37 @@ pub fn render_top_bar(
             if snapshot.manual_control_active {
                 shared::status_badge_h(ui, colors, BadgeTone::Ok, "JOYSTICK", 32.0)
                     .on_hover_text(i18n::t(Key::JoystickActiveBadgeTooltip));
+            }
+
+            if snapshot.rtk_active {
+                let (rtk_tone, state_text, err_opt) = match &snapshot.rtk_status.state {
+                    RtkState::Error(err) => (
+                        BadgeTone::Danger,
+                        i18n::t(Key::RtkStateError),
+                        Some(err.as_str()),
+                    ),
+                    RtkState::Streaming => {
+                        let tone = if snapshot.telemetry.rtk_fix_status() == RtkFixStatus::Fixed {
+                            BadgeTone::Ok
+                        } else {
+                            BadgeTone::Warn
+                        };
+                        (tone, i18n::t(Key::RtkStateStreaming), None)
+                    }
+                    RtkState::Connecting => {
+                        (BadgeTone::Warn, i18n::t(Key::RtkStateConnecting), None)
+                    }
+                    RtkState::Stopped => (BadgeTone::Muted, i18n::t(Key::RtkStateStopped), None),
+                };
+                let fix_text = match snapshot.telemetry.rtk_fix_status() {
+                    RtkFixStatus::Fixed => i18n::t(Key::RtkFixFixed),
+                    RtkFixStatus::Float => i18n::t(Key::RtkFixFloat),
+                    RtkFixStatus::NoRtk => i18n::t(Key::RtkFixNoRtk),
+                    RtkFixStatus::NoData => i18n::t(Key::NoData),
+                };
+                let rate_text = i18n::format_rtk_rate(snapshot.rtk_status.bytes_per_s);
+                let tooltip = i18n::rtk_top_bar_tooltip(state_text, &rate_text, fix_text, err_opt);
+                shared::status_badge_h(ui, colors, rtk_tone, "RTK", 32.0).on_hover_text(tooltip);
             }
 
             if let Some(tlog_path) = &snapshot.recording_tlog {

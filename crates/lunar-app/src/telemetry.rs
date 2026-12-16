@@ -80,12 +80,66 @@ pub struct Telemetry {
     pub traffic: HashMap<u32, TrafficTarget>,
 }
 
+/// Real RTK fix state reported by the vehicle's `GPS_RAW_INT` message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RtkFixStatus {
+    NoData,
+    NoRtk,
+    Float,
+    Fixed,
+}
+
 impl Telemetry {
     /// Best available vehicle MSL altitude in meters for vertical traffic separation.
     pub fn msl_alt_m(&self) -> Option<f32> {
         self.alt_msl_m
             .or_else(|| self.home_alt_m.zip(self.alt_rel_m).map(|(h, r)| h + r))
             .or(self.alt_rel_m)
+    }
+
+    /// Vehicle's real RTK fix state derived from `GPS_RAW_INT.fix_type` (never inferred from injection).
+    pub fn rtk_fix_status(&self) -> RtkFixStatus {
+        let Some(fix) = self.gps_fix.as_deref() else {
+            return RtkFixStatus::NoData;
+        };
+        let upper = fix.to_ascii_uppercase();
+        if upper.contains("RTK_FIXED") || upper == "RTK" {
+            RtkFixStatus::Fixed
+        } else if upper.contains("RTK_FLOAT") || upper == "FLOAT" {
+            RtkFixStatus::Float
+        } else {
+            RtkFixStatus::NoRtk
+        }
+    }
+
+    /// Converts live vehicle position and GPS state into an [`lunar_core::rtk::RtkPosition`] for GGA reporting.
+    pub fn to_rtk_position(&self) -> Option<lunar_core::rtk::RtkPosition> {
+        let (lat, lon) = (self.lat?, self.lon?);
+        if !valid_position(lat, lon) {
+            return None;
+        }
+        let fix = match self.rtk_fix_status() {
+            RtkFixStatus::Fixed => 4,
+            RtkFixStatus::Float => 5,
+            RtkFixStatus::NoRtk => match self.gps_fix.as_deref() {
+                Some(s) if s.to_ascii_uppercase().contains("DGPS") => 2,
+                Some(s)
+                    if s.to_ascii_uppercase().contains("3D")
+                        || s.to_ascii_uppercase().contains("2D") =>
+                {
+                    1
+                }
+                _ => 0,
+            },
+            RtkFixStatus::NoData => 0,
+        };
+        Some(lunar_core::rtk::RtkPosition {
+            lat,
+            lon,
+            alt_msl: self.msl_alt_m().unwrap_or(0.0),
+            fix,
+            sats: self.satellites.unwrap_or(0),
+        })
     }
 }
 
@@ -888,5 +942,32 @@ mod tests {
         for i in 5..205u32 {
             assert!(t.traffic.contains_key(&(0x100000 + i)));
         }
+    }
+
+    #[test]
+    fn test_rtk_fix_status_and_position() {
+        let mut t = Telemetry::default();
+        assert_eq!(t.rtk_fix_status(), RtkFixStatus::NoData);
+        assert!(t.to_rtk_position().is_none());
+
+        t.gps_fix = Some("3D_FIX".to_string());
+        assert_eq!(t.rtk_fix_status(), RtkFixStatus::NoRtk);
+
+        t.gps_fix = Some("RTK_FLOAT".to_string());
+        assert_eq!(t.rtk_fix_status(), RtkFixStatus::Float);
+
+        t.gps_fix = Some("RTK_FIXED".to_string());
+        t.lat = Some(39.92);
+        t.lon = Some(32.85);
+        t.alt_msl_m = Some(890.0);
+        t.satellites = Some(16);
+        assert_eq!(t.rtk_fix_status(), RtkFixStatus::Fixed);
+
+        let pos = t.to_rtk_position().unwrap();
+        assert!((pos.lat - 39.92).abs() < 1e-6);
+        assert!((pos.lon - 32.85).abs() < 1e-6);
+        assert!((pos.alt_msl - 890.0).abs() < 1e-3);
+        assert_eq!(pos.fix, 4);
+        assert_eq!(pos.sats, 16);
     }
 }

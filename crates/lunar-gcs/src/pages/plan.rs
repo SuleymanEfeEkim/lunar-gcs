@@ -2218,6 +2218,7 @@ pub fn render_plan_page(
             state.map_state.center_pos,
         )
         .with_plugin(plugin);
+        let map = crate::widgets::map_view::with_input_prefs(ui, map);
 
         let map_card_w = non_neg(ui.available_width());
         let mut map_inner_rect = Rect::ZERO;

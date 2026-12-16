@@ -1403,6 +1403,7 @@ fn render_map_picker_modal(
                     };
                     let map = Map::new(Some(tiles), &mut state.picker_map_memory, pin)
                         .with_plugin(plugin);
+                    let map = crate::widgets::map_view::with_input_prefs(ui, map);
                     ui.add(map);
                 });
             });

@@ -209,6 +209,7 @@ where
                     "video" => Some(SettingsTab::Video),
                     "keys" => Some(SettingsTab::Keys),
                     "profiles" => Some(SettingsTab::Profiles),
+                    "rtk" => Some(SettingsTab::Rtk),
                     "about" => Some(SettingsTab::About),
                     _ => Some(SettingsTab::General),
                 };
@@ -1534,6 +1535,7 @@ impl LunarGcsApp {
 
 impl Drop for LunarGcsApp {
     fn drop(&mut self) {
+        self.session.stop_rtk();
         self.session.stop_manual_control();
         self.sim_manager.stop_blocking(Duration::from_millis(500));
         self.video_view.stop();
@@ -1844,6 +1846,13 @@ mod tests {
 
         let args_no_splash = parse_cli_args(["--no-splash"]);
         assert!(args_no_splash.no_splash);
+
+        let args_rtk = parse_cli_args(["--settings-tab", "rtk"]);
+        assert_eq!(args_rtk.page, Some(Page::Settings));
+        assert_eq!(
+            args_rtk.settings_tab,
+            Some(crate::pages::settings::SettingsTab::Rtk)
+        );
     }
 
     #[test]

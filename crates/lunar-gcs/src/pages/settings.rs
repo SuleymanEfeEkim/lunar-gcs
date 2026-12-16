@@ -9,10 +9,14 @@ use std::time::Instant;
 use egui::{Color32, CornerRadius, FontId, Pos2, RichText, Sense, Ui, vec2};
 use lunar_app::auth::{Role, UserStore};
 use lunar_app::keys::{KeyInfo, create_signing_key, delete_signing_key, list_signing_keys};
-use lunar_app::session::Session;
+use lunar_app::session::{Session, SessionStatus};
 use lunar_app::settings::{
-    AltUnit, AppSettings, ConnectionProfile, Language, MapLayerSetting, SpeedUnit, ThemeSetting,
+    AltUnit, AppSettings, ConnectionProfile, Language, MapLayerSetting, RtkSourceKind, SpeedUnit,
+    ThemeSetting,
 };
+use lunar_app::telemetry::RtkFixStatus;
+use lunar_core::link::usb_ids::{SerialPortDescriptor, list_serial_ports};
+use lunar_core::rtk::{MountpointEntry, RtkSource, RtkState, fetch_sourcetable};
 
 use crate::i18n::{self, Key};
 use crate::icons;
@@ -36,10 +40,15 @@ pub enum SettingsTab {
     Map,
     Video,
     Joystick,
+    Rtk,
     Users,
     About,
     ChangePassword,
 }
+
+/// Background NTRIP sourcetable fetch result, taken by the UI thread.
+type SourcetableSlot =
+    std::sync::Arc<std::sync::Mutex<Option<Result<Vec<MountpointEntry>, String>>>>;
 
 pub struct SettingsPageState {
     pub active_tab: SettingsTab,
@@ -100,6 +109,19 @@ pub struct SettingsPageState {
     pub change_password_pw2: String,
     pub change_password_error: Option<String>,
     pub change_password_success: Option<String>,
+
+    // RTK tab
+    pub rtk_port_text: String,
+    pub rtk_port_synced: bool,
+    pub rtk_show_password: bool,
+    pub rtk_sourcetable: Vec<MountpointEntry>,
+    pub rtk_sourcetable_fetching: bool,
+    pub rtk_sourcetable_error: Option<String>,
+    pub rtk_sourcetable_open: bool,
+    pub rtk_sourcetable_result: SourcetableSlot,
+    pub rtk_action_error: Option<String>,
+    pub rtk_serial_ports: Vec<SerialPortDescriptor>,
+    pub rtk_ports_loaded: bool,
 }
 
 impl Default for SettingsPageState {
@@ -146,6 +168,17 @@ impl Default for SettingsPageState {
             change_password_pw2: String::new(),
             change_password_error: None,
             change_password_success: None,
+            rtk_port_text: "2101".to_string(),
+            rtk_port_synced: false,
+            rtk_show_password: false,
+            rtk_sourcetable: Vec::new(),
+            rtk_sourcetable_fetching: false,
+            rtk_sourcetable_error: None,
+            rtk_sourcetable_open: false,
+            rtk_sourcetable_result: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            rtk_action_error: None,
+            rtk_serial_ports: Vec::new(),
+            rtk_ports_loaded: false,
         }
     }
 }
@@ -293,6 +326,7 @@ pub fn render_settings_page(
                                     i18n::t(Key::SettingsTabJoystick),
                                     egui_phosphor::regular::GAME_CONTROLLER,
                                 ),
+                                (SettingsTab::Rtk, i18n::t(Key::SettingsTabRtk), icons::GPS),
                                 (
                                     SettingsTab::Users,
                                     i18n::t(Key::SettingsTabUsers),
@@ -417,6 +451,9 @@ pub fn render_settings_page(
                                         toasts,
                                         colors,
                                     );
+                                }
+                                SettingsTab::Rtk if !is_mod_or_viewer => {
+                                    render_rtk_tab(ui, state, settings, session, toasts, colors);
                                 }
                                 SettingsTab::Users if !is_mod_or_viewer => {
                                     render_users_tab(
@@ -2329,6 +2366,564 @@ fn render_centered_axis_bar(
             );
         },
     );
+}
+
+// ---------------------------------------------------------------------------
+// Tab: RTK
+// ---------------------------------------------------------------------------
+
+fn render_rtk_tab(
+    ui: &mut Ui,
+    state: &mut SettingsPageState,
+    settings: &mut AppSettings,
+    session: &Session,
+    toasts: &mut shared::ToastQueue,
+    colors: &ThemeColors,
+) {
+    if !state.rtk_port_synced {
+        state.rtk_port_text = settings.rtk.ntrip_port.to_string();
+        state.rtk_port_synced = true;
+    }
+    if !state.rtk_ports_loaded {
+        state.rtk_serial_ports = list_serial_ports();
+        state.rtk_ports_loaded = true;
+    }
+
+    // Poll async sourcetable result if any
+    if state.rtk_sourcetable_fetching
+        && let Ok(mut slot) = state.rtk_sourcetable_result.lock()
+        && let Some(res) = slot.take()
+    {
+        state.rtk_sourcetable_fetching = false;
+        match res {
+            Ok(list) => {
+                state.rtk_sourcetable = list;
+                state.rtk_sourcetable_error = None;
+                state.rtk_sourcetable_open = true;
+            }
+            Err(err) => {
+                state.rtk_sourcetable_error = Some(err);
+                state.rtk_sourcetable_open = false;
+            }
+        }
+    }
+
+    let snapshot = session.snapshot();
+    let is_injecting = snapshot.rtk_active;
+    if is_injecting || state.rtk_sourcetable_fetching {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
+    }
+
+    render_section_header(
+        ui,
+        colors,
+        i18n::t(Key::SettingsTabRtk),
+        i18n::t(Key::RtkSubtitle),
+    );
+
+    // Source kind picker
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::RtkSourceLabel),
+        i18n::t(Key::RtkSourceDesc),
+        |ui| {
+            ui.add_enabled_ui(!is_injecting, |ui| {
+                let prev = settings.rtk.source_kind;
+                shared::segmented_control(
+                    ui,
+                    colors,
+                    &mut settings.rtk.source_kind,
+                    &[
+                        (RtkSourceKind::Ntrip, i18n::t(Key::RtkSourceNtrip)),
+                        (RtkSourceKind::Serial, i18n::t(Key::RtkSourceSerial)),
+                    ],
+                );
+                if settings.rtk.source_kind != prev {
+                    state.rtk_action_error = None;
+                    let _ = settings.save();
+                }
+            });
+        },
+    );
+
+    ui.add_space(12.0);
+
+    match settings.rtk.source_kind {
+        RtkSourceKind::Ntrip => {
+            shared::setting_group_label(ui, colors, i18n::t(Key::RtkNtripGroup));
+            ui.add_space(4.0);
+            shared::hairline_divider(ui, colors);
+
+            shared::setting_row(
+                ui,
+                colors,
+                i18n::t(Key::RtkHostLabel),
+                i18n::t(Key::RtkHostDesc),
+                |ui| {
+                    ui.add_enabled_ui(!is_injecting, |ui| {
+                        let edit = egui::TextEdit::singleline(&mut settings.rtk.ntrip_host)
+                            .hint_text("rtk2go.com")
+                            .desired_width(240.0);
+                        if ui.add(edit).changed() {
+                            let _ = settings.save();
+                        }
+                    });
+                },
+            );
+
+            shared::setting_row(
+                ui,
+                colors,
+                i18n::t(Key::RtkPortLabel),
+                i18n::t(Key::RtkPortDesc),
+                |ui| {
+                    ui.add_enabled_ui(!is_injecting, |ui| {
+                        let edit = egui::TextEdit::singleline(&mut state.rtk_port_text)
+                            .font(FontId::new(13.0, theme::mono()))
+                            .desired_width(90.0);
+                        if ui.add(edit).changed()
+                            && let Ok(p) = state.rtk_port_text.trim().parse::<u16>()
+                            && p > 0
+                        {
+                            settings.rtk.ntrip_port = p;
+                            let _ = settings.save();
+                        }
+                    });
+                },
+            );
+
+            shared::setting_row(
+                ui,
+                colors,
+                i18n::t(Key::RtkMountpointLabel),
+                i18n::t(Key::RtkMountpointDesc),
+                |ui| {
+                    let list_btn_text = if state.rtk_sourcetable_fetching {
+                        i18n::t(Key::RtkMountpointFetching)
+                    } else {
+                        i18n::t(Key::RtkMountpointListBtn)
+                    };
+                    let can_fetch = !state.rtk_sourcetable_fetching
+                        && !settings.rtk.ntrip_host.trim().is_empty()
+                        && settings.rtk.ntrip_port > 0;
+                    if ui
+                        .add_enabled_ui(can_fetch, |ui| {
+                            shared::secondary_button(ui, colors, list_btn_text)
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        if let Some(rt) = session.runtime_handle() {
+                            let host = settings.rtk.ntrip_host.trim().to_string();
+                            let port = settings.rtk.ntrip_port;
+                            let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+                            state.rtk_sourcetable_result = slot.clone();
+                            state.rtk_sourcetable_fetching = true;
+                            state.rtk_sourcetable_error = None;
+                            let ctx = ui.ctx().clone();
+                            rt.spawn(async move {
+                                let res = fetch_sourcetable(&host, port)
+                                    .await
+                                    .map_err(|e| e.to_string());
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(res);
+                                }
+                                ctx.request_repaint();
+                            });
+                        } else {
+                            state.rtk_sourcetable_error = Some(
+                                i18n::t(Key::SettingsMapOfflineRuntimeUnavailable).to_string(),
+                            );
+                        }
+                    }
+
+                    ui.add_enabled_ui(!is_injecting, |ui| {
+                        let edit = egui::TextEdit::singleline(&mut settings.rtk.ntrip_mountpoint)
+                            .desired_width(140.0);
+                        if ui.add(edit).changed() {
+                            let _ = settings.save();
+                        }
+                    });
+                },
+            );
+
+            if let Some(err) = &state.rtk_sourcetable_error {
+                ui.add_space(8.0);
+                shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+                ui.add_space(4.0);
+            }
+
+            if state.rtk_sourcetable_open {
+                ui.add_space(8.0);
+                let meta_count = format!("{}", state.rtk_sourcetable.len());
+                shared::section_card_with_meta(
+                    ui,
+                    colors,
+                    Some(i18n::t(Key::RtkMountpointListBtn)),
+                    Some(&meta_count),
+                    |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        if state.rtk_sourcetable.is_empty() {
+                            ui.label(
+                                RichText::new(i18n::t(Key::RtkMountpointEmpty))
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
+                            );
+                        } else {
+                            egui::ScrollArea::vertical()
+                                .id_salt("rtk_sourcetable_scroll")
+                                .max_height(150.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                                    let entries = state.rtk_sourcetable.clone();
+                                    for entry in entries {
+                                        let is_selected =
+                                            settings.rtk.ntrip_mountpoint == entry.mountpoint;
+                                        let detail = [
+                                            entry.format.as_str(),
+                                            entry.nav_system.as_str(),
+                                            if entry.nmea { "GGA" } else { "" },
+                                        ]
+                                        .into_iter()
+                                        .filter(|s| !s.is_empty())
+                                        .collect::<Vec<_>>()
+                                        .join(" · ");
+                                        let row_label = if detail.is_empty() {
+                                            entry.mountpoint.clone()
+                                        } else {
+                                            format!("{} — {}", entry.mountpoint, detail)
+                                        };
+                                        let resp = ui
+                                            .selectable_label(is_selected, row_label)
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                        if resp.clicked() && !is_injecting {
+                                            settings.rtk.ntrip_mountpoint = entry.mountpoint;
+                                            if entry.nmea {
+                                                settings.rtk.send_gga = true;
+                                            }
+                                            let _ = settings.save();
+                                            state.rtk_sourcetable_open = false;
+                                        }
+                                    }
+                                });
+                        }
+                        ui.add_space(6.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if shared::secondary_button(ui, colors, i18n::t(Key::Close)).clicked() {
+                                state.rtk_sourcetable_open = false;
+                            }
+                        });
+                    },
+                );
+            }
+
+            shared::setting_row(ui, colors, i18n::t(Key::RtkUsernameLabel), "", |ui| {
+                ui.add_enabled_ui(!is_injecting, |ui| {
+                    let edit = egui::TextEdit::singleline(&mut settings.rtk.ntrip_username)
+                        .desired_width(220.0);
+                    if ui.add(edit).changed() {
+                        let _ = settings.save();
+                    }
+                });
+            });
+
+            shared::setting_row(ui, colors, i18n::t(Key::RtkPasswordLabel), "", |ui| {
+                if ui
+                    .checkbox(
+                        &mut settings.rtk.remember_password,
+                        i18n::t(Key::RtkRememberPasswordLabel),
+                    )
+                    .changed()
+                {
+                    let _ = settings.save();
+                }
+
+                let eye_icon = if state.rtk_show_password {
+                    icons::EYE_SLASH
+                } else {
+                    icons::EYE
+                };
+                if shared::icon_button(ui, colors, eye_icon).clicked() {
+                    state.rtk_show_password = !state.rtk_show_password;
+                }
+
+                ui.add_enabled_ui(!is_injecting, |ui| {
+                    let edit = egui::TextEdit::singleline(&mut settings.rtk.ntrip_password)
+                        .password(!state.rtk_show_password)
+                        .desired_width(150.0);
+                    if ui.add(edit).changed() && settings.rtk.remember_password {
+                        let _ = settings.save();
+                    }
+                });
+            });
+
+            shared::setting_row(
+                ui,
+                colors,
+                i18n::t(Key::RtkSendGgaLabel),
+                i18n::t(Key::RtkSendGgaDesc),
+                |ui| {
+                    ui.add_enabled_ui(!is_injecting, |ui| {
+                        if shared::toggle_switch(ui, colors, &mut settings.rtk.send_gga).changed() {
+                            let _ = settings.save();
+                        }
+                    });
+                },
+            );
+        }
+        RtkSourceKind::Serial => {
+            shared::setting_group_label(ui, colors, i18n::t(Key::RtkSerialGroup));
+            ui.add_space(4.0);
+            shared::hairline_divider(ui, colors);
+
+            shared::setting_row(
+                ui,
+                colors,
+                i18n::t(Key::RtkSerialPortLabel),
+                i18n::t(Key::RtkSerialPortDesc),
+                |ui| {
+                    if shared::icon_button(ui, colors, icons::REFRESH).clicked() {
+                        state.rtk_serial_ports = list_serial_ports();
+                    }
+
+                    ui.add_enabled_ui(!is_injecting, |ui| {
+                        let combo_text = if settings.rtk.serial_port.trim().is_empty() {
+                            i18n::t(Key::RtkSerialPortSelect).to_string()
+                        } else {
+                            settings.rtk.serial_port.clone()
+                        };
+                        egui::ComboBox::from_id_salt("rtk_serial_port_combo")
+                            .width(170.0)
+                            .selected_text(combo_text)
+                            .show_ui(ui, |ui| {
+                                for p in &state.rtk_serial_ports {
+                                    if ui
+                                        .selectable_label(
+                                            settings.rtk.serial_port == p.name,
+                                            &p.label,
+                                        )
+                                        .clicked()
+                                    {
+                                        settings.rtk.serial_port = p.name.clone();
+                                        let _ = settings.save();
+                                    }
+                                }
+                            });
+
+                        let edit = egui::TextEdit::singleline(&mut settings.rtk.serial_port)
+                            .hint_text("COM8")
+                            .font(FontId::new(13.0, theme::mono()))
+                            .desired_width(100.0);
+                        if ui.add(edit).changed() {
+                            let _ = settings.save();
+                        }
+                    });
+                },
+            );
+
+            shared::setting_row(
+                ui,
+                colors,
+                i18n::t(Key::RtkSerialBaudLabel),
+                i18n::t(Key::RtkSerialBaudDesc),
+                |ui| {
+                    ui.add_enabled_ui(!is_injecting, |ui| {
+                        let mut baud = settings.rtk.serial_baud;
+                        egui::ComboBox::from_id_salt("rtk_serial_baud_combo")
+                            .width(120.0)
+                            .selected_text(format!("{baud}"))
+                            .show_ui(ui, |ui| {
+                                for &b in &[
+                                    9_600, 19_200, 38_400, 57_600, 115_200, 230_400, 460_800,
+                                    921_600,
+                                ] {
+                                    ui.selectable_value(&mut baud, b, format!("{b}"));
+                                }
+                            });
+                        if baud != settings.rtk.serial_baud {
+                            settings.rtk.serial_baud = baud;
+                            let _ = settings.save();
+                        }
+                    });
+                },
+            );
+        }
+    }
+
+    ui.add_space(12.0);
+
+    // Start / Stop button row
+    let is_connected = snapshot.status == SessionStatus::Connected;
+    let can_flight_control = session.can_flight_control();
+    let can_start = is_connected && can_flight_control;
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, 6.0);
+        if is_injecting {
+            if shared::secondary_button(ui, colors, i18n::t(Key::RtkStopBtn)).clicked() {
+                session.stop_rtk();
+                state.rtk_action_error = None;
+            }
+        } else {
+            let disabled_reason = if !can_flight_control {
+                Some(i18n::t(Key::RtkDisabledNoPermission))
+            } else if !is_connected {
+                Some(i18n::t(Key::RtkDisabledNoVehicle))
+            } else {
+                None
+            };
+
+            let resp = ui
+                .add_enabled_ui(can_start, |ui| {
+                    shared::primary_button(ui, colors, i18n::t(Key::RtkStartBtn))
+                })
+                .inner;
+            if let Some(reason) = disabled_reason {
+                resp.on_disabled_hover_text(reason).on_hover_text(reason);
+                ui.label(
+                    RichText::new(reason)
+                        .font(theme::font_meta())
+                        .color(colors.fg_muted),
+                );
+            } else if resp.clicked() {
+                let source = match settings.rtk.source_kind {
+                    RtkSourceKind::Ntrip => RtkSource::Ntrip {
+                        host: settings.rtk.ntrip_host.trim().to_string(),
+                        port: settings.rtk.ntrip_port,
+                        mountpoint: settings.rtk.ntrip_mountpoint.trim().to_string(),
+                        username: settings.rtk.ntrip_username.trim().to_string(),
+                        password: settings.rtk.ntrip_password.clone(),
+                        send_gga: settings.rtk.send_gga,
+                    },
+                    RtkSourceKind::Serial => RtkSource::Serial {
+                        port: settings.rtk.serial_port.trim().to_string(),
+                        baud: settings.rtk.serial_baud,
+                    },
+                };
+                match session.start_rtk(source) {
+                    Ok(()) => {
+                        state.rtk_action_error = None;
+                    }
+                    Err(err) => {
+                        state.rtk_action_error = Some(err.clone());
+                        toasts.push(true, err);
+                    }
+                }
+            }
+        }
+    });
+
+    if let Some(err) = &state.rtk_action_error {
+        ui.add_space(8.0);
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+    }
+
+    ui.add_space(14.0);
+
+    // Live status card
+    let rtk = &snapshot.rtk_status;
+    shared::section_card(ui, colors, Some(i18n::t(Key::RtkStatusCardTitle)), |ui| {
+        ui.set_width(non_neg(ui.available_width()));
+
+        shared::definition_row(ui, colors, i18n::t(Key::RtkStateLabel), 180.0, |ui| {
+            let (tone, text, err_detail) = match &rtk.state {
+                RtkState::Stopped => (BadgeTone::Muted, i18n::t(Key::RtkStateStopped), None),
+                RtkState::Connecting => (BadgeTone::Warn, i18n::t(Key::RtkStateConnecting), None),
+                RtkState::Streaming => (BadgeTone::Ok, i18n::t(Key::RtkStateStreaming), None),
+                RtkState::Error(e) => (
+                    BadgeTone::Danger,
+                    i18n::t(Key::RtkStateError),
+                    Some(e.as_str()),
+                ),
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                shared::status_badge(ui, colors, tone, text);
+                if let Some(detail) = err_detail {
+                    ui.label(
+                        RichText::new(detail)
+                            .font(theme::font_meta())
+                            .color(colors.danger),
+                    );
+                }
+            });
+        });
+
+        shared::definition_row(ui, colors, i18n::t(Key::RtkVehicleFixLabel), 180.0, |ui| {
+            let (fix_tone, fix_text) = match snapshot.telemetry.rtk_fix_status() {
+                RtkFixStatus::Fixed => (BadgeTone::Ok, i18n::t(Key::RtkFixFixed)),
+                RtkFixStatus::Float => (BadgeTone::Warn, i18n::t(Key::RtkFixFloat)),
+                RtkFixStatus::NoRtk => (BadgeTone::Muted, i18n::t(Key::RtkFixNoRtk)),
+                RtkFixStatus::NoData => (BadgeTone::Muted, i18n::t(Key::NoData)),
+            };
+            shared::status_badge(ui, colors, fix_tone, fix_text);
+        });
+
+        shared::definition_row(ui, colors, i18n::t(Key::RtkDataRateLabel), 180.0, |ui| {
+            let rate_str = i18n::format_rtk_rate(rtk.bytes_per_s);
+            ui.label(
+                RichText::new(rate_str)
+                    .font(FontId::new(13.0, theme::mono()))
+                    .color(colors.fg),
+            );
+        });
+
+        shared::definition_row(ui, colors, i18n::t(Key::RtkTotalBytesLabel), 180.0, |ui| {
+            let total_str = if rtk.total_bytes < 1024 {
+                format!("{} B", rtk.total_bytes)
+            } else {
+                format_size(rtk.total_bytes)
+            };
+            ui.label(
+                RichText::new(total_str)
+                    .font(FontId::new(13.0, theme::mono()))
+                    .color(colors.fg),
+            );
+        });
+
+        shared::definition_row(ui, colors, i18n::t(Key::RtkDroppedLabel), 180.0, |ui| {
+            ui.label(
+                RichText::new(format!("{}", rtk.dropped))
+                    .font(FontId::new(13.0, theme::mono()))
+                    .color(if rtk.dropped > 0 {
+                        colors.warn
+                    } else {
+                        colors.fg
+                    }),
+            );
+        });
+
+        shared::definition_row(ui, colors, i18n::t(Key::RtkRtcmTypesLabel), 180.0, |ui| {
+            if rtk.frames_by_type.is_empty() {
+                ui.label(
+                    RichText::new(i18n::t(Key::NoData))
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
+                );
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                    for (msg_type, count) in &rtk.frames_by_type {
+                        egui::Frame::NONE
+                            .fill(colors.surface2)
+                            .stroke(egui::Stroke::new(1.0_f32, colors.border))
+                            .corner_radius(CornerRadius::same(4))
+                            .inner_margin(egui::Margin::symmetric(8, 3))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(format!("{msg_type} · {count}"))
+                                        .font(FontId::new(12.0, theme::mono()))
+                                        .color(colors.fg),
+                                );
+                            });
+                    }
+                });
+            }
+        });
+    });
 }
 
 // ---------------------------------------------------------------------------

@@ -305,6 +305,7 @@ define_keys!(
     SettingsTabMap,
     SettingsTabVideo,
     SettingsTabJoystick,
+    SettingsTabRtk,
     SettingsTabUsers,
     SettingsGeneralTitle,
     SettingsGeneralSubtitle,
@@ -446,6 +447,51 @@ define_keys!(
     SettingsChangePwConfirmLabel,
     SettingsChangePwConfirmDesc,
     SettingsChangePwSuccess,
+    // RTK
+    RtkSubtitle,
+    RtkSourceLabel,
+    RtkSourceDesc,
+    RtkSourceNtrip,
+    RtkSourceSerial,
+    RtkNtripGroup,
+    RtkHostLabel,
+    RtkHostDesc,
+    RtkPortLabel,
+    RtkPortDesc,
+    RtkMountpointLabel,
+    RtkMountpointDesc,
+    RtkMountpointListBtn,
+    RtkMountpointFetching,
+    RtkMountpointEmpty,
+    RtkUsernameLabel,
+    RtkPasswordLabel,
+    RtkRememberPasswordLabel,
+    RtkSendGgaLabel,
+    RtkSendGgaDesc,
+    RtkSerialGroup,
+    RtkSerialPortLabel,
+    RtkSerialPortDesc,
+    RtkSerialPortSelect,
+    RtkSerialBaudLabel,
+    RtkSerialBaudDesc,
+    RtkStartBtn,
+    RtkStopBtn,
+    RtkDisabledNoVehicle,
+    RtkDisabledNoPermission,
+    RtkStatusCardTitle,
+    RtkStateLabel,
+    RtkStateStopped,
+    RtkStateConnecting,
+    RtkStateStreaming,
+    RtkStateError,
+    RtkDataRateLabel,
+    RtkTotalBytesLabel,
+    RtkDroppedLabel,
+    RtkRtcmTypesLabel,
+    RtkVehicleFixLabel,
+    RtkFixNoRtk,
+    RtkFixFloat,
+    RtkFixFixed,
     // Navigation
     NavFly,
     NavFlyHint,
@@ -2865,6 +2911,41 @@ pub fn fly_traffic_badge(count: usize) -> String {
 /// Header for the Fly traffic list popup.
 pub fn fly_traffic_list_header(count: usize) -> String {
     format!("{} ({count})", t(Key::FlyTrafficTitle))
+}
+
+/// Formats an RTK byte rate (`B/s` or `KB/s`).
+pub fn format_rtk_rate(bytes_per_s: f32) -> String {
+    let bps = if bytes_per_s.is_finite() && bytes_per_s >= 0.0 {
+        bytes_per_s
+    } else {
+        0.0
+    };
+    if bps >= 1024.0 {
+        format!("{:.1} KB/s", bps / 1024.0)
+    } else {
+        format!("{bps:.0} B/s")
+    }
+}
+
+/// Tooltip for the top bar RTK badge while injecting.
+pub fn rtk_top_bar_tooltip(
+    state_text: &str,
+    rate_text: &str,
+    fix_text: &str,
+    err: Option<&str>,
+) -> String {
+    match current_lang() {
+        Lang::Tr => match err {
+            Some(e) => format!("RTK: {state_text} ({e})\nHız: {rate_text}\nAraç GPS: {fix_text}"),
+            None => format!("RTK: {state_text}\nHız: {rate_text}\nAraç GPS: {fix_text}"),
+        },
+        Lang::En => match err {
+            Some(e) => {
+                format!("RTK: {state_text} ({e})\nRate: {rate_text}\nVehicle GPS: {fix_text}")
+            }
+            None => format!("RTK: {state_text}\nRate: {rate_text}\nVehicle GPS: {fix_text}"),
+        },
+    }
 }
 
 #[cfg(test)]

@@ -181,6 +181,67 @@ fn default_true() -> bool {
     true
 }
 
+fn default_ntrip_port() -> u16 {
+    2101
+}
+
+fn default_rtk_serial_baud() -> u32 {
+    115_200
+}
+
+/// RTK correction source kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RtkSourceKind {
+    #[default]
+    Ntrip,
+    Serial,
+}
+
+/// Persisted RTK correction settings.
+///
+/// Password is saved on disk only when `remember_password` is enabled.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RtkSettings {
+    #[serde(default)]
+    pub source_kind: RtkSourceKind,
+    #[serde(default)]
+    pub ntrip_host: String,
+    #[serde(default = "default_ntrip_port")]
+    pub ntrip_port: u16,
+    #[serde(default)]
+    pub ntrip_mountpoint: String,
+    #[serde(default)]
+    pub ntrip_username: String,
+    #[serde(default)]
+    pub remember_password: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ntrip_password: String,
+    #[serde(default)]
+    pub send_gga: bool,
+    #[serde(default)]
+    pub serial_port: String,
+    #[serde(default = "default_rtk_serial_baud")]
+    pub serial_baud: u32,
+}
+
+impl Default for RtkSettings {
+    fn default() -> Self {
+        Self {
+            source_kind: RtkSourceKind::Ntrip,
+            ntrip_host: String::new(),
+            ntrip_port: default_ntrip_port(),
+            ntrip_mountpoint: String::new(),
+            ntrip_username: String::new(),
+            remember_password: false,
+            ntrip_password: String::new(),
+            send_gga: false,
+            serial_port: String::new(),
+            serial_baud: default_rtk_serial_baud(),
+        }
+    }
+}
+
 /// Default joystick deadband around stick centre.
 pub const DEFAULT_JOYSTICK_DEADBAND: f32 = 0.05;
 /// Minimum allowed joystick deadband.
@@ -290,6 +351,8 @@ pub struct AppSettings {
     pub joystick_selected_device: Option<String>,
     #[serde(default)]
     pub agent_address: String,
+    #[serde(default)]
+    pub rtk: RtkSettings,
 }
 
 impl Default for AppSettings {
@@ -330,6 +393,7 @@ impl Default for AppSettings {
             joystick_mappings: BTreeMap::new(),
             joystick_selected_device: None,
             agent_address: String::new(),
+            rtk: RtkSettings::default(),
         }
     }
 }
@@ -360,18 +424,42 @@ impl AppSettings {
             for mapping in settings.joystick_mappings.values_mut() {
                 mapping.sanitize();
             }
+            if !settings.rtk.remember_password {
+                settings.rtk.ntrip_password.clear();
+            }
+            if settings.rtk.ntrip_port == 0 {
+                settings.rtk.ntrip_port = default_ntrip_port();
+            }
+            if settings.rtk.serial_baud == 0 {
+                settings.rtk.serial_baud = default_rtk_serial_baud();
+            }
             return settings;
         }
         Self::default()
     }
 
+    /// Returns a copy safe for persistence (strips NTRIP password unless `remember_password` is true).
+    pub fn sanitized_for_save(&self) -> Self {
+        let mut copy = self.clone();
+        if !copy.rtk.remember_password {
+            copy.rtk.ntrip_password.clear();
+        }
+        copy
+    }
+
     /// Persists settings to disk.
     pub fn save(&self) -> Result<(), std::io::Error> {
         let path = Self::settings_path();
+        self.save_to_path(&path)
+    }
+
+    /// Persists settings to an explicit path.
+    pub fn save_to_path(&self, path: &std::path::Path) -> Result<(), std::io::Error> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let content = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let clean = self.sanitized_for_save();
+        let content = serde_json::to_string_pretty(&clean).map_err(std::io::Error::other)?;
         std::fs::write(path, content)
     }
 
@@ -638,5 +726,48 @@ mod tests {
         let json = serde_json::to_string(&settings).unwrap();
         let parsed: AppSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.agent_address, "192.168.1.42:5800");
+    }
+
+    #[test]
+    fn test_rtk_settings_password_remember_gate() {
+        let dir = std::env::temp_dir().join(format!(
+            "lunaruav_rtk_settings_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("settings.json");
+
+        let mut settings = AppSettings::default();
+        settings.rtk.source_kind = RtkSourceKind::Ntrip;
+        settings.rtk.ntrip_host = "rtk2go.com".to_string();
+        settings.rtk.ntrip_port = 2101;
+        settings.rtk.ntrip_mountpoint = "ANKARA".to_string();
+        settings.rtk.ntrip_username = "pilot".to_string();
+        settings.rtk.ntrip_password = "super-secret-password".to_string();
+        settings.rtk.remember_password = false;
+        settings.rtk.send_gga = true;
+        settings.rtk.serial_port = "COM9".to_string();
+        settings.rtk.serial_baud = 38_400;
+
+        // With remember_password == false, password must NOT be written to disk.
+        settings.save_to_path(&file).unwrap();
+        let disk_text = std::fs::read_to_string(&file).unwrap();
+        assert!(!disk_text.contains("super-secret-password"));
+        let loaded = AppSettings::load_from_path(&file);
+        assert!(loaded.rtk.ntrip_password.is_empty());
+        assert_eq!(loaded.rtk.ntrip_host, "rtk2go.com");
+        assert!(loaded.rtk.send_gga);
+
+        // With remember_password == true, password IS saved and reloaded.
+        settings.rtk.remember_password = true;
+        settings.save_to_path(&file).unwrap();
+        let loaded2 = AppSettings::load_from_path(&file);
+        assert_eq!(loaded2.rtk.ntrip_password, "super-secret-password");
+
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

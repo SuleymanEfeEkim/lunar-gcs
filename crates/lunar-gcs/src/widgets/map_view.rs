@@ -703,7 +703,10 @@ pub fn render_map(
         &mut state.street_tiles
     };
 
-    let map = Map::new(Some(tiles), &mut state.map_memory, state.center_pos).with_plugin(plugin);
+    let map = with_input_prefs(
+        ui,
+        Map::new(Some(tiles), &mut state.map_memory, state.center_pos).with_plugin(plugin),
+    );
 
     let response = ui.add(map);
 
@@ -1331,4 +1334,36 @@ pub fn draw_adsb_traffic(
         );
         resp.on_hover_text(format_traffic_tooltip(target, prox, prefs));
     }
+}
+
+/// How long after the last notched mouse-wheel event the map keeps treating scrolling as
+/// zoom (egui smooths one notch over several frames).
+const MOUSE_WHEEL_HOLD_S: f64 = 0.35;
+
+/// Applies input preferences to a map. Left-drag always pans. A notched mouse wheel
+/// (`MouseWheelUnit::Line`) zooms directly; touchpad scrolling (`Point` units) keeps the
+/// touchpad behaviour: two-finger scroll pans, pinch or Ctrl+scroll zooms.
+pub fn with_input_prefs<'a, 'b, 'c>(
+    ui: &egui::Ui,
+    map: walkers::Map<'a, 'b, 'c>,
+) -> walkers::Map<'a, 'b, 'c> {
+    let id = egui::Id::new("lunar_map_last_mouse_wheel");
+    let (now, notched) = ui.input(|i| {
+        let notched = i.raw.events.iter().any(|e| {
+            matches!(
+                e,
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page,
+                    ..
+                }
+            )
+        });
+        (i.time, notched)
+    });
+    if notched {
+        ui.ctx().data_mut(|d| d.insert_temp(id, now));
+    }
+    let last = ui.ctx().data(|d| d.get_temp::<f64>(id));
+    let mouse_wheel = last.is_some_and(|t| now - t < MOUSE_WHEEL_HOLD_S);
+    map.zoom_with_ctrl(!mouse_wheel)
 }

@@ -1006,6 +1006,7 @@ pub fn render_replay_tab(
 
                         let map = Map::new(Some(tiles), &mut state.map_memory, state.center_pos)
                             .with_plugin(plugin);
+                        let map = crate::widgets::map_view::with_input_prefs(ui, map);
                         let map_resp = ui.add(map);
 
                         // Overlay controls inside map_rect (zoom, fit track, satellite/street)
