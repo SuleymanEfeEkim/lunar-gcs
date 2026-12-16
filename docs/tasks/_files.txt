@@ -23,6 +23,7 @@ crates/lunar-app/src/alerts.rs
 crates/lunar-app/src/auth.rs
 crates/lunar-app/src/commands.rs
 crates/lunar-app/src/conn_state.rs
+crates/lunar-app/src/ftp.rs
 crates/lunar-app/src/health.rs
 crates/lunar-app/src/keys.rs
 crates/lunar-app/src/layout.rs
@@ -52,6 +53,11 @@ crates/lunar-core/src/calibration/tests.rs
 crates/lunar-core/src/calibration/types.rs
 crates/lunar-core/src/command.rs
 crates/lunar-core/src/connection.rs
+crates/lunar-core/src/ftp/client.rs
+crates/lunar-core/src/ftp/mod.rs
+crates/lunar-core/src/ftp/param_pck.rs
+crates/lunar-core/src/ftp/protocol.rs
+crates/lunar-core/src/ftp/tests.rs
 crates/lunar-core/src/identity.rs
 crates/lunar-core/src/lang.rs
 crates/lunar-core/src/lib.rs
@@ -126,6 +132,7 @@ crates/lunar-gcs/src/joystick.rs
 crates/lunar-gcs/src/main.rs
 crates/lunar-gcs/src/offline_tiles.rs
 crates/lunar-gcs/src/pages/analysis.rs
+crates/lunar-gcs/src/pages/files.rs
 crates/lunar-gcs/src/pages/fly.rs
 crates/lunar-gcs/src/pages/mod.rs
 crates/lunar-gcs/src/pages/parameters.rs
@@ -394,6 +401,7 @@ docs/tasks/073-camera-gimbal.md
 docs/tasks/074-adsb-traffic.md
 docs/tasks/075-rtk-corrections.md
 docs/tasks/076-servo-outputs.md
+docs/tasks/077-mavftp.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
