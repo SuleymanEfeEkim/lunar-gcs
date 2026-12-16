@@ -17,6 +17,7 @@ pub mod settings;
 pub mod setup;
 pub mod sim;
 pub mod sound;
+pub mod survey;
 pub mod telemetry;
 
 pub use agent_client::{AGENT_CALL_TIMEOUT, AgentClient, AgentError};
@@ -63,4 +64,9 @@ pub use sim::{
     read_cached_version, sitl_channel_dir, sitl_tcp_port,
 };
 pub use sound::SoundManager;
+pub use survey::{
+    CAMERA_PRESETS, CameraMetrics, CameraSpec, CameraSurveyConfig, MAX_OVERLAP,
+    MAX_SURVEY_WAYPOINTS, SurveyError, SurveyParams, SurveyResult, compute_camera_metrics,
+    generate_survey, longest_edge_angle_deg,
+};
 pub use telemetry::{Telemetry, apply};

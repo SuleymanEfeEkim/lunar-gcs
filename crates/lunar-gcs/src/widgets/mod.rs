@@ -1,3 +1,4 @@
+pub mod camera_widget;
 pub mod confirm_dialog;
 pub mod connection_bar;
 pub mod dashboard;

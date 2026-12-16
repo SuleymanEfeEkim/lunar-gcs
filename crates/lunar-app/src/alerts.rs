@@ -3,7 +3,7 @@
 //! Separates security alerts (threats/abnormalities requiring pilot attention)
 //! from the general event log (expected operations, user commands, and vehicle STATUSTEXT).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::SystemTime;
 
 use lunar_core::link::RejectReason;
@@ -11,6 +11,76 @@ use lunar_core::security::{RadioReason, SecurityEvent};
 use lunar_core::vehicle::copter_mode_name;
 
 use crate::session::{EventItem, EventSeverity, EventSource};
+use crate::telemetry::{Telemetry, TrafficTarget, valid_position};
+
+/// ADS-B warning horizontal proximity threshold (meters).
+pub const ADSB_WARN_DIST_M: f64 = 1000.0;
+/// ADS-B warning vertical separation threshold (meters).
+pub const ADSB_WARN_ALT_M: f32 = 150.0;
+/// ADS-B danger horizontal proximity threshold (meters).
+pub const ADSB_DANGER_DIST_M: f64 = 300.0;
+/// ADS-B danger vertical separation threshold (meters).
+pub const ADSB_DANGER_ALT_M: f32 = 60.0;
+
+const ADSB_ALERT_PREFIX: &str = "adsb:";
+
+/// Threat level for an ADS-B traffic target relative to our vehicle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TrafficThreat {
+    Normal = 0,
+    Warn = 1,
+    Danger = 2,
+}
+
+/// Computed proximity of an ADS-B traffic target to our vehicle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrafficProximity {
+    pub horizontal_dist_m: f64,
+    /// Signed altitude difference `target.alt_m - our_alt_m` (meters).
+    pub rel_alt_m: Option<f32>,
+    pub threat: TrafficThreat,
+}
+
+/// Computes horizontal distance, signed relative altitude, and threat level for a traffic target.
+/// Returns `None` when our vehicle position or the target position is invalid.
+pub fn evaluate_traffic_proximity(
+    telemetry: &Telemetry,
+    target: &TrafficTarget,
+) -> Option<TrafficProximity> {
+    let (our_lat, our_lon) = match (telemetry.lat, telemetry.lon) {
+        (Some(lat), Some(lon)) if valid_position(lat, lon) => (lat, lon),
+        _ => return None,
+    };
+    if !valid_position(target.lat, target.lon) {
+        return None;
+    }
+    let horizontal_dist_m =
+        lunar_core::mission::haversine_distance(our_lat, our_lon, target.lat, target.lon);
+    let rel_alt_m = telemetry
+        .msl_alt_m()
+        .zip(target.alt_m)
+        .map(|(our_alt, tgt_alt)| tgt_alt - our_alt);
+
+    let threat = match rel_alt_m {
+        Some(rel) => {
+            let abs_alt = rel.abs();
+            if horizontal_dist_m <= ADSB_DANGER_DIST_M && abs_alt <= ADSB_DANGER_ALT_M {
+                TrafficThreat::Danger
+            } else if horizontal_dist_m <= ADSB_WARN_DIST_M && abs_alt <= ADSB_WARN_ALT_M {
+                TrafficThreat::Warn
+            } else {
+                TrafficThreat::Normal
+            }
+        }
+        None => TrafficThreat::Normal,
+    };
+
+    Some(TrafficProximity {
+        horizontal_dist_m,
+        rel_alt_m,
+        threat,
+    })
+}
 
 /// Severity level for security alerts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -376,6 +446,118 @@ impl AlertManager {
             1,
         );
     }
+
+    /// Synchronizes ADS-B proximity alerts with the current traffic snapshot:
+    /// one alert per ICAO, updated in place, and cleared when the target moves away or expires.
+    pub fn sync_adsb_alerts(&mut self, telemetry: &Telemetry) {
+        use lunar_core::lang::is_english;
+
+        let mut active: BTreeMap<u32, (AlertSeverity, String, String)> = BTreeMap::new();
+        for (&icao, target) in &telemetry.traffic {
+            let Some(prox) = evaluate_traffic_proximity(telemetry, target) else {
+                continue;
+            };
+            let severity = match prox.threat {
+                TrafficThreat::Danger => AlertSeverity::Danger,
+                TrafficThreat::Warn => AlertSeverity::Warn,
+                TrafficThreat::Normal => continue,
+            };
+            let label = target
+                .callsign
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{icao:06X}"));
+            let title = match severity {
+                AlertSeverity::Danger => {
+                    if is_english() {
+                        format!("Air traffic danger: {label}")
+                    } else {
+                        format!("Yakın hava trafiği tehlikesi: {label}")
+                    }
+                }
+                _ => {
+                    if is_english() {
+                        format!("Air traffic proximity: {label}")
+                    } else {
+                        format!("Yakın hava trafiği uyarısı: {label}")
+                    }
+                }
+            };
+            let rel_str = prox
+                .rel_alt_m
+                .map(|r| {
+                    let rounded = r.round();
+                    if rounded == 0.0 {
+                        "+0 m".to_string()
+                    } else {
+                        format!("{rounded:+.0} m")
+                    }
+                })
+                .unwrap_or_else(|| "—".to_string());
+            let hint = if is_english() {
+                format!(
+                    "ICAO {icao:06X} · Distance {:.0} m · Alt diff {rel_str}",
+                    prox.horizontal_dist_m
+                )
+            } else {
+                format!(
+                    "ICAO {icao:06X} · Mesafe {:.0} m · İrtifa farkı {rel_str}",
+                    prox.horizontal_dist_m
+                )
+            };
+            active.insert(icao, (severity, title, hint));
+        }
+
+        self.alerts.retain(|a| {
+            let Some(hex) = a.key.strip_prefix(ADSB_ALERT_PREFIX) else {
+                return true;
+            };
+            u32::from_str_radix(hex, 16)
+                .ok()
+                .is_some_and(|icao| active.contains_key(&icao))
+        });
+
+        let now = SystemTime::now();
+        for (icao, (severity, title, hint)) in active {
+            let key = format!("{ADSB_ALERT_PREFIX}{icao:06X}");
+            if let Some(existing) = self.alerts.iter_mut().find(|a| a.key == key) {
+                let escalated =
+                    existing.severity != AlertSeverity::Danger && severity == AlertSeverity::Danger;
+                existing.severity = severity;
+                existing.title = title;
+                existing.hint = hint;
+                existing.last_at = now;
+                if escalated {
+                    existing.dismissed = false;
+                    existing.count += 1;
+                }
+            } else {
+                let id = self.next_id;
+                self.next_id += 1;
+                if self.alerts.len() >= Self::MAX_ALERTS {
+                    self.alerts.pop_back();
+                }
+                self.alerts.push_front(SecurityAlertItem {
+                    id,
+                    key,
+                    severity,
+                    title,
+                    hint,
+                    count: 1,
+                    created_at: now,
+                    last_at: now,
+                    dismissed: false,
+                });
+            }
+        }
+    }
+
+    /// Removes all ADS-B proximity alerts (e.g. on disconnect).
+    pub fn clear_adsb_alerts(&mut self) {
+        self.alerts
+            .retain(|a| !a.key.starts_with(ADSB_ALERT_PREFIX));
+    }
 }
 
 #[cfg(test)]
@@ -463,5 +645,102 @@ mod tests {
         mgr.dismiss(newest.unwrap().id);
         assert_eq!(mgr.danger_count(), 1);
         assert_eq!(mgr.newest_danger_alert().unwrap().title, "Batarya kritik");
+    }
+
+    fn target_at(icao: u32, lat: f64, lon: f64, alt_m: Option<f32>) -> TrafficTarget {
+        TrafficTarget {
+            icao,
+            callsign: Some("THY99".to_string()),
+            lat,
+            lon,
+            alt_m,
+            heading_deg: Some(90.0),
+            hor_speed_m_s: Some(50.0),
+            ver_speed_m_s: Some(0.0),
+            emitter_type: 1,
+            squawk: Some(1200),
+            last_seen: std::time::Instant::now(),
+        }
+    }
+
+    #[test]
+    fn test_adsb_proximity_thresholds() {
+        let own = Telemetry {
+            lat: Some(41.0),
+            lon: Some(29.0),
+            alt_msl_m: Some(500.0),
+            ..Default::default()
+        };
+
+        // ~111 m north = 0.001 deg lat; ~555 m = 0.005 deg; ~1111 m = 0.01 deg
+        let danger_tgt = target_at(0xABCDEF, 41.002, 29.0, Some(550.0)); // ~222 m, +50 m
+        let p_danger = evaluate_traffic_proximity(&own, &danger_tgt).unwrap();
+        assert_eq!(p_danger.threat, TrafficThreat::Danger);
+        assert!((p_danger.rel_alt_m.unwrap() - 50.0).abs() < 1e-3);
+
+        // Within danger horizontal (222 m) but outside danger vertical (100 m > 60 m, <= 150 m) -> Warn
+        let warn_vert = target_at(0xABCDEF, 41.002, 29.0, Some(600.0));
+        assert_eq!(
+            evaluate_traffic_proximity(&own, &warn_vert).unwrap().threat,
+            TrafficThreat::Warn
+        );
+
+        // Warn horizontal (~556 m <= 1000 m) and warn vertical (-120 m) -> Warn
+        let warn_tgt = target_at(0xABCDEF, 41.005, 29.0, Some(380.0));
+        assert_eq!(
+            evaluate_traffic_proximity(&own, &warn_tgt).unwrap().threat,
+            TrafficThreat::Warn
+        );
+
+        // Outside horizontal threshold (~1112 m > 1000 m) -> Normal
+        let far_tgt = target_at(0xABCDEF, 41.010, 29.0, Some(500.0));
+        assert_eq!(
+            evaluate_traffic_proximity(&own, &far_tgt).unwrap().threat,
+            TrafficThreat::Normal
+        );
+
+        // Outside vertical threshold (200 m > 150 m) -> Normal
+        let high_tgt = target_at(0xABCDEF, 41.001, 29.0, Some(700.0));
+        assert_eq!(
+            evaluate_traffic_proximity(&own, &high_tgt).unwrap().threat,
+            TrafficThreat::Normal
+        );
+
+        // Invalid own position -> None
+        let no_own = Telemetry::default();
+        assert!(evaluate_traffic_proximity(&no_own, &danger_tgt).is_none());
+    }
+
+    #[test]
+    fn test_adsb_alert_sync_updates_in_place_and_clears() {
+        let mut mgr = AlertManager::new();
+        let mut t = Telemetry {
+            lat: Some(41.0),
+            lon: Some(29.0),
+            alt_msl_m: Some(500.0),
+            ..Default::default()
+        };
+
+        // Warn target enters
+        t.traffic
+            .insert(0x4CA001, target_at(0x4CA001, 41.005, 29.0, Some(600.0)));
+        mgr.sync_adsb_alerts(&t);
+        assert_eq!(mgr.alerts().len(), 1);
+        assert_eq!(mgr.alerts()[0].severity, AlertSeverity::Warn);
+        let first_id = mgr.alerts()[0].id;
+
+        // Moves closer -> escalates to Danger in place (same id & key)
+        t.traffic
+            .insert(0x4CA001, target_at(0x4CA001, 41.001, 29.0, Some(520.0)));
+        mgr.sync_adsb_alerts(&t);
+        assert_eq!(mgr.alerts().len(), 1);
+        assert_eq!(mgr.alerts()[0].id, first_id);
+        assert_eq!(mgr.alerts()[0].severity, AlertSeverity::Danger);
+
+        // Moves away -> alert cleared
+        t.traffic
+            .insert(0x4CA001, target_at(0x4CA001, 41.020, 29.0, Some(520.0)));
+        mgr.sync_adsb_alerts(&t);
+        assert!(mgr.alerts().is_empty());
     }
 }

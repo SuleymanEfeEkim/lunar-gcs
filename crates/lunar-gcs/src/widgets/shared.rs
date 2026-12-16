@@ -1557,6 +1557,46 @@ pub fn joystick_ui_state(ctx: &egui::Context) -> JoystickUiState {
         .unwrap_or_default()
 }
 
+/// Per-frame map traffic display preferences synced from `AppSettings` for Fly & Plan maps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapTrafficPrefs {
+    pub show_traffic: bool,
+    pub alt_unit: lunar_app::settings::AltUnit,
+    pub speed_unit: lunar_app::settings::SpeedUnit,
+}
+
+impl Default for MapTrafficPrefs {
+    fn default() -> Self {
+        Self {
+            show_traffic: true,
+            alt_unit: lunar_app::settings::AltUnit::Meters,
+            speed_unit: lunar_app::settings::SpeedUnit::MetersPerSecond,
+        }
+    }
+}
+
+/// Stores map traffic display preferences on `ctx`.
+pub fn set_map_traffic_prefs(ctx: &egui::Context, prefs: MapTrafficPrefs) {
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_map_traffic_prefs"), prefs));
+}
+
+/// Reads map traffic display preferences from `ctx`, initializing once from disk if needed.
+pub fn map_traffic_prefs(ctx: &egui::Context) -> MapTrafficPrefs {
+    if let Some(prefs) =
+        ctx.data(|d| d.get_temp::<MapTrafficPrefs>(Id::new("lunar_map_traffic_prefs")))
+    {
+        return prefs;
+    }
+    let loaded = lunar_app::settings::AppSettings::load();
+    let prefs = MapTrafficPrefs {
+        show_traffic: loaded.map_show_traffic,
+        alt_unit: loaded.alt_unit,
+        speed_unit: loaded.speed_unit,
+    };
+    set_map_traffic_prefs(ctx, prefs);
+    prefs
+}
+
 /// 28x28 ghost close (X) icon button used in modal and drawer headers.
 pub fn ghost_close_button(ui: &mut Ui, colors: &ThemeColors) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());

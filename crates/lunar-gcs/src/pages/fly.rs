@@ -6,14 +6,18 @@ use egui::{
     Align2, Area, Color32, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, RichText, Stroke,
     Ui, vec2,
 };
+use lunar_app::alerts::{TrafficProximity, TrafficThreat, evaluate_traffic_proximity};
 use lunar_app::layout::{LayoutStore, WidgetKind};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::AppSettings;
+use lunar_app::telemetry::TrafficTarget;
+use walkers::lat_lon;
 
 use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::video::VideoView;
+use crate::widgets::camera_widget::{CameraWidgetAction, CameraWidgetState};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
 use crate::widgets::dashboard::{DashboardContext, norm_to_pixel_rect, render_dashboard};
 use crate::widgets::dashboard_editor::{
@@ -67,6 +71,8 @@ pub struct FlyPageState {
     pub messages_window_state: MessagesWindowState,
     pub edit_mode: bool,
     pub editor_state: DashboardEditorState,
+    pub camera_widget: CameraWidgetState,
+    pub traffic_list_open: bool,
 }
 
 impl Default for FlyPageState {
@@ -90,6 +96,8 @@ impl Default for FlyPageState {
             messages_window_state: MessagesWindowState::default(),
             edit_mode: false,
             editor_state: DashboardEditorState::default(),
+            camera_widget: CameraWidgetState::default(),
+            traffic_list_open: false,
         }
     }
 }
@@ -122,6 +130,14 @@ pub fn render_fly_page(
     if !video_enabled {
         state.video_swapped = false;
     }
+    shared::set_map_traffic_prefs(
+        ui.ctx(),
+        shared::MapTrafficPrefs {
+            show_traffic: settings.map_show_traffic,
+            alt_unit: settings.alt_unit,
+            speed_unit: settings.speed_unit,
+        },
+    );
     state.prune_toasts();
 
     let is_armed = snapshot.telemetry.armed == Some(true);
@@ -139,6 +155,7 @@ pub fn render_fly_page(
         state.mode_menu_open = false;
         state.goto_menu = None;
         state.show_messages_window = false;
+        state.traffic_list_open = false;
     }
 
     // 0. Process asynchronous mission guard check outcomes
@@ -227,6 +244,7 @@ pub fn render_fly_page(
     };
 
     let is_edit_mode = state.edit_mode;
+    let can_command = session.can_flight_control();
     let outcome = {
         let view = layout_store.active_view();
         render_dashboard(
@@ -241,6 +259,7 @@ pub fn render_fly_page(
                 settings,
                 video_view,
                 video_enabled,
+                can_command,
                 edit_mode: is_edit_mode,
                 colors,
             },
@@ -431,6 +450,23 @@ pub fn render_fly_page(
         }
     }
 
+    if let Some(cam_action) = outcome.camera_action {
+        match cam_action {
+            CameraWidgetAction::TakePhoto => session.send_take_photo(),
+            CameraWidgetAction::SetTriggerDistance(dist) => {
+                session.send_camera_trigger_distance(dist);
+            }
+            CameraWidgetAction::DisableTriggerDistance => {
+                session.send_camera_trigger_distance(0.0);
+            }
+            CameraWidgetAction::SetGimbalAngles { pitch_deg, yaw_deg } => {
+                session.send_gimbal_angles(pitch_deg, yaw_deg);
+            }
+            CameraWidgetAction::GimbalNeutral => session.send_gimbal_neutral(),
+            CameraWidgetAction::GimbalRc => session.send_gimbal_rc(),
+        }
+    }
+
     // 5. Mode Menu Popup
     if state.mode_menu_open {
         let current_mode = snapshot.telemetry.custom_mode;
@@ -456,10 +492,14 @@ pub fn render_fly_page(
         state.goto_menu = None;
     }
     if let Some((pos, lat, lon, default_alt)) = state.goto_menu {
+        let is_connected = snapshot.status == SessionStatus::Connected;
+        let can_cmd = session.can_flight_control();
+        let can_roi = is_connected && can_cmd;
         let is_guided = snapshot.telemetry.custom_mode == Some(4)
             || snapshot.telemetry.mode_name == Some("GUIDED");
+        let can_goto = can_roi && is_guided;
 
-        Area::new(Id::new("goto_context_menu_area"))
+        let area_resp = Area::new(Id::new("goto_context_menu_area"))
             .order(Order::Middle)
             .fixed_pos(pos)
             .show(ui.ctx(), |ui| {
@@ -469,8 +509,22 @@ pub fn render_fly_page(
                     .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
-                        ui.set_width(220.0);
-                        if !is_guided {
+                        ui.set_width(230.0);
+                        if !is_connected {
+                            ui.label(
+                                RichText::new(i18n::t(Key::FlyMapNoVehicle))
+                                    .size(12.0)
+                                    .color(colors.fg_muted),
+                            );
+                            ui.add_space(4.0);
+                        } else if !can_cmd {
+                            ui.label(
+                                RichText::new(i18n::t(Key::FlyMapPermissionDenied))
+                                    .size(12.0)
+                                    .color(colors.warn),
+                            );
+                            ui.add_space(4.0);
+                        } else if !is_guided {
                             ui.label(
                                 RichText::new(i18n::t(Key::FlyGotoRequiresGuided))
                                     .size(12.0)
@@ -479,21 +533,19 @@ pub fn render_fly_page(
                             ui.add_space(4.0);
                         }
 
+                        let btn_w = crate::widgets::shared::non_neg(ui.available_width());
                         let btn_label = i18n::fly_goto_btn_label(default_alt);
                         let btn =
                             egui::Button::new(RichText::new(&btn_label).size(13.0).strong().color(
-                                if is_guided {
+                                if can_goto {
                                     colors.info
                                 } else {
                                     colors.fg_muted
                                 },
                             ))
-                            .min_size(vec2(
-                                crate::widgets::shared::non_neg(ui.available_width()),
-                                36.0,
-                            ));
+                            .min_size(vec2(btn_w, 34.0));
 
-                        if ui.add_enabled(is_guided, btn).clicked() {
+                        if ui.add_enabled(can_goto, btn).clicked() {
                             state.goto_menu = None;
                             state.pending_goto_target = Some((lat, lon));
                             state.confirm_dialog.open(
@@ -506,6 +558,46 @@ pub fn render_fly_page(
                             state.confirm_dialog.altitude = default_alt;
                         }
 
+                        ui.add_space(4.0);
+                        let roi_btn = egui::Button::new(
+                            RichText::new(format!(
+                                "{} {}",
+                                icons::LOCATE,
+                                i18n::t(Key::FlyGotoRoiHere)
+                            ))
+                            .size(12.5)
+                            .color(if can_roi {
+                                colors.fg
+                            } else {
+                                colors.fg_muted
+                            }),
+                        )
+                        .min_size(vec2(btn_w, 30.0));
+                        if ui.add_enabled(can_roi, roi_btn).clicked() {
+                            state.goto_menu = None;
+                            session.send_set_roi(lat, lon, default_alt);
+                        }
+
+                        let clear_roi_btn = egui::Button::new(
+                            RichText::new(format!(
+                                "{} {}",
+                                icons::CLOSE,
+                                i18n::t(Key::FlyClearRoi)
+                            ))
+                            .size(12.5)
+                            .color(if can_roi {
+                                colors.fg
+                            } else {
+                                colors.fg_muted
+                            }),
+                        )
+                        .min_size(vec2(btn_w, 30.0));
+                        if ui.add_enabled(can_roi, clear_roi_btn).clicked() {
+                            state.goto_menu = None;
+                            session.send_clear_roi();
+                        }
+
+                        ui.add_space(4.0);
                         if ui
                             .button(
                                 RichText::new(i18n::t(Key::Cancel))
@@ -522,11 +614,9 @@ pub fn render_fly_page(
         // Close on outside click
         if ui.ctx().input(|i| i.pointer.any_pressed())
             && let Some(ptr_pos) = ui.ctx().input(|i| i.pointer.interact_pos())
+            && !area_resp.response.rect.contains(ptr_pos)
         {
-            let menu_rect = Rect::from_min_size(pos, vec2(230.0, 110.0));
-            if !menu_rect.contains(ptr_pos) {
-                state.goto_menu = None;
-            }
+            state.goto_menu = None;
         }
     }
 
@@ -725,6 +815,9 @@ pub fn render_fly_page(
         || state.confirm_dialog.is_open
         || state.diff_dialog_open
         || shared::is_modal_open(ui.ctx());
+    if !settings.map_show_traffic || snapshot.telemetry.traffic.is_empty() || hide_map_chips {
+        state.traffic_list_open = false;
+    }
     if !state.edit_mode && !hide_map_chips {
         let is_draft_different = !snapshot.mission_draft.items.is_empty()
             && !lunar_app::missions_equal(
@@ -741,6 +834,7 @@ pub fn render_fly_page(
                 !matches!(
                     w.kind,
                     WidgetKind::Map
+                        | WidgetKind::Camera
                         | WidgetKind::TeknofestMission
                         | WidgetKind::TestFlightTelemetry
                         | WidgetKind::TestFlightLog
@@ -756,6 +850,17 @@ pub fn render_fly_page(
             (outcome.map_rect.min.y + 12.0) - screen_rect.min.y,
         );
         let float_bg = shared::float_fill(colors.surface);
+        let traffic_count = snapshot.telemetry.traffic.len();
+        let show_traffic_badge = settings.map_show_traffic && traffic_count > 0;
+        let worst_threat = snapshot
+            .telemetry
+            .traffic
+            .values()
+            .filter_map(|t| evaluate_traffic_proximity(&snapshot.telemetry, t))
+            .map(|p| p.threat)
+            .max()
+            .unwrap_or(TrafficThreat::Normal);
+
         Area::new(Id::new("fly_map_mission_chips_area"))
             .order(Order::Middle)
             .anchor(Align2::RIGHT_TOP, chip_offset)
@@ -802,6 +907,40 @@ pub fn render_fly_page(
                         }
                     }
 
+                    if show_traffic_badge {
+                        let (fill, stroke_c, fg) = match worst_threat {
+                            TrafficThreat::Danger => (
+                                colors.danger_bg,
+                                colors.danger.gamma_multiply(0.6),
+                                colors.danger,
+                            ),
+                            TrafficThreat::Warn => {
+                                (colors.warn_bg, colors.warn.gamma_multiply(0.6), colors.warn)
+                            }
+                            TrafficThreat::Normal => (float_bg, colors.border, colors.fg),
+                        };
+                        let badge = egui::Button::new(
+                            RichText::new(format!(
+                                "{} {}",
+                                icons::TRAFFIC,
+                                i18n::fly_traffic_badge(traffic_count)
+                            ))
+                            .font(theme::font_meta())
+                            .color(fg),
+                        )
+                        .fill(fill)
+                        .stroke(Stroke::new(1.0_f32, stroke_c))
+                        .corner_radius(CornerRadius::same(255))
+                        .min_size(vec2(0.0, 28.0));
+                        if ui
+                            .add(badge)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            state.traffic_list_open = !state.traffic_list_open;
+                        }
+                    }
+
                     let edit_btn = ui
                         .add_enabled_ui(!is_armed, |ui| {
                             shared::float_icon_button(ui, colors, icons::PENCIL)
@@ -823,9 +962,24 @@ pub fn render_fly_page(
                         state.diff_dialog_open = false;
                         state.confirm_dialog.close();
                         state.show_messages_window = false;
+                        state.traffic_list_open = false;
                     }
                 });
             });
+
+        if show_traffic_badge && state.traffic_list_open {
+            render_traffic_popup(
+                ui.ctx(),
+                snapshot,
+                map_state,
+                settings,
+                chip_offset + vec2(0.0, 36.0),
+                chips_right_x - outcome.map_rect.min.x,
+                outcome.map_rect.height(),
+                &mut state.traffic_list_open,
+                colors,
+            );
+        }
     }
 
     // 8.8. Messages window when opened from the "Tümü" link in the Mesajlar card
@@ -846,4 +1000,236 @@ pub fn render_fly_page(
         outcome.map_rect,
         colors,
     );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_traffic_popup(
+    ctx: &egui::Context,
+    snapshot: &SessionSnapshot,
+    map_state: &mut MapState,
+    settings: &AppSettings,
+    anchor_offset: egui::Vec2,
+    avail_w: f32,
+    map_h: f32,
+    open: &mut bool,
+    colors: &ThemeColors,
+) {
+    let mut targets: Vec<(&TrafficTarget, Option<TrafficProximity>)> = snapshot
+        .telemetry
+        .traffic
+        .values()
+        .map(|t| (t, evaluate_traffic_proximity(&snapshot.telemetry, t)))
+        .collect();
+    targets.sort_by(|(a, pa), (b, pb)| {
+        let da = pa.map_or(f64::INFINITY, |p| p.horizontal_dist_m);
+        let db = pb.map_or(f64::INFINITY, |p| p.horizontal_dist_m);
+        da.total_cmp(&db).then_with(|| a.icao.cmp(&b.icao))
+    });
+
+    let popup_w = (avail_w - 12.0).clamp(220.0, 320.0);
+    let max_scroll_h = (map_h - 140.0).clamp(110.0, 240.0);
+    let mut close_clicked = false;
+    let mut center_target: Option<(f64, f64)> = None;
+
+    Area::new(Id::new("fly_traffic_list_area"))
+        .order(Order::Middle)
+        .anchor(Align2::RIGHT_TOP, anchor_offset)
+        .show(ctx, |ui| {
+            let card_resp = shared::float_card_frame(colors).show(ui, |ui| {
+                ui.set_width(popup_w);
+                ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+
+                ui.horizontal(|ui| {
+                    ui.set_width(popup_w);
+                    ui.label(
+                        RichText::new(i18n::fly_traffic_list_header(targets.len()))
+                            .font(theme::font_card_title())
+                            .color(colors.fg),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let btn = egui::Button::new(
+                            RichText::new(icons::CLOSE)
+                                .size(13.0)
+                                .color(colors.fg_muted),
+                        )
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE)
+                        .min_size(vec2(24.0, 24.0));
+                        if ui
+                            .add(btn)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(i18n::t(Key::FlyTrafficCloseTooltip))
+                            .clicked()
+                        {
+                            close_clicked = true;
+                        }
+                    });
+                });
+
+                shared::hairline_divider(ui, colors);
+
+                egui::ScrollArea::vertical()
+                    .id_salt("fly_traffic_list_scroll")
+                    .max_height(max_scroll_h)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_width(popup_w);
+                        ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+
+                        for (idx, (tgt, prox)) in targets.iter().enumerate() {
+                            if idx > 0 {
+                                shared::hairline_divider(ui, colors);
+                            }
+                            let threat = prox.map(|p| p.threat).unwrap_or(TrafficThreat::Normal);
+                            let dot_color = match threat {
+                                TrafficThreat::Danger => colors.danger,
+                                TrafficThreat::Warn => colors.warn,
+                                TrafficThreat::Normal => colors.info,
+                            };
+                            let callsign = tgt
+                                .callsign
+                                .as_deref()
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                                .unwrap_or_else(|| format!("{:06X}", tgt.icao));
+                            let meta_line = match tgt.squawk {
+                                Some(sq) => format!("{:06X} · SQ {sq:04}", tgt.icao),
+                                None => format!("{:06X}", tgt.icao),
+                            };
+                            let dist_str = prox
+                                .map(|p| {
+                                    crate::widgets::map_view::format_traffic_distance(
+                                        p.horizontal_dist_m,
+                                    )
+                                })
+                                .unwrap_or_else(|| "—".to_string());
+                            let alt_str = match (prox.and_then(|p| p.rel_alt_m), tgt.alt_m) {
+                                (Some(rel_m), _) => crate::widgets::map_view::format_rel_alt(
+                                    rel_m,
+                                    settings.alt_unit,
+                                ),
+                                (None, Some(abs_m)) => {
+                                    let (v, u) = settings.alt_unit.format(abs_m);
+                                    format!("{v} {u}")
+                                }
+                                (None, None) => "—".to_string(),
+                            };
+                            let speed_str = tgt
+                                .hor_speed_m_s
+                                .map(|s| {
+                                    let (v, u) = settings.speed_unit.format(s);
+                                    format!("{v} {u}")
+                                })
+                                .unwrap_or_else(|| "—".to_string());
+
+                            let row_resp = ui
+                                .allocate_ui_with_layout(
+                                    vec2(popup_w, 36.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                                        let (dot_r, _) = ui.allocate_exact_size(
+                                            vec2(8.0, 20.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        ui.painter().circle_filled(dot_r.center(), 4.0, dot_color);
+
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+                                            ui.label(
+                                                RichText::new(&callsign)
+                                                    .font(theme::font_body_semibold())
+                                                    .color(colors.fg),
+                                            );
+                                            ui.label(
+                                                RichText::new(&meta_line)
+                                                    .font(egui::FontId::new(11.0, theme::mono()))
+                                                    .color(colors.fg_muted),
+                                            );
+                                        });
+
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.vertical(|ui| {
+                                                    ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            ui.label(
+                                                                RichText::new(format!(
+                                                                    "{dist_str} · {alt_str}"
+                                                                ))
+                                                                .font(egui::FontId::new(
+                                                                    12.0,
+                                                                    theme::mono(),
+                                                                ))
+                                                                .color(
+                                                                    if threat
+                                                                        == TrafficThreat::Normal
+                                                                    {
+                                                                        colors.fg
+                                                                    } else {
+                                                                        dot_color
+                                                                    },
+                                                                ),
+                                                            );
+                                                        },
+                                                    );
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            ui.label(
+                                                                RichText::new(&speed_str)
+                                                                    .font(egui::FontId::new(
+                                                                        11.0,
+                                                                        theme::mono(),
+                                                                    ))
+                                                                    .color(colors.fg_muted),
+                                                            );
+                                                        },
+                                                    );
+                                                });
+                                            },
+                                        );
+                                    },
+                                )
+                                .response;
+
+                            let row_click = ui.interact(
+                                row_resp.rect,
+                                ui.make_persistent_id(("fly_traffic_row", tgt.icao)),
+                                egui::Sense::click(),
+                            );
+                            if row_click
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(i18n::t(Key::FlyTrafficCenterTooltip))
+                                .clicked()
+                            {
+                                center_target = Some((tgt.lat, tgt.lon));
+                            }
+                        }
+                    });
+            });
+            shared::paint_overlay_top_highlight(
+                ui.painter(),
+                card_resp.response.rect,
+                10.0,
+                colors,
+            );
+        });
+
+    if close_clicked {
+        *open = false;
+    }
+    if let Some((lat, lon)) = center_target {
+        let pos = lat_lon(lat, lon);
+        map_state.following_vehicle = false;
+        map_state.center_pos = pos;
+        map_state.map_memory.center_at(pos);
+    }
 }

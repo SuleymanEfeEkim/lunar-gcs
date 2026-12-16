@@ -8,16 +8,25 @@ use egui::{
     ScrollArea, Stroke, StrokeKind, Ui, vec2,
 };
 use lunar_app::mission::{
-    FenceCircle, FencePolygon, MissionDraft, RallyPoint, build_plan_json, missions_equal,
+    FenceCircle, FencePolygon, MAV_CMD_DO_DIGICAM_CONTROL, MAV_CMD_DO_MOUNT_CONTROL,
+    MAV_CMD_DO_SET_CAM_TRIGG_DIST, MissionDraft, RallyPoint, build_plan_json, missions_equal,
     parse_plan_json, validate_draft,
 };
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
+use lunar_app::survey::{
+    CAMERA_PRESETS, CameraSurveyConfig, SurveyParams, SurveyResult, compute_camera_metrics,
+    generate_survey, longest_edge_angle_deg,
+};
+use lunar_core::command::{
+    GIMBAL_PITCH_MAX_DEG, GIMBAL_PITCH_MIN_DEG, GIMBAL_YAW_MAX_DEG, GIMBAL_YAW_MIN_DEG,
+};
+use lunar_core::mission::MAV_CMD_DO_SET_ROI;
 use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
 
 use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
-use crate::widgets::map_view::MapState;
+use crate::widgets::map_view::{MapState, draw_dashed_polyline};
 use crate::widgets::shared::{self, non_neg, non_neg_vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,6 +35,7 @@ pub enum PlanTab {
     Mission,
     Fence,
     Rally,
+    Survey,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -44,6 +54,20 @@ pub struct PlanPageState {
     pub default_altitude: f32,
     pub in_progress_poly: Vec<(f64, f64)>,
     pub in_progress_circle_center: Option<(f64, f64)>,
+    pub survey_polygon: Vec<(f64, f64)>,
+    pub survey_closed: bool,
+    pub survey_altitude_m: f32,
+    pub survey_angle_deg: f32,
+    pub survey_use_camera: bool,
+    pub survey_spacing_m: f32,
+    pub survey_trigger_enabled: bool,
+    pub survey_trigger_distance_m: f32,
+    pub survey_camera_idx: usize,
+    pub survey_front_overlap_pct: f32,
+    pub survey_side_overlap_pct: f32,
+    pub survey_overshoot_m: f32,
+    pub survey_speed_enabled: bool,
+    pub survey_speed_m_s: f32,
     pub clear_dialog_open: bool,
     pub danger_dialog_open: bool,
     pub danger_issues: Vec<String>,
@@ -63,12 +87,61 @@ impl PlanPageState {
             default_altitude: 30.0,
             in_progress_poly: Vec::new(),
             in_progress_circle_center: None,
+            survey_polygon: Vec::new(),
+            survey_closed: false,
+            survey_altitude_m: 30.0,
+            survey_angle_deg: 0.0,
+            survey_use_camera: false,
+            survey_spacing_m: 20.0,
+            survey_trigger_enabled: false,
+            survey_trigger_distance_m: 15.0,
+            survey_camera_idx: 0,
+            survey_front_overlap_pct: 70.0,
+            survey_side_overlap_pct: 60.0,
+            survey_overshoot_m: 0.0,
+            survey_speed_enabled: true,
+            survey_speed_m_s: 5.0,
             clear_dialog_open: false,
             danger_dialog_open: false,
             danger_issues: Vec::new(),
             warn_dialog_open: false,
             warn_issues: Vec::new(),
             toasts: shared::ToastQueue::default(),
+        }
+    }
+
+    pub fn survey_params(&self) -> SurveyParams {
+        let camera = if self.survey_use_camera {
+            let spec = CAMERA_PRESETS
+                .get(self.survey_camera_idx)
+                .copied()
+                .unwrap_or(CAMERA_PRESETS[0]);
+            Some(CameraSurveyConfig {
+                spec,
+                front_overlap: (self.survey_front_overlap_pct / 100.0).clamp(0.0, 0.95),
+                side_overlap: (self.survey_side_overlap_pct / 100.0).clamp(0.0, 0.95),
+            })
+        } else {
+            None
+        };
+
+        SurveyParams {
+            polygon: self.survey_polygon.clone(),
+            altitude_m: self.survey_altitude_m,
+            spacing_m: self.survey_spacing_m,
+            angle_deg: self.survey_angle_deg,
+            overshoot_m: self.survey_overshoot_m,
+            trigger_distance_m: if !self.survey_use_camera && self.survey_trigger_enabled {
+                Some(self.survey_trigger_distance_m)
+            } else {
+                None
+            },
+            speed_m_s: if self.survey_speed_enabled {
+                Some(self.survey_speed_m_s)
+            } else {
+                None
+            },
+            camera,
         }
     }
 
@@ -112,9 +185,35 @@ fn command_name(cmd: u16) -> &'static str {
         19 => i18n::t(Key::PlanCmdLoiterTime),
         178 => i18n::t(Key::PlanCmdChangeSpeed),
         201 => i18n::t(Key::PlanCmdSetRoi),
+        MAV_CMD_DO_SET_CAM_TRIGG_DIST => i18n::t(Key::PlanCmdCamTriggDist),
+        MAV_CMD_DO_DIGICAM_CONTROL => i18n::t(Key::PlanCmdTakePhoto),
+        MAV_CMD_DO_MOUNT_CONTROL => i18n::t(Key::PlanCmdMountControl),
         177 => i18n::t(Key::PlanCmdJump),
         _ => i18n::t(Key::PlanCmdOther),
     }
+}
+
+fn draw_open_polygon(
+    painter: &egui::Painter,
+    projector: &Projector,
+    points: &[(f64, f64)],
+    color: Color32,
+) -> Vec<Pos2> {
+    let pts: Vec<Pos2> = points
+        .iter()
+        .map(|&(lat, lon)| projector.project(lat_lon(lat, lon)).to_pos2())
+        .collect();
+
+    if pts.len() >= 2 {
+        painter.add(egui::Shape::line(pts.clone(), Stroke::new(2.0_f32, color)));
+    }
+    for (idx, pt) in pts.iter().enumerate() {
+        if idx == 0 && pts.len() >= 3 {
+            painter.circle_stroke(*pt, 8.0_f32, Stroke::new(2.0_f32, color));
+        }
+        painter.circle_filled(*pt, 4.0_f32, color);
+    }
+    pts
 }
 
 struct PlanMapPlugin {
@@ -122,12 +221,19 @@ struct PlanMapPlugin {
     selected_seq: Option<u16>,
     in_progress_poly: Vec<(f64, f64)>,
     in_progress_circle_center: Option<(f64, f64)>,
+    survey_polygon: Vec<(f64, f64)>,
+    survey_closed: bool,
+    survey_preview_wps: Vec<(f64, f64)>,
     vehicle_pos: Option<Position>,
     heading_deg: Option<f32>,
     is_lost: bool,
     home_pos: Option<Position>,
     colors: ThemeColors,
+    telemetry: lunar_app::telemetry::Telemetry,
+    traffic_prefs: shared::MapTrafficPrefs,
     dragged_item: Arc<Mutex<Option<(u16, f64, f64)>>>,
+    dragged_survey_vertex: Arc<Mutex<Option<(usize, f64, f64)>>>,
+    survey_close_clicked: Arc<Mutex<bool>>,
     clicked_map: Arc<Mutex<Option<(f64, f64)>>>,
     selected_item: Arc<Mutex<Option<u16>>>,
 }
@@ -138,7 +244,7 @@ impl Plugin for PlanMapPlugin {
         ui: &mut Ui,
         response: &egui::Response,
         projector: &Projector,
-        _map_memory: &MapMemory,
+        map_memory: &MapMemory,
     ) {
         let painter = ui.painter();
         let mut marker_interacted = false;
@@ -201,25 +307,131 @@ impl Plugin for PlanMapPlugin {
             painter.circle_stroke(p_center, r_px, Stroke::new(2.0_f32, stroke_c));
         }
 
-        // 3. Draw in-progress Fence Polygon
+        // 3. Draw in-progress Fence Polygon (reused helper)
         if !self.in_progress_poly.is_empty() {
-            let pts: Vec<Pos2> = self
-                .in_progress_poly
-                .iter()
-                .map(|&(lat, lon)| projector.project(lat_lon(lat, lon)).to_pos2())
-                .collect();
+            draw_open_polygon(painter, projector, &self.in_progress_poly, self.colors.warn);
+        }
 
-            if pts.len() >= 2 {
-                painter.add(egui::Shape::line(
-                    pts.clone(),
-                    Stroke::new(2.0_f32, self.colors.warn),
-                ));
-            }
-            for (idx, pt) in pts.iter().enumerate() {
-                if idx == 0 && pts.len() >= 3 {
-                    painter.circle_stroke(*pt, 8.0_f32, Stroke::new(2.0_f32, self.colors.warn));
+        // 3.5. Draw Survey Polygon & Preview Grid
+        if !self.survey_polygon.is_empty() {
+            if !self.survey_closed {
+                let pts =
+                    draw_open_polygon(painter, projector, &self.survey_polygon, self.colors.info);
+                if pts.len() >= 3 {
+                    let close_rect = Rect::from_center_size(pts[0], vec2(24.0, 24.0));
+                    let close_resp = ui.interact(
+                        close_rect,
+                        ui.make_persistent_id("survey_poly_close_handle"),
+                        egui::Sense::click(),
+                    );
+                    if close_resp.clicked() {
+                        marker_interacted = true;
+                        if let Ok(mut lock) = self.survey_close_clicked.lock() {
+                            *lock = true;
+                        }
+                    }
                 }
-                painter.circle_filled(*pt, 4.0_f32, self.colors.warn);
+            } else {
+                let pts: Vec<Pos2> = self
+                    .survey_polygon
+                    .iter()
+                    .map(|&(lat, lon)| projector.project(lat_lon(lat, lon)).to_pos2())
+                    .collect();
+
+                // Closed outline works for both convex and concave polygons.
+                painter.add(egui::Shape::closed_line(
+                    pts.clone(),
+                    Stroke::new(4.0_f32, self.colors.map_halo),
+                ));
+                painter.add(egui::Shape::closed_line(
+                    pts.clone(),
+                    Stroke::new(2.0_f32, self.colors.info),
+                ));
+
+                // Live survey flight lines preview
+                if self.survey_preview_wps.len() >= 2 {
+                    let preview_pts: Vec<Pos2> = self
+                        .survey_preview_wps
+                        .iter()
+                        .map(|&(lat, lon)| projector.project(lat_lon(lat, lon)).to_pos2())
+                        .collect();
+
+                    draw_dashed_polyline(
+                        painter,
+                        &preview_pts,
+                        Stroke::new(4.0_f32, self.colors.map_halo),
+                        8.0,
+                        5.0,
+                    );
+                    draw_dashed_polyline(
+                        painter,
+                        &preview_pts,
+                        Stroke::new(2.0_f32, self.colors.info),
+                        8.0,
+                        5.0,
+                    );
+
+                    // Direction chevron on scan legs
+                    for &[p1, p2] in preview_pts.as_chunks::<2>().0 {
+                        let delta = p2 - p1;
+                        if delta.length() > 24.0 {
+                            let mid = p1 + delta * 0.5;
+                            let dir = delta.normalized();
+                            let normal = vec2(-dir.y, dir.x);
+                            let tip = mid + dir * 5.0;
+                            let w1 = mid - dir * 3.5 + normal * 4.0;
+                            let w2 = mid - dir * 3.5 - normal * 4.0;
+                            painter.line_segment([w1, tip], Stroke::new(1.8_f32, self.colors.info));
+                            painter.line_segment([w2, tip], Stroke::new(1.8_f32, self.colors.info));
+                        }
+                    }
+
+                    if let Some(&start_pt) = preview_pts.first() {
+                        painter.circle_filled(start_pt, 5.0_f32, self.colors.ok);
+                        painter.circle_stroke(
+                            start_pt,
+                            5.0_f32,
+                            Stroke::new(1.5_f32, self.colors.map_halo),
+                        );
+                    }
+                    if let Some(&end_pt) = preview_pts.last() {
+                        painter.circle_filled(end_pt, 5.0_f32, self.colors.warn);
+                        painter.circle_stroke(
+                            end_pt,
+                            5.0_f32,
+                            Stroke::new(1.5_f32, self.colors.map_halo),
+                        );
+                    }
+                }
+
+                // Draggable vertex handles
+                for (idx, pt) in pts.iter().enumerate() {
+                    let handle_rect = Rect::from_center_size(*pt, vec2(24.0, 24.0));
+                    let handle_id = ui.make_persistent_id(("survey_vertex_drag", idx));
+                    let handle_resp =
+                        ui.interact(handle_rect, handle_id, egui::Sense::click_and_drag());
+
+                    if handle_resp.clicked() {
+                        marker_interacted = true;
+                    }
+                    if handle_resp.dragged() {
+                        marker_interacted = true;
+                        if let Some(ptr) = handle_resp.interact_pointer_pos() {
+                            let unproj = projector.unproject(ptr.to_vec2());
+                            if let Ok(mut lock) = self.dragged_survey_vertex.lock() {
+                                *lock = Some((idx, unproj.y(), unproj.x()));
+                            }
+                        }
+                    }
+
+                    let r = if handle_resp.hovered() || handle_resp.dragged() {
+                        7.0_f32
+                    } else {
+                        5.5_f32
+                    };
+                    painter.circle_filled(*pt, r, self.colors.surface);
+                    painter.circle_stroke(*pt, r, Stroke::new(2.0_f32, self.colors.info));
+                }
             }
         }
 
@@ -265,16 +477,21 @@ impl Plugin for PlanMapPlugin {
             );
         }
 
-        // 6. Draw Mission Route & Waypoints
+        // 6. Draw Mission Route & Waypoints (ROI targets are drawn as markers, not legs)
         let valid_wps: Vec<&lunar_core::mission::MissionItem> = self
             .draft
             .items
             .iter()
             .filter(|it| it.seq != 0 && (it.x != 0 || it.y != 0))
             .collect();
+        let route_wps: Vec<&lunar_core::mission::MissionItem> = valid_wps
+            .iter()
+            .copied()
+            .filter(|it| it.command != MAV_CMD_DO_SET_ROI && it.command != 195)
+            .collect();
 
-        if valid_wps.len() >= 2 {
-            let pts: Vec<Pos2> = valid_wps
+        if route_wps.len() >= 2 {
+            let pts: Vec<Pos2> = route_wps
                 .iter()
                 .map(|it| {
                     let lat = it.x as f64 / 1e7;
@@ -395,34 +612,69 @@ impl Plugin for PlanMapPlugin {
 
             let circle_fill = theme::DARK_COLORS.surface;
             let num_font = FontId::new(11.5, theme::mono());
-            if is_selected {
-                painter.circle_stroke(p, 15.5_f32, Stroke::new(2.5_f32, self.colors.accent));
-                painter.circle_filled(p, 11.0_f32, circle_fill);
-                painter.circle_stroke(p, 11.0_f32, Stroke::new(2.0_f32, self.colors.accent));
+            let is_roi = wp.command == MAV_CMD_DO_SET_ROI || wp.command == 195;
+            if is_roi {
+                if is_selected {
+                    painter.circle_stroke(p, 14.5_f32, Stroke::new(2.5_f32, self.colors.info));
+                }
+                painter.circle_filled(p, 9.0_f32, circle_fill);
+                painter.circle_stroke(p, 9.0_f32, Stroke::new(2.0_f32, self.colors.info));
+                painter.line_segment(
+                    [p + vec2(-12.0, 0.0), p + vec2(12.0, 0.0)],
+                    Stroke::new(1.5_f32, self.colors.info),
+                );
+                painter.line_segment(
+                    [p + vec2(0.0, -12.0), p + vec2(0.0, 12.0)],
+                    Stroke::new(1.5_f32, self.colors.info),
+                );
             } else {
-                painter.circle_filled(p, 10.5_f32, circle_fill);
-                painter.circle_stroke(p, 10.5_f32, Stroke::new(1.5_f32, self.colors.fg_on_solid));
+                if is_selected {
+                    painter.circle_stroke(p, 15.5_f32, Stroke::new(2.5_f32, self.colors.accent));
+                    painter.circle_filled(p, 11.0_f32, circle_fill);
+                    painter.circle_stroke(p, 11.0_f32, Stroke::new(2.0_f32, self.colors.accent));
+                } else {
+                    painter.circle_filled(p, 10.5_f32, circle_fill);
+                    painter.circle_stroke(
+                        p,
+                        10.5_f32,
+                        Stroke::new(1.5_f32, self.colors.fg_on_solid),
+                    );
+                }
+                painter.text(
+                    p,
+                    Align2::CENTER_CENTER,
+                    format!("{}", wp.seq),
+                    num_font,
+                    self.colors.fg_on_solid,
+                );
             }
-            painter.text(
-                p,
-                Align2::CENTER_CENTER,
-                format!("{}", wp.seq),
-                num_font,
-                self.colors.fg_on_solid,
-            );
 
             let badge_pos = p + vec2(0.0, 17.0);
             let badge_rect = Rect::from_center_size(badge_pos, vec2(52.0, 16.0));
             let overlaps = drawn_label_rects.iter().any(|r| r.intersects(badge_rect));
             if !overlaps {
                 drawn_label_rects.push(badge_rect);
-                let badge_text = format!("{} · {:.0}m", wp.seq, wp.z);
+                let badge_text = if is_roi {
+                    format!("ROI {}", wp.seq)
+                } else {
+                    format!("{} · {:.0}m", wp.seq, wp.z)
+                };
                 let (b_fill, b_stroke, b_text) = if is_selected {
                     (
-                        self.colors.accent,
-                        self.colors.accent,
+                        if is_roi {
+                            self.colors.info
+                        } else {
+                            self.colors.accent
+                        },
+                        if is_roi {
+                            self.colors.info
+                        } else {
+                            self.colors.accent
+                        },
                         self.colors.accent_fg,
                     )
+                } else if is_roi {
+                    (self.colors.surface, self.colors.info, self.colors.info)
                 } else {
                     (self.colors.surface, self.colors.border, self.colors.fg)
                 };
@@ -442,6 +694,17 @@ impl Plugin for PlanMapPlugin {
                 );
             }
         }
+
+        // 9.5. Draw ADS-B traffic targets
+        crate::widgets::map_view::draw_adsb_traffic(
+            ui,
+            projector,
+            map_memory.zoom(),
+            &self.telemetry,
+            self.traffic_prefs,
+            &self.colors,
+            "plan_map",
+        );
 
         // 10. Map Click Handling for adding points
         if response.clicked()
@@ -493,6 +756,7 @@ pub fn render_plan_page(
                         (PlanTab::Mission, i18n::t(Key::PlanTabMission)),
                         (PlanTab::Fence, i18n::t(Key::PlanTabFence)),
                         (PlanTab::Rally, i18n::t(Key::PlanTabRally)),
+                        (PlanTab::Survey, i18n::t(Key::PlanTabSurvey)),
                     ],
                 );
 
@@ -770,6 +1034,18 @@ pub fn render_plan_page(
     ui.add_space(8.0);
 
     // --- 2. MAIN SPLIT: LEFT PANEL + RIGHT MAP ---
+    let survey_params_snapshot = state.survey_params();
+    let survey_eval: Option<Result<SurveyResult, lunar_app::survey::SurveyError>> =
+        if state.survey_closed && state.survey_polygon.len() >= 3 {
+            Some(generate_survey(&survey_params_snapshot))
+        } else {
+            None
+        };
+    let survey_preview_wps = match &survey_eval {
+        Some(Ok(res)) => res.waypoints.clone(),
+        _ => Vec::new(),
+    };
+
     let avail_h = non_neg(ui.available_height());
     let panel_width = 380.0_f32;
     let mut map_rect = Rect::ZERO;
@@ -888,6 +1164,98 @@ pub fn render_plan_page(
                                                 .font(FontId::new(11.5, theme::mono()))
                                                 .color(colors.fg_muted),
                                         );
+                                        ui.menu_button(
+                                            RichText::new(format!(
+                                                "{} {}",
+                                                icons::PLUS,
+                                                i18n::t(Key::PlanAddItemMenuBtn)
+                                            ))
+                                            .font(FontId::new(11.5, theme::semibold()))
+                                            .color(colors.fg),
+                                            |ui| {
+                                                if ui
+                                                    .button(i18n::t(Key::PlanAddItemTakePhoto))
+                                                    .clicked()
+                                                {
+                                                    let mut added_seq = None;
+                                                    session.update_draft(|d| {
+                                                        added_seq = Some(d.add_do_take_photo());
+                                                    });
+                                                    state.selected_item_seq = added_seq;
+                                                    ui.close();
+                                                }
+                                                if ui
+                                                    .button(i18n::t(Key::PlanAddItemTriggerDist))
+                                                    .clicked()
+                                                {
+                                                    let mut added_seq = None;
+                                                    session.update_draft(|d| {
+                                                        added_seq =
+                                                            Some(d.add_do_trigger_distance(15.0));
+                                                    });
+                                                    state.selected_item_seq = added_seq;
+                                                    ui.close();
+                                                }
+                                                if ui
+                                                    .button(i18n::t(Key::PlanAddItemGimbalAngle))
+                                                    .clicked()
+                                                {
+                                                    let mut added_seq = None;
+                                                    session.update_draft(|d| {
+                                                        added_seq =
+                                                            Some(d.add_do_gimbal_angles(-45.0, 0.0));
+                                                    });
+                                                    state.selected_item_seq = added_seq;
+                                                    ui.close();
+                                                }
+                                                if ui.button(i18n::t(Key::PlanAddItemRoi)).clicked()
+                                                {
+                                                    let (lat, lon) = state
+                                                        .selected_item_seq
+                                                        .and_then(|s| {
+                                                            snapshot
+                                                                .mission_draft
+                                                                .items
+                                                                .iter()
+                                                                .find(|i| {
+                                                                    i.seq == s
+                                                                        && (i.x != 0 || i.y != 0)
+                                                                })
+                                                                .map(|i| (i.lat(), i.lon()))
+                                                        })
+                                                        .or_else(|| {
+                                                            snapshot
+                                                                .mission_draft
+                                                                .items
+                                                                .iter()
+                                                                .rev()
+                                                                .find(|i| i.x != 0 || i.y != 0)
+                                                                .map(|i| (i.lat(), i.lon()))
+                                                        })
+                                                        .or_else(|| {
+                                                            snapshot
+                                                                .mission_draft
+                                                                .home_position
+                                                                .map(|h| (h[0], h[1]))
+                                                        })
+                                                        .or_else(|| {
+                                                            snapshot
+                                                                .telemetry
+                                                                .lat
+                                                                .zip(snapshot.telemetry.lon)
+                                                        })
+                                                        .unwrap_or((41.0, 29.0));
+                                                    let alt = state.default_altitude;
+                                                    let mut added_seq = None;
+                                                    session.update_draft(|d| {
+                                                        added_seq =
+                                                            Some(d.add_do_roi(lat, lon, alt));
+                                                    });
+                                                    state.selected_item_seq = added_seq;
+                                                    ui.close();
+                                                }
+                                            },
+                                        );
                                     },
                                 );
                             });
@@ -973,11 +1341,49 @@ pub fn render_plan_page(
                                                             c_fg,
                                                         );
 
-                                                        let item_title = format!(
-                                                            "{} · {:.0}m",
-                                                            command_name(it.command),
-                                                            it.z
-                                                        );
+                                                        let item_title = match it.command {
+                                                            178 => format!(
+                                                                "{} · {:.1} m/s",
+                                                                command_name(it.command),
+                                                                it.param2
+                                                            ),
+                                                            MAV_CMD_DO_SET_CAM_TRIGG_DIST => {
+                                                                if it.param1 <= 0.0 {
+                                                                    i18n::t(Key::PlanBadgeTriggerOff)
+                                                                        .to_string()
+                                                                } else {
+                                                                    format!(
+                                                                        "{} · {:.1} m",
+                                                                        command_name(it.command),
+                                                                        it.param1
+                                                                    )
+                                                                }
+                                                            }
+                                                            MAV_CMD_DO_DIGICAM_CONTROL => {
+                                                                i18n::t(Key::PlanBadgePhoto)
+                                                                    .to_string()
+                                                            }
+                                                            MAV_CMD_DO_MOUNT_CONTROL => {
+                                                                format!(
+                                                                    "{} · {:.0}° / {:.0}°",
+                                                                    i18n::t(Key::PlanBadgeGimbal),
+                                                                    it.param1,
+                                                                    it.param3
+                                                                )
+                                                            }
+                                                            MAV_CMD_DO_SET_ROI => {
+                                                                format!(
+                                                                    "{} · {:.0}m",
+                                                                    i18n::t(Key::PlanBadgeRoi),
+                                                                    it.z
+                                                                )
+                                                            }
+                                                            _ => format!(
+                                                                "{} · {:.0}m",
+                                                                command_name(it.command),
+                                                                it.z
+                                                            ),
+                                                        };
                                                         if ui
                                                             .add(
                                                                 egui::Label::new(
@@ -1136,8 +1542,23 @@ pub fn render_plan_page(
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
-                                                        201,
+                                                        MAV_CMD_DO_SET_ROI,
                                                         i18n::t(Key::PlanCmdSetRoi),
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        MAV_CMD_DO_SET_CAM_TRIGG_DIST,
+                                                        i18n::t(Key::PlanCmdCamTriggDist),
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        MAV_CMD_DO_DIGICAM_CONTROL,
+                                                        i18n::t(Key::PlanCmdTakePhoto),
+                                                    );
+                                                    ui.selectable_value(
+                                                        &mut cur_cmd,
+                                                        MAV_CMD_DO_MOUNT_CONTROL,
+                                                        i18n::t(Key::PlanCmdMountControl),
                                                     );
                                                     ui.selectable_value(
                                                         &mut cur_cmd,
@@ -1151,23 +1572,268 @@ pub fn render_plan_page(
                                                     });
                                                 }
 
-                                                // Altitude
-                                                let mut alt = item.z;
-                                                ui.horizontal(|ui| {
-                                                    ui.label(i18n::t(Key::PlanAltitudeLabel));
-                                                    if ui
-                                                        .add(
-                                                            egui::DragValue::new(&mut alt)
-                                                                .range(1.0..=120.0)
-                                                                .speed(1.0),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        session.update_draft(|d| {
-                                                            d.update_item_altitude(seq, alt)
+                                                ui.add_space(6.0);
+
+                                                // Command-specific parameter editor
+                                                match item.command {
+                                                    MAV_CMD_DO_DIGICAM_CONTROL => {
+                                                        ui.label(
+                                                            RichText::new(i18n::t(
+                                                                Key::PlanDoCmdNoPosNote,
+                                                            ))
+                                                            .size(11.5)
+                                                            .color(colors.fg_muted),
+                                                        );
+                                                    }
+                                                    MAV_CMD_DO_SET_CAM_TRIGG_DIST => {
+                                                        let mut dist = item.param1;
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(
+                                                                Key::PlanTriggerDistLabel,
+                                                            ));
+                                                            if ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut dist)
+                                                                        .range(0.0..=500.0)
+                                                                        .speed(0.5)
+                                                                        .max_decimals(1)
+                                                                        .suffix(" m"),
+                                                                )
+                                                                .changed()
+                                                            {
+                                                                session.update_draft(|d| {
+                                                                    d.update_item_params(
+                                                                        seq, dist, 0.0, 1.0, 0.0,
+                                                                    )
+                                                                });
+                                                            }
+                                                        });
+                                                        ui.label(
+                                                            RichText::new(i18n::t(
+                                                                Key::PlanTriggerOffHint,
+                                                            ))
+                                                            .size(11.0)
+                                                            .color(colors.fg_muted),
+                                                        );
+                                                    }
+                                                    MAV_CMD_DO_MOUNT_CONTROL => {
+                                                        let mut pitch = item.param1.clamp(
+                                                            GIMBAL_PITCH_MIN_DEG,
+                                                            GIMBAL_PITCH_MAX_DEG,
+                                                        );
+                                                        let mut yaw = item.param3.clamp(
+                                                            GIMBAL_YAW_MIN_DEG,
+                                                            GIMBAL_YAW_MAX_DEG,
+                                                        );
+                                                        let mut changed = false;
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(
+                                                                Key::PlanGimbalPitchLabel,
+                                                            ));
+                                                            changed |= ui
+                                                                .add(
+                                                                    egui::DragValue::new(
+                                                                        &mut pitch,
+                                                                    )
+                                                                    .range(
+                                                                        GIMBAL_PITCH_MIN_DEG
+                                                                            ..=GIMBAL_PITCH_MAX_DEG,
+                                                                    )
+                                                                    .speed(1.0)
+                                                                    .suffix("°"),
+                                                                )
+                                                                .changed();
+                                                        });
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(
+                                                                Key::PlanGimbalYawLabel,
+                                                            ));
+                                                            changed |= ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut yaw)
+                                                                        .range(
+                                                                            GIMBAL_YAW_MIN_DEG
+                                                                                ..=GIMBAL_YAW_MAX_DEG,
+                                                                        )
+                                                                        .speed(1.0)
+                                                                        .suffix("°"),
+                                                                )
+                                                                .changed();
+                                                        });
+                                                        if changed {
+                                                            session.update_draft(|d| {
+                                                                d.update_item_params(
+                                                                    seq, pitch, 0.0, yaw, 0.0,
+                                                                )
+                                                            });
+                                                        }
+                                                        ui.label(
+                                                            RichText::new(i18n::t(
+                                                                Key::PlanDoCmdNoPosNote,
+                                                            ))
+                                                            .size(11.0)
+                                                            .color(colors.fg_muted),
+                                                        );
+                                                    }
+                                                    MAV_CMD_DO_SET_ROI => {
+                                                        let mut lat = item.lat();
+                                                        let mut lon = item.lon();
+                                                        let mut alt = item.z;
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(Key::PlanLatLabel));
+                                                            let lat_ch = ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut lat)
+                                                                        .range(-90.0..=90.0)
+                                                                        .speed(0.00001)
+                                                                        .max_decimals(6),
+                                                                )
+                                                                .changed();
+                                                            ui.label(i18n::t(Key::PlanLonLabel));
+                                                            let lon_ch = ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut lon)
+                                                                        .range(-180.0..=180.0)
+                                                                        .speed(0.00001)
+                                                                        .max_decimals(6),
+                                                                )
+                                                                .changed();
+                                                            if lat_ch || lon_ch {
+                                                                session.update_draft(|d| {
+                                                                    d.update_item_coords(
+                                                                        seq, lat, lon,
+                                                                    )
+                                                                });
+                                                            }
+                                                        });
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(Key::PlanRoiAltLabel));
+                                                            if ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut alt)
+                                                                        .range(-50.0..=500.0)
+                                                                        .speed(1.0)
+                                                                        .suffix(" m"),
+                                                                )
+                                                                .changed()
+                                                            {
+                                                                session.update_draft(|d| {
+                                                                    d.update_item_altitude(seq, alt)
+                                                                });
+                                                            }
+                                                        });
+                                                        ui.label(
+                                                            RichText::new(i18n::t(
+                                                                Key::PlanRoiMapHint,
+                                                            ))
+                                                            .size(11.0)
+                                                            .color(colors.fg_muted),
+                                                        );
+                                                    }
+                                                    178 => {
+                                                        let mut speed = item.param2;
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(Key::PlanSpeedLabel));
+                                                            if ui
+                                                                .add(
+                                                                    egui::DragValue::new(
+                                                                        &mut speed,
+                                                                    )
+                                                                    .range(0.5..=50.0)
+                                                                    .speed(0.5)
+                                                                    .suffix(" m/s"),
+                                                                )
+                                                                .changed()
+                                                            {
+                                                                session.update_draft(|d| {
+                                                                    d.update_item_params(
+                                                                        seq,
+                                                                        item.param1,
+                                                                        speed,
+                                                                        item.param3,
+                                                                        item.param4,
+                                                                    )
+                                                                });
+                                                            }
                                                         });
                                                     }
-                                                });
+                                                    19 => {
+                                                        let mut hold = item.param1;
+                                                        let mut alt = item.z;
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(
+                                                                Key::PlanHoldTimeLabel,
+                                                            ));
+                                                            if ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut hold)
+                                                                        .range(0.0..=600.0)
+                                                                        .speed(1.0)
+                                                                        .suffix(" s"),
+                                                                )
+                                                                .changed()
+                                                            {
+                                                                session.update_draft(|d| {
+                                                                    d.update_item_params(
+                                                                        seq,
+                                                                        hold,
+                                                                        item.param2,
+                                                                        item.param3,
+                                                                        item.param4,
+                                                                    )
+                                                                });
+                                                            }
+                                                        });
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(
+                                                                Key::PlanAltitudeLabel,
+                                                            ));
+                                                            if ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut alt)
+                                                                        .range(1.0..=120.0)
+                                                                        .speed(1.0),
+                                                                )
+                                                                .changed()
+                                                            {
+                                                                session.update_draft(|d| {
+                                                                    d.update_item_altitude(seq, alt)
+                                                                });
+                                                            }
+                                                        });
+                                                    }
+                                                    20 | 177 => {
+                                                        if item.command == 177 {
+                                                            ui.label(
+                                                                RichText::new(i18n::t(
+                                                                    Key::PlanDoCmdNoPosNote,
+                                                                ))
+                                                                .size(11.0)
+                                                                .color(colors.fg_muted),
+                                                            );
+                                                        }
+                                                    }
+                                                    _ => {
+                                                        let mut alt = item.z;
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(i18n::t(
+                                                                Key::PlanAltitudeLabel,
+                                                            ));
+                                                            if ui
+                                                                .add(
+                                                                    egui::DragValue::new(&mut alt)
+                                                                        .range(1.0..=120.0)
+                                                                        .speed(1.0),
+                                                                )
+                                                                .changed()
+                                                            {
+                                                                session.update_draft(|d| {
+                                                                    d.update_item_altitude(seq, alt)
+                                                                });
+                                                            }
+                                                        });
+                                                    }
+                                                }
                                             });
                                     }
                                 });
@@ -1465,6 +2131,16 @@ pub fn render_plan_page(
                                     }
                                 });
                         }
+                        PlanTab::Survey => {
+                            render_survey_panel(
+                                ui,
+                                state,
+                                session,
+                                colors,
+                                &survey_params_snapshot,
+                                survey_eval.as_ref(),
+                            );
+                        }
                     }
                 });
             },
@@ -1496,22 +2172,34 @@ pub fn render_plan_page(
 
         let dragged_item = Arc::new(Mutex::new(None));
         let dragged_clone = Arc::clone(&dragged_item);
+        let dragged_survey_vertex = Arc::new(Mutex::new(None));
+        let dragged_survey_clone = Arc::clone(&dragged_survey_vertex);
+        let survey_close_clicked = Arc::new(Mutex::new(false));
+        let survey_close_clone = Arc::clone(&survey_close_clicked);
         let clicked_map = Arc::new(Mutex::new(None));
         let clicked_clone = Arc::clone(&clicked_map);
         let selected_item = Arc::new(Mutex::new(None));
         let selected_clone = Arc::clone(&selected_item);
 
+        let traffic_prefs = shared::map_traffic_prefs(ui.ctx());
         let plugin = PlanMapPlugin {
             draft: snapshot.mission_draft.clone(),
             selected_seq: state.selected_item_seq,
             in_progress_poly: state.in_progress_poly.clone(),
             in_progress_circle_center: state.in_progress_circle_center,
+            survey_polygon: state.survey_polygon.clone(),
+            survey_closed: state.survey_closed,
+            survey_preview_wps,
             vehicle_pos,
             heading_deg: snapshot.telemetry.heading_deg,
             is_lost,
             home_pos,
             colors: *colors,
+            telemetry: snapshot.telemetry.clone(),
+            traffic_prefs,
             dragged_item: dragged_clone,
+            dragged_survey_vertex: dragged_survey_clone,
+            survey_close_clicked: survey_close_clone,
             clicked_map: clicked_clone,
             selected_item: selected_clone,
         };
@@ -1579,6 +2267,24 @@ pub fn render_plan_page(
             && let Some((seq, lat, lon)) = lock.take()
         {
             session.update_draft(|d| d.update_item_coords(seq, lat, lon));
+        }
+
+        // Handle dragged survey polygon vertex
+        if let Ok(mut lock) = dragged_survey_vertex.lock()
+            && let Some((idx, lat, lon)) = lock.take()
+            && idx < state.survey_polygon.len()
+        {
+            state.survey_polygon[idx] = (lat, lon);
+        }
+
+        // Handle clicking first vertex ring to close open survey polygon
+        if let Ok(mut lock) = survey_close_clicked.lock()
+            && *lock
+        {
+            *lock = false;
+            if state.survey_polygon.len() >= 3 {
+                state.survey_closed = true;
+            }
         }
 
         // Handle item selection
@@ -1656,6 +2362,18 @@ pub fn render_plan_page(
                     session.update_draft(|d| {
                         d.rally_points.push(RallyPoint { id, lat, lon, alt });
                     });
+                }
+                PlanTab::Survey => {
+                    if !state.survey_closed {
+                        if state.survey_polygon.len() >= 3
+                            && let Some(&first) = state.survey_polygon.first()
+                            && haversine(first.0, first.1, lat, lon) < 30.0
+                        {
+                            state.survey_closed = true;
+                        } else {
+                            state.survey_polygon.push((lat, lon));
+                        }
+                    }
                 }
             }
         }
@@ -1981,33 +2699,429 @@ fn danger_button_enabled(
     }
 }
 
-fn draw_dashed_polyline(
-    painter: &egui::Painter,
-    pts: &[Pos2],
-    stroke: Stroke,
-    dash_len: f32,
-    gap_len: f32,
+fn render_survey_panel(
+    ui: &mut Ui,
+    state: &mut PlanPageState,
+    session: &Session,
+    colors: &ThemeColors,
+    params: &SurveyParams,
+    survey_eval: Option<&Result<SurveyResult, lunar_app::survey::SurveyError>>,
 ) {
-    if pts.len() < 2 || dash_len <= 0.0 {
-        return;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(i18n::t(Key::PlanSurveyTitle))
+                .font(FontId::new(14.0, theme::semibold()))
+                .color(colors.fg),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(i18n::plan_survey_vertices(state.survey_polygon.len()))
+                    .font(FontId::new(11.5, theme::mono()))
+                    .color(colors.fg_muted),
+            );
+        });
+    });
+
+    ui.add_space(6.0);
+    let hint = if state.survey_closed {
+        i18n::t(Key::PlanSurveyEditHint)
+    } else {
+        i18n::t(Key::PlanSurveyDrawHint)
+    };
+    ui.add(
+        egui::Label::new(
+            RichText::new(hint)
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        )
+        .wrap(),
+    );
+
+    if !state.survey_polygon.is_empty() {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if !state.survey_closed
+                && state.survey_polygon.len() >= 3
+                && shared::secondary_button(ui, colors, i18n::t(Key::PlanSurveyClosePolyBtn))
+                    .clicked()
+            {
+                state.survey_closed = true;
+            }
+            if shared::secondary_button(ui, colors, i18n::t(Key::PlanSurveyClearPolyBtn)).clicked()
+            {
+                state.survey_polygon.clear();
+                state.survey_closed = false;
+            }
+        });
     }
-    let period = dash_len + gap_len;
-    for seg in pts.windows(2) {
-        let p1 = seg[0];
-        let p2 = seg[1];
-        let delta = p2 - p1;
-        let len = delta.length();
-        if len < 0.5 {
-            continue;
+
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(8.0);
+
+    // Reserve bottom row for "Göreve ekle" and "İptal"
+    let footer_h = 40.0_f32;
+    let scroll_h = non_neg(ui.available_height() - footer_h);
+
+    ScrollArea::vertical()
+        .id_salt("plan_survey_scroll")
+        .max_height(scroll_h)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+
+            // Altitude
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(i18n::t(Key::PlanSurveyAltitudeLabel))
+                        .font(theme::font_body())
+                        .color(colors.fg),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                    ui.add(
+                        egui::DragValue::new(&mut state.survey_altitude_m)
+                            .range(1.0..=120.0)
+                            .speed(1.0)
+                            .suffix(" m"),
+                    );
+                });
+            });
+
+            ui.add_space(6.0);
+
+            // Angle slider + "fit to longest edge" button
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(i18n::t(Key::PlanSurveyAngleLabel))
+                        .font(theme::font_body())
+                        .color(colors.fg),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let can_fit = state.survey_polygon.len() >= 2;
+                    if secondary_button_enabled(
+                        ui,
+                        colors,
+                        i18n::t(Key::PlanSurveyFitLongestBtn),
+                        can_fit,
+                    )
+                    .clicked()
+                        && let Some(ang) = longest_edge_angle_deg(&state.survey_polygon)
+                    {
+                        state.survey_angle_deg = ang.round();
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                ui.add(
+                    egui::Slider::new(&mut state.survey_angle_deg, 0.0..=360.0)
+                        .step_by(1.0)
+                        .suffix("°"),
+                );
+            });
+
+            ui.add_space(6.0);
+
+            // Spacing vs Camera mode selector
+            ui.push_id("survey_spacing_mode_tabs", |ui| {
+                shared::tab_bar(
+                    ui,
+                    colors,
+                    &mut state.survey_use_camera,
+                    &[
+                        (false, i18n::t(Key::PlanSurveyModeManual)),
+                        (true, i18n::t(Key::PlanSurveyModeCamera)),
+                    ],
+                );
+            });
+            ui.add_space(6.0);
+
+            if !state.survey_use_camera {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(i18n::t(Key::PlanSurveySpacingLabel))
+                            .font(theme::font_body())
+                            .color(colors.fg),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                        ui.add(
+                            egui::DragValue::new(&mut state.survey_spacing_m)
+                                .range(1.0..=500.0)
+                                .speed(0.5)
+                                .suffix(" m"),
+                        );
+                    });
+                });
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.checkbox(
+                        &mut state.survey_trigger_enabled,
+                        i18n::t(Key::PlanSurveyTriggerEnable),
+                    );
+                    if state.survey_trigger_enabled {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                            ui.add(
+                                egui::DragValue::new(&mut state.survey_trigger_distance_m)
+                                    .range(1.0..=500.0)
+                                    .speed(0.5)
+                                    .suffix(" m"),
+                            );
+                        });
+                    }
+                });
+            } else {
+                let selected_spec = CAMERA_PRESETS
+                    .get(state.survey_camera_idx)
+                    .copied()
+                    .unwrap_or(CAMERA_PRESETS[0]);
+
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(i18n::t(Key::PlanSurveyCameraLabel))
+                            .font(theme::font_body())
+                            .color(colors.fg),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        egui::ComboBox::from_id_salt("survey_camera_combo")
+                            .selected_text(selected_spec.name)
+                            .show_ui(ui, |ui| {
+                                for (idx, preset) in CAMERA_PRESETS.iter().enumerate() {
+                                    ui.selectable_value(
+                                        &mut state.survey_camera_idx,
+                                        idx,
+                                        preset.name,
+                                    );
+                                }
+                            });
+                    });
+                });
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(i18n::t(Key::PlanSurveyFrontOverlapLabel))
+                            .font(theme::font_body())
+                            .color(colors.fg),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                        ui.add(
+                            egui::Slider::new(&mut state.survey_front_overlap_pct, 0.0..=95.0)
+                                .step_by(1.0)
+                                .suffix("%"),
+                        );
+                    });
+                });
+
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(i18n::t(Key::PlanSurveySideOverlapLabel))
+                            .font(theme::font_body())
+                            .color(colors.fg),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                        ui.add(
+                            egui::Slider::new(&mut state.survey_side_overlap_pct, 0.0..=95.0)
+                                .step_by(1.0)
+                                .suffix("%"),
+                        );
+                    });
+                });
+
+                if let Ok(metrics) = compute_camera_metrics(
+                    &selected_spec,
+                    state.survey_altitude_m,
+                    (state.survey_front_overlap_pct / 100.0).clamp(0.0, 0.95),
+                    (state.survey_side_overlap_pct / 100.0).clamp(0.0, 0.95),
+                ) {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {:.1} m  |  {}: {:.1} m",
+                            i18n::t(Key::PlanSurveyDerivedSpacing),
+                            metrics.spacing_m,
+                            i18n::t(Key::PlanSurveyDerivedTrigger),
+                            metrics.trigger_distance_m
+                        ))
+                        .font(FontId::new(11.5, theme::mono()))
+                        .color(colors.fg_muted),
+                    );
+                }
+            }
+
+            ui.add_space(6.0);
+
+            // Overshoot
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(i18n::t(Key::PlanSurveyOvershootLabel))
+                        .font(theme::font_body())
+                        .color(colors.fg),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                    ui.add(
+                        egui::DragValue::new(&mut state.survey_overshoot_m)
+                            .range(0.0..=100.0)
+                            .speed(1.0)
+                            .suffix(" m"),
+                    );
+                });
+            });
+
+            ui.add_space(4.0);
+
+            // Speed
+            ui.horizontal(|ui| {
+                ui.checkbox(
+                    &mut state.survey_speed_enabled,
+                    i18n::t(Key::PlanSurveySpeedEnable),
+                );
+                if state.survey_speed_enabled {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.style_mut().override_text_style = Some(egui::TextStyle::Monospace);
+                        ui.add(
+                            egui::DragValue::new(&mut state.survey_speed_m_s)
+                                .range(1.0..=30.0)
+                                .speed(0.5)
+                                .suffix(" m/s"),
+                        );
+                    });
+                }
+            });
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            // Live Preview Stats
+            ui.label(
+                RichText::new(i18n::t(Key::PlanSurveyStatsTitle))
+                    .font(FontId::new(14.0, theme::semibold()))
+                    .color(colors.fg),
+            );
+            ui.add_space(6.0);
+
+            match survey_eval {
+                None => {
+                    ui.label(
+                        RichText::new(i18n::t(Key::NoData))
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                }
+                Some(Err(err)) => {
+                    let msg = i18n::plan_survey_error(err);
+                    shared::callout(ui, colors, shared::BadgeTone::Danger, icons::WARNING, &msg);
+                }
+                Some(Ok(res)) => {
+                    let lines_str = format!("{}", res.line_count);
+                    let len_str = format_distance(res.total_length_m);
+                    let time_str = res
+                        .est_time_s
+                        .map(format_flight_time)
+                        .unwrap_or_else(|| "—".to_string());
+                    let photos_str = res
+                        .photo_count
+                        .map(|p| format!("{p}"))
+                        .unwrap_or_else(|| "—".to_string());
+                    let gsd_str = res
+                        .gsd_cm_px
+                        .map(|g| format!("{g:.2} cm/px"))
+                        .unwrap_or_else(|| "—".to_string());
+
+                    ui.horizontal(|ui| {
+                        survey_stat_cell(
+                            ui,
+                            colors,
+                            i18n::t(Key::PlanSurveyStatLines),
+                            &lines_str,
+                            96.0,
+                        );
+                        survey_stat_cell(
+                            ui,
+                            colors,
+                            i18n::t(Key::PlanSurveyStatLength),
+                            &len_str,
+                            116.0,
+                        );
+                        survey_stat_cell(
+                            ui,
+                            colors,
+                            i18n::t(Key::PlanSurveyStatTime),
+                            &time_str,
+                            104.0,
+                        );
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        survey_stat_cell(
+                            ui,
+                            colors,
+                            i18n::t(Key::PlanSurveyStatPhotos),
+                            &photos_str,
+                            96.0,
+                        );
+                        survey_stat_cell(
+                            ui,
+                            colors,
+                            i18n::t(Key::PlanSurveyStatGsd),
+                            &gsd_str,
+                            140.0,
+                        );
+                    });
+                }
+            }
+        });
+
+    ui.add_space(8.0);
+    let can_add = matches!(survey_eval, Some(Ok(_)));
+    ui.horizontal(|ui| {
+        if primary_button_enabled(ui, colors, i18n::t(Key::PlanSurveyAddBtn), can_add).clicked()
+            && let Some(Ok(res)) = survey_eval
+        {
+            let wp_count = res.waypoints.len();
+            let alt = params.altitude_m;
+            let spd = params.speed_m_s;
+            let trig = res.trigger_distance_m;
+            session.update_draft(|d| {
+                d.append_survey(res, alt, spd, trig);
+            });
+            state.survey_polygon.clear();
+            state.survey_closed = false;
+            state.active_tab = PlanTab::Mission;
+            state.add_toast(false, i18n::plan_survey_added_toast(wp_count));
         }
-        let dir = delta / len;
-        let mut d = 0.0_f32;
-        while d < len {
-            let end = (d + dash_len).min(len);
-            painter.line_segment([p1 + dir * d, p1 + dir * end], stroke);
-            d += period;
+
+        if shared::secondary_button(ui, colors, i18n::t(Key::Cancel)).clicked() {
+            state.survey_polygon.clear();
+            state.survey_closed = false;
+            state.active_tab = PlanTab::Mission;
         }
-    }
+    });
+}
+
+fn survey_stat_cell(ui: &mut Ui, colors: &ThemeColors, label: &str, value: &str, width: f32) {
+    ui.allocate_ui_with_layout(
+        vec2(width, 36.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.label(
+                RichText::new(label)
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            );
+            ui.label(
+                RichText::new(value)
+                    .font(theme::font_value())
+                    .color(colors.fg),
+            );
+        },
+    );
 }
 
 fn paint_rounded_corner_mask(

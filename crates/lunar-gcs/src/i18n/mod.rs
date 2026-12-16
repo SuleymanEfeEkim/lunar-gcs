@@ -373,6 +373,8 @@ define_keys!(
     SettingsMapLayerTerrain,
     SettingsMapAutoFollowLabel,
     SettingsMapAutoFollowDesc,
+    SettingsMapShowTrafficLabel,
+    SettingsMapShowTrafficDesc,
     SettingsMapGroupCache,
     SettingsMapTileCacheLabel,
     SettingsMapTileCacheDesc,
@@ -466,6 +468,18 @@ define_keys!(
     MapCenter,
     MapCenterTooltip,
     MapNoVehiclePos,
+    // ADS-B traffic
+    TrafficCallsign,
+    TrafficIcao,
+    TrafficAltitude,
+    TrafficSpeed,
+    TrafficDistance,
+    TrafficSquawk,
+    TrafficThreatWarn,
+    TrafficThreatDanger,
+    FlyTrafficTitle,
+    FlyTrafficCloseTooltip,
+    FlyTrafficCenterTooltip,
     // Fly page & widgets
     FlyModeFallback,
     FlyConnectFirst,
@@ -512,6 +526,10 @@ define_keys!(
     FlyModeCmd,
     FlyGotoRequiresGuided,
     FlyGotoTitle,
+    FlyGotoRoiHere,
+    FlyClearRoi,
+    FlyMapNoVehicle,
+    FlyMapPermissionDenied,
     FlyDiffMissionTitle,
     FlyDiffMissionDesc,
     FlyDiffOnVehicle,
@@ -572,9 +590,24 @@ define_keys!(
     WidgetSystemHealth,
     WidgetMessages,
     WidgetVideo,
+    WidgetCamera,
     WidgetTeknofestMission,
     WidgetTestFlightTelemetry,
     WidgetTestFlightLog,
+    DashCameraTitle,
+    DashCameraTakePhoto,
+    DashCameraPhotoCount,
+    DashCameraTriggerDistLabel,
+    DashCameraTriggerOn,
+    DashCameraTriggerOff,
+    DashCameraGimbalAttitude,
+    DashCameraPitchLabel,
+    DashCameraYawLabel,
+    DashCameraGimbalNeutral,
+    DashCameraGimbalRc,
+    DashCameraGimbalApply,
+    DashCameraDisabledNoVehicle,
+    DashCameraDisabledNoPerm,
     KpiLabelMode,
     KpiLabelBattery,
     KpiLabelGps,
@@ -907,11 +940,35 @@ define_keys!(
     PlanCmdLoiterTime,
     PlanCmdChangeSpeed,
     PlanCmdSetRoi,
+    PlanCmdCamTriggDist,
+    PlanCmdTakePhoto,
+    PlanCmdMountControl,
     PlanCmdJump,
     PlanCmdOther,
+    PlanAddItemMenuBtn,
+    PlanAddItemTakePhoto,
+    PlanAddItemTriggerDist,
+    PlanAddItemGimbalAngle,
+    PlanAddItemRoi,
+    PlanTriggerDistLabel,
+    PlanTriggerOffHint,
+    PlanGimbalPitchLabel,
+    PlanGimbalYawLabel,
+    PlanRoiAltLabel,
+    PlanLatLabel,
+    PlanLonLabel,
+    PlanSpeedLabel,
+    PlanHoldTimeLabel,
+    PlanDoCmdNoPosNote,
+    PlanBadgePhoto,
+    PlanBadgeTriggerOff,
+    PlanBadgeGimbal,
+    PlanBadgeRoi,
+    PlanRoiMapHint,
     PlanTabMission,
     PlanTabFence,
     PlanTabRally,
+    PlanTabSurvey,
     PlanDefaultAltLabel,
     PlanOpenBtn,
     PlanFileLoaded,
@@ -962,6 +1019,32 @@ define_keys!(
     PlanClearDialogTitle,
     PlanClearDialogDesc,
     PlanClearingToast,
+    PlanSurveyTitle,
+    PlanSurveyDrawHint,
+    PlanSurveyEditHint,
+    PlanSurveyClosePolyBtn,
+    PlanSurveyClearPolyBtn,
+    PlanSurveyAltitudeLabel,
+    PlanSurveyAngleLabel,
+    PlanSurveyFitLongestBtn,
+    PlanSurveyModeManual,
+    PlanSurveyModeCamera,
+    PlanSurveySpacingLabel,
+    PlanSurveyTriggerEnable,
+    PlanSurveyCameraLabel,
+    PlanSurveyFrontOverlapLabel,
+    PlanSurveySideOverlapLabel,
+    PlanSurveyOvershootLabel,
+    PlanSurveySpeedEnable,
+    PlanSurveyStatsTitle,
+    PlanSurveyStatLines,
+    PlanSurveyStatLength,
+    PlanSurveyStatTime,
+    PlanSurveyStatPhotos,
+    PlanSurveyStatGsd,
+    PlanSurveyAddBtn,
+    PlanSurveyDerivedSpacing,
+    PlanSurveyDerivedTrigger,
     // Parameters
     ParamsTitle,
     ParamsSubtitle,
@@ -1597,6 +1680,7 @@ pub fn widget_kind_label(kind: WidgetKind) -> &'static str {
         WidgetKind::SystemHealth => t(Key::WidgetSystemHealth),
         WidgetKind::Messages => t(Key::WidgetMessages),
         WidgetKind::Video => t(Key::WidgetVideo),
+        WidgetKind::Camera => t(Key::WidgetCamera),
         WidgetKind::TeknofestMission => t(Key::WidgetTeknofestMission),
         WidgetKind::TestFlightTelemetry => t(Key::WidgetTestFlightTelemetry),
         WidgetKind::TestFlightLog => t(Key::WidgetTestFlightLog),
@@ -2225,6 +2309,91 @@ pub fn plan_fence_circle_item(radius: f64) -> String {
     }
 }
 
+/// Survey vertex counter while drawing polygon on the Plan page.
+pub fn plan_survey_vertices(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} köşe"),
+        Lang::En => {
+            if count == 1 {
+                "1 vertex".to_string()
+            } else {
+                format!("{count} vertices")
+            }
+        }
+    }
+}
+
+/// Toast when generated survey waypoints are appended to the mission draft.
+pub fn plan_survey_added_toast(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Alan tarama göreve eklendi ({count} nokta)"),
+        Lang::En => format!("Survey added to mission ({count} waypoints)"),
+    }
+}
+
+/// Localized error description for `SurveyError`.
+pub fn plan_survey_error(err: &lunar_app::survey::SurveyError) -> String {
+    use lunar_app::survey::SurveyError;
+    match (current_lang(), err) {
+        (Lang::Tr, SurveyError::TooFewPoints) => "En az 3 köşe noktası gereklidir.".to_string(),
+        (Lang::En, SurveyError::TooFewPoints) => {
+            "At least 3 polygon vertices are required.".to_string()
+        }
+        (Lang::Tr, SurveyError::InvalidCoordinates) => "Geçersiz koordinatlar.".to_string(),
+        (Lang::En, SurveyError::InvalidCoordinates) => "Invalid coordinates.".to_string(),
+        (Lang::Tr, SurveyError::DegeneratePolygon) => {
+            "Alan çok küçük veya tekrarlayan köşeler var.".to_string()
+        }
+        (Lang::En, SurveyError::DegeneratePolygon) => {
+            "Polygon area is zero or has duplicate vertices.".to_string()
+        }
+        (Lang::Tr, SurveyError::SelfIntersectingPolygon) => {
+            "Poligon kenarları kendiyle kesişiyor.".to_string()
+        }
+        (Lang::En, SurveyError::SelfIntersectingPolygon) => {
+            "Polygon edges are self-intersecting.".to_string()
+        }
+        (Lang::Tr, SurveyError::InvalidAltitude) => "İrtifa 0'dan büyük olmalıdır.".to_string(),
+        (Lang::En, SurveyError::InvalidAltitude) => "Altitude must be greater than 0.".to_string(),
+        (Lang::Tr, SurveyError::InvalidSpacing) => "Hat aralığı 0'dan büyük olmalıdır.".to_string(),
+        (Lang::En, SurveyError::InvalidSpacing) => {
+            "Line spacing must be greater than 0.".to_string()
+        }
+        (Lang::Tr, SurveyError::InvalidOverlap) => {
+            "Bindirme oranı %0 ile %95 arasında olmalıdır.".to_string()
+        }
+        (Lang::En, SurveyError::InvalidOverlap) => {
+            "Overlap must be between 0% and 95%.".to_string()
+        }
+        (Lang::Tr, SurveyError::InvalidCamera) => "Geçersiz kamera parametreleri.".to_string(),
+        (Lang::En, SurveyError::InvalidCamera) => "Invalid camera specification.".to_string(),
+        (Lang::Tr, SurveyError::InvalidTriggerDistance) => {
+            "Tetikleme mesafesi 0'dan büyük olmalıdır.".to_string()
+        }
+        (Lang::En, SurveyError::InvalidTriggerDistance) => {
+            "Trigger distance must be greater than 0.".to_string()
+        }
+        (Lang::Tr, SurveyError::InvalidSpeed) => "Uçuş hızı 0'dan büyük olmalıdır.".to_string(),
+        (Lang::En, SurveyError::InvalidSpeed) => "Speed must be greater than 0.".to_string(),
+        (Lang::Tr, SurveyError::InvalidOvershoot) => "Taşma mesafesi negatif olamaz.".to_string(),
+        (Lang::En, SurveyError::InvalidOvershoot) => "Overshoot cannot be negative.".to_string(),
+        (Lang::Tr, SurveyError::InvalidAngle) => "Geçersiz hat yönü açısı.".to_string(),
+        (Lang::En, SurveyError::InvalidAngle) => "Invalid line angle.".to_string(),
+        (Lang::Tr, SurveyError::TooManyWaypoints { count, max }) => {
+            format!("Çok fazla nokta üretildi ({count}, sınır {max}). Hat aralığını artırın.")
+        }
+        (Lang::En, SurveyError::TooManyWaypoints { count, max }) => {
+            format!("Too many waypoints generated ({count}, limit {max}). Increase line spacing.")
+        }
+        (Lang::Tr, SurveyError::NoLinesGenerated) => {
+            "Bu alan için tarama hattı üretilemedi.".to_string()
+        }
+        (Lang::En, SurveyError::NoLinesGenerated) => {
+            "No survey lines could be generated for this polygon.".to_string()
+        }
+    }
+}
+
 /// Failsafe summary banner text on the Parameters page.
 pub fn params_failsafe_summary(danger: usize, warn: usize, total: usize) -> String {
     match current_lang() {
@@ -2683,6 +2852,19 @@ pub fn settings_map_offline_done_warn(
             }
         }
     }
+}
+
+/// Traffic badge label on the Fly map top-right overlay.
+pub fn fly_traffic_badge(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Trafik {count}"),
+        Lang::En => format!("Traffic {count}"),
+    }
+}
+
+/// Header for the Fly traffic list popup.
+pub fn fly_traffic_list_header(count: usize) -> String {
+    format!("{} ({count})", t(Key::FlyTrafficTitle))
 }
 
 #[cfg(test)]

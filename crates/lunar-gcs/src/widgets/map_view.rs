@@ -8,7 +8,10 @@ use egui::{
     Align2, Area, Button, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Pos2, RichText,
     Sense, Stroke, StrokeKind, Ui, vec2,
 };
+use lunar_app::alerts::{TrafficProximity, TrafficThreat, evaluate_traffic_proximity};
 use lunar_app::session::{SessionSnapshot, SessionStatus};
+use lunar_app::settings::AltUnit;
+use lunar_app::telemetry::Telemetry;
 use walkers::sources::{Attribution, TileSource};
 use walkers::{
     HttpOptions, HttpTiles, LocalTiles, Map, MapMemory, Plugin, Position, Projector, TileId,
@@ -324,6 +327,8 @@ struct FlightMapPlugin {
     colors: ThemeColors,
     on_vehicle: Option<Vec<lunar_core::mission::MissionItem>>,
     current_seq: Option<u16>,
+    telemetry: Telemetry,
+    traffic_prefs: crate::widgets::shared::MapTrafficPrefs,
 }
 
 impl Plugin for FlightMapPlugin {
@@ -332,7 +337,7 @@ impl Plugin for FlightMapPlugin {
         ui: &mut Ui,
         response: &egui::Response,
         projector: &Projector,
-        _map_memory: &MapMemory,
+        map_memory: &MapMemory,
     ) {
         let painter = ui.painter();
 
@@ -399,7 +404,16 @@ impl Plugin for FlightMapPlugin {
         if let Some(items) = &self.on_vehicle {
             let valid_wps: Vec<&lunar_core::mission::MissionItem> = items
                 .iter()
-                .filter(|it| it.seq != 0 && (it.x != 0 || it.y != 0))
+                .filter(|it| {
+                    it.seq != 0
+                        && (it.x != 0 || it.y != 0)
+                        && it.command != 201
+                        && it.command != 195
+                })
+                .collect();
+            let roi_items: Vec<&lunar_core::mission::MissionItem> = items
+                .iter()
+                .filter(|it| (it.command == 201 || it.command == 195) && (it.x != 0 || it.y != 0))
                 .collect();
 
             if valid_wps.len() >= 2 {
@@ -517,6 +531,39 @@ impl Plugin for FlightMapPlugin {
                     );
                 }
             }
+
+            // Draw ROI targets distinctly (crosshair + "ROI" badge, outside flight path)
+            for roi in &roi_items {
+                let lat = roi.x as f64 / 1e7;
+                let lon = roi.y as f64 / 1e7;
+                let p = projector.project(lat_lon(lat, lon)).to_pos2();
+                painter.circle_filled(p, 7.0_f32, self.colors.surface);
+                painter.circle_stroke(p, 7.0_f32, Stroke::new(2.0_f32, self.colors.info));
+                painter.line_segment(
+                    [p + egui::vec2(-10.0, 0.0), p + egui::vec2(10.0, 0.0)],
+                    Stroke::new(1.5_f32, self.colors.info),
+                );
+                painter.line_segment(
+                    [p + egui::vec2(0.0, -10.0), p + egui::vec2(0.0, 10.0)],
+                    Stroke::new(1.5_f32, self.colors.info),
+                );
+                let badge_rect =
+                    egui::Rect::from_center_size(p + egui::vec2(0.0, 15.0), egui::vec2(38.0, 16.0));
+                painter.rect_filled(badge_rect, CornerRadius::same(4), self.colors.surface);
+                painter.rect_stroke(
+                    badge_rect,
+                    CornerRadius::same(4),
+                    Stroke::new(1.0_f32, self.colors.info),
+                    StrokeKind::Inside,
+                );
+                painter.text(
+                    badge_rect.center(),
+                    Align2::CENTER_CENTER,
+                    format!("ROI {}", roi.seq),
+                    crate::theme::font_meta(),
+                    self.colors.info,
+                );
+            }
         }
 
         // 4. Draw vehicle marker
@@ -535,6 +582,17 @@ impl Plugin for FlightMapPlugin {
                 self.colors.fg_on_solid,
             );
         }
+
+        // 4.5. Draw ADS-B traffic targets
+        draw_adsb_traffic(
+            ui,
+            projector,
+            map_memory.zoom(),
+            &self.telemetry,
+            self.traffic_prefs,
+            &self.colors,
+            "fly_map",
+        );
 
         // 5. Detect secondary click (right-click) for "Buraya git"
         if response.secondary_clicked()
@@ -622,6 +680,7 @@ pub fn render_map(
     let visible_bounds = Arc::new(Mutex::new(None));
     let visible_bounds_clone = Arc::clone(&visible_bounds);
 
+    let traffic_prefs = crate::widgets::shared::map_traffic_prefs(ui.ctx());
     let plugin = FlightMapPlugin {
         vehicle_pos,
         heading_deg: snapshot.telemetry.heading_deg,
@@ -634,6 +693,8 @@ pub fn render_map(
         colors: *colors,
         on_vehicle: snapshot.mission_on_vehicle.clone(),
         current_seq: snapshot.mission_current_seq,
+        telemetry: snapshot.telemetry.clone(),
+        traffic_prefs,
     };
 
     let tiles = if state.is_satellite {
@@ -1012,7 +1073,7 @@ fn map_layer_segment(ui: &mut Ui, label: &str, active: bool, colors: &ThemeColor
     resp.clicked()
 }
 
-fn draw_dashed_polyline(
+pub fn draw_dashed_polyline(
     painter: &egui::Painter,
     pts: &[Pos2],
     stroke: Stroke,
@@ -1038,5 +1099,236 @@ fn draw_dashed_polyline(
             painter.line_segment([p1 + dir * d, p1 + dir * end], stroke);
             d += period;
         }
+    }
+}
+
+/// Minimum map zoom level at which ADS-B callsign/altitude labels are shown.
+pub const ADSB_LABEL_MIN_ZOOM: f64 = 11.0;
+
+/// Formats a signed relative altitude offset (`+120 m`, `-45 m`, `+0 m`) in the given unit.
+pub fn format_rel_alt(rel_m: f32, unit: AltUnit) -> String {
+    let (val, suffix) = match unit {
+        AltUnit::Meters => (rel_m, "m"),
+        AltUnit::Feet => (rel_m * 3.28084, "ft"),
+    };
+    let rounded = val.round();
+    if rounded.abs() < 0.5 {
+        format!("+0 {suffix}")
+    } else {
+        format!("{rounded:+.0} {suffix}")
+    }
+}
+
+/// Formats a horizontal distance in meters (`320 m` or `1.4 km`).
+pub fn format_traffic_distance(dist_m: f64) -> String {
+    if dist_m < 1000.0 {
+        format!("{dist_m:.0} m")
+    } else {
+        format!("{:.1} km", dist_m / 1000.0)
+    }
+}
+
+fn draw_traffic_aircraft_icon(
+    painter: &egui::Painter,
+    center: Pos2,
+    heading_deg: Option<f32>,
+    fill: Color32,
+    halo: Color32,
+) {
+    let rad = heading_deg.unwrap_or(0.0).to_radians();
+    let (sin_a, cos_a) = rad.sin_cos();
+    let pt = |dx: f32, dy: f32| -> Pos2 {
+        center + vec2(dx * cos_a - dy * sin_a, dx * sin_a + dy * cos_a)
+    };
+
+    let fuselage = vec![
+        pt(0.0, -10.5),
+        pt(1.7, -4.5),
+        pt(1.4, 7.5),
+        pt(0.0, 9.5),
+        pt(-1.4, 7.5),
+        pt(-1.7, -4.5),
+    ];
+    let right_wing = vec![pt(1.2, -2.5), pt(10.5, 2.0), pt(10.5, 4.2), pt(1.2, 1.5)];
+    let left_wing = vec![
+        pt(-1.2, -2.5),
+        pt(-1.2, 1.5),
+        pt(-10.5, 4.2),
+        pt(-10.5, 2.0),
+    ];
+    let tailplane = vec![pt(-4.5, 6.8), pt(4.5, 6.8), pt(4.5, 8.6), pt(-4.5, 8.6)];
+
+    let parts = [fuselage, right_wing, left_wing, tailplane];
+    for poly in &parts {
+        painter.add(egui::Shape::convex_polygon(
+            poly.clone(),
+            halo,
+            Stroke::new(3.0_f32, halo),
+        ));
+    }
+    for poly in parts {
+        painter.add(egui::Shape::convex_polygon(poly, fill, Stroke::NONE));
+    }
+}
+
+fn format_traffic_tooltip(
+    target: &lunar_app::telemetry::TrafficTarget,
+    prox: Option<TrafficProximity>,
+    prefs: crate::widgets::shared::MapTrafficPrefs,
+) -> String {
+    let callsign = target.callsign.as_deref().unwrap_or("—");
+    let icao_hex = format!("{:06X}", target.icao);
+    let alt_str = match (target.alt_m, prox.and_then(|p| p.rel_alt_m)) {
+        (Some(abs_m), Some(rel_m)) => {
+            let (v, u) = prefs.alt_unit.format(abs_m);
+            format!("{v} {u} ({})", format_rel_alt(rel_m, prefs.alt_unit))
+        }
+        (Some(abs_m), None) => {
+            let (v, u) = prefs.alt_unit.format(abs_m);
+            format!("{v} {u}")
+        }
+        _ => "—".to_string(),
+    };
+    let speed_str = match target.hor_speed_m_s {
+        Some(spd) => {
+            let (v, u) = prefs.speed_unit.format(spd);
+            format!("{v} {u}")
+        }
+        None => "—".to_string(),
+    };
+    let dist_str = prox
+        .map(|p| format_traffic_distance(p.horizontal_dist_m))
+        .unwrap_or_else(|| "—".to_string());
+    let squawk_str = target
+        .squawk
+        .map(|sq| format!("{sq:04}"))
+        .unwrap_or_else(|| "—".to_string());
+
+    let mut lines = Vec::with_capacity(7);
+    if let Some(p) = prox {
+        match p.threat {
+            TrafficThreat::Danger => lines.push(i18n::t(Key::TrafficThreatDanger).to_string()),
+            TrafficThreat::Warn => lines.push(i18n::t(Key::TrafficThreatWarn).to_string()),
+            TrafficThreat::Normal => {}
+        }
+    }
+    lines.push(format!("{}: {callsign}", i18n::t(Key::TrafficCallsign)));
+    lines.push(format!("{}: {icao_hex}", i18n::t(Key::TrafficIcao)));
+    lines.push(format!("{}: {alt_str}", i18n::t(Key::TrafficAltitude)));
+    lines.push(format!("{}: {speed_str}", i18n::t(Key::TrafficSpeed)));
+    lines.push(format!("{}: {dist_str}", i18n::t(Key::TrafficDistance)));
+    lines.push(format!("{}: {squawk_str}", i18n::t(Key::TrafficSquawk)));
+    lines.join("\n")
+}
+
+/// Draws tracked ADS-B traffic targets on any `walkers` map (Fly and Plan).
+pub fn draw_adsb_traffic(
+    ui: &mut Ui,
+    projector: &Projector,
+    zoom: f64,
+    telemetry: &Telemetry,
+    prefs: crate::widgets::shared::MapTrafficPrefs,
+    colors: &ThemeColors,
+    id_prefix: &str,
+) {
+    if !prefs.show_traffic || telemetry.traffic.is_empty() {
+        return;
+    }
+
+    let mut entries: Vec<(
+        u32,
+        &lunar_app::telemetry::TrafficTarget,
+        Option<TrafficProximity>,
+    )> = telemetry
+        .traffic
+        .iter()
+        .map(|(&icao, target)| {
+            let prox = evaluate_traffic_proximity(telemetry, target);
+            (icao, target, prox)
+        })
+        .collect();
+    entries.sort_by_key(|(icao, _, prox)| {
+        (
+            prox.map(|p| p.threat).unwrap_or(TrafficThreat::Normal),
+            *icao,
+        )
+    });
+
+    let show_labels = zoom >= ADSB_LABEL_MIN_ZOOM;
+    let mut drawn_label_rects: Vec<egui::Rect> = Vec::new();
+    let float_bg = crate::widgets::shared::float_fill(colors.surface);
+
+    for (icao, target, prox) in entries {
+        let p = projector.project(lat_lon(target.lat, target.lon)).to_pos2();
+        if !ui.clip_rect().contains(p) {
+            continue;
+        }
+        let threat = prox.map(|pr| pr.threat).unwrap_or(TrafficThreat::Normal);
+        let color = match threat {
+            TrafficThreat::Danger => colors.danger,
+            TrafficThreat::Warn => colors.warn,
+            TrafficThreat::Normal => colors.info,
+        };
+
+        {
+            let painter = ui.painter();
+            if threat == TrafficThreat::Danger {
+                painter.circle_stroke(p, 15.5_f32, Stroke::new(1.5_f32, colors.danger));
+            }
+            draw_traffic_aircraft_icon(painter, p, target.heading_deg, color, colors.map_halo);
+
+            if show_labels {
+                let name = target
+                    .callsign
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("{icao:06X}"));
+                let alt_part = match (prox.and_then(|pr| pr.rel_alt_m), target.alt_m) {
+                    (Some(rel_m), _) => Some(format_rel_alt(rel_m, prefs.alt_unit)),
+                    (None, Some(abs_m)) => {
+                        let (v, u) = prefs.alt_unit.format(abs_m);
+                        Some(format!("{v} {u}"))
+                    }
+                    (None, None) => None,
+                };
+                let label_text = match alt_part {
+                    Some(alt) => format!("{name}  {alt}"),
+                    None => name,
+                };
+                let (fill_c, stroke_c, text_c) = match threat {
+                    TrafficThreat::Danger => (colors.danger_bg, colors.danger, colors.danger),
+                    TrafficThreat::Warn => (colors.warn_bg, colors.warn, colors.warn),
+                    TrafficThreat::Normal => (float_bg, colors.border, colors.fg),
+                };
+                let galley = painter.layout_no_wrap(label_text, theme::font_meta(), text_c);
+                let badge_w = galley.size().x + 10.0;
+                let badge_rect =
+                    egui::Rect::from_center_size(p + vec2(0.0, 19.0), vec2(badge_w, 17.0));
+                if !drawn_label_rects.iter().any(|r| r.intersects(badge_rect)) {
+                    drawn_label_rects.push(badge_rect);
+                    painter.rect_filled(badge_rect, CornerRadius::same(4), fill_c);
+                    painter.rect_stroke(
+                        badge_rect,
+                        CornerRadius::same(4),
+                        Stroke::new(1.0_f32, stroke_c),
+                        StrokeKind::Inside,
+                    );
+                    let text_pos = Pos2::new(
+                        badge_rect.center().x - galley.size().x * 0.5,
+                        badge_rect.center().y - galley.size().y * 0.5,
+                    );
+                    painter.galley(text_pos, galley, text_c);
+                }
+            }
+        }
+
+        let hit_rect = egui::Rect::from_center_size(p, vec2(26.0, 26.0));
+        let resp = ui.interact(
+            hit_rect,
+            ui.make_persistent_id((id_prefix, "adsb_tgt", icao)),
+            Sense::hover(),
+        );
+        resp.on_hover_text(format_traffic_tooltip(target, prox, prefs));
     }
 }

@@ -71,6 +71,10 @@ pub const DEFAULT_STREAM_RATES: &[(u32, f32)] = &[
     // explicit interval the EXTRA3 stream rate may be 0 and no progress arrives.
     (191, 4.0), // MAG_CAL_PROGRESS
     (192, 1.0), // MAG_CAL_REPORT
+    // Camera / gimbal (073) and traffic (074): not in a default stream group on
+    // every ArduPilot setup, so ask explicitly. Ignored when the vehicle has none.
+    (285, 2.0), // GIMBAL_DEVICE_ATTITUDE_STATUS
+    (246, 2.0), // ADSB_VEHICLE
 ];
 
 const ATTITUDE_ID: u32 = 30;

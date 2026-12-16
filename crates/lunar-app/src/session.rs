@@ -2600,6 +2600,84 @@ impl Session {
         });
     }
 
+    /// Shared dispatch helper for camera, gimbal, and ROI commands (`Permission::FlightControl`).
+    fn dispatch_flight_cmd<F, Fut, R>(&self, action: &str, op: F)
+    where
+        F: FnOnce(lunar_core::command::CommandClient) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<R, lunar_core::command::CommandError>>
+            + Send
+            + 'static,
+    {
+        if !self.authorize(Permission::FlightControl, action) {
+            return;
+        }
+        let client = self.raw_command_client();
+        self.execute_command(action, async move {
+            let Some(client) = client else {
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "not connected",
+                ));
+            };
+            op(client)
+                .await
+                .map(|_| ())
+                .map_err(crate::commands::map_cmd_error)
+        });
+    }
+
+    /// Triggers a single still photo capture via `MAV_CMD_DO_DIGICAM_CONTROL`.
+    pub fn send_take_photo(&self) {
+        let action = lunar_core::lang::pick("Fotoğraf çek", "Take photo");
+        self.dispatch_flight_cmd(action, |c| async move { c.take_photo().await });
+    }
+
+    /// Configures distance-based camera triggering (`0.0` disables triggering).
+    pub fn send_camera_trigger_distance(&self, distance_m: f32) {
+        let action = if distance_m <= 0.0 {
+            lunar_core::lang::pick("Mesafe tetiklemeyi kapat", "Disable distance trigger")
+        } else {
+            lunar_core::lang::pick("Mesafe tetiklemeyi aç", "Enable distance trigger")
+        };
+        self.dispatch_flight_cmd(action, move |c| async move {
+            c.set_camera_trigger_distance(distance_m).await
+        });
+    }
+
+    /// Points the gimbal using MAVLink targeting (`MAV_CMD_DO_MOUNT_CONTROL`).
+    pub fn send_gimbal_angles(&self, pitch_deg: f32, yaw_deg: f32) {
+        let action = lunar_core::lang::pick("Gimbal açısı", "Set gimbal angle");
+        self.dispatch_flight_cmd(action, move |c| async move {
+            c.set_gimbal_angles(pitch_deg, yaw_deg).await
+        });
+    }
+
+    /// Commands the gimbal mount to its neutral stow position.
+    pub fn send_gimbal_neutral(&self) {
+        let action = lunar_core::lang::pick("Gimbal nötr", "Gimbal neutral");
+        self.dispatch_flight_cmd(action, |c| async move { c.set_gimbal_neutral().await });
+    }
+
+    /// Switches gimbal control to RC transmitter channels.
+    pub fn send_gimbal_rc(&self) {
+        let action = lunar_core::lang::pick("Gimbal RC modu", "Gimbal RC mode");
+        self.dispatch_flight_cmd(action, |c| async move { c.set_gimbal_rc_targeting().await });
+    }
+
+    /// Points camera / gimbal ROI toward `(lat, lon, alt_m)` via `MAV_CMD_DO_SET_ROI_LOCATION`.
+    pub fn send_set_roi(&self, lat: f64, lon: f64, alt_m: f32) {
+        let action = lunar_core::lang::pick("Buraya bak (ROI)", "Look here (ROI)");
+        self.dispatch_flight_cmd(action, move |c| async move {
+            c.set_roi_location(lat, lon, alt_m).await
+        });
+    }
+
+    /// Clears the active region of interest via `MAV_CMD_DO_SET_ROI_NONE`.
+    pub fn send_clear_roi(&self) {
+        let action = lunar_core::lang::pick("ROI'yi kaldır", "Clear ROI");
+        self.dispatch_flight_cmd(action, |c| async move { c.set_roi_none().await });
+    }
+
     /// Executes a command on behalf of an authenticated remote user.
     pub async fn remote_command(&self, actor: &User, cmd: RemoteCommand) -> Result<(), String> {
         let label = cmd.label();
@@ -2793,6 +2871,12 @@ impl Drop for Session {
     }
 }
 
+fn sync_alerts_to_snapshot(alert_mgr: &crate::alerts::AlertManager, lock: &mut SessionSnapshot) {
+    lock.alerts = alert_mgr.alerts().iter().cloned().collect();
+    lock.danger_alerts_count = alert_mgr.danger_count();
+    lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_session_worker(
     cmd_rx: &mut tokio::sync::mpsc::UnboundedReceiver<SessionCmd>,
@@ -2845,6 +2929,12 @@ async fn run_session_worker(
                                 lock.reboot_required = None;
                                 lock.is_usb_link = false;
                                 lock.recording_tlog = None;
+                                lock.telemetry.gimbal_pitch_deg = None;
+                                lock.telemetry.gimbal_yaw_deg = None;
+                                lock.telemetry.camera_photo_count = 0;
+                                lock.telemetry.traffic.clear();
+                                alert_mgr.clear_adsb_alerts();
+                                sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             }
                             handle_connect(&link, key_name, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled).await;
                         }
@@ -2869,6 +2959,12 @@ async fn run_session_worker(
                             lock.reboot_required = None;
                             lock.is_usb_link = false;
                             lock.recording_tlog = None;
+                            lock.telemetry.gimbal_pitch_deg = None;
+                            lock.telemetry.gimbal_yaw_deg = None;
+                            lock.telemetry.camera_photo_count = 0;
+                            lock.telemetry.traffic.clear();
+                            alert_mgr.clear_adsb_alerts();
+                            sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             lock.push_event(
                                 EventSeverity::Info,
                                 lunar_core::lang::pick("Bağlantı kesildi", "Disconnected")
@@ -2998,6 +3094,13 @@ async fn run_session_worker(
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             if crate::telemetry::apply(&mut lock.telemetry, &frame) {
                                 lock.telemetry_at = Some(Instant::now());
+                                if matches!(
+                                    &frame.message,
+                                    MavMessage::ADSB_VEHICLE(_) | MavMessage::GLOBAL_POSITION_INT(_)
+                                ) {
+                                    alert_mgr.sync_adsb_alerts(&lock.telemetry);
+                                    sync_alerts_to_snapshot(&alert_mgr, &mut lock);
+                                }
                                 dirty = true;
                             }
                             if apply_reboot_message(&mut lock, &mut boot_tracker, &frame) {
@@ -3168,6 +3271,9 @@ async fn run_session_worker(
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
                             lock.recording_tlog = None;
+                            lock.telemetry.traffic.clear();
+                            alert_mgr.clear_adsb_alerts();
+                            sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             lock.push_event(
                                 EventSeverity::Warning,
                                 lunar_core::lang::pick("Bağlantı kapandı", "Connection closed")
@@ -3199,6 +3305,8 @@ async fn run_session_worker(
                 _ = ticker.tick() => {
                     let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                     lock.link_stats = Some(conn.stats().into());
+                    let traffic_pruned =
+                        crate::telemetry::prune_traffic_at(&mut lock.telemetry, Instant::now());
 
                     // Evaluate health transitions and trigger sounds/alerts
                     if lock.status == SessionStatus::Connected {
@@ -3234,9 +3342,8 @@ async fn run_session_worker(
                         for crit in new_crits {
                             alert_mgr.handle_health_critical(crit);
                         }
-                        lock.alerts = alert_mgr.alerts().iter().cloned().collect();
-                        lock.danger_alerts_count = alert_mgr.danger_count();
-                        lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
+                        alert_mgr.sync_adsb_alerts(&lock.telemetry);
+                        sync_alerts_to_snapshot(&alert_mgr, &mut lock);
 
                         match action {
                             crate::health::HealthAudioAction::SpeakAndChime(phrase) => {
@@ -3251,6 +3358,9 @@ async fn run_session_worker(
                             }
                             crate::health::HealthAudioAction::None => {}
                         }
+                    } else if traffic_pruned {
+                        alert_mgr.sync_adsb_alerts(&lock.telemetry);
+                        sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                     }
 
                     drop(lock);
@@ -3321,6 +3431,12 @@ async fn run_session_worker(
                     lock.reboot_required = None;
                     lock.is_usb_link = false;
                     lock.recording_tlog = None;
+                    lock.telemetry.gimbal_pitch_deg = None;
+                    lock.telemetry.gimbal_yaw_deg = None;
+                    lock.telemetry.camera_photo_count = 0;
+                    lock.telemetry.traffic.clear();
+                    alert_mgr.clear_adsb_alerts();
+                    sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                     drop(lock);
                     repaint();
                 }
@@ -4424,6 +4540,182 @@ mod tests {
 
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_session_camera_permission_denied_for_viewer() {
+        let session = Session::new(|| ());
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_cam_perm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("users.json");
+        let mut store = UserStore::empty(path.clone());
+        store
+            .create_user("admin", Role::Admin, "secret1234")
+            .unwrap();
+        store
+            .create_user("view", Role::Viewer, "secret1234")
+            .unwrap();
+        session.set_auth_required(true, &store).unwrap();
+        session.login(&mut store, "view", "secret1234").unwrap();
+        assert!(!session.can_flight_control());
+
+        session.send_take_photo();
+        session.send_camera_trigger_distance(15.0);
+        session.send_gimbal_angles(-20.0, 10.0);
+        session.send_gimbal_neutral();
+        session.send_gimbal_rc();
+        session.send_set_roi(41.0, 29.0, 20.0);
+        session.send_clear_roi();
+
+        let outcomes = session.poll_outcomes();
+        assert_eq!(outcomes.len(), 7);
+        for out in outcomes {
+            let err = out.result.expect_err("expected permission denied error");
+            assert_eq!(err.detail, "permission denied");
+        }
+        let denied_count = session
+            .snapshot()
+            .events
+            .iter()
+            .filter(|e| e.text.contains("yetki yok") || e.text.contains("permission denied"))
+            .count();
+        assert_eq!(denied_count, 7);
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_session_camera_gimbal_roi_command_ack_and_telemetry() {
+        use mavlink::dialects::ardupilotmega::{
+            CAMERA_FEEDBACK_DATA, COMMAND_ACK_DATA, GIMBAL_DEVICE_ATTITUDE_STATUS_DATA, MavCmd,
+            MavResult,
+        };
+
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = FakeVehicle::new(gcs_addr).await;
+
+        let session = Session::new(|| ());
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            vehicle.send(&vehicle_heartbeat(0, false)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        // Send CAMERA_FEEDBACK and GIMBAL_DEVICE_ATTITUDE_STATUS from fake vehicle.
+        // -30 deg pitch around Y -> q = [cos(-15deg), 0, sin(-15deg), 0]
+        let half_pitch = (-30.0_f32 / 2.0).to_radians();
+        vehicle
+            .send(&MavMessage::GIMBAL_DEVICE_ATTITUDE_STATUS(
+                GIMBAL_DEVICE_ATTITUDE_STATUS_DATA {
+                    time_boot_ms: 1000,
+                    q: [half_pitch.cos(), 0.0, half_pitch.sin(), 0.0],
+                    angular_velocity_x: 0.0,
+                    angular_velocity_y: 0.0,
+                    angular_velocity_z: 0.0,
+                    failure_flags: Default::default(),
+                    flags: Default::default(),
+                    target_system: 1,
+                    target_component: 1,
+                    gimbal_device_id: 1,
+                    delta_yaw: 0.0,
+                    delta_yaw_velocity: 0.0,
+                },
+            ))
+            .await;
+        vehicle
+            .send(&MavMessage::CAMERA_FEEDBACK(CAMERA_FEEDBACK_DATA {
+                time_usec: 1000,
+                lat: 410_000_000,
+                lng: 290_000_000,
+                alt_msl: 100.0,
+                alt_rel: 20.0,
+                roll: 0.0,
+                pitch: 0.0,
+                yaw: 0.0,
+                foc_len: 35.0,
+                img_idx: 1,
+                target_system: 1,
+                cam_idx: 0,
+                flags: Default::default(),
+                completed_captures: 1,
+            }))
+            .await;
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut got_telemetry = false;
+        while Instant::now() < deadline {
+            let snap = session.snapshot();
+            if snap.telemetry.camera_photo_count == 1 && snap.telemetry.gimbal_pitch_deg.is_some() {
+                assert!((snap.telemetry.gimbal_pitch_deg.unwrap() - (-30.0)).abs() < 0.1);
+                got_telemetry = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            got_telemetry,
+            "telemetry did not record gimbal attitude or photo feedback"
+        );
+
+        // Send a photo trigger command and respond with real COMMAND_ACK from FakeVehicle.
+        session.send_take_photo();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut acked_cmd = None;
+        while Instant::now() < deadline {
+            if let Some(MavMessage::COMMAND_LONG(cmd)) = vehicle.recv_msg().await
+                && cmd.command == MavCmd::MAV_CMD_DO_DIGICAM_CONTROL
+            {
+                acked_cmd = Some(cmd);
+                vehicle
+                    .send(&MavMessage::COMMAND_ACK(COMMAND_ACK_DATA {
+                        command: MavCmd::MAV_CMD_DO_DIGICAM_CONTROL,
+                        result: MavResult::MAV_RESULT_ACCEPTED,
+                        progress: 0,
+                        result_param2: 0,
+                        target_system: 255,
+                        target_component: 190,
+                    }))
+                    .await;
+                break;
+            }
+        }
+        assert!(
+            acked_cmd.is_some(),
+            "FakeVehicle did not receive DO_DIGICAM_CONTROL"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut ok_outcome = false;
+        while Instant::now() < deadline {
+            if let Some(out) = session
+                .poll_outcomes()
+                .into_iter()
+                .find(|o| o.name.contains("Fotoğraf") || o.name.contains("photo"))
+            {
+                assert!(out.result.is_ok(), "unexpected error: {:?}", out.result);
+                ok_outcome = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(ok_outcome, "expected CommandOutcome for take photo");
     }
 }
 

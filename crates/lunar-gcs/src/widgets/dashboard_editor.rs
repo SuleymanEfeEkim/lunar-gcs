@@ -1305,6 +1305,7 @@ fn widget_kind_icon(kind: WidgetKind) -> &'static str {
         WidgetKind::SystemHealth => icons::SHIELD_CHECK,
         WidgetKind::Messages => icons::BELL,
         WidgetKind::Video => icons::VIDEO_CAMERA,
+        WidgetKind::Camera => icons::VIDEO_CAMERA,
         WidgetKind::TeknofestMission => icons::PLAN,
         WidgetKind::TestFlightTelemetry => icons::ACTIVITY,
         WidgetKind::TestFlightLog => icons::FILE_TEXT,

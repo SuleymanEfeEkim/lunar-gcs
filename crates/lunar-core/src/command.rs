@@ -5,8 +5,8 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use mavlink::dialects::ardupilotmega::{
-    MANUAL_CONTROL_DATA, MavCmd, MavFrame, MavMessage, MavResult, PositionTargetTypemask,
-    SET_POSITION_TARGET_GLOBAL_INT_DATA,
+    COMMAND_LONG_DATA, MANUAL_CONTROL_DATA, MavCmd, MavFrame, MavMessage, MavResult,
+    PositionTargetTypemask, SET_POSITION_TARGET_GLOBAL_INT_DATA,
 };
 
 use crate::connection::VehicleIdentity;
@@ -658,12 +658,328 @@ impl CommandClient {
         )
         .await
     }
+
+    /// Trigger a single camera shutter capture via `MAV_CMD_DO_DIGICAM_CONTROL` (param5 = 1).
+    pub async fn take_photo(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        let (cmd, params) = take_photo_params();
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Enable or disable distance-based camera triggering via `MAV_CMD_DO_SET_CAM_TRIGG_DIST`
+    /// (`distance_m == 0.0` disables triggering).
+    pub async fn set_camera_trigger_distance(
+        &self,
+        distance_m: f32,
+    ) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        let (cmd, params) = trigger_distance_params(distance_m)?;
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Point the gimbal to `(pitch_deg, yaw_deg)` in MAVLink targeting mode (`MAV_CMD_DO_MOUNT_CONTROL`).
+    /// Pitch is clamped to `[-90, +30]` deg and yaw to `[-180, +180]` deg.
+    pub async fn set_gimbal_angles(
+        &self,
+        pitch_deg: f32,
+        yaw_deg: f32,
+    ) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        let (cmd, params) = mount_control_params(pitch_deg, yaw_deg)?;
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Reset gimbal mount to neutral preset (`MAV_MOUNT_MODE_NEUTRAL` = 1).
+    pub async fn set_gimbal_neutral(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        let (cmd, params) = mount_neutral_params();
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Switch gimbal mount to RC targeting preset (`MAV_MOUNT_MODE_RC_TARGETING` = 3).
+    pub async fn set_gimbal_rc_targeting(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        let (cmd, params) = mount_rc_targeting_params();
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Point camera/gimbal Region of Interest to `(lat, lon, alt_m)` via `MAV_CMD_DO_SET_ROI_LOCATION`.
+    pub async fn set_roi_location(
+        &self,
+        lat: f64,
+        lon: f64,
+        alt_m: f32,
+    ) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        let (cmd, params) = set_roi_location_params(lat, lon, alt_m)?;
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Clear active Region of Interest via `MAV_CMD_DO_SET_ROI_NONE`.
+    pub async fn set_roi_none(&self) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        let (cmd, params) = set_roi_none_params();
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
 }
 
 /// Hard core limit for motor test throttle (percent). Props may be on: keep it low.
 pub const MOTOR_TEST_MAX_THROTTLE_PCT: f32 = 20.0;
 /// Hard core limit for one motor test run (seconds).
 pub const MOTOR_TEST_MAX_DURATION_S: f32 = 5.0;
+
+/// Minimum gimbal pitch angle in degrees.
+pub const GIMBAL_PITCH_MIN_DEG: f32 = -90.0;
+/// Maximum gimbal pitch angle in degrees.
+pub const GIMBAL_PITCH_MAX_DEG: f32 = 30.0;
+/// Minimum gimbal yaw angle in degrees.
+pub const GIMBAL_YAW_MIN_DEG: f32 = -180.0;
+/// Maximum gimbal yaw angle in degrees.
+pub const GIMBAL_YAW_MAX_DEG: f32 = 180.0;
+
+/// MAVLink mount mode: neutral (1).
+pub const MAV_MOUNT_MODE_NEUTRAL: u8 = 1;
+/// MAVLink mount mode: MAVLink targeting (2).
+pub const MAV_MOUNT_MODE_MAVLINK_TARGETING: u8 = 2;
+/// MAVLink mount mode: RC targeting (3).
+pub const MAV_MOUNT_MODE_RC_TARGETING: u8 = 3;
+
+/// Clamps gimbal pitch to `[-90, +30]` deg and yaw to `[-180, +180]` deg
+/// (non-finite values map to `0.0`).
+pub fn clamp_gimbal_angles(pitch_deg: f32, yaw_deg: f32) -> (f32, f32) {
+    let p = if pitch_deg.is_finite() {
+        pitch_deg.clamp(GIMBAL_PITCH_MIN_DEG, GIMBAL_PITCH_MAX_DEG)
+    } else {
+        0.0
+    };
+    let y = if yaw_deg.is_finite() {
+        yaw_deg.clamp(GIMBAL_YAW_MIN_DEG, GIMBAL_YAW_MAX_DEG)
+    } else {
+        0.0
+    };
+    (p, y)
+}
+
+/// Returns `(MavCmd, params)` for taking one photo via `MAV_CMD_DO_DIGICAM_CONTROL` (param5 = 1).
+pub fn take_photo_params() -> (MavCmd, [f32; 7]) {
+    (
+        MavCmd::MAV_CMD_DO_DIGICAM_CONTROL,
+        [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    )
+}
+
+/// Returns `(MavCmd, params)` for `MAV_CMD_DO_SET_CAM_TRIGG_DIST` (`distance_m == 0.0` disables).
+pub fn trigger_distance_params(distance_m: f32) -> Result<(MavCmd, [f32; 7]), CommandError> {
+    if !distance_m.is_finite() || distance_m < 0.0 {
+        return Err(CommandError::InvalidInput(format!(
+            "camera trigger distance must be finite and >= 0, got {distance_m}"
+        )));
+    }
+    Ok((
+        MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST,
+        [distance_m, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ))
+}
+
+/// Returns `(MavCmd, params)` for `MAV_CMD_DO_MOUNT_CONTROL` in MAVLink targeting mode (mode 2).
+#[allow(deprecated)]
+pub fn mount_control_params(
+    pitch_deg: f32,
+    yaw_deg: f32,
+) -> Result<(MavCmd, [f32; 7]), CommandError> {
+    if !pitch_deg.is_finite() || !yaw_deg.is_finite() {
+        return Err(CommandError::InvalidInput(format!(
+            "gimbal angles must be finite, got pitch={pitch_deg}, yaw={yaw_deg}"
+        )));
+    }
+    let (pitch, yaw) = clamp_gimbal_angles(pitch_deg, yaw_deg);
+    Ok((
+        MavCmd::MAV_CMD_DO_MOUNT_CONTROL,
+        [
+            pitch,
+            0.0,
+            yaw,
+            0.0,
+            0.0,
+            0.0,
+            f32::from(MAV_MOUNT_MODE_MAVLINK_TARGETING),
+        ],
+    ))
+}
+
+/// Returns `(MavCmd, params)` for gimbal neutral preset (`MAV_MOUNT_MODE_NEUTRAL` = 1).
+#[allow(deprecated)]
+pub fn mount_neutral_params() -> (MavCmd, [f32; 7]) {
+    (
+        MavCmd::MAV_CMD_DO_MOUNT_CONTROL,
+        [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            f32::from(MAV_MOUNT_MODE_NEUTRAL),
+        ],
+    )
+}
+
+/// Returns `(MavCmd, params)` for gimbal RC targeting preset (`MAV_MOUNT_MODE_RC_TARGETING` = 3).
+#[allow(deprecated)]
+pub fn mount_rc_targeting_params() -> (MavCmd, [f32; 7]) {
+    (
+        MavCmd::MAV_CMD_DO_MOUNT_CONTROL,
+        [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            f32::from(MAV_MOUNT_MODE_RC_TARGETING),
+        ],
+    )
+}
+
+/// Returns `(MavCmd, params)` for `MAV_CMD_DO_SET_ROI_LOCATION` (param5 = lat, param6 = lon, param7 = alt).
+pub fn set_roi_location_params(
+    lat: f64,
+    lon: f64,
+    alt_m: f32,
+) -> Result<(MavCmd, [f32; 7]), CommandError> {
+    if !lat.is_finite() || !(-90.0..=90.0).contains(&lat) {
+        return Err(CommandError::InvalidInput(format!(
+            "ROI latitude must be between -90.0 and +90.0 degrees, got {lat}"
+        )));
+    }
+    if !lon.is_finite() || !(-180.0..=180.0).contains(&lon) {
+        return Err(CommandError::InvalidInput(format!(
+            "ROI longitude must be between -180.0 and +180.0 degrees, got {lon}"
+        )));
+    }
+    if !alt_m.is_finite() {
+        return Err(CommandError::InvalidInput(format!(
+            "ROI altitude must be finite, got {alt_m}"
+        )));
+    }
+    Ok((
+        MavCmd::MAV_CMD_DO_SET_ROI_LOCATION,
+        [0.0, 0.0, 0.0, 0.0, lat as f32, lon as f32, alt_m],
+    ))
+}
+
+/// Returns `(MavCmd, params)` for `MAV_CMD_DO_SET_ROI_NONE`.
+pub fn set_roi_none_params() -> (MavCmd, [f32; 7]) {
+    (MavCmd::MAV_CMD_DO_SET_ROI_NONE, [0.0; 7])
+}
+
+/// Builds a `COMMAND_LONG` MAVLink message with `confirmation = 0`.
+pub fn build_command_long_msg(
+    target_system: u8,
+    target_component: u8,
+    command: MavCmd,
+    params: [f32; 7],
+) -> MavMessage {
+    MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+        target_system,
+        target_component,
+        command,
+        confirmation: 0,
+        param1: params[0],
+        param2: params[1],
+        param3: params[2],
+        param4: params[3],
+        param5: params[4],
+        param6: params[5],
+        param7: params[6],
+    })
+}
+
+/// Builds a `COMMAND_LONG` message to take a single photo (`MAV_CMD_DO_DIGICAM_CONTROL`).
+pub fn take_photo_msg(target_system: u8, target_component: u8) -> MavMessage {
+    let (cmd, params) = take_photo_params();
+    build_command_long_msg(target_system, target_component, cmd, params)
+}
+
+/// Builds a `COMMAND_LONG` message for `MAV_CMD_DO_SET_CAM_TRIGG_DIST`.
+pub fn trigger_distance_msg(
+    target_system: u8,
+    target_component: u8,
+    distance_m: f32,
+) -> Result<MavMessage, CommandError> {
+    let (cmd, params) = trigger_distance_params(distance_m)?;
+    Ok(build_command_long_msg(
+        target_system,
+        target_component,
+        cmd,
+        params,
+    ))
+}
+
+/// Builds a `COMMAND_LONG` message for `MAV_CMD_DO_MOUNT_CONTROL` in MAVLink targeting mode (2).
+pub fn mount_control_msg(
+    target_system: u8,
+    target_component: u8,
+    pitch_deg: f32,
+    yaw_deg: f32,
+) -> Result<MavMessage, CommandError> {
+    let (cmd, params) = mount_control_params(pitch_deg, yaw_deg)?;
+    Ok(build_command_long_msg(
+        target_system,
+        target_component,
+        cmd,
+        params,
+    ))
+}
+
+/// Builds a `COMMAND_LONG` message for gimbal neutral mode (1).
+pub fn mount_neutral_msg(target_system: u8, target_component: u8) -> MavMessage {
+    let (cmd, params) = mount_neutral_params();
+    build_command_long_msg(target_system, target_component, cmd, params)
+}
+
+/// Builds a `COMMAND_LONG` message for gimbal RC targeting mode (3).
+pub fn mount_rc_targeting_msg(target_system: u8, target_component: u8) -> MavMessage {
+    let (cmd, params) = mount_rc_targeting_params();
+    build_command_long_msg(target_system, target_component, cmd, params)
+}
+
+/// Builds a `COMMAND_LONG` message for `MAV_CMD_DO_SET_ROI_LOCATION`.
+pub fn set_roi_location_msg(
+    target_system: u8,
+    target_component: u8,
+    lat: f64,
+    lon: f64,
+    alt_m: f32,
+) -> Result<MavMessage, CommandError> {
+    let (cmd, params) = set_roi_location_params(lat, lon, alt_m)?;
+    Ok(build_command_long_msg(
+        target_system,
+        target_component,
+        cmd,
+        params,
+    ))
+}
+
+/// Builds a `COMMAND_LONG` message for `MAV_CMD_DO_SET_ROI_NONE`.
+pub fn set_roi_none_msg(target_system: u8, target_component: u8) -> MavMessage {
+    let (cmd, params) = set_roi_none_params();
+    build_command_long_msg(target_system, target_component, cmd, params)
+}
 
 fn sanitize_manual_axis(val: f32) -> f32 {
     if val.is_finite() {
@@ -1471,5 +1787,211 @@ mod tests {
             }
             other => panic!("expected MANUAL_CONTROL, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_camera_msg_builders() {
+        match take_photo_msg(1, 1) {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.target_system, 1);
+                assert_eq!(c.target_component, 1);
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_DIGICAM_CONTROL);
+                assert_eq!(c.param5, 1.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        match trigger_distance_msg(1, 1, 12.5).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+                assert_eq!(c.param1, 12.5);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        match trigger_distance_msg(1, 1, 0.0).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+                assert_eq!(c.param1, 0.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        assert!(matches!(
+            trigger_distance_msg(1, 1, -1.0),
+            Err(CommandError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            trigger_distance_msg(1, 1, f32::NAN),
+            Err(CommandError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn test_gimbal_and_roi_msg_builders() {
+        // Clamping out-of-range pitch/yaw
+        match mount_control_msg(1, 1, -120.0, 220.0).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_MOUNT_CONTROL);
+                assert_eq!(c.param1, -90.0);
+                assert_eq!(c.param3, 180.0);
+                assert_eq!(c.param7, 2.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        match mount_control_msg(1, 1, 45.0, -210.0).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.param1, 30.0);
+                assert_eq!(c.param3, -180.0);
+                assert_eq!(c.param7, 2.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        assert!(matches!(
+            mount_control_msg(1, 1, f32::NAN, 0.0),
+            Err(CommandError::InvalidInput(_))
+        ));
+
+        match mount_neutral_msg(1, 1) {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_MOUNT_CONTROL);
+                assert_eq!(c.param7, 1.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        match mount_rc_targeting_msg(1, 1) {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_MOUNT_CONTROL);
+                assert_eq!(c.param7, 3.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        match set_roi_location_msg(1, 1, 41.0082, 28.9784, 15.0).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_SET_ROI_LOCATION);
+                assert!((c.param5 - 41.0082_f32).abs() < 1e-5);
+                assert!((c.param6 - 28.9784_f32).abs() < 1e-5);
+                assert_eq!(c.param7, 15.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        assert!(matches!(
+            set_roi_location_msg(1, 1, 95.0, 28.0, 0.0),
+            Err(CommandError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            set_roi_location_msg(1, 1, 41.0, 185.0, 0.0),
+            Err(CommandError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            set_roi_location_msg(1, 1, 41.0, 28.0, f32::INFINITY),
+            Err(CommandError::InvalidInput(_))
+        ));
+
+        match set_roi_none_msg(1, 1) {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_SET_ROI_NONE);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(deprecated)]
+    async fn test_camera_gimbal_roi_command_ack_roundtrip() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let client = conn.commands();
+
+        // 1. Take photo
+        let c1 = client.clone();
+        let t1 = tokio::spawn(async move { c1.take_photo().await });
+        let rx1 = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("expected DO_DIGICAM_CONTROL");
+        assert_eq!(rx1.command, MavCmd::MAV_CMD_DO_DIGICAM_CONTROL);
+        assert_eq!(rx1.param5, 1.0);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_DIGICAM_CONTROL,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(t1.await.unwrap().unwrap(), MavResult::MAV_RESULT_ACCEPTED);
+
+        // 2. Trigger distance
+        let c2 = client.clone();
+        let t2 = tokio::spawn(async move { c2.set_camera_trigger_distance(15.0).await });
+        let rx2 = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("expected DO_SET_CAM_TRIGG_DIST");
+        assert_eq!(rx2.command, MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+        assert_eq!(rx2.param1, 15.0);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(t2.await.unwrap().unwrap(), MavResult::MAV_RESULT_ACCEPTED);
+
+        // 3. Gimbal angles
+        let c3 = client.clone();
+        let t3 = tokio::spawn(async move { c3.set_gimbal_angles(-45.0, 90.0).await });
+        let rx3 = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("expected DO_MOUNT_CONTROL");
+        assert_eq!(rx3.command, MavCmd::MAV_CMD_DO_MOUNT_CONTROL);
+        assert_eq!(rx3.param1, -45.0);
+        assert_eq!(rx3.param3, 90.0);
+        assert_eq!(rx3.param7, 2.0);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_MOUNT_CONTROL,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(t3.await.unwrap().unwrap(), MavResult::MAV_RESULT_ACCEPTED);
+
+        // 4. ROI location + none
+        let c4 = client.clone();
+        let t4 = tokio::spawn(async move { c4.set_roi_location(41.0, 29.0, 10.0).await });
+        let rx4 = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("expected DO_SET_ROI_LOCATION");
+        assert_eq!(rx4.command, MavCmd::MAV_CMD_DO_SET_ROI_LOCATION);
+        assert_eq!(rx4.param7, 10.0);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_SET_ROI_LOCATION,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(t4.await.unwrap().unwrap(), MavResult::MAV_RESULT_ACCEPTED);
+
+        let c5 = client.clone();
+        let t5 = tokio::spawn(async move { c5.set_roi_none().await });
+        let rx5 = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("expected DO_SET_ROI_NONE");
+        assert_eq!(rx5.command, MavCmd::MAV_CMD_DO_SET_ROI_NONE);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_SET_ROI_NONE,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(t5.await.unwrap().unwrap(), MavResult::MAV_RESULT_ACCEPTED);
     }
 }

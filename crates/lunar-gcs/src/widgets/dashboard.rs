@@ -18,6 +18,7 @@ use crate::i18n::{self, Key};
 use crate::pages::fly::{EventLogFilter, FlyPageState};
 use crate::theme::{self, ThemeColors};
 use crate::video::{VideoStatus, VideoView};
+use crate::widgets::camera_widget::{CameraWidgetAction, render_camera_card};
 use crate::widgets::fly_tools::{FlyToolAction, render_vehicle_card};
 use crate::widgets::instrument_panel::{
     render_attitude_card, render_compass_card, render_flight_values_card,
@@ -35,6 +36,7 @@ pub struct DashboardContext<'a> {
     pub settings: &'a AppSettings,
     pub video_view: &'a mut VideoView,
     pub video_enabled: bool,
+    pub can_command: bool,
     pub edit_mode: bool,
     pub colors: &'a ThemeColors,
 }
@@ -42,6 +44,7 @@ pub struct DashboardContext<'a> {
 /// Result returned by [`render_dashboard`].
 pub struct DashboardOutcome {
     pub tool_action: Option<FlyToolAction>,
+    pub camera_action: Option<CameraWidgetAction>,
     pub map_rect: Rect,
 }
 
@@ -84,6 +87,7 @@ pub fn render_dashboard(
 
     let is_busy = ctx.state.active_command.is_some();
     let mut tool_action = None;
+    let mut camera_action: Option<CameraWidgetAction> = None;
     let mut map_rect = content_rect;
 
     for widget in &view.widgets {
@@ -214,6 +218,31 @@ pub fn render_dashboard(
                 shield_widget(ui, widget.id, rect);
                 render_teknofest_widget(ui, rect, ctx.snapshot, ctx.settings, ctx.colors);
             }
+            WidgetKind::Camera => {
+                if ctx.settings.fly_layout != FlyLayoutProfile::Teknofest {
+                    if ctx.edit_mode {
+                        render_inactive_placeholder(
+                            ui,
+                            rect,
+                            i18n::widget_kind_label(widget.kind),
+                            i18n::t(Key::DashTeknofestHint),
+                            ctx.colors,
+                        );
+                    }
+                    continue;
+                }
+                shield_widget(ui, widget.id, rect);
+                if let Some(a) = render_camera_card(
+                    ui,
+                    rect,
+                    ctx.snapshot,
+                    ctx.can_command,
+                    &mut ctx.state.camera_widget,
+                    ctx.colors,
+                ) {
+                    camera_action = Some(a);
+                }
+            }
             WidgetKind::TestFlightTelemetry => {
                 if ctx.settings.fly_layout != FlyLayoutProfile::TestFlight {
                     if ctx.edit_mode {
@@ -251,6 +280,7 @@ pub fn render_dashboard(
 
     DashboardOutcome {
         tool_action,
+        camera_action,
         map_rect,
     }
 }

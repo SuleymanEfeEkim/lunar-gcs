@@ -266,6 +266,8 @@ pub struct AppSettings {
     pub map_default_layer: MapLayerSetting,
     #[serde(alias = "follow_vehicle")]
     pub map_follow_vehicle: bool,
+    #[serde(default = "default_true")]
+    pub map_show_traffic: bool,
     #[serde(alias = "layout_profile")]
     pub fly_layout: FlyLayoutProfile,
     #[serde(default)]
@@ -316,6 +318,7 @@ impl Default for AppSettings {
             last_connection: Some(LastConnectionSetting::default()),
             map_default_layer: MapLayerSetting::Satellite,
             map_follow_vehicle: true,
+            map_show_traffic: true,
             fly_layout: FlyLayoutProfile::Default,
             auth_required: false,
             video_enabled: false,
@@ -533,6 +536,17 @@ mod tests {
         assert!((settings.panel_opacity - DEFAULT_PANEL_OPACITY).abs() < 1e-6);
         assert!(!settings.reduce_motion);
         assert!(settings.tlog_enabled);
+        assert!(settings.map_show_traffic);
+    }
+
+    #[test]
+    fn test_map_show_traffic_default_and_roundtrip() {
+        let mut settings = AppSettings::default();
+        assert!(settings.map_show_traffic);
+        settings.map_show_traffic = false;
+        let json = serde_json::to_string(&settings).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert!(!parsed.map_show_traffic);
     }
 
     #[test]

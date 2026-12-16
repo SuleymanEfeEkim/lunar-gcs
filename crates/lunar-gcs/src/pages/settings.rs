@@ -219,6 +219,15 @@ pub fn render_settings_page(
         state.active_tab = SettingsTab::General;
     }
 
+    shared::set_map_traffic_prefs(
+        ui.ctx(),
+        shared::MapTrafficPrefs {
+            show_traffic: settings.map_show_traffic,
+            alt_unit: settings.alt_unit,
+            speed_unit: settings.speed_unit,
+        },
+    );
+
     let avail_h = ui.available_height();
     ui.horizontal(|ui| {
         ui.set_height(avail_h);
@@ -1342,6 +1351,26 @@ fn render_map_tab(
         i18n::t(Key::SettingsMapAutoFollowDesc),
         |ui| {
             if shared::toggle_switch(ui, colors, &mut settings.map_follow_vehicle).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsMapShowTrafficLabel),
+        i18n::t(Key::SettingsMapShowTrafficDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.map_show_traffic).changed() {
+                shared::set_map_traffic_prefs(
+                    ui.ctx(),
+                    shared::MapTrafficPrefs {
+                        show_traffic: settings.map_show_traffic,
+                        alt_unit: settings.alt_unit,
+                        speed_unit: settings.speed_unit,
+                    },
+                );
                 let _ = settings.save();
             }
         },

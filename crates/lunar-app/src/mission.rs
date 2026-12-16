@@ -4,13 +4,25 @@
 use std::sync::{Arc, LazyLock, RwLock, Weak};
 
 use lunar_core::mission::{
-    MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION, MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION,
-    MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION, MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION,
-    MAV_CMD_NAV_RALLY_POINT, MissionClient, MissionError, MissionItem, MissionType, PlanError,
-    PlanFile, ValidationIssue, ValidationSeverity, estimated_time, route_distance,
-    validate_mission,
+    MAV_CMD_DO_CHANGE_SPEED, MAV_CMD_DO_SET_ROI, MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION,
+    MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION, MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION,
+    MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION, MAV_CMD_NAV_RALLY_POINT, MissionClient,
+    MissionError, MissionItem, MissionType, PlanError, PlanFile, ValidationIssue,
+    ValidationSeverity, estimated_time, route_distance, validate_mission,
 };
 use serde::{Deserialize, Serialize};
+
+/// MAVLink command ID for single photo capture (`MAV_CMD_DO_DIGICAM_CONTROL`).
+pub const MAV_CMD_DO_DIGICAM_CONTROL: u16 = 203;
+
+/// MAVLink command ID for gimbal mount angle control (`MAV_CMD_DO_MOUNT_CONTROL`).
+pub const MAV_CMD_DO_MOUNT_CONTROL: u16 = 205;
+
+/// MAVLink command ID for distance-based camera triggering (`MAV_CMD_DO_SET_CAM_TRIGG_DIST`).
+pub const MAV_CMD_DO_SET_CAM_TRIGG_DIST: u16 = 206;
+
+/// MAVLink frame for non-location mission DO commands (`MAV_FRAME_MISSION`).
+const FRAME_MISSION: u8 = 2;
 
 static ACTIVE_MISSION_LOCK: RwLock<Option<Weak<tokio::sync::Mutex<()>>>> = RwLock::new(None);
 static FALLBACK_MISSION_LOCK: LazyLock<Arc<tokio::sync::Mutex<()>>> =
@@ -135,11 +147,144 @@ impl MissionDraft {
         }
     }
 
-    /// Update command of an existing item.
+    /// Update command of an existing item, adjusting frame/location defaults for DO_ vs NAV/ROI commands.
     pub fn update_item_command(&mut self, seq: u16, cmd: u16) {
+        let default_alt = self.default_altitude;
+        let fallback_coords = self
+            .items
+            .iter()
+            .rev()
+            .find(|it| it.seq != seq && (it.x != 0 || it.y != 0))
+            .map(|it| (it.x, it.y))
+            .or_else(|| {
+                self.home_position
+                    .map(|[lat, lon, _]| ((lat * 1e7).round() as i32, (lon * 1e7).round() as i32))
+            });
+
         if let Some(item) = self.items.iter_mut().find(|it| it.seq == seq) {
             item.command = cmd;
+            match cmd {
+                MAV_CMD_DO_DIGICAM_CONTROL
+                | MAV_CMD_DO_SET_CAM_TRIGG_DIST
+                | MAV_CMD_DO_CHANGE_SPEED
+                | lunar_core::mission::MAV_CMD_DO_JUMP => {
+                    item.frame = FRAME_MISSION;
+                    item.x = 0;
+                    item.y = 0;
+                    item.z = 0.0;
+                }
+                MAV_CMD_DO_MOUNT_CONTROL => {
+                    item.frame = FRAME_MISSION;
+                    item.x = 0;
+                    item.y = 0;
+                    item.z = 2.0; // MAV_MOUNT_MODE_MAVLINK_TARGETING
+                }
+                MAV_CMD_DO_SET_ROI => {
+                    item.frame = 3; // MAV_FRAME_GLOBAL_RELATIVE_ALT
+                    if item.x == 0
+                        && item.y == 0
+                        && let Some((fx, fy)) = fallback_coords
+                    {
+                        item.x = fx;
+                        item.y = fy;
+                    }
+                }
+                _ => {
+                    item.frame = 3; // MAV_FRAME_GLOBAL_RELATIVE_ALT
+                    if item.x == 0
+                        && item.y == 0
+                        && let Some((fx, fy)) = fallback_coords
+                    {
+                        item.x = fx;
+                        item.y = fy;
+                    }
+                    if item.z <= 0.0 && cmd != lunar_core::mission::MAV_CMD_NAV_LAND {
+                        item.z = default_alt;
+                    }
+                }
+            }
         }
+    }
+
+    /// Update params 1..=4 of an existing item.
+    pub fn update_item_params(&mut self, seq: u16, p1: f32, p2: f32, p3: f32, p4: f32) {
+        if let Some(item) = self.items.iter_mut().find(|it| it.seq == seq) {
+            item.param1 = p1;
+            item.param2 = p2;
+            item.param3 = p3;
+            item.param4 = p4;
+        }
+    }
+
+    fn push_do_item(
+        &mut self,
+        command: u16,
+        param1: f32,
+        param2: f32,
+        param3: f32,
+        param4: f32,
+        z: f32,
+    ) -> u16 {
+        let seq = (self.items.len() + 1) as u16;
+        self.items.push(MissionItem {
+            seq,
+            frame: FRAME_MISSION,
+            command,
+            current: 0,
+            autocontinue: 1,
+            param1,
+            param2,
+            param3,
+            param4,
+            x: 0,
+            y: 0,
+            z,
+            mission_type: MissionType::Mission as u8,
+        });
+        seq
+    }
+
+    /// Append a `DO_DIGICAM_CONTROL` ("Fotoğraf çek") mission item (no map position).
+    pub fn add_do_take_photo(&mut self) -> u16 {
+        self.push_do_item(MAV_CMD_DO_DIGICAM_CONTROL, 0.0, 0.0, 0.0, 0.0, 0.0)
+    }
+
+    /// Append a `DO_SET_CAM_TRIGG_DIST` ("Mesafeyle tetikle") mission item (no map position).
+    pub fn add_do_trigger_distance(&mut self, distance_m: f32) -> u16 {
+        let d = if distance_m.is_finite() {
+            distance_m.max(0.0)
+        } else {
+            0.0
+        };
+        self.push_do_item(MAV_CMD_DO_SET_CAM_TRIGG_DIST, d, 0.0, 0.0, 0.0, 0.0)
+    }
+
+    /// Append a `DO_MOUNT_CONTROL` ("Gimbal açısı") mission item in MAVLink targeting mode (no map position).
+    pub fn add_do_gimbal_angles(&mut self, pitch_deg: f32, yaw_deg: f32) -> u16 {
+        let (p, y) = lunar_core::command::clamp_gimbal_angles(pitch_deg, yaw_deg);
+        self.push_do_item(MAV_CMD_DO_MOUNT_CONTROL, p, 0.0, y, 0.0, 2.0)
+    }
+
+    /// Append a `DO_SET_ROI` ("ROI") mission item with a map coordinate and altitude.
+    pub fn add_do_roi(&mut self, lat: f64, lon: f64, alt_m: f32) -> u16 {
+        let seq = (self.items.len() + 1) as u16;
+        let alt = if alt_m.is_finite() { alt_m } else { 0.0 };
+        self.items.push(MissionItem {
+            seq,
+            frame: 3, // MAV_FRAME_GLOBAL_RELATIVE_ALT
+            command: MAV_CMD_DO_SET_ROI,
+            current: 0,
+            autocontinue: 1,
+            param1: 0.0,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            x: (lat * 1e7).round() as i32,
+            y: (lon * 1e7).round() as i32,
+            z: alt,
+            mission_type: MissionType::Mission as u8,
+        });
+        seq
     }
 
     /// Remove an item and re-index sequence numbers.
@@ -158,6 +303,68 @@ impl MissionDraft {
             for (idx, it) in self.items.iter_mut().enumerate() {
                 it.seq = (idx + 1) as u16;
             }
+        }
+    }
+
+    /// Appends a generated survey grid to the draft:
+    /// `DO_CHANGE_SPEED` (if speed) -> `DO_SET_CAM_TRIGG_DIST(trigger)` (if trigger) ->
+    /// `NAV_WAYPOINT` for each point (relative altitude frame) ->
+    /// `DO_SET_CAM_TRIGG_DIST(0)` (if trigger).
+    pub fn append_survey(
+        &mut self,
+        result: &crate::survey::SurveyResult,
+        altitude_m: f32,
+        speed_m_s: Option<f32>,
+        trigger_distance_m: Option<f32>,
+    ) {
+        if result.waypoints.is_empty() {
+            return;
+        }
+
+        let make_do_cmd = |command: u16, param1: f32, param2: f32, param3: f32| MissionItem {
+            seq: 0,
+            frame: FRAME_MISSION,
+            command,
+            current: 0,
+            autocontinue: 1,
+            param1,
+            param2,
+            param3,
+            param4: 0.0,
+            x: 0,
+            y: 0,
+            z: 0.0,
+            mission_type: MissionType::Mission as u8,
+        };
+
+        if let Some(speed) = speed_m_s.filter(|s| s.is_finite() && *s > 0.0) {
+            // param1=1 (groundspeed), param2=speed m/s, param3=-1 (throttle unchanged)
+            self.items
+                .push(make_do_cmd(MAV_CMD_DO_CHANGE_SPEED, 1.0, speed, -1.0));
+        }
+
+        let valid_trigger = trigger_distance_m.filter(|t| t.is_finite() && *t > 0.0);
+        if let Some(trigger) = valid_trigger {
+            self.items.push(make_do_cmd(
+                MAV_CMD_DO_SET_CAM_TRIGG_DIST,
+                trigger,
+                0.0,
+                0.0,
+            ));
+        }
+
+        for &(lat, lon) in &result.waypoints {
+            self.items
+                .push(MissionItem::waypoint(0, lat, lon, altitude_m));
+        }
+
+        if valid_trigger.is_some() {
+            self.items
+                .push(make_do_cmd(MAV_CMD_DO_SET_CAM_TRIGG_DIST, 0.0, 0.0, 0.0));
+        }
+
+        for (idx, it) in self.items.iter_mut().enumerate() {
+            it.seq = (idx + 1) as u16;
         }
     }
 
@@ -1094,5 +1301,131 @@ mod tests {
         let (guard, _items) = res.unwrap();
         assert_eq!(guard, StartMissionGuard::Ready { vehicle_count: 1 });
         pump.abort();
+    }
+
+    #[test]
+    fn test_append_survey_items_and_plan_roundtrip() {
+        let mut draft = MissionDraft::new();
+        draft.home_position = Some([41.0, 29.0, 10.0]);
+        draft.add_item(41.0, 29.0, Some(25.0)); // seq 1: TAKEOFF
+
+        let survey = crate::survey::SurveyResult {
+            waypoints: vec![
+                (41.0001, 29.0001),
+                (41.0002, 29.0001),
+                (41.0002, 29.0002),
+                (41.0001, 29.0002),
+            ],
+            line_count: 2,
+            total_length_m: 30.0,
+            est_time_s: Some(5.0),
+            photo_count: Some(3),
+            gsd_cm_px: None,
+            spacing_m: 10.0,
+            trigger_distance_m: Some(15.0),
+        };
+
+        draft.append_survey(&survey, 40.0, Some(6.0), survey.trigger_distance_m);
+
+        // Expected: TAKEOFF(1), DO_CHANGE_SPEED(2), DO_SET_CAM_TRIGG_DIST(3),
+        // 4x NAV_WAYPOINT(4..=7), DO_SET_CAM_TRIGG_DIST 0(8)
+        assert_eq!(draft.items.len(), 8);
+        for (i, item) in draft.items.iter().enumerate() {
+            assert_eq!(item.seq, (i + 1) as u16);
+        }
+        assert_eq!(draft.items[0].command, 22);
+        assert_eq!(draft.items[1].command, 178);
+        assert!((draft.items[1].param2 - 6.0).abs() < 1e-4);
+        assert_eq!(draft.items[2].command, MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+        assert!((draft.items[2].param1 - 15.0).abs() < 1e-4);
+        for item in &draft.items[3..7] {
+            assert_eq!(item.command, 16);
+            assert_eq!(item.frame, lunar_core::mission::FRAME_GLOBAL_RELATIVE_ALT);
+            assert!((item.z - 40.0).abs() < 1e-4);
+        }
+        assert_eq!(draft.items[7].command, MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+        assert!((draft.items[7].param1 - 0.0).abs() < 1e-4);
+
+        // .plan JSON roundtrip preserves all survey items
+        let json = build_plan_json(&draft).expect("build_plan_json");
+        let reparsed = parse_plan_json(&json).expect("parse_plan_json");
+        assert_eq!(reparsed.items.len(), 8);
+        assert_eq!(reparsed.items[2].command, MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+        assert_eq!(reparsed.items[7].command, MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+    }
+
+    #[test]
+    fn test_append_survey_without_speed_or_trigger() {
+        let mut draft = MissionDraft::new();
+        let survey = crate::survey::SurveyResult {
+            waypoints: vec![(41.0001, 29.0001), (41.0002, 29.0001)],
+            line_count: 1,
+            total_length_m: 11.1,
+            est_time_s: None,
+            photo_count: None,
+            gsd_cm_px: None,
+            spacing_m: 20.0,
+            trigger_distance_m: None,
+        };
+        draft.append_survey(&survey, 35.0, None, None);
+        assert_eq!(draft.items.len(), 2);
+        assert_eq!(draft.items[0].command, 16);
+        assert_eq!(draft.items[1].command, 16);
+        assert_eq!(draft.items[0].seq, 1);
+        assert_eq!(draft.items[1].seq, 2);
+    }
+
+    #[test]
+    fn test_camera_gimbal_roi_draft_helpers_and_plan_roundtrip() {
+        let mut draft = MissionDraft::new();
+        draft.home_position = Some([41.0, 29.0, 10.0]);
+        let photo_seq = draft.add_do_take_photo();
+        let trigg_seq = draft.add_do_trigger_distance(20.0);
+        let gimbal_seq = draft.add_do_gimbal_angles(-45.0, 30.0);
+        let roi_seq = draft.add_do_roi(41.001, 29.002, 25.0);
+
+        assert_eq!(photo_seq, 1);
+        assert_eq!(trigg_seq, 2);
+        assert_eq!(gimbal_seq, 3);
+        assert_eq!(roi_seq, 4);
+
+        let photo = &draft.items[0];
+        assert_eq!(photo.command, MAV_CMD_DO_DIGICAM_CONTROL);
+        assert_eq!(photo.frame, FRAME_MISSION);
+        assert_eq!((photo.x, photo.y), (0, 0));
+
+        let trigg = &draft.items[1];
+        assert_eq!(trigg.command, MAV_CMD_DO_SET_CAM_TRIGG_DIST);
+        assert_eq!(trigg.frame, FRAME_MISSION);
+        assert!((trigg.param1 - 20.0).abs() < 1e-6);
+
+        let gimbal = &draft.items[2];
+        assert_eq!(gimbal.command, MAV_CMD_DO_MOUNT_CONTROL);
+        assert_eq!(gimbal.frame, FRAME_MISSION);
+        assert!((gimbal.param1 - (-45.0)).abs() < 1e-6);
+        assert!((gimbal.param3 - 30.0).abs() < 1e-6);
+        assert!((gimbal.z - 2.0).abs() < 1e-6);
+
+        let roi = &draft.items[3];
+        assert_eq!(roi.command, MAV_CMD_DO_SET_ROI);
+        assert_eq!(roi.frame, lunar_core::mission::FRAME_GLOBAL_RELATIVE_ALT);
+        assert_eq!(roi.x, 410_010_000);
+        assert_eq!(roi.y, 290_020_000);
+        assert!((roi.z - 25.0).abs() < 1e-4);
+
+        // Switching a NAV waypoint to DO_MOUNT_CONTROL resets frame and coordinates.
+        let wp_seq = draft.add_item(41.002, 29.003, Some(30.0));
+        draft.update_item_command(wp_seq, MAV_CMD_DO_MOUNT_CONTROL);
+        let converted = draft.items.iter().find(|i| i.seq == wp_seq).unwrap();
+        assert_eq!(converted.frame, FRAME_MISSION);
+        assert_eq!((converted.x, converted.y), (0, 0));
+        assert!((converted.z - 2.0).abs() < 1e-6);
+
+        let json = build_plan_json(&draft).expect("build_plan_json");
+        let reparsed = parse_plan_json(&json).expect("parse_plan_json");
+        assert_eq!(reparsed.items.len(), 5);
+        assert_eq!(reparsed.items[0].command, MAV_CMD_DO_DIGICAM_CONTROL);
+        assert_eq!(reparsed.items[2].command, MAV_CMD_DO_MOUNT_CONTROL);
+        assert_eq!(reparsed.items[3].command, MAV_CMD_DO_SET_ROI);
     }
 }

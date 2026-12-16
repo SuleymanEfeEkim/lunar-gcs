@@ -97,6 +97,7 @@ pub enum WidgetKind {
     SystemHealth,
     Messages,
     Video,
+    Camera,
     TeknofestMission,
     TestFlightTelemetry,
     TestFlightLog,
@@ -114,6 +115,7 @@ impl WidgetKind {
             Self::SystemHealth => lunar_core::lang::pick("Sistem sağlığı", "System Health"),
             Self::Messages => lunar_core::lang::pick("Mesajlar", "Messages"),
             Self::Video => lunar_core::lang::pick("Video", "Video"),
+            Self::Camera => lunar_core::lang::pick("Kamera", "Camera"),
             Self::TeknofestMission => {
                 lunar_core::lang::pick("Teknofest görevi", "Teknofest Mission")
             }
@@ -125,13 +127,14 @@ impl WidgetKind {
     }
 
     /// Addable widget kinds shown in the editor catalog (excludes Map and Vehicle).
-    pub const ADDABLE: [WidgetKind; 9] = [
+    pub const ADDABLE: [WidgetKind; 10] = [
         Self::Attitude,
         Self::Compass,
         Self::FlightValues,
         Self::SystemHealth,
         Self::Messages,
         Self::Video,
+        Self::Camera,
         Self::TeknofestMission,
         Self::TestFlightTelemetry,
         Self::TestFlightLog,
@@ -153,6 +156,7 @@ impl WidgetKind {
             Self::SystemHealth => (0.24, 0.24),
             Self::Messages => (0.24, 0.26),
             Self::Video => (0.23, 0.25),
+            Self::Camera => (0.23, 0.42),
             Self::TeknofestMission => (0.21, 0.20),
             Self::TestFlightTelemetry => (0.23, 0.34),
             Self::TestFlightLog => (0.35, 0.22),
@@ -221,6 +225,7 @@ enum RawWidgetKind {
     SystemHealth,
     Messages,
     Video,
+    Camera,
     TeknofestMission,
     TestFlightTelemetry,
     TestFlightLog,
@@ -239,6 +244,7 @@ impl RawWidgetKind {
             Self::SystemHealth => Some(WidgetKind::SystemHealth),
             Self::Messages => Some(WidgetKind::Messages),
             Self::Video => Some(WidgetKind::Video),
+            Self::Camera => Some(WidgetKind::Camera),
             Self::TeknofestMission => Some(WidgetKind::TeknofestMission),
             Self::TestFlightTelemetry => Some(WidgetKind::TestFlightTelemetry),
             Self::TestFlightLog => Some(WidgetKind::TestFlightLog),
@@ -444,6 +450,12 @@ impl LayoutStore {
                     id: 9,
                     kind: WidgetKind::TestFlightLog,
                     rect: NormRect::new(0.01, 0.69, 0.35, 0.22),
+                    collapsed: false,
+                },
+                WidgetInstance {
+                    id: 10,
+                    kind: WidgetKind::Camera,
+                    rect: NormRect::new(0.52, 0.29, 0.23, 0.42),
                     collapsed: false,
                 },
             ],
@@ -1082,7 +1094,7 @@ mod tests {
     fn set_widget_rect_clamps_and_addable_excludes_protected() {
         assert!(!WidgetKind::ADDABLE.contains(&WidgetKind::Map));
         assert!(!WidgetKind::ADDABLE.contains(&WidgetKind::Vehicle));
-        assert_eq!(WidgetKind::ADDABLE.len(), 9);
+        assert_eq!(WidgetKind::ADDABLE.len(), 10);
         for &k in &KpiKind::ALL {
             assert!(!k.label_tr().is_empty());
         }

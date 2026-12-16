@@ -26,6 +26,7 @@ pub const MODE: &str = ph::COMPASS;
 
 // Status indicators
 pub const AIRCRAFT: &str = ph::AIRPLANE_TILT;
+pub const TRAFFIC: &str = ph::AIRPLANE;
 pub const BATTERY: &str = ph::BATTERY_FULL;
 pub const BATTERY_LOW: &str = ph::BATTERY_LOW;
 pub const BATTERY_CRIT: &str = ph::BATTERY_WARNING;
