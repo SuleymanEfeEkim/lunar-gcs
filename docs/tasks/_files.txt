@@ -1,5 +1,6 @@
 .gitattributes
 .github/workflows/ci.yml
+.github/workflows/release.yml
 .gitignore
 AGENTS.md
 CLAUDE.md
@@ -39,6 +40,7 @@ crates/lunar-app/src/sim.rs
 crates/lunar-app/src/sound.rs
 crates/lunar-app/src/survey.rs
 crates/lunar-app/src/telemetry.rs
+crates/lunar-app/src/updates.rs
 crates/lunar-app/tests/sim_e2e.rs
 crates/lunar-app/tests/sitl_smoke.rs
 crates/lunar-cli/Cargo.toml
@@ -402,6 +404,8 @@ docs/tasks/074-adsb-traffic.md
 docs/tasks/075-rtk-corrections.md
 docs/tasks/076-servo-outputs.md
 docs/tasks/077-mavftp.md
+docs/tasks/078-linux-and-updates.md
+docs/tasks/079-multi-vehicle.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -415,3 +419,8 @@ plugins/ornek-b/plugin.toml
 scripts/agent/README.md
 scripts/agent/install.sh
 scripts/build-installer.ps1
+scripts/linux/99-lunar-gcs.rules
+scripts/linux/README.md
+scripts/linux/build-appimage.sh
+scripts/linux/build-deb.sh
+scripts/linux/lunar-gcs.desktop
