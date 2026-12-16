@@ -119,6 +119,24 @@ Canlı MAVLink mesaj denetleyicisi (Hz ve mini grafikler), canlı telemetri graf
 <tr>
 <td width="50%" valign="top">
 
+**🎚️ PID ayarı**<br>
+Roll/pitch/yaw hız kontrolcüsü kazançları kaydırıcıyla; değişiklik önce taslak olur, onaydan sonra araca yazılır ve geri okunarak doğrulanır. Arm'lıyken kilitli.
+
+<img src="docs/media/tuning-dark-tr.png" alt="PID ayarı">
+
+</td>
+<td width="50%" valign="top">
+
+**⏪ Kayıt ve tekrar oynatma**<br>
+Her bağlantı `.tlog` olarak kaydedilir; uçuşu haritada iz, gösterge ve araç mesajlarıyla 1x–10x hızda yeniden izle.
+
+<img src="docs/media/replay-dark-tr.png" alt="Tlog tekrar oynatma">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
 **🔋 Kurulum çizimleri**<br>
 Her adımın çizimi aracın canlı verisiyle çalışır (burada güç modülü: gerçek voltaj ve akım). Veri yoksa "—" yazar; hiçbir zaman uydurma değer göstermez.
 
@@ -166,7 +184,9 @@ Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı
 - 2 km'den uzak waypoint ve home'u kapsamayan geofence için uyarı.
 
 #### Kurulum
-- Firmware yükleme (`.apj`, bootloader) *: gerçek kartta donanım testi bekliyor.*
+- Firmware yükleme (`.apj`, bootloader): ArduPilot listesinden kartına uygun resmi / beta / geliştirici sürümü indirir ya da yerel dosya yükler. Gerçek Cube Orange+ üzerinde doğrulandı (ArduCopter 4.7.3), bootloader’da bekleyen kartı da tanır.
+- CompassMot (motor-pusula etkileşimi) ve PID ayar ekranı (taslak → onay → araçtan geri okunarak yazma, otomatik yedek).
+- “Yeniden başlatma gerekli” şeridi: araç bunu söylediğinde her sayfada görünür, araç gerçekten yeniden başlayınca kaybolur.
 - Çerçeve tablosu ArduPilot `AP_MotorsMatrix` ile aynı: Quad/Hexa/Octa/OctaQuad/Y6/Deca/Dodeca, X/+/V/H/BetaFlight/DJI düzenleri. Desteklenmeyen bir çerçevede tahmini şema yerine "şema yok" yazar.
 - Motor testi araçtaki çerçeveye göre doğru motoru döndürür (SITL'de servo çıkışlarıyla doğrulandı). Motor testi ve ESC kalibrasyonu: zorunlu "pervaneler söküldü" onayı.
 
@@ -240,9 +260,12 @@ flowchart LR
 - [x] Süreç yalıtımlı eklenti altyapısı
 - [x] Türkçe / English arayüz
 - [x] Windows kurulum dosyası (Inno Setup, STM32 DFU sürücüsü, LUNAR UAV ikonu)
-- [ ] Gerçek kartta firmware ve sensör testleri (Cube Orange + Here 3+), ardından dronda motor/ESC testleri
-- [ ] `.bin` log grafikleri ve `.tlog` kaydı / tekrar oynatma
-- [ ] CompassMot, PID ayar ekranı, çevrimdışı harita indirme, joystick
+- [x] Gerçek kartta firmware yükleme ve sensör kalibrasyonu (Cube Orange+ + Here 3+)
+- [x] `.bin` log grafikleri ve `.tlog` kaydı / tekrar oynatma
+- [x] CompassMot ve PID ayar ekranı
+- [ ] Dronda motor / ESC testleri ve gerçek uçuş
+- [ ] Çevrimdışı harita indirme, joystick
+- [ ] Android (önce Wi-Fi/UDP telemetri, sonra USB OTG)
 - [ ] Tarayıcıdan uzaktan izleme istemcisi
 - [ ] Drone tarafı **Lunar Agent** ve ArduPilot Lua mod bekçisi
 
@@ -363,6 +386,24 @@ Live MAVLink inspector (rates and sparklines), live telemetry charts and onboard
 <tr>
 <td width="50%" valign="top">
 
+**🎚️ PID tuning**<br>
+Roll/pitch/yaw rate controller gains on sliders; changes stay a draft until confirmed, then are written and read back from the vehicle. Locked while armed.
+
+<img src="docs/media/tuning-dark-en.png" alt="PID tuning">
+
+</td>
+<td width="50%" valign="top">
+
+**⏪ Recording and replay**<br>
+Every connection is saved as a `.tlog`; replay the flight with its track, instruments and vehicle messages at 1x–10x.
+
+<img src="docs/media/replay-dark-en.png" alt="Tlog replay">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
 **🔋 Setup drawings**<br>
 Every step's drawing is driven by live vehicle data (here the power module: real voltage and current). Missing data shows "—", never a made-up value.
 
@@ -410,7 +451,9 @@ Plugins run as separate processes with a dependency tree, permissions and live l
 - Warnings for waypoints farther than 2 km and fences that don't contain home.
 
 #### Setup
-- Firmware flashing (`.apj`, bootloader) *: awaiting tests on real hardware.*
+- Firmware flashing (`.apj`, bootloader): downloads the official / beta / dev build for your board from the ArduPilot manifest, or a local file. Verified on a real Cube Orange+ (ArduCopter 4.7.3); also finds a board waiting in its bootloader.
+- CompassMot (compass-motor interference) and a PID tuning view (draft → confirm → written with read-back, automatic backup).
+- “Reboot required” banner on every page when the vehicle asks for it; cleared only after a real reboot.
 - Frame table matches ArduPilot's `AP_MotorsMatrix`: Quad/Hexa/Octa/OctaQuad/Y6/Deca/Dodeca with X/+/V/H/BetaFlight/DJI layouts. An unsupported frame shows "no diagram" instead of a guess.
 - Motor test spins the right motor for the vehicle's frame (verified on SITL servo outputs). Motor test and ESC calibration require a mandatory "propellers removed" confirmation.
 
@@ -484,9 +527,12 @@ flowchart LR
 - [x] Process-isolated plugin system
 - [x] English / Türkçe UI
 - [x] Windows installer (Inno Setup, STM32 DFU driver, LUNAR UAV icon)
-- [ ] Firmware and sensor tests on real hardware (Cube Orange + Here 3+), then motor/ESC tests on a drone
-- [ ] `.bin` log charts and `.tlog` recording / replay
-- [ ] CompassMot, PID tuning page, offline map download, joystick
+- [x] Firmware flashing and sensor calibration on real hardware (Cube Orange+ + Here 3+)
+- [x] `.bin` log charts and `.tlog` recording / replay
+- [x] CompassMot and PID tuning view
+- [ ] Motor / ESC tests and real flights on a drone
+- [ ] Offline map download, joystick
+- [ ] Android (Wi-Fi/UDP telemetry first, then USB OTG)
 - [ ] Browser-based remote monitoring client
 - [ ] Onboard **Lunar Agent** and ArduPilot Lua mode guard
 

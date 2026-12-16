@@ -6,20 +6,20 @@ Hedef: QGroundControl / Mission Planner seviyesinde; Windows + Linux + Android'd
 
 ## 1. Şu an neredeyiz?
 
-**Aşama 0 — Görsel prototip.** Elindeki AI Studio kodu yalnızca bir arayüz taslağı:
+*Güncelleme: 16 Aralık 2026.* MVP (Aşama 0-7) bitti; üstüne plugin sistemi, firmware yükleme ve analiz araçları geldi. Saf Rust (egui) masaüstü uygulaması Windows'ta çalışıyor ve gerçek bir **Cube Orange+ + Here 3+** ile masa başında denendi.
 
 | Parça | Durum |
 |---|---|
-| Gerçek MAVLink bağlantısı (UDP/TCP/Seri) | Yok (%0) |
-| Rust çekirdek | Yok (dosya adı "rust" ama TypeScript simülasyon) |
-| Parametre, görev protokolü, kalibrasyon, firmware | Yok |
-| Plugin sistemi | Yok |
-| Arayüz | Var ama sahte veriyle, yapısı bir GCS'ye uygun değil |
-| Kullanılabilir olan | `types/telemetry.ts` tip fikirleri, bazı gösterge çizimleri (PFD) referans olarak |
-
-Dürüst tespit: Bu projeyi baştan doğru temelle kurmak, mevcut kodu yamamaktan daha hızlı olacak. Mevcut arayüzü sadece görsel ilham olarak tut.
-
-Gerçekçi beklenti: QGC/Mission Planner yıllardır onlarca kişinin geliştirdiği yazılımlar. Biz önce **"kullanılabilir çekirdek" (MVP)** hedefleyeceğiz: bağlan → telemetri gör → parametre düzenle → kalibrasyon yap → kumanda ayarla → görev yükle → uç. Firmware yükleme, plugin sistemi ve Android bunun üstüne gelir.
+| MAVLink bağlantı (UDP/TCP/Seri, otomatik port), imzalama, güvenlik izleyicisi | Bitti, gerçek kartta seri bağlantı doğrulandı |
+| Uçuş ekranı, komutlar, görev planlama, geofence/rally | Bitti (SITL) |
+| Parametreler, PID ayar ekranı | Bitti; parametre yazma gerçek kartta doğrulandı |
+| Kalibrasyonlar (ivmeölçer, seviye, pusula, kumanda, CompassMot) | Bitti; ivmeölçer + seviye gerçek kartta yapıldı, CompassMot SITL'de |
+| Firmware yükleme | Bitti; gerçek Cube Orange+'a ArduCopter 4.7.3 yüklendi |
+| Plugin sistemi v1, uzaktan erişim (`lunar-remote`) | Bitti |
+| Analiz: MAVLink denetleyici, canlı grafik, `.bin` log grafikleri, `.tlog` kaydı/oynatma | Bitti |
+| Windows kurulum dosyası (Inno Setup) | Var; ilk sürüm yayınlanmadı |
+| Motor testi, ESC kalibrasyonu, CompassMot gerçek motorla, gerçek uçuş | **Donanım bekliyor** (motorlu drone yok) |
+| Android, Lunar Agent | Başlanmadı |
 
 ---
 
@@ -255,14 +255,20 @@ Sırayla:
 
 **Bitti sayılır eğer:** Gerçek bir kart güncellenebiliyor ve yükleme yarıda kesilse bile kart bootloader'da kalıp tekrar yüklenebiliyor.
 
-### Aşama 10 — Android (1-2 hafta)
-1. Tauri Android build (Android Studio + SDK/NDK).
-2. UDP/TCP bağlantı (Wi-Fi telemetri) zaten çalışır.
-3. USB seri için küçük Kotlin eklentisi (usb-serial-for-android kütüphanesi) → OTG ile telemetri modülü/Pixhawk.
-4. Dokunmatik uyumlu düzen (büyük butonlar, yatay mod).
-5. Not: Android'de GCS tarafı plugin'ler sadece arayüz/hafif mantık olabilir; ağır işler drone tarafında.
+### Aşama 10 — Android (egui, iki adımda)
+*16 Aralık 2026'da Tauri planından egui'ye göre yeniden yazıldı.* Çekirdek (`lunar-core`, `lunar-app`) saf Rust olduğu için Android'de olduğu gibi derlenir; zorluk arayüz ve USB tarafında.
 
-**Bitti sayılır eğer:** Telefondan OTG ile telemetri modülüne bağlanıp uçuş ekranı ve görev yükleme çalışıyor.
+**10a — Wi-Fi/UDP telemetri (sadece Rust):**
+1. `eframe` Android hedefi (`android-activity` + `cargo-apk` veya `xbuild`), Android SDK/NDK kurulumu.
+2. UDP/TCP bağlantı (telemetri modülünün Wi-Fi'si, companion, SITL) aynen çalışır.
+3. Dokunmatik düzen: ≥44 px hedefler, yatay mod, ekran klavyesi, uygulama arka plana gidip gelince çizimin yeniden kurulması, ekran yoğunluğu.
+4. Ayarlar ve harita önbelleği uygulama dizininde.
+
+**10b — USB OTG seri:**
+1. Android USB seriye Rust'tan doğrudan erişim vermez: küçük bir Kotlin/Java köprüsü (usb-serial-for-android, MIT) + JNI. "Sadece Rust" kuralının tek istisnası.
+2. Firmware yükleme Android'de kapalı kalır (masaüstü işi).
+
+**Bitti sayılır eğer:** 10a: telefon Wi-Fi ile SITL'e bağlanıp uçuş ekranı ve görev yükleme çalışıyor. 10b: OTG ile Pixhawk'a bağlanıyor.
 
 ### Aşama 11 — Lunar Agent + drone tarafı plugin'ler
 1. Companion bilgisayarda **mavlink-router**: Pixhawk seri portunu → GCS'ye (UDP) ve Lunar Agent'a dağıtır.
