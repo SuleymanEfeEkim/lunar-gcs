@@ -787,26 +787,28 @@ pub fn render_fly_page(
                     }
 
                     if is_draft_different {
-                        Frame::NONE
-                            .fill(colors.warn)
-                            .corner_radius(CornerRadius::same(10))
-                            .inner_margin(Margin::symmetric(10, 5))
-                            .show(ui, |ui| {
-                                if ui
-                                    .button(
-                                        RichText::new(format!(
-                                            "{} {}",
-                                            icons::WARNING,
-                                            i18n::t(Key::FlyDraftNotUploaded)
-                                        ))
-                                        .font(theme::font_meta())
-                                        .color(colors.accent_fg),
-                                    )
-                                    .clicked()
-                                {
-                                    *current_page = crate::pages::Page::Plan;
-                                }
-                            });
+                        // One pill in the standard warning-badge colors (a default button inside
+                        // a solid amber frame left dark-on-dark text). Click opens the Plan page.
+                        let badge = egui::Button::new(
+                            RichText::new(format!(
+                                "{} {}",
+                                icons::WARNING,
+                                i18n::t(Key::FlyDraftNotUploaded)
+                            ))
+                            .font(theme::font_meta())
+                            .color(colors.warn),
+                        )
+                        .fill(colors.warn_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, colors.warn.gamma_multiply(0.5)))
+                        .corner_radius(CornerRadius::same(255))
+                        .min_size(vec2(0.0, 28.0));
+                        if ui
+                            .add(badge)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            *current_page = crate::pages::Page::Plan;
+                        }
                     }
 
                     let edit_btn = ui
