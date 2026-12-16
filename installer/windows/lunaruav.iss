@@ -1,4 +1,4 @@
-; Lunar GCS — Inno Setup 6 installer script
+﻿; Lunar GCS — Inno Setup 6 installer script
 ; Built via scripts/build-installer.ps1 (passes /DAppVersion=<version>).
 
 #ifndef AppVersion
@@ -54,16 +54,16 @@ Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [CustomMessages]
 english.TaskDriversGroup=Hardware drivers:
-english.TaskInstallDrivers=Install USB flight controller drivers (if driver packages are bundled)
+english.TaskInstallDrivers=Install the STM32 DFU bootloader driver (firmware recovery; asks for administrator rights)
 english.TaskAssocGroup=File associations:
 english.TaskAssocFiles=Associate .plan and .param files with Lunar GCS
-english.FinishFfmpegNote=Note: Fonts are built in. Live H.264/RTSP video uses system FFmpeg if installed on PATH (not bundled).
+english.FinishFfmpegNote=Flight controllers with ArduPilot (Cube, Pixhawk, Holybro, Matek...) use the built-in Windows 10/11 USB serial driver; telemetry radio drivers (FTDI, CP210x, CH340) are installed automatically by Windows Update. Live H.264/RTSP video uses FFmpeg from PATH if installed (not bundled).
 
 turkish.TaskDriversGroup=Donanım sürücüleri:
-turkish.TaskInstallDrivers=USB uçuş kontrolcüsü sürücülerini kur (sürücü paketi mevcutsa)
+turkish.TaskInstallDrivers=STM32 DFU bootloader sürücüsünü kur (firmware kurtarma; yönetici izni ister)
 turkish.TaskAssocGroup=Dosya ilişkilendirmeleri:
 turkish.TaskAssocFiles=.plan ve .param dosyalarını Lunar GCS ile aç
-turkish.FinishFfmpegNote=Not: Yazı tipleri pakete gömülüdür. Canlı H.264/RTSP video akışı için sistemde FFmpeg kuruluysa kullanılır (pakete dahil değildir).
+turkish.FinishFfmpegNote=ArduPilot uçuş kontrolcüleri (Cube, Pixhawk, Holybro, Matek...) Windows 10/11 yerleşik USB seri sürücüsüyle çalışır; telemetri radyosu sürücüleri (FTDI, CP210x, CH340) Windows Update ile otomatik kurulur. Canlı H.264/RTSP video için sistemde FFmpeg kuruluysa kullanılır (pakete dahil değildir).
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

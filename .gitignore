@@ -50,3 +50,6 @@ docs/design/wip/
 
 plugins/*/bin/
 dist/
+
+# Third-party driver packages are downloaded by scripts/build-installer.ps1, never committed
+installer/windows/drivers/*/
