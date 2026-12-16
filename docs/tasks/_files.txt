@@ -112,6 +112,7 @@ crates/lunar-gcs/src/pages/plugins.rs
 crates/lunar-gcs/src/pages/settings.rs
 crates/lunar-gcs/src/pages/setup.rs
 crates/lunar-gcs/src/pages/simulation.rs
+crates/lunar-gcs/src/pages/tuning.rs
 crates/lunar-gcs/src/theme.rs
 crates/lunar-gcs/src/video.rs
 crates/lunar-gcs/src/widgets/confirm_dialog.rs
@@ -352,6 +353,8 @@ docs/tasks/060-motion-glass-editor.md
 docs/tasks/061-bin-log-charts.md
 docs/tasks/062-motion-feedback.md
 docs/tasks/063-tlog-record-replay.md
+docs/tasks/064-pid-tuning.md
+docs/tasks/065-compassmot.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
