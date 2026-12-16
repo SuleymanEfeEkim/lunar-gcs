@@ -238,6 +238,43 @@ impl Drop for Link {
     }
 }
 
+/// A listen-mode UDP peer that has been silent this long no longer gets our packets.
+const UDP_PEER_TTL: Duration = Duration::from_secs(10);
+/// Upper bound on remembered UDP peers (oldest dropped first).
+const UDP_MAX_PEERS: usize = 16;
+
+/// Records that `from` just sent us a datagram.
+fn note_udp_peer(peers: &mut Vec<(SocketAddr, Instant)>, from: SocketAddr, now: Instant) {
+    if let Some(entry) = peers.iter_mut().find(|(a, _)| *a == from) {
+        entry.1 = now;
+        return;
+    }
+    tracing::info!(%from, "udp peer");
+    peers.push((from, now));
+    if peers.len() > UDP_MAX_PEERS {
+        peers.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+        peers.truncate(UDP_MAX_PEERS);
+    }
+}
+
+/// Peers heard from within [`UDP_PEER_TTL`]. If all are stale, the most recent one is kept
+/// so a quiet link still reaches its last vehicle.
+fn live_udp_peers(peers: &[(SocketAddr, Instant)], now: Instant) -> Vec<SocketAddr> {
+    let live: Vec<SocketAddr> = peers
+        .iter()
+        .filter(|(_, t)| now.saturating_duration_since(*t) < UDP_PEER_TTL)
+        .map(|(a, _)| *a)
+        .collect();
+    if !live.is_empty() {
+        return live;
+    }
+    peers
+        .iter()
+        .max_by_key(|(_, t)| *t)
+        .map(|(a, _)| vec![*a])
+        .unwrap_or_default()
+}
+
 fn spawn_udp(
     socket: Arc<UdpSocket>,
     fixed_peer: Option<SocketAddr>,
@@ -245,13 +282,15 @@ fn spawn_udp(
     mut out_rx: mpsc::Receiver<Vec<u8>>,
     stats: SharedStats,
 ) -> Vec<JoinHandle<()>> {
-    // In listen mode replies go to whoever spoke last (same behaviour as other GCSs).
-    // Signing protects the vehicle; peer hijacking is a later security step (foreign GCS detection).
-    let peer = Arc::new(Mutex::new(fixed_peer));
+    // In listen mode replies go to every address heard from in the last UDP_PEER_TTL, like
+    // MAVProxy and QGC: several vehicles (each its own UDP source) can share one port, and
+    // MAVLink target ids pick the vehicle. Signing protects the vehicle; peer hijacking is
+    // handled by foreign GCS detection.
+    let peers: Arc<Mutex<Vec<(SocketAddr, Instant)>>> = Arc::new(Mutex::new(Vec::new()));
 
     let reader = {
         let socket = socket.clone();
-        let peer = peer.clone();
+        let peers = peers.clone();
         tokio::spawn(async move {
             let mut buf = vec![0u8; MAX_DATAGRAM];
             loop {
@@ -264,13 +303,10 @@ fn spawn_udp(
                     }
                 };
                 if fixed_peer.is_none() {
-                    let mut p = peer
+                    let mut p = peers
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if *p != Some(from) {
-                        tracing::info!(%from, "udp peer");
-                        *p = Some(from);
-                    }
+                    note_udp_peer(&mut p, from, Instant::now());
                 }
                 let now = Instant::now();
                 let packets = codec::raw_packets(&buf[..len]);
@@ -287,16 +323,24 @@ fn spawn_udp(
 
     let writer = tokio::spawn(async move {
         while let Some(bytes) = out_rx.recv().await {
-            let target = *peer
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(target) = target else {
+            let targets: Vec<SocketAddr> = match fixed_peer {
+                Some(p) => vec![p],
+                None => live_udp_peers(
+                    &peers
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner),
+                    Instant::now(),
+                ),
+            };
+            if targets.is_empty() {
                 tracing::trace!("no udp peer yet, dropping outgoing packet");
                 continue;
-            };
-            match socket.send_to(&bytes, target).await {
-                Ok(n) => with_stats(&stats, |s| s.on_tx(n)),
-                Err(err) => tracing::debug!(%err, %target, "udp send failed"),
+            }
+            for target in targets {
+                match socket.send_to(&bytes, target).await {
+                    Ok(n) => with_stats(&stats, |s| s.on_tx(n)),
+                    Err(err) => tracing::debug!(%err, %target, "udp send failed"),
+                }
             }
         }
     });
@@ -422,4 +466,52 @@ where
     });
 
     vec![reader, writer]
+}
+
+#[cfg(test)]
+mod udp_peer_tests {
+    use super::*;
+
+    #[test]
+    fn several_live_peers_all_receive() {
+        let t0 = Instant::now();
+        let a: SocketAddr = "127.0.0.1:5001".parse().unwrap();
+        let b: SocketAddr = "127.0.0.1:5002".parse().unwrap();
+        let mut peers = Vec::new();
+        note_udp_peer(&mut peers, a, t0);
+        note_udp_peer(&mut peers, b, t0);
+        note_udp_peer(&mut peers, a, t0);
+        assert_eq!(peers.len(), 2);
+        let live = live_udp_peers(&peers, t0 + Duration::from_secs(1));
+        assert!(live.contains(&a) && live.contains(&b));
+    }
+
+    #[test]
+    fn stale_peer_dropped_but_last_one_kept() {
+        let t0 = Instant::now();
+        let a: SocketAddr = "127.0.0.1:5001".parse().unwrap();
+        let b: SocketAddr = "127.0.0.1:5002".parse().unwrap();
+        let mut peers = Vec::new();
+        note_udp_peer(&mut peers, a, t0);
+        note_udp_peer(&mut peers, b, t0 + Duration::from_secs(8));
+        assert_eq!(
+            live_udp_peers(&peers, t0 + Duration::from_secs(12)),
+            vec![b]
+        );
+        assert_eq!(
+            live_udp_peers(&peers, t0 + Duration::from_secs(60)),
+            vec![b]
+        );
+    }
+
+    #[test]
+    fn peer_list_is_capped() {
+        let t0 = Instant::now();
+        let mut peers = Vec::new();
+        for i in 0..40u16 {
+            let addr: SocketAddr = format!("127.0.0.1:{}", 6000 + i).parse().unwrap();
+            note_udp_peer(&mut peers, addr, t0 + Duration::from_millis(u64::from(i)));
+        }
+        assert_eq!(peers.len(), UDP_MAX_PEERS);
+    }
 }

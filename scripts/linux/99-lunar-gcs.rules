@@ -1,0 +1,21 @@
+# Lunar GCS — USB serial permissions for ArduPilot flight controllers.
+# Grants the `dialout` group read/write access and prevents ModemManager from
+# probing flight controller CDC ACM ports on plug-in.
+
+# CubePilot (Cube Orange, Cube Black, Here, etc.)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2dae", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2dae", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+# 3DR / Pixhawk
+SUBSYSTEM=="tty", ATTRS{idVendor}=="26ac", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="26ac", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+# ArduPilot (ChibiOS USB CDC + bootloader)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5740", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5741", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5740", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5741", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+# Holybro (Pixhawk 4 / 5X / 6X / 6C / Durandal)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="3162", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3162", ENV{ID_MM_DEVICE_IGNORE}="1"

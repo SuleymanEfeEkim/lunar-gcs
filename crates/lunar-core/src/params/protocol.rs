@@ -446,9 +446,11 @@ pub struct ParamClient {
     ftp_capable: watch::Receiver<Option<bool>>,
     ftp_capability_wait: Duration,
     pull_lock: Arc<tokio::sync::Mutex<()>>,
+    writing: watch::Receiver<bool>,
 }
 
 impl ParamClient {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         task_tx: mpsc::Sender<ParamTaskMsg>,
         values: Arc<tokio::sync::RwLock<HashMap<String, ParamValue>>>,
@@ -457,6 +459,7 @@ impl ParamClient {
         ftp: Option<crate::ftp::FtpClient>,
         ftp_capable: watch::Receiver<Option<bool>>,
         ftp_capability_wait: Duration,
+        writing: watch::Receiver<bool>,
     ) -> Self {
         Self {
             task_tx,
@@ -467,7 +470,13 @@ impl ParamClient {
             ftp_capable,
             ftp_capability_wait,
             pull_lock: Arc::new(tokio::sync::Mutex::new(())),
+            writing,
         }
+    }
+
+    /// Returns `true` while a `PARAM_SET` write is awaiting echo from the vehicle.
+    pub fn is_writing(&self) -> bool {
+        *self.writing.borrow()
     }
 
     /// Download all parameters, trying MAVFTP `@PARAM/param.pck` first when the vehicle
@@ -646,6 +655,7 @@ pub struct ParamEngine {
     values: Arc<tokio::sync::RwLock<HashMap<String, ParamValue>>>,
     status_tx: watch::Sender<ParamPullStatus>,
     pull_info_tx: watch::Sender<Option<ParamPullInfo>>,
+    writing_tx: watch::Sender<bool>,
     pull_started_at: Option<Instant>,
     pull_state: PullingState,
     in_flight_set: Option<InFlightSet>,
@@ -656,15 +666,30 @@ impl ParamEngine {
         values: Arc<tokio::sync::RwLock<HashMap<String, ParamValue>>>,
         status_tx: watch::Sender<ParamPullStatus>,
         pull_info_tx: watch::Sender<Option<ParamPullInfo>>,
+        writing_tx: watch::Sender<bool>,
     ) -> Self {
         Self {
             values,
             status_tx,
             pull_info_tx,
+            writing_tx,
             pull_started_at: None,
             pull_state: PullingState::Idle,
             in_flight_set: None,
         }
+    }
+
+    /// Resets per-vehicle parameter state (cache, pull progress, in-flight writes).
+    pub async fn reset(&mut self) {
+        if let Some(set_cmd) = self.in_flight_set.take() {
+            let _ = set_cmd.reply.send(Err(ParamError::NoVehicle));
+        }
+        self.writing_tx.send_replace(false);
+        self.pull_state = PullingState::Idle;
+        self.pull_started_at = None;
+        self.status_tx.send_replace(ParamPullStatus::Idle);
+        self.pull_info_tx.send_replace(None);
+        self.values.write().await.clear();
     }
 
     /// Earliest deadline among pull timeouts and in-flight set retries.
@@ -724,6 +749,7 @@ impl ParamEngine {
         if self.in_flight_set.as_ref().is_some_and(|s| s.name == name) {
             was_our_set = true;
             if let Some(set_cmd) = self.in_flight_set.take() {
+                self.writing_tx.send_replace(false);
                 let matches = floats_equal(set_cmd.requested_value, value);
                 if matches {
                     let _ = set_cmd.reply.send(Ok(new_param.clone()));
@@ -860,6 +886,7 @@ impl ParamEngine {
                 });
                 let _ = sender.send(&msg).await;
             } else if let Some(set_cmd) = self.in_flight_set.take() {
+                self.writing_tx.send_replace(false);
                 let _ = set_cmd.reply.send(Err(ParamError::Timeout(set_cmd.name)));
             }
         }
@@ -1108,6 +1135,7 @@ impl ParamEngine {
             next_deadline: now + Duration::from_secs(1),
             reply,
         });
+        self.writing_tx.send_replace(true);
     }
 
     /// Check whether pre-arm failsafe parameters contain any danger issues.

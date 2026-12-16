@@ -361,6 +361,13 @@ impl CalibrationEngine {
         }
     }
 
+    /// Resets per-vehicle calibration state when switching vehicles.
+    pub fn reset(&mut self) {
+        self.accel = AccelCalEngine::new();
+        self.compass = CompassCalEngine::new();
+        self.rc = RcCalEngine::new();
+    }
+
     pub(crate) async fn handle_task_msg(
         &mut self,
         msg: CalibrationTaskMsg,

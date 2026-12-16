@@ -1751,5 +1751,28 @@ pub fn text(key: Key) -> &'static str {
         Key::FilesCrcVerified => "CRC32 doğrulandı",
         Key::FilesCrcMismatch => "CRC32 doğrulaması uyuşmadı",
         Key::FilesCrcUnavailable => "Yüklendi (CRC32 doğrulanamadı)",
+        // Updates
+        Key::SettingsGroupUpdates => "Güncellemeler",
+        Key::SettingsUpdateCheckLabel => "Güncellemeleri denetle",
+        Key::SettingsUpdateCheckDesc => {
+            "Başlangıçta yeni sürümleri günde en fazla bir kez denetler"
+        }
+        Key::SettingsUpdatePrereleaseLabel => "Ön sürümleri dahil et",
+        Key::SettingsUpdatePrereleaseDesc => {
+            "Alfa ve beta sürümlerini güncelleme denetimine dahil eder"
+        }
+        Key::SettingsUpdateNowLabel => "Sürüm denetimi",
+        Key::SettingsUpdateCheckNowBtn => "Şimdi denetle",
+        Key::SettingsUpdateChecking => "Denetleniyor…",
+        Key::SettingsUpdateViewBtn => "Ayrıntılar",
+        Key::UpdateOpenReleasePage => "Sürüm sayfasını aç",
+        Key::UpdateSkipVersion => "Bu sürümü atla",
+        Key::UpdateNoNotes => "Bu sürüm için sürüm notu eklenmemiş.",
+        Key::UpdateQueuedArmedToast => {
+            "Araç arm durumundayken güncelleme penceresi açılmaz — disarm sonrası açılacak"
+        }
+        // Multi-vehicle
+        Key::MultiVehicleHeader => "Araçlar",
+        Key::MultiVehicleChipTooltip => "Aktif aracı değiştir",
     }
 }

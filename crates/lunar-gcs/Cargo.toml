@@ -47,3 +47,19 @@ ico = "0.4"
 
 [lints]
 workspace = true
+
+[package.metadata.deb]
+maintainer = "LUNAR UAV"
+copyright = "2026, LUNAR UAV"
+license-file = ["../../LICENSE", "0"]
+extended-description = "ArduPilot yer kontrol istasyonu (Ground Control Station)."
+depends = "libgtk-3-0, libudev1, libasound2t64 | libasound2"
+section = "science"
+priority = "optional"
+assets = [
+    ["target/release/lunaruav-gcs-native", "usr/bin/", "755"],
+    ["../../scripts/linux/lunar-gcs.desktop", "usr/share/applications/", "644"],
+    ["assets/icon-256.png", "usr/share/icons/hicolor/256x256/apps/lunar-gcs.png", "644"],
+    ["../../scripts/linux/99-lunar-gcs.rules", "lib/udev/rules.d/", "644"],
+]
+

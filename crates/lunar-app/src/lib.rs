@@ -21,6 +21,7 @@ pub mod sim;
 pub mod sound;
 pub mod survey;
 pub mod telemetry;
+pub mod updates;
 
 pub use agent_client::{AGENT_CALL_TIMEOUT, AgentClient, AgentError};
 pub use alerts::{AlertManager, AlertSeverity, HealthAlertKind, SecurityAlertItem};
@@ -77,3 +78,4 @@ pub use survey::{
     generate_survey, longest_edge_angle_deg,
 };
 pub use telemetry::{Telemetry, apply};
+pub use updates::{UpdateAsset, UpdateError, UpdateInfo};

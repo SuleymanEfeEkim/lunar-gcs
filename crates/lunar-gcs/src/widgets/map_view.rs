@@ -208,6 +208,8 @@ pub struct MapState {
     pub track: Vec<(f64, f64)>,
     pub target_pos: Option<(f64, f64, f32)>,
     pub pending_goto_click: Option<(egui::Pos2, f64, f64)>,
+    pub pending_select_vehicle: Option<u8>,
+    pub active_sysid: Option<u8>,
     pub pip_reserved_height: f32,
     pub last_visible_bounds: Option<GeoBounds>,
 }
@@ -255,12 +257,19 @@ impl MapState {
             track: Vec::new(),
             target_pos: None,
             pending_goto_click: None,
+            pending_select_vehicle: None,
+            active_sysid: None,
             pip_reserved_height: 0.0,
             last_visible_bounds: None,
         }
     }
 
     pub fn update_telemetry(&mut self, snapshot: &SessionSnapshot) {
+        if snapshot.active_vehicle_id != self.active_sysid {
+            self.active_sysid = snapshot.active_vehicle_id;
+            self.track.clear();
+            self.target_pos = None;
+        }
         if let (Some(lat), Some(lon)) = (snapshot.telemetry.lat, snapshot.telemetry.lon)
             && lunar_app::telemetry::valid_position(lat, lon)
         {
@@ -323,12 +332,14 @@ struct FlightMapPlugin {
     track: Vec<(f64, f64)>,
     target_pos: Option<(f64, f64, f32)>,
     clicked_goto: Arc<Mutex<Option<(egui::Pos2, f64, f64)>>>,
+    clicked_vehicle: Arc<Mutex<Option<u8>>>,
     visible_bounds: Arc<Mutex<Option<GeoBounds>>>,
     colors: ThemeColors,
     on_vehicle: Option<Vec<lunar_core::mission::MissionItem>>,
     current_seq: Option<u16>,
     telemetry: Telemetry,
     traffic_prefs: crate::widgets::shared::MapTrafficPrefs,
+    other_vehicles: Vec<lunar_core::connection::VehicleSummary>,
 }
 
 impl Plugin for FlightMapPlugin {
@@ -566,7 +577,61 @@ impl Plugin for FlightMapPlugin {
             }
         }
 
-        // 4. Draw vehicle marker
+        // 4. Draw non-active vehicles (smaller grey/blue markers with "#N" badge; click to select)
+        for ov in &self.other_vehicles {
+            if let (Some(lat), Some(lon)) = (ov.lat, ov.lon)
+                && lunar_app::telemetry::valid_position(lat, lon)
+            {
+                let p = projector.project(lat_lon(lat, lon)).to_pos2();
+                draw_small_vehicle_arrow(
+                    painter,
+                    p,
+                    ov.heading_deg,
+                    self.colors.info,
+                    self.colors.map_halo,
+                );
+                let label = format!("#{}", ov.system_id);
+                let galley =
+                    painter.layout_no_wrap(label, crate::theme::font_meta(), self.colors.fg);
+                let badge_w = (galley.size().x + 8.0).max(24.0);
+                let badge_rect = egui::Rect::from_center_size(
+                    p + egui::vec2(0.0, 15.0),
+                    egui::vec2(badge_w, 16.0),
+                );
+                painter.rect_filled(badge_rect, CornerRadius::same(4), self.colors.surface);
+                painter.rect_stroke(
+                    badge_rect,
+                    CornerRadius::same(4),
+                    Stroke::new(1.0_f32, self.colors.info),
+                    StrokeKind::Inside,
+                );
+                let text_pos = Pos2::new(
+                    badge_rect.center().x - galley.size().x * 0.5,
+                    badge_rect.center().y - galley.size().y * 0.5,
+                );
+                painter.galley(text_pos, galley, self.colors.fg);
+
+                let hit_rect =
+                    egui::Rect::from_center_size(p, egui::vec2(28.0, 28.0)).union(badge_rect);
+                let resp = ui.interact(
+                    hit_rect,
+                    ui.make_persistent_id(("map_other_vehicle", ov.system_id)),
+                    Sense::click(),
+                );
+                let mode = ov.mode_name.unwrap_or("—");
+                let tip = i18n::vehicle_map_tooltip(ov.system_id, mode, ov.battery_pct, ov.armed);
+                let resp = resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(tip);
+                if resp.clicked()
+                    && let Ok(mut lock) = self.clicked_vehicle.lock()
+                {
+                    *lock = Some(ov.system_id);
+                }
+            }
+        }
+
+        // 4.5. Draw active vehicle marker (orange)
         if let Some(vpos) = self.vehicle_pos {
             let p = projector.project(vpos).to_pos2();
 
@@ -615,6 +680,34 @@ impl Plugin for FlightMapPlugin {
             }
         }
     }
+}
+
+/// Draws a smaller secondary directional arrow for non-active vehicles on the map.
+fn draw_small_vehicle_arrow(
+    painter: &egui::Painter,
+    p: Pos2,
+    heading_deg: Option<f32>,
+    fill: Color32,
+    stroke_color: Color32,
+) {
+    let heading = heading_deg.unwrap_or(0.0).to_radians();
+    let tip_len = 11.5;
+    let wing_len = 8.5;
+    let wing_angle = 145.0_f32.to_radians();
+
+    let tip = p + egui::vec2(heading.sin(), -heading.cos()) * tip_len;
+    let left =
+        p + egui::vec2((heading + wing_angle).sin(), -(heading + wing_angle).cos()) * wing_len;
+    let right =
+        p + egui::vec2((heading - wing_angle).sin(), -(heading - wing_angle).cos()) * wing_len;
+    let center_notch = p - egui::vec2(heading.sin(), -heading.cos()) * 3.0;
+
+    let arrow = vec![tip, right, center_notch, left];
+    painter.add(egui::Shape::convex_polygon(
+        arrow,
+        fill,
+        Stroke::new(1.5_f32, stroke_color),
+    ));
 }
 
 /// Draws the standard directional vehicle arrow at screen position `p`.
@@ -677,8 +770,17 @@ pub fn render_map(
 
     let clicked_goto = Arc::new(Mutex::new(None));
     let clicked_goto_clone = Arc::clone(&clicked_goto);
+    let clicked_vehicle = Arc::new(Mutex::new(None));
+    let clicked_vehicle_clone = Arc::clone(&clicked_vehicle);
     let visible_bounds = Arc::new(Mutex::new(None));
     let visible_bounds_clone = Arc::clone(&visible_bounds);
+
+    let other_vehicles: Vec<_> = snapshot
+        .vehicles
+        .iter()
+        .filter(|v| Some(v.system_id) != snapshot.active_vehicle_id)
+        .cloned()
+        .collect();
 
     let traffic_prefs = crate::widgets::shared::map_traffic_prefs(ui.ctx());
     let plugin = FlightMapPlugin {
@@ -689,12 +791,14 @@ pub fn render_map(
         track: state.track.clone(),
         target_pos: state.target_pos,
         clicked_goto,
+        clicked_vehicle,
         visible_bounds,
         colors: *colors,
         on_vehicle: snapshot.mission_on_vehicle.clone(),
         current_seq: snapshot.mission_current_seq,
         telemetry: snapshot.telemetry.clone(),
         traffic_prefs,
+        other_vehicles,
     };
 
     let tiles = if state.is_satellite {
@@ -714,6 +818,12 @@ pub fn render_map(
         && let Some(click) = lock.take()
     {
         state.pending_goto_click = Some(click);
+    }
+
+    if let Ok(mut lock) = clicked_vehicle_clone.lock()
+        && let Some(sysid) = lock.take()
+    {
+        state.pending_select_vehicle = Some(sysid);
     }
 
     if let Ok(mut lock) = visible_bounds_clone.lock()

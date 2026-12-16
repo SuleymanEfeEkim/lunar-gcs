@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lunar GCS
+Comment=ArduPilot Ground Control Station
+Comment[tr]=ArduPilot Yer Kontrol İstasyonu
+Exec=lunaruav-gcs-native %F
+Icon=lunar-gcs
+Terminal=false
+Categories=Utility;Science;
+StartupWMClass=lunaruav-gcs-native

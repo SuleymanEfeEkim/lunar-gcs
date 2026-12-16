@@ -1725,5 +1725,26 @@ pub fn text(key: Key) -> &'static str {
         Key::FilesCrcVerified => "CRC32 verified",
         Key::FilesCrcMismatch => "CRC32 verification mismatch",
         Key::FilesCrcUnavailable => "Uploaded (CRC32 unavailable)",
+        // Updates
+        Key::SettingsGroupUpdates => "Updates",
+        Key::SettingsUpdateCheckLabel => "Check for updates",
+        Key::SettingsUpdateCheckDesc => {
+            "Checks for new releases on startup at most once every 24 hours"
+        }
+        Key::SettingsUpdatePrereleaseLabel => "Include pre-releases",
+        Key::SettingsUpdatePrereleaseDesc => "Includes alpha and beta releases in update checks",
+        Key::SettingsUpdateNowLabel => "Release check",
+        Key::SettingsUpdateCheckNowBtn => "Check now",
+        Key::SettingsUpdateChecking => "Checking…",
+        Key::SettingsUpdateViewBtn => "Details",
+        Key::UpdateOpenReleasePage => "Open release page",
+        Key::UpdateSkipVersion => "Skip this version",
+        Key::UpdateNoNotes => "No release notes were provided for this version.",
+        Key::UpdateQueuedArmedToast => {
+            "Update dialog is deferred while armed — it will open after disarming"
+        }
+        // Multi-vehicle
+        Key::MultiVehicleHeader => "Vehicles",
+        Key::MultiVehicleChipTooltip => "Switch active vehicle",
     }
 }

@@ -152,10 +152,24 @@ pub fn render_fly_page(
     }
     if state.edit_mode {
         map_state.pending_goto_click = None;
+        map_state.pending_select_vehicle = None;
         state.mode_menu_open = false;
         state.goto_menu = None;
         state.show_messages_window = false;
         state.traffic_list_open = false;
+    }
+
+    if !state.edit_mode
+        && let Some(sysid) = map_state.pending_select_vehicle.take()
+    {
+        match session.select_vehicle(sysid) {
+            Ok(()) => {
+                state.add_toast(false, i18n::active_vehicle_toast(sysid));
+            }
+            Err(err) => {
+                state.add_toast(true, err);
+            }
+        }
     }
 
     // 0. Process asynchronous mission guard check outcomes

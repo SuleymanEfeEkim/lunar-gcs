@@ -180,6 +180,22 @@ impl LogEngine {
         }
     }
 
+    /// Resets per-vehicle log listing and download state when switching vehicles.
+    pub fn reset(&mut self) {
+        if let Some(reply) = self.list_reply.take() {
+            let _ = reply.send(Err(LogError::NoVehicle));
+        }
+        if let Some(mut dl) = self.active_download.take()
+            && let Some(reply) = dl.reply.take()
+        {
+            let _ = reply.send(Err(LogError::NoVehicle));
+        }
+        self.collected_entries.clear();
+        self.expected_entries = None;
+        self.list_deadline = None;
+        self.progress_tx.send_replace(None);
+    }
+
     pub fn handle_task_msg(
         &mut self,
         msg: LogTaskMsg,

@@ -338,6 +338,8 @@ pub struct SessionSnapshot {
     pub manual_control_active: bool,
     pub rtk_active: bool,
     pub rtk_status: lunar_core::rtk::RtkStatus,
+    pub vehicles: Vec<lunar_core::connection::VehicleSummary>,
+    pub active_vehicle_id: Option<u8>,
 }
 
 impl Default for SessionSnapshot {
@@ -372,6 +374,8 @@ impl Default for SessionSnapshot {
             manual_control_active: false,
             rtk_active: false,
             rtk_status: lunar_core::rtk::RtkStatus::default(),
+            vehicles: Vec::new(),
+            active_vehicle_id: None,
         }
     }
 }
@@ -459,6 +463,10 @@ enum SessionCmd {
     Shutdown,
     DismissAlert(u64),
     ClearAlerts,
+    SelectVehicle {
+        sysid: u8,
+        reply: std::sync::mpsc::SyncSender<Result<(), String>>,
+    },
 }
 
 struct AuthState {
@@ -3482,6 +3490,113 @@ impl Session {
             .clone()
     }
 
+    /// Returns the list of all tracked autopilots seen on the active link.
+    pub fn vehicles(&self) -> Vec<lunar_core::connection::VehicleSummary> {
+        self.snapshot().vehicles
+    }
+
+    /// Switches the active target vehicle to `sysid`.
+    ///
+    /// Requires [`Permission::FlightControl`]. Switching while armed is allowed (swarm
+    /// monitoring), except when the active vehicle is armed and a mission upload,
+    /// parameter write, or calibration is currently in progress.
+    pub fn select_vehicle(&self, sysid: u8) -> Result<(), String> {
+        let action = if lunar_core::lang::is_english() {
+            format!("Select vehicle #{sysid}")
+        } else {
+            format!("Araç #{sysid} seç")
+        };
+        if !self.authorize(Permission::FlightControl, &action) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
+        }
+
+        let snap = self.snapshot();
+        if snap.status != SessionStatus::Connected && snap.status != SessionStatus::Waiting {
+            return Err(
+                lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string(),
+            );
+        }
+        if snap.active_vehicle_id == Some(sysid) {
+            return Ok(());
+        }
+        if !snap.vehicles.iter().any(|v| v.system_id == sysid) {
+            return Err(if lunar_core::lang::is_english() {
+                format!("Vehicle #{sysid} is not available on this link")
+            } else {
+                format!("Araç #{sysid} bu bağlantıda bulunmuyor")
+            });
+        }
+
+        let is_armed = snap.telemetry.armed == Some(true)
+            || self
+                .raw_command_client()
+                .is_some_and(|c| c.is_armed_or_arming());
+        if is_armed {
+            let mission_uploading = snap
+                .mission_progress
+                .as_ref()
+                .is_some_and(|p| p.is_upload && p.done < p.total);
+            if mission_uploading {
+                return Err(lunar_core::lang::pick(
+                    "Araç arm durumundayken görev yükleme devam ettiği için araç değiştirilemez",
+                    "Cannot switch vehicle while armed during a mission upload",
+                )
+                .to_string());
+            }
+
+            let param_writing = self.raw_param_client().is_some_and(|p| p.is_writing());
+            if param_writing {
+                return Err(lunar_core::lang::pick(
+                    "Araç arm durumundayken parametre yazma devam ettiği için araç değiştirilemez",
+                    "Cannot switch vehicle while armed during a parameter write",
+                )
+                .to_string());
+            }
+
+            let calibrating = snap.setup.accel_status == crate::setup::CalibStatus::Running
+                || snap.setup.level_status == crate::setup::CalibStatus::Running
+                || snap.setup.gyro_status == crate::setup::CalibStatus::Running
+                || snap.setup.baro_status == crate::setup::CalibStatus::Running
+                || matches!(
+                    snap.setup.compass_status,
+                    crate::setup::CompassCalUiStatus::Running
+                        | crate::setup::CompassCalUiStatus::WaitingAccept
+                )
+                || snap.setup.rc_is_calibrating;
+            if calibrating {
+                return Err(lunar_core::lang::pick(
+                    "Araç arm durumundayken kalibrasyon devam ettiği için araç değiştirilemez",
+                    "Cannot switch vehicle while armed during calibration",
+                )
+                .to_string());
+            }
+        }
+
+        let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
+        if self
+            .cmd_tx
+            .send(SessionCmd::SelectVehicle {
+                sysid,
+                reply: reply_tx,
+            })
+            .is_err()
+        {
+            return Err(lunar_core::lang::pick("Oturum kapalı", "Session is closed").to_string());
+        }
+        match reply_rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(res) => res,
+            Err(_) => Err(lunar_core::lang::pick(
+                "Araç değiştirme zaman aşımına uğradı",
+                "Vehicle switch timed out",
+            )
+            .to_string()),
+        }
+    }
+
     /// Clears the last recorded error.
     pub fn clear_error(&self) {
         let mut lock = self
@@ -3575,6 +3690,11 @@ async fn run_session_worker(
     rtk_pos_tx: tokio::sync::watch::Sender<Option<lunar_core::rtk::RtkPosition>>,
 ) {
     let mut current_conn: Option<Connection> = None;
+    let mut vehicles_rx: Option<
+        tokio::sync::watch::Receiver<
+            std::collections::BTreeMap<u8, lunar_core::connection::VehicleSummary>,
+        >,
+    > = None;
     let mut calib_rx: Option<
         tokio::sync::broadcast::Receiver<lunar_core::calibration::CalibrationEvent>,
     > = None;
@@ -3611,6 +3731,8 @@ async fn run_session_worker(
                                 lock.reboot_required = None;
                                 lock.is_usb_link = false;
                                 lock.recording_tlog = None;
+                                lock.vehicles.clear();
+                                lock.active_vehicle_id = None;
                                 lock.telemetry.gimbal_pitch_deg = None;
                                 lock.telemetry.gimbal_yaw_deg = None;
                                 lock.telemetry.camera_photo_count = 0;
@@ -3620,12 +3742,14 @@ async fn run_session_worker(
                                 sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             }
                             handle_connect(&link, key_name, options.map(|o| *o).or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, ftp, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled).await;
+                            vehicles_rx = current_conn.as_ref().map(|c| c.vehicles_receiver());
                         }
                         SessionCmd::Disconnect => {
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
                             stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             active_vehicle_sysid = None;
                             current_conn = None;
+                            vehicles_rx = None;
                             calib_rx = None;
                             boot_tracker.reset();
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -3637,6 +3761,8 @@ async fn run_session_worker(
                             *ftp.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
+                            lock.vehicles.clear();
+                            lock.active_vehicle_id = None;
                             lock.param_pull_info = None;
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
@@ -3691,6 +3817,58 @@ async fn run_session_worker(
                             drop(lock);
                             repaint();
                         }
+                        SessionCmd::SelectVehicle { sysid, reply } => {
+                            match conn.set_active_vehicle(sysid).await {
+                                Ok(v) => {
+                                    manual.stop_with_reason(ManualControlStopReason::VehicleChanged);
+                                    stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
+                                    active_vehicle_sysid = Some(v.system_id);
+                                    boot_tracker.reset();
+                                    alert_mgr.clear_adsb_alerts();
+                                    let vehicles_list: Vec<_> =
+                                        conn.vehicles().into_values().collect();
+                                    {
+                                        let mut lock = shared.write().unwrap_or_else(
+                                            std::sync::PoisonError::into_inner,
+                                        );
+                                        lock.active_vehicle_id = Some(v.system_id);
+                                        lock.vehicles = vehicles_list;
+                                        lock.telemetry = Telemetry::default();
+                                        lock.telemetry_at = None;
+                                        lock.params.clear();
+                                        lock.param_pull_status =
+                                            lunar_core::params::ParamPullStatus::Idle;
+                                        lock.param_pull_info = None;
+                                        lock.failsafe_issues.clear();
+                                        lock.mission_on_vehicle = None;
+                                        lock.mission_is_reading = false;
+                                        lock.mission_read_error = None;
+                                        lock.mission_progress = None;
+                                        lock.mission_current_seq = None;
+                                        lock.mission_reached_seq = None;
+                                        lock.reboot_required = None;
+                                        lock.setup.reset_transient();
+                                        sync_alerts_to_snapshot(&alert_mgr, &mut lock);
+                                        let msg = if lunar_core::lang::is_english() {
+                                            format!("Active vehicle: #{}", v.system_id)
+                                        } else {
+                                            format!("Aktif araç: #{}", v.system_id)
+                                        };
+                                        lock.push_event(
+                                            EventSeverity::Info,
+                                            msg,
+                                            EventSource::Gcs,
+                                        );
+                                    }
+                                    repaint();
+                                    let _ = reply.send(Ok(()));
+                                }
+                                Err(err) => {
+                                    let ui_err = crate::commands::map_cmd_error(err);
+                                    let _ = reply.send(Err(ui_err.message_tr));
+                                }
+                            }
+                        }
                     }
                 }
                 ev = conn.next_event() => {
@@ -3707,6 +3885,7 @@ async fn run_session_worker(
                                 .write()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                                 Some((conn.sender(), v.clone()));
+                            let vehicles_list: Vec<_> = conn.vehicles().into_values().collect();
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             if lock.status == SessionStatus::Lost {
                                 lock.reboot_required = None;
@@ -3714,6 +3893,8 @@ async fn run_session_worker(
                                 boot_tracker.reset();
                             }
                             lock.status = SessionStatus::Connected;
+                            lock.active_vehicle_id = Some(v.system_id);
+                            lock.vehicles = vehicles_list;
                             lock.lost_silent_for_s = None;
                             lock.mission_is_reading = true;
                             lock.mission_read_error = None;
@@ -3964,6 +4145,8 @@ async fn run_session_worker(
                             stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             active_vehicle_sysid = None;
                             current_conn = None;
+                            vehicles_rx = None;
+                            calib_rx = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -3973,6 +4156,8 @@ async fn run_session_worker(
                             *ftp.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
+                            lock.vehicles.clear();
+                            lock.active_vehicle_id = None;
                             lock.param_pull_info = None;
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
@@ -3996,6 +4181,25 @@ async fn run_session_worker(
                         repaint();
                     }
                 }
+                changed_res = async {
+                    match vehicles_rx.as_mut() {
+                        Some(rx) => rx.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if changed_res.is_ok()
+                        && let Some(rx) = vehicles_rx.as_ref()
+                    {
+                        let list: Vec<_> = rx.borrow().values().cloned().collect();
+                        let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        lock.vehicles = list;
+                        drop(lock);
+                        if last_repaint.elapsed() >= Duration::from_millis(33) {
+                            last_repaint = Instant::now();
+                            repaint();
+                        }
+                    }
+                }
                 calib_ev = async {
                     match calib_rx.as_mut() {
                         Some(rx) => rx.recv().await.ok(),
@@ -4013,6 +4217,7 @@ async fn run_session_worker(
                 _ = ticker.tick() => {
                     let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                     lock.link_stats = Some(conn.stats().into());
+                    lock.vehicles = conn.vehicles().into_values().collect();
                     let traffic_pruned =
                         crate::telemetry::prune_traffic_at(&mut lock.telemetry, Instant::now());
 
@@ -4132,6 +4337,7 @@ async fn run_session_worker(
                         &tlog_enabled,
                     )
                     .await;
+                    vehicles_rx = current_conn.as_ref().map(|c| c.vehicles_receiver());
                 }
                 SessionCmd::Disconnect => {
                     stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
@@ -4224,6 +4430,13 @@ async fn run_session_worker(
                     lock.newest_danger_alert = None;
                     drop(lock);
                     repaint();
+                }
+                SessionCmd::SelectVehicle { sysid: _, reply } => {
+                    let _ = reply.send(Err(lunar_core::lang::pick(
+                        "Bağlı araç yok",
+                        "No vehicle connected",
+                    )
+                    .to_string()));
                 }
             }
         }
@@ -5426,6 +5639,11 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
         assert_eq!(session.snapshot().status, SessionStatus::Lost);
+        // The stop is applied just after the Lost status is published.
+        let stop_deadline = Instant::now() + Duration::from_secs(1);
+        while session.is_manual_control_active() && Instant::now() < stop_deadline {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
         assert!(!session.is_manual_control_active());
         assert_eq!(
             session.poll_manual_control_stops(),
@@ -5785,6 +6003,115 @@ mod tests {
 
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_session_multi_vehicle_select_and_armed_guards() {
+        let port = {
+            let probe = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            probe.local_addr().unwrap().port()
+        };
+        let opts = ConnectionOptions {
+            heartbeat_interval: Duration::from_millis(50),
+            vehicle_timeout: Duration::from_secs(3),
+            request_streams: false,
+            stream_retry_after: Duration::from_secs(60),
+            stream_max_retries: 0,
+            monitor: lunar_core::security::MonitorConfig::default(),
+            allow_blocked_arm: false,
+            auto_param_pull: false,
+            tlog: None,
+            ftp_capability_wait: Duration::ZERO,
+        };
+        let session = Session::with_default_options(|| (), Some(opts));
+        let link = format!("udp:127.0.0.1:{port}");
+        session.connect(&link, None);
+
+        // Wait until link opens
+        let gcs_addr: std::net::SocketAddr = link.strip_prefix("udp:").unwrap().parse().unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        let sock1 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let sock2 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let hb1 = lunar_core::link::encode_v2(
+            MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: 0,
+            },
+            &vehicle_heartbeat(0, true),
+        )
+        .unwrap();
+        let hb2 = lunar_core::link::encode_v2(
+            MavHeader {
+                system_id: 2,
+                component_id: 1,
+                sequence: 0,
+            },
+            &vehicle_heartbeat(4, false),
+        )
+        .unwrap();
+        sock1.send_to(&hb1, gcs_addr).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        sock2.send_to(&hb2, gcs_addr).await.unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let snap = session.snapshot();
+            if snap.status == SessionStatus::Connected
+                && snap.vehicles.len() == 2
+                && snap.telemetry.armed == Some(true)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timeout waiting for 2 vehicles: {:?}",
+                snap.vehicles
+            );
+            sock1.send_to(&hb1, gcs_addr).await.unwrap();
+            sock2.send_to(&hb2, gcs_addr).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+
+        assert_eq!(session.snapshot().active_vehicle_id, Some(1));
+        assert_eq!(session.vehicles().len(), 2);
+
+        // 1. Refused while armed + mission upload in progress
+        {
+            let mut lock = session.shared.write().unwrap();
+            lock.mission_progress = Some(lunar_core::mission::MissionProgress {
+                mission_type: 0,
+                is_upload: true,
+                done: 1,
+                total: 3,
+            });
+        }
+        assert!(session.select_vehicle(2).is_err());
+
+        // 2. Refused while armed + calibration running
+        {
+            let mut lock = session.shared.write().unwrap();
+            lock.mission_progress = None;
+            lock.setup.accel_status = crate::setup::CalibStatus::Running;
+        }
+        assert!(session.select_vehicle(2).is_err());
+
+        // 3. Allowed while armed when neither upload/param-write/calibration is running
+        {
+            let mut lock = session.shared.write().unwrap();
+            lock.setup.accel_status = crate::setup::CalibStatus::Idle;
+        }
+        session
+            .select_vehicle(2)
+            .expect("switching while armed should be allowed for swarm monitoring");
+        assert_eq!(session.snapshot().active_vehicle_id, Some(2));
+        // Previous vehicle's telemetry was cleared upon switch
+        assert_eq!(session.snapshot().telemetry.system_id, None);
+
+        sock2.send_to(&hb2, gcs_addr).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(session.snapshot().telemetry.system_id, Some(2));
     }
 }
 

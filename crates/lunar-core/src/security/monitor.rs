@@ -251,6 +251,7 @@ impl SecurityMonitor {
         if self.vehicle_system_id != Some(system_id) {
             self.vehicle_system_id = Some(system_id);
             self.last_custom_mode = None;
+            self.own_mode_requests.clear();
         }
     }
 
@@ -926,6 +927,37 @@ mod tests {
         // Autopilot still in mode 4: no event either.
         assert!(
             mon.on_frame(&make_frame(1, 1, vehicle_hb(4)), t0)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn other_autopilot_heartbeat_is_not_foreign_gcs_or_mode_change() {
+        let mut mon = SecurityMonitor::new(MonitorConfig::default());
+        mon.set_vehicle(1);
+        let t0 = Instant::now();
+        assert!(
+            mon.on_frame(&make_frame(1, 1, vehicle_hb(4)), t0)
+                .is_empty()
+        );
+        // Second autopilot on sysid 2 in different mode must not emit ForeignGcs or ModeChanged.
+        assert!(
+            mon.on_frame(&make_frame(2, 1, vehicle_hb(6)), t0)
+                .is_empty()
+        );
+        assert!(
+            mon.on_frame(&make_frame(2, 1, vehicle_hb(9)), t0)
+                .is_empty()
+        );
+
+        // Switching active vehicle resets mode baseline and ignores mode changes from #1.
+        mon.set_vehicle(2);
+        assert!(
+            mon.on_frame(&make_frame(2, 1, vehicle_hb(9)), t0)
+                .is_empty()
+        );
+        assert!(
+            mon.on_frame(&make_frame(1, 1, vehicle_hb(12)), t0)
                 .is_empty()
         );
     }

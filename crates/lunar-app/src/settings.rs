@@ -353,6 +353,14 @@ pub struct AppSettings {
     pub agent_address: String,
     #[serde(default)]
     pub rtk: RtkSettings,
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
+    #[serde(default = "default_true")]
+    pub include_prereleases: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_update_check: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped_update_version: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -394,6 +402,10 @@ impl Default for AppSettings {
             joystick_selected_device: None,
             agent_address: String::new(),
             rtk: RtkSettings::default(),
+            check_updates: true,
+            include_prereleases: true,
+            last_update_check: None,
+            skipped_update_version: None,
         }
     }
 }
@@ -769,5 +781,40 @@ mod tests {
 
         let _ = std::fs::remove_file(&file);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn test_update_settings_defaults_and_roundtrip() {
+        let old_json = r#"{
+            "theme": "dark",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default"
+        }"#;
+        let loaded: AppSettings = serde_json::from_str(old_json).expect("should parse old json");
+        assert!(loaded.check_updates);
+        assert!(loaded.include_prereleases);
+        assert_eq!(loaded.last_update_check, None);
+        assert_eq!(loaded.skipped_update_version, None);
+
+        let custom = AppSettings {
+            check_updates: false,
+            include_prereleases: false,
+            last_update_check: Some(1_700_000_000),
+            skipped_update_version: Some("0.2.0".to_string()),
+            ..AppSettings::default()
+        };
+
+        let json = serde_json::to_string(&custom).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert!(!parsed.check_updates);
+        assert!(!parsed.include_prereleases);
+        assert_eq!(parsed.last_update_check, Some(1_700_000_000));
+        assert_eq!(parsed.skipped_update_version.as_deref(), Some("0.2.0"));
     }
 }

@@ -1565,6 +1565,23 @@ define_keys!(
     FilesCrcVerified,
     FilesCrcMismatch,
     FilesCrcUnavailable,
+    // Updates
+    SettingsGroupUpdates,
+    SettingsUpdateCheckLabel,
+    SettingsUpdateCheckDesc,
+    SettingsUpdatePrereleaseLabel,
+    SettingsUpdatePrereleaseDesc,
+    SettingsUpdateNowLabel,
+    SettingsUpdateCheckNowBtn,
+    SettingsUpdateChecking,
+    SettingsUpdateViewBtn,
+    UpdateOpenReleasePage,
+    UpdateSkipVersion,
+    UpdateNoNotes,
+    UpdateQueuedArmedToast,
+    // Multi-vehicle
+    MultiVehicleHeader,
+    MultiVehicleChipTooltip,
 );
 
 /// Localized label for a user role.
@@ -3129,6 +3146,88 @@ pub fn files_upload_status(
             format!("{remote_path} ({bytes} bytes) — CRC32: 0x{local_crc:08X} / 0x{rc:08X}")
         }
         (Lang::En, None) => format!("{remote_path} ({bytes} bytes) — CRC32: 0x{local_crc:08X}"),
+    }
+}
+
+/// Top bar banner & modal title for a newer release (`vX.Y.Z`).
+pub fn update_banner_title(version: &str) -> String {
+    let ver = version.strip_prefix('v').unwrap_or(version);
+    match current_lang() {
+        Lang::Tr => format!("Yeni sürüm v{ver}"),
+        Lang::En => format!("New version v{ver}"),
+    }
+}
+
+/// Current version label shown in Settings → General → Updates.
+pub fn settings_update_current_version(version: &str) -> String {
+    let ver = version.strip_prefix('v').unwrap_or(version);
+    match current_lang() {
+        Lang::Tr => format!("Mevcut sürüm: v{ver}"),
+        Lang::En => format!("Current version: v{ver}"),
+    }
+}
+
+/// Status text when the app is on the latest release.
+pub fn settings_update_up_to_date(version: &str) -> String {
+    let ver = version.strip_prefix('v').unwrap_or(version);
+    match current_lang() {
+        Lang::Tr => format!("Güncelsiniz (v{ver})"),
+        Lang::En => format!("Up to date (v{ver})"),
+    }
+}
+
+/// Status text when a newer release was found.
+pub fn settings_update_available(version: &str) -> String {
+    let ver = version.strip_prefix('v').unwrap_or(version);
+    match current_lang() {
+        Lang::Tr => format!("Yeni sürüm bulundu: v{ver}"),
+        Lang::En => format!("New version found: v{ver}"),
+    }
+}
+
+/// Status text when a manual update check failed.
+pub fn settings_update_error(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Denetlenemedi: {err}"),
+        Lang::En => format!("Check failed: {err}"),
+    }
+}
+
+/// Toast shown when switching the active vehicle.
+pub fn active_vehicle_toast(sysid: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Aktif araç: #{sysid}"),
+        Lang::En => format!("Active vehicle: #{sysid}"),
+    }
+}
+
+/// Confirmation dialog title prefixed with active vehicle id when > 1 vehicle is present.
+pub fn vehicle_dialog_title(sysid: u8, title: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Araç #{sysid} — {title}"),
+        Lang::En => format!("Vehicle #{sysid} — {title}"),
+    }
+}
+
+/// Row summary for one vehicle in the top-bar vehicle switcher menu.
+pub fn vehicle_menu_row(sysid: u8, mode: &str, battery: Option<i8>, armed: bool) -> String {
+    let bat = match battery {
+        Some(pct) => match current_lang() {
+            Lang::Tr => format!("%{pct}"),
+            Lang::En => format!("{pct}%"),
+        },
+        None => "—".to_string(),
+    };
+    let arm_str = if armed { "ARM" } else { "DISARM" };
+    format!("#{sysid} · {mode} · {bat} · {arm_str}")
+}
+
+/// Hover tooltip on a non-active vehicle icon on the map.
+pub fn vehicle_map_tooltip(sysid: u8, mode: &str, battery: Option<i8>, armed: bool) -> String {
+    let summary = vehicle_menu_row(sysid, mode, battery, armed);
+    match current_lang() {
+        Lang::Tr => format!("{summary}\nAktif araç yapmak için tıklayın"),
+        Lang::En => format!("{summary}\nClick to select active vehicle"),
     }
 }
 

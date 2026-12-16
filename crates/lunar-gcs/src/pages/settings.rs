@@ -225,6 +225,8 @@ pub fn render_settings_page(
     video_view: &VideoView,
     joystick: &JoystickManager,
     joystick_poll: &JoystickPollOutcome,
+    update_ui: &mut shared::UpdateUiState,
+    is_armed: bool,
     toasts: &mut shared::ToastQueue,
     colors: &ThemeColors,
 ) {
@@ -427,7 +429,9 @@ pub fn render_settings_page(
 
                             match state.active_tab {
                                 SettingsTab::General if !is_mod_or_viewer => {
-                                    render_general_tab(ui, settings, session, colors);
+                                    render_general_tab(
+                                        ui, settings, session, update_ui, is_armed, toasts, colors,
+                                    );
                                 }
                                 SettingsTab::Profiles if !is_mod_or_viewer => {
                                     render_profiles_tab(ui, state, settings, colors);
@@ -659,6 +663,9 @@ fn render_general_tab(
     ui: &mut Ui,
     settings: &mut AppSettings,
     session: &Session,
+    update_ui: &mut shared::UpdateUiState,
+    is_armed: bool,
+    toasts: &mut shared::ToastQueue,
     colors: &ThemeColors,
 ) {
     render_section_header(
@@ -901,6 +908,77 @@ fn render_general_tab(
                 session.set_tlog_enabled(settings.tlog_enabled);
                 let _ = settings.save();
             }
+        },
+    );
+
+    ui.add_space(16.0);
+
+    // Group: Updates
+    shared::setting_group_label(ui, colors, i18n::t(Key::SettingsGroupUpdates));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsUpdateCheckLabel),
+        i18n::t(Key::SettingsUpdateCheckDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.check_updates).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsUpdatePrereleaseLabel),
+        i18n::t(Key::SettingsUpdatePrereleaseDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.include_prereleases).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    let status_desc = match &update_ui.state {
+        shared::UpdateCheckState::Idle => {
+            i18n::settings_update_current_version(env!("CARGO_PKG_VERSION"))
+        }
+        shared::UpdateCheckState::Checking => i18n::t(Key::SettingsUpdateChecking).to_string(),
+        shared::UpdateCheckState::UpToDate => {
+            i18n::settings_update_up_to_date(env!("CARGO_PKG_VERSION"))
+        }
+        shared::UpdateCheckState::Available(info) => i18n::settings_update_available(&info.version),
+        shared::UpdateCheckState::Error(err) => i18n::settings_update_error(err),
+    };
+    let is_checking = matches!(update_ui.state, shared::UpdateCheckState::Checking);
+    let has_available = update_ui.available_info().is_some();
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsUpdateNowLabel),
+        &status_desc,
+        |ui| {
+            if has_available
+                && shared::primary_button(ui, colors, i18n::t(Key::SettingsUpdateViewBtn)).clicked()
+            {
+                update_ui.request_open_modal(is_armed, toasts);
+            }
+            ui.add_enabled_ui(!is_checking, |ui| {
+                if shared::secondary_button(ui, colors, i18n::t(Key::SettingsUpdateCheckNowBtn))
+                    .clicked()
+                {
+                    update_ui.start_check(
+                        session.runtime_handle(),
+                        settings.include_prereleases,
+                        true,
+                        ui.ctx(),
+                    );
+                }
+            });
         },
     );
 }

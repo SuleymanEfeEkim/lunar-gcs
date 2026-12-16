@@ -104,6 +104,28 @@ fn action_label_for(action_id: &str) -> &'static str {
     }
 }
 
+/// Returns `true` for confirmation dialogs that issue a vehicle command (arm, takeoff, mode,
+/// mission start, motor test, reboot, ESC/RC/firmware, etc.), vs local GCS UI actions.
+pub fn is_vehicle_command_action(action_id: &str) -> bool {
+    !action_id.is_empty()
+        && !matches!(
+            action_id,
+            "disconnect" | "reset_layout" | "disable_plugin" | "clear_alerts"
+        )
+        && !action_id.starts_with("delete_")
+}
+
+/// Resolves the rendered dialog title, adding `"Araç #N"` / `"Vehicle #N"` when `multi_sysid` is `Some`.
+pub fn format_dialog_title(action_id: &str, title: &str, multi_sysid: Option<u8>) -> String {
+    if is_vehicle_command_action(action_id)
+        && let Some(sysid) = multi_sysid
+    {
+        i18n::vehicle_dialog_title(sysid, title)
+    } else {
+        title.to_string()
+    }
+}
+
 pub fn render_confirm_dialog(
     ctx: &egui::Context,
     state: &mut ConfirmDialogState,
@@ -128,13 +150,18 @@ pub fn render_confirm_dialog(
 
     let mut slide_confirmed = false;
     let mut slide_cancelled = false;
+    let display_title = format_dialog_title(
+        state.action_id,
+        &state.title,
+        shared::multi_vehicle_active_sysid(ctx),
+    );
 
     let modal_res = shared::modal_with(
         ctx,
         colors,
         &ModalSpec {
             id: Id::new(("confirm_dialog_modal", state.action_id)),
-            title: &state.title,
+            title: &display_title,
             width: 360.0,
             tone,
             action_label,
@@ -391,5 +418,30 @@ mod tests {
 
         s.open("disarm", "Uçuş Sırasında Disarm", "DİKKAT", true);
         assert!(is_dangerous_action(&s));
+    }
+
+    #[test]
+    fn test_vehicle_dialog_title_prefix() {
+        i18n::set_lang(i18n::Lang::Tr);
+        assert_eq!(
+            format_dialog_title("arm", "Aracı Arm Et", None),
+            "Aracı Arm Et"
+        );
+        assert_eq!(
+            format_dialog_title("arm", "Aracı Arm Et", Some(2)),
+            "Araç #2 — Aracı Arm Et"
+        );
+        assert_eq!(
+            format_dialog_title("reboot_autopilot", "Yeniden Başlat", Some(3)),
+            "Araç #3 — Yeniden Başlat"
+        );
+        assert_eq!(
+            format_dialog_title("disconnect", "Bağlantıyı Kes", Some(2)),
+            "Bağlantıyı Kes"
+        );
+        assert_eq!(
+            format_dialog_title("delete_profile", "Profili Sil", Some(2)),
+            "Profili Sil"
+        );
     }
 }

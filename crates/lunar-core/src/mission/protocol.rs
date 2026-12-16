@@ -464,6 +464,26 @@ impl MissionEngine {
         }
     }
 
+    /// Resets per-vehicle mission protocol state when switching vehicles.
+    pub fn reset(&mut self) {
+        for (_, transfer) in self.transfers.drain() {
+            match transfer {
+                ActiveTransfer::Upload { reply, .. } => {
+                    let _ = reply.send(Err(MissionError::NoVehicle));
+                }
+                ActiveTransfer::Download { reply, .. } => {
+                    let _ = reply.send(Err(MissionError::NoVehicle));
+                }
+                ActiveTransfer::Clear { reply, .. } => {
+                    let _ = reply.send(Err(MissionError::NoVehicle));
+                }
+            }
+        }
+        self.current_seq_tx.send_replace(None);
+        self.reached_seq_tx.send_replace(None);
+        self.progress_tx.send_replace(None);
+    }
+
     pub fn next_deadline(&self) -> Option<Instant> {
         self.transfers.values().map(|t| t.deadline()).min()
     }

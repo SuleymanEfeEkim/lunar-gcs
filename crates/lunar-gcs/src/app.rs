@@ -356,6 +356,7 @@ pub struct LunarGcsApp {
     close_confirm_dialog: ConfirmDialogState,
     close_confirmed: bool,
     reboot_confirm_dialog: ConfirmDialogState,
+    update_ui: crate::widgets::shared::UpdateUiState,
     armed_since: Option<Instant>,
     first_frame: bool,
     cli: CliArgs,
@@ -509,6 +510,22 @@ impl LunarGcsApp {
         let joystick = JoystickManager::new();
         let skip_splash = cli.screenshot.is_some() || cli.no_splash;
 
+        let mut update_ui = crate::widgets::shared::UpdateUiState::default();
+        if cli.screenshot.is_none()
+            && lunar_app::updates::should_auto_check(
+                settings.check_updates,
+                settings.last_update_check,
+                lunar_app::updates::current_epoch_secs(),
+            )
+        {
+            update_ui.start_check(
+                session.runtime_handle(),
+                settings.include_prereleases,
+                false,
+                &cc.egui_ctx,
+            );
+        }
+
         Self {
             session,
             plugin_manager,
@@ -577,6 +594,7 @@ impl LunarGcsApp {
             close_confirm_dialog: ConfirmDialogState::default(),
             close_confirmed: false,
             reboot_confirm_dialog: ConfirmDialogState::default(),
+            update_ui,
             armed_since: None,
             first_frame: true,
             cli,
@@ -849,6 +867,8 @@ impl App for LunarGcsApp {
 
         let is_connected_and_armed =
             snapshot.status == SessionStatus::Connected && snapshot.telemetry.armed == Some(true);
+        let is_vehicle_armed = snapshot.telemetry.armed == Some(true);
+        self.update_ui.poll(&mut self.settings, is_vehicle_armed);
 
         if ctx.input(|i| i.viewport().close_requested())
             && !self.close_confirmed
@@ -976,6 +996,14 @@ impl App for LunarGcsApp {
         }
 
         let colors = &self.current_colors;
+
+        let multi_sysid = (snapshot.vehicles.len() > 1)
+            .then_some(snapshot.active_vehicle_id)
+            .flatten();
+        crate::widgets::shared::set_multi_vehicle_active_sysid(ctx, multi_sysid);
+        for (is_err, msg) in crate::widgets::shared::take_pending_toasts(ctx) {
+            self.fly_page_state.add_toast(is_err, msg);
+        }
 
         // Track flight time since armed
         if snapshot.telemetry.armed == Some(true) {
@@ -1240,6 +1268,100 @@ impl App for LunarGcsApp {
                             });
                         });
                 }
+
+                if let Some(update_info) = self.update_ui.available_info().cloned()
+                    && !self.update_ui.banner_dismissed
+                {
+                    ui.add_space(8.0);
+                    let update_text = i18n::update_banner_title(&update_info.version);
+                    let view_label = i18n::t(Key::SettingsUpdateViewBtn);
+                    let close_label = i18n::t(Key::Close);
+                    egui::Frame::NONE
+                        .fill(colors.info_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, colors.border))
+                        .corner_radius(egui::CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(12, 0))
+                        .show(ui, |ui| {
+                            ui.set_width(crate::widgets::shared::non_neg(ui.available_width()));
+                            ui.set_height(32.0);
+                            ui.horizontal_centered(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
+                                ui.label(
+                                    egui::RichText::new(crate::icons::DOWNLOAD)
+                                        .size(15.0)
+                                        .color(colors.info),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(&update_text)
+                                            .font(crate::theme::font_body())
+                                            .color(colors.fg),
+                                    )
+                                    .truncate(),
+                                );
+
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
+                                        let close_resp = crate::widgets::shared::animated_button(
+                                            ui,
+                                            close_label,
+                                            crate::widgets::shared::AnimatedButtonStyle {
+                                                fill: colors.surface,
+                                                hover_fill: colors.surface_hover,
+                                                stroke: egui::Stroke::new(1.0_f32, colors.border),
+                                                hover_stroke: egui::Stroke::new(
+                                                    1.0_f32,
+                                                    colors.border,
+                                                ),
+                                                fg: colors.fg,
+                                                hover_fg: colors.fg,
+                                                ripple_color: colors.fg,
+                                                font: crate::theme::font_meta(),
+                                                corner_radius_px: 255.0,
+                                                min_size: egui::vec2(0.0, 22.0),
+                                                padding: egui::vec2(10.0, 3.0),
+                                                enabled: true,
+                                            },
+                                        );
+                                        if close_resp.clicked() {
+                                            self.update_ui.banner_dismissed = true;
+                                        }
+
+                                        let view_resp = crate::widgets::shared::animated_button(
+                                            ui,
+                                            view_label,
+                                            crate::widgets::shared::AnimatedButtonStyle {
+                                                fill: colors.accent,
+                                                hover_fill: theme::lerp_color(
+                                                    colors.accent,
+                                                    egui::Color32::WHITE,
+                                                    0.08,
+                                                ),
+                                                stroke: egui::Stroke::NONE,
+                                                hover_stroke: egui::Stroke::NONE,
+                                                fg: colors.accent_fg,
+                                                hover_fg: colors.accent_fg,
+                                                ripple_color: colors.accent_fg,
+                                                font: crate::theme::font_meta(),
+                                                corner_radius_px: 255.0,
+                                                min_size: egui::vec2(0.0, 22.0),
+                                                padding: egui::vec2(10.0, 3.0),
+                                                enabled: true,
+                                            },
+                                        );
+                                        if view_resp.clicked() {
+                                            self.update_ui.request_open_modal(
+                                                is_vehicle_armed,
+                                                &mut self.fly_page_state.toasts,
+                                            );
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                }
             });
 
         // 3. Central area: active page routing (10 px side/bottom margins on all pages)
@@ -1430,6 +1552,19 @@ impl App for LunarGcsApp {
             self.session.setup_reboot_autopilot();
         }
 
+        if self.update_ui.modal_open
+            && !is_vehicle_armed
+            && let Some(update_info) = self.update_ui.available_info().cloned()
+        {
+            render_update_modal(
+                ctx,
+                &update_info,
+                &mut self.update_ui,
+                &mut self.settings,
+                &self.current_colors,
+            );
+        }
+
         self.splash.render(
             ctx,
             &self.current_colors,
@@ -1554,6 +1689,8 @@ impl LunarGcsApp {
                     &self.video_view,
                     &self.joystick,
                     &self.last_joystick_poll,
+                    &mut self.update_ui,
+                    snapshot.telemetry.armed == Some(true),
                     &mut self.fly_page_state.toasts,
                     colors,
                 );
@@ -1676,6 +1813,117 @@ fn handle_close_confirm_dialog(
     {
         *close_confirmed = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+fn render_update_modal(
+    ctx: &Context,
+    info: &lunar_app::updates::UpdateInfo,
+    update_ui: &mut crate::widgets::shared::UpdateUiState,
+    settings: &mut AppSettings,
+    colors: &ThemeColors,
+) {
+    let title = i18n::update_banner_title(&info.version);
+    let mut close_modal = false;
+
+    let res = crate::widgets::shared::modal_with(
+        ctx,
+        colors,
+        &crate::widgets::shared::ModalSpec {
+            id: egui::Id::new("app_update_notes_modal"),
+            title: &title,
+            width: 480.0,
+            tone: crate::widgets::shared::ModalTone::Neutral,
+            action_label: None,
+            action_enabled: true,
+            allow_enter_confirm: false,
+        },
+        |ui| {
+            let notes = info.notes_md.trim();
+            egui::ScrollArea::vertical()
+                .id_salt("app_update_notes_scroll")
+                .max_height(240.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.set_width(crate::widgets::shared::non_neg(ui.available_width()));
+                    if notes.is_empty() {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(i18n::t(Key::UpdateNoNotes))
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
+                            )
+                            .wrap(),
+                        );
+                    } else {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(notes)
+                                    .font(theme::font_body())
+                                    .color(colors.fg),
+                            )
+                            .wrap(),
+                        );
+                    }
+                });
+
+            if let Some(err) = &update_ui.browser_error {
+                ui.add_space(10.0);
+                crate::widgets::shared::callout(
+                    ui,
+                    colors,
+                    crate::widgets::shared::BadgeTone::Danger,
+                    crate::icons::WARNING,
+                    err,
+                );
+            }
+
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
+
+                if crate::widgets::shared::primary_button(
+                    ui,
+                    colors,
+                    i18n::t(Key::UpdateOpenReleasePage),
+                )
+                .clicked()
+                {
+                    match crate::widgets::shared::open_external_url(&info.html_url) {
+                        Ok(()) => {
+                            update_ui.browser_error = None;
+                        }
+                        Err(err) => {
+                            update_ui.browser_error = Some(err);
+                        }
+                    }
+                }
+
+                if crate::widgets::shared::secondary_button(
+                    ui,
+                    colors,
+                    i18n::t(Key::UpdateSkipVersion),
+                )
+                .clicked()
+                {
+                    settings.skipped_update_version = Some(info.version.clone());
+                    let _ = settings.save();
+                    update_ui.banner_dismissed = true;
+                    close_modal = true;
+                }
+
+                if crate::widgets::shared::secondary_button(ui, colors, i18n::t(Key::Close))
+                    .clicked()
+                {
+                    close_modal = true;
+                }
+            });
+        },
+    );
+
+    if close_modal || res == crate::widgets::shared::ModalResult::Cancelled {
+        update_ui.modal_open = false;
+        update_ui.browser_error = None;
     }
 }
 

@@ -52,5 +52,9 @@ jobs:
       - name: cargo test
         run: cargo test --workspace --locked
 
+      - name: Check Linux packaging scripts (sh -n)
+        if: runner.os == 'Linux'
+        run: sh -n scripts/linux/build-appimage.sh scripts/linux/build-deb.sh
+
       - name: Build desktop app (release)
         run: cargo build -p lunar-gcs --release --locked

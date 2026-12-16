@@ -2508,6 +2508,266 @@ fn close_x_button(
     response
 }
 
+/// Validates that `url` uses an `http://` or `https://` scheme before passing it to the OS opener.
+pub fn validate_external_url(url: &str) -> Result<&str, String> {
+    let trimmed = url.trim();
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        Ok(trimmed)
+    } else {
+        Err("Desteklenmeyen bağlantı adresi".to_string())
+    }
+}
+
+/// Opens a validated `http://` or `https://` URL in the user's default browser.
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    let valid = validate_external_url(url)?;
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(valid)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(valid)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(valid)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        let _ = valid;
+        Err("Tarayıcı başlatma bu platformda desteklenmiyor".to_string())
+    }
+}
+
+/// Current state of the application update checker.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum UpdateCheckState {
+    #[default]
+    Idle,
+    Checking,
+    UpToDate,
+    Available(lunar_app::updates::UpdateInfo),
+    Error(String),
+}
+
+struct UpdateCheckEvent {
+    seq: u64,
+    is_manual: bool,
+    result: Result<Option<lunar_app::updates::UpdateInfo>, String>,
+}
+
+/// UI state and background result channel for the GitHub release update checker.
+pub struct UpdateUiState {
+    pub state: UpdateCheckState,
+    pub banner_dismissed: bool,
+    pub modal_open: bool,
+    pub queued_modal: bool,
+    pub browser_error: Option<String>,
+    check_seq: u64,
+    tx: tokio::sync::mpsc::UnboundedSender<UpdateCheckEvent>,
+    rx: tokio::sync::mpsc::UnboundedReceiver<UpdateCheckEvent>,
+}
+
+impl Default for UpdateUiState {
+    fn default() -> Self {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        Self {
+            state: UpdateCheckState::Idle,
+            banner_dismissed: false,
+            modal_open: false,
+            queued_modal: false,
+            browser_error: None,
+            check_seq: 0,
+            tx,
+            rx,
+        }
+    }
+}
+
+impl UpdateUiState {
+    /// Returns the discovered release if a newer version is available.
+    pub fn available_info(&self) -> Option<&lunar_app::updates::UpdateInfo> {
+        match &self.state {
+            UpdateCheckState::Available(info) => Some(info),
+            _ => None,
+        }
+    }
+
+    /// Starts an asynchronous update check on the given runtime handle (or a fallback thread).
+    pub fn start_check(
+        &mut self,
+        rt_handle: Option<tokio::runtime::Handle>,
+        include_prereleases: bool,
+        is_manual: bool,
+        ctx: &egui::Context,
+    ) {
+        self.check_seq = self.check_seq.wrapping_add(1);
+        let seq = self.check_seq;
+        self.state = UpdateCheckState::Checking;
+        self.browser_error = None;
+        let tx = self.tx.clone();
+        let ctx_clone = ctx.clone();
+        let current = env!("CARGO_PKG_VERSION");
+
+        if let Some(rt) = rt_handle {
+            rt.spawn(async move {
+                let result =
+                    lunar_app::updates::check_latest_with_prereleases(current, include_prereleases)
+                        .await
+                        .map_err(|e| e.to_string());
+                let _ = tx.send(UpdateCheckEvent {
+                    seq,
+                    is_manual,
+                    result,
+                });
+                ctx_clone.request_repaint();
+            });
+        } else {
+            std::thread::spawn(move || {
+                let result = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(rt) => rt
+                        .block_on(lunar_app::updates::check_latest_with_prereleases(
+                            current,
+                            include_prereleases,
+                        ))
+                        .map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = tx.send(UpdateCheckEvent {
+                    seq,
+                    is_manual,
+                    result,
+                });
+                ctx_clone.request_repaint();
+            });
+        }
+    }
+
+    /// Polls background check results and keeps the update modal deferred while armed.
+    pub fn poll(&mut self, settings: &mut lunar_app::settings::AppSettings, is_armed: bool) {
+        while let Ok(ev) = self.rx.try_recv() {
+            if ev.seq != self.check_seq {
+                continue;
+            }
+            settings.last_update_check = Some(lunar_app::updates::current_epoch_secs());
+            let _ = settings.save();
+
+            match ev.result {
+                Ok(Some(info)) => {
+                    let is_skipped =
+                        settings.skipped_update_version.as_deref() == Some(info.version.as_str());
+                    if !ev.is_manual && is_skipped {
+                        self.state = UpdateCheckState::Idle;
+                        self.banner_dismissed = true;
+                    } else {
+                        self.state = UpdateCheckState::Available(info);
+                        self.banner_dismissed = false;
+                    }
+                }
+                Ok(None) => {
+                    self.state = if ev.is_manual {
+                        UpdateCheckState::UpToDate
+                    } else {
+                        UpdateCheckState::Idle
+                    };
+                }
+                Err(err) => {
+                    if ev.is_manual {
+                        self.state = UpdateCheckState::Error(err);
+                    } else {
+                        tracing::debug!(error = %err, "Automatic update check failed silently");
+                        self.state = UpdateCheckState::Idle;
+                    }
+                }
+            }
+        }
+
+        if is_armed {
+            if self.modal_open {
+                self.modal_open = false;
+                self.queued_modal = true;
+            }
+        } else if self.queued_modal {
+            self.queued_modal = false;
+            if matches!(self.state, UpdateCheckState::Available(_)) {
+                self.modal_open = true;
+            }
+        }
+    }
+
+    /// Requests opening the update modal, deferring it until disarming if the vehicle is armed.
+    pub fn request_open_modal(&mut self, is_armed: bool, toasts: &mut ToastQueue) {
+        self.browser_error = None;
+        if is_armed {
+            self.queued_modal = true;
+            toasts.push(
+                false,
+                crate::i18n::t(crate::i18n::Key::UpdateQueuedArmedToast),
+            );
+        } else {
+            self.modal_open = true;
+            self.queued_modal = false;
+        }
+    }
+}
+
+/// Stores active vehicle sysid in frame context when `> 1` vehicle is tracked, or `None` for single/idle.
+pub fn set_multi_vehicle_active_sysid(ctx: &egui::Context, sysid: Option<u8>) {
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_multi_vehicle_active_sysid"), sysid));
+}
+
+/// Reads the active vehicle sysid when `> 1` vehicle is tracked, or `None` otherwise.
+pub fn multi_vehicle_active_sysid(ctx: &egui::Context) -> Option<u8> {
+    ctx.data(|d| {
+        d.get_temp::<Option<u8>>(Id::new("lunar_multi_vehicle_active_sysid"))
+            .flatten()
+    })
+}
+
+/// Queues a UI toast notification from shell widgets (`top_bar`) to be drained by `app`.
+pub fn push_pending_toast(ctx: &egui::Context, is_error: bool, message: impl Into<String>) {
+    let msg = message.into();
+    ctx.data_mut(|d| {
+        let mut queue = d
+            .get_temp::<Vec<(bool, String)>>(Id::new("lunar_pending_toasts"))
+            .unwrap_or_default();
+        queue.push((is_error, msg));
+        d.insert_temp(Id::new("lunar_pending_toasts"), queue);
+    });
+}
+
+/// Drains queued shell toast notifications pushed during the current/previous frame.
+pub fn take_pending_toasts(ctx: &egui::Context) -> Vec<(bool, String)> {
+    ctx.data_mut(|d| {
+        let queue = d
+            .get_temp::<Vec<(bool, String)>>(Id::new("lunar_pending_toasts"))
+            .unwrap_or_default();
+        if !queue.is_empty() {
+            d.insert_temp(
+                Id::new("lunar_pending_toasts"),
+                Vec::<(bool, String)>::new(),
+            );
+        }
+        queue
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2689,5 +2949,56 @@ mod tests {
         assert_eq!(q.len(), 3);
         let msgs: Vec<&str> = q.items().iter().map(|t| t.message.as_str()).collect();
         assert_eq!(msgs, vec!["two", "three", "four"]);
+    }
+
+    #[test]
+    fn test_validate_external_url() {
+        assert_eq!(
+            validate_external_url("https://github.com/SuleymanEfeEkim/lunar-gcs/releases"),
+            Ok("https://github.com/SuleymanEfeEkim/lunar-gcs/releases")
+        );
+        assert_eq!(
+            validate_external_url("  http://example.com  "),
+            Ok("http://example.com")
+        );
+        assert!(validate_external_url("file:///etc/passwd").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("").is_err());
+    }
+
+    #[test]
+    fn test_update_modal_deferred_while_armed() {
+        let mut update_ui = UpdateUiState {
+            state: UpdateCheckState::Available(lunar_app::updates::UpdateInfo {
+                version: "0.2.0".to_string(),
+                notes_md: "Notes".to_string(),
+                html_url: "https://example.invalid/r".to_string(),
+                assets: Vec::new(),
+            }),
+            ..UpdateUiState::default()
+        };
+        let mut toasts = ToastQueue::default();
+        let mut settings = lunar_app::settings::AppSettings::default();
+
+        // Request while armed: queues modal and keeps it closed
+        update_ui.request_open_modal(true, &mut toasts);
+        assert!(!update_ui.modal_open);
+        assert!(update_ui.queued_modal);
+        assert_eq!(toasts.len(), 1);
+
+        // Still armed on poll: stays closed
+        update_ui.poll(&mut settings, true);
+        assert!(!update_ui.modal_open);
+        assert!(update_ui.queued_modal);
+
+        // Disarmed on poll: opens queued modal
+        update_ui.poll(&mut settings, false);
+        assert!(update_ui.modal_open);
+        assert!(!update_ui.queued_modal);
+
+        // If vehicle arms again while modal is open: hides and re-queues
+        update_ui.poll(&mut settings, true);
+        assert!(!update_ui.modal_open);
+        assert!(update_ui.queued_modal);
     }
 }

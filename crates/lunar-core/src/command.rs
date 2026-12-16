@@ -110,6 +110,10 @@ pub(crate) enum CommandTaskMsg {
     },
     NoteModeRequest(u32),
     SetAllowBlockedArm(bool),
+    SetActiveVehicle {
+        sysid: u8,
+        reply: oneshot::Sender<Result<VehicleIdentity, CommandError>>,
+    },
 }
 
 /// Client handle for issuing commands to the connected vehicle.
@@ -119,9 +123,10 @@ pub struct CommandClient {
     pub(crate) cmd_tx: mpsc::Sender<CommandTaskMsg>,
     pub(crate) live_state: watch::Receiver<LiveVehicleState>,
     pub(crate) sender: LinkSender,
-    /// When our last ARM command was accepted. The armed bit only arrives with the next
-    /// HEARTBEAT (up to ~1 s later); safety guards treat that gap as armed.
-    pub(crate) arm_accepted_at: std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>,
+    /// `(system_id, instant)` when our last ARM command was accepted. The armed bit only
+    /// arrives with the next HEARTBEAT (up to ~1 s later); safety guards treat that gap
+    /// as armed for that specific vehicle.
+    pub(crate) arm_accepted_at: std::sync::Arc<std::sync::Mutex<Option<(u8, std::time::Instant)>>>,
 }
 
 /// After an accepted ARM, guards treat the vehicle as armed for this long even if no
@@ -142,7 +147,7 @@ impl CommandClient {
         }
     }
 
-    fn set_arm_accepted(&self, at: Option<std::time::Instant>) {
+    fn set_arm_accepted(&self, at: Option<(u8, std::time::Instant)>) {
         let mut guard = self
             .arm_accepted_at
             .lock()
@@ -153,14 +158,16 @@ impl CommandClient {
     /// True if the vehicle reports armed, or our ARM was accepted moments ago and the armed
     /// HEARTBEAT may simply not have arrived yet. Used by motor test / reboot / calibration guards.
     pub fn is_armed_or_arming(&self) -> bool {
-        if self.live_state.borrow().armed {
+        let state = self.live_state.borrow();
+        if state.armed {
             return true;
         }
+        let active_sysid = state.identity.as_ref().map(|v| v.system_id);
         let guard = self
             .arm_accepted_at
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.is_some_and(|at| at.elapsed() < ARM_ACK_GRACE)
+        guard.is_some_and(|(sysid, at)| active_sysid == Some(sysid) && at.elapsed() < ARM_ACK_GRACE)
     }
 
     /// Send a `COMMAND_LONG` to the locked vehicle, awaiting `COMMAND_ACK`.
@@ -226,7 +233,13 @@ impl CommandClient {
             )
             .await?;
         if result == MavResult::MAV_RESULT_ACCEPTED {
-            self.set_arm_accepted(Some(std::time::Instant::now()));
+            let sysid = self
+                .live_state
+                .borrow()
+                .identity
+                .as_ref()
+                .map(|v| v.system_id);
+            self.set_arm_accepted(sysid.map(|id| (id, std::time::Instant::now())));
         }
         Ok(result)
     }

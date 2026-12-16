@@ -393,6 +393,73 @@ pub fn render_top_bar(
             shared::status_badge_h(ui, colors, badge_tone, &conn_text, 32.0)
                 .on_hover_text(conn_hint);
 
+            if snapshot.vehicles.len() > 1 {
+                let active_id = snapshot
+                    .active_vehicle_id
+                    .or_else(|| snapshot.vehicles.first().map(|v| v.system_id))
+                    .unwrap_or(1);
+                let chip_label = RichText::new(format!("#{active_id} {}", icons::CARET_DOWN))
+                    .font(theme::font_body_semibold())
+                    .color(colors.fg);
+                let chip_res = ui
+                    .scope(|ui| {
+                        apply_control_widget_style(ui, colors);
+                        ui.menu_button(chip_label, |ui| {
+                            shared::animate_combo_open(
+                                ui,
+                                Id::new("top_bar_vehicle_switcher_anim"),
+                                |ui| {
+                                    ui.set_min_width(210.0);
+                                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                                    ui.label(
+                                        RichText::new(i18n::t(Key::MultiVehicleHeader))
+                                            .font(theme::font_meta())
+                                            .color(colors.fg_muted),
+                                    );
+                                    for v in &snapshot.vehicles {
+                                        let is_active =
+                                            Some(v.system_id) == snapshot.active_vehicle_id;
+                                        let mode = v.mode_name.unwrap_or("—");
+                                        let row = i18n::vehicle_menu_row(
+                                            v.system_id,
+                                            mode,
+                                            v.battery_pct,
+                                            v.armed,
+                                        );
+                                        if shared::popup_menu_item(ui, colors, &row, is_active)
+                                            .clicked()
+                                        {
+                                            if !is_active {
+                                                match session.select_vehicle(v.system_id) {
+                                                    Ok(()) => {
+                                                        shared::push_pending_toast(
+                                                            ui.ctx(),
+                                                            false,
+                                                            i18n::active_vehicle_toast(v.system_id),
+                                                        );
+                                                    }
+                                                    Err(err) => {
+                                                        shared::push_pending_toast(
+                                                            ui.ctx(),
+                                                            true,
+                                                            err,
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                            ui.close();
+                                        }
+                                    }
+                                },
+                            );
+                        })
+                    })
+                    .inner;
+                chip_res
+                    .response
+                    .on_hover_text(i18n::t(Key::MultiVehicleChipTooltip));
+            }
+
             if snapshot.manual_control_active {
                 shared::status_badge_h(ui, colors, BadgeTone::Ok, "JOYSTICK", 32.0)
                     .on_hover_text(i18n::t(Key::JoystickActiveBadgeTooltip));

@@ -1,7 +1,7 @@
 //! Vehicle connection on top of a [`Link`]: GCS heartbeat, vehicle discovery,
 //! loss detection (SPEC 2.1) and telemetry rate requests (SPEC 2.3).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::Duration;
 
 use mavlink::dialects::ardupilotmega::{
@@ -90,6 +90,24 @@ pub struct VehicleIdentity {
     pub component_id: u8,
     pub mav_type: MavType,
     pub autopilot: MavAutopilot,
+}
+
+/// Lightweight live status of an autopilot seen on the link.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VehicleSummary {
+    pub system_id: u8,
+    pub component_id: u8,
+    pub mav_type: MavType,
+    pub autopilot: MavAutopilot,
+    pub armed: bool,
+    pub custom_mode: u32,
+    pub mode_name: Option<&'static str>,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub alt_rel_m: Option<f32>,
+    pub heading_deg: Option<f32>,
+    pub battery_pct: Option<i8>,
+    pub last_seen: Instant,
 }
 
 #[derive(Debug, Clone)]
@@ -261,6 +279,7 @@ pub struct Connection {
     events: mpsc::Receiver<ConnectionEvent>,
     sender: LinkSender,
     stats: watch::Receiver<LinkStats>,
+    vehicles: watch::Receiver<BTreeMap<u8, VehicleSummary>>,
     commands: CommandClient,
     params: crate::params::ParamClient,
     missions: crate::mission::MissionClient,
@@ -321,6 +340,7 @@ impl Connection {
         let (param_status_tx, param_status_rx) =
             watch::channel(crate::params::ParamPullStatus::Idle);
         let (param_pull_info_tx, param_pull_info_rx) = watch::channel(None);
+        let (param_writing_tx, param_writing_rx) = watch::channel(false);
         let param_store = std::sync::Arc::new(tokio::sync::RwLock::new(HashMap::new()));
         let params = crate::params::ParamClient::new(
             param_tx,
@@ -330,6 +350,7 @@ impl Connection {
             Some(ftp.clone()),
             ftp_capable_rx,
             options.ftp_capability_wait,
+            param_writing_rx,
         );
 
         let (mission_tx, mission_rx) = mpsc::channel(32);
@@ -356,18 +377,21 @@ impl Connection {
         let (log_progress_tx, log_progress_rx) = watch::channel(None);
         let logs = crate::logs::LogClient::new(log_tx, log_progress_rx);
         let inspector = std::sync::Arc::new(std::sync::Mutex::new(InspectorTracker::default()));
+        let (vehicles_tx, vehicles) = watch::channel(BTreeMap::new());
 
         let task = tokio::spawn(run(
             link,
             options,
             event_tx,
             stats_tx,
+            vehicles_tx,
             cmd_rx,
             live_state_tx,
             param_rx,
             param_store,
             param_status_tx,
             param_pull_info_tx,
+            param_writing_tx,
             params.clone(),
             mission_rx,
             mission_current_tx,
@@ -389,6 +413,7 @@ impl Connection {
             events,
             sender,
             stats,
+            vehicles,
             commands,
             params,
             missions,
@@ -464,6 +489,38 @@ impl Connection {
     pub fn stats(&self) -> LinkStats {
         *self.stats.borrow()
     }
+
+    /// Snapshot of all tracked autopilots seen on the link within `vehicle_timeout`.
+    pub fn vehicles(&self) -> BTreeMap<u8, VehicleSummary> {
+        self.vehicles.borrow().clone()
+    }
+
+    /// Watch receiver for tracked autopilots seen on the link.
+    pub fn vehicles_receiver(&self) -> watch::Receiver<BTreeMap<u8, VehicleSummary>> {
+        self.vehicles.clone()
+    }
+
+    /// Currently active target vehicle identity, if connected.
+    pub fn active_vehicle(&self) -> Option<VehicleIdentity> {
+        self.commands.identity()
+    }
+
+    /// Switches the active vehicle to `sysid`, resetting per-vehicle client state and
+    /// re-requesting streams for the newly selected vehicle. Refuses if `sysid` is not present.
+    pub async fn set_active_vehicle(&self, sysid: u8) -> Result<VehicleIdentity, CommandError> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.commands
+            .cmd_tx
+            .send(CommandTaskMsg::SetActiveVehicle {
+                sysid,
+                reply: reply_tx,
+            })
+            .await
+            .map_err(|_| CommandError::Link(LinkError::Closed))?;
+        reply_rx
+            .await
+            .map_err(|_| CommandError::Link(LinkError::Closed))?
+    }
 }
 
 impl Drop for Connection {
@@ -527,6 +584,97 @@ struct VehicleTrack {
     streams_requested_at: Option<Instant>,
     stream_retries: u8,
     attitude_seen: bool,
+}
+
+struct VehicleEntry {
+    summary: VehicleSummary,
+    last_signature: Signature,
+}
+
+fn summary_mode_name(mav_type: MavType, custom_mode: u32) -> Option<&'static str> {
+    match mav_type {
+        MavType::MAV_TYPE_QUADROTOR
+        | MavType::MAV_TYPE_HEXAROTOR
+        | MavType::MAV_TYPE_OCTOROTOR
+        | MavType::MAV_TYPE_TRICOPTER
+        | MavType::MAV_TYPE_HELICOPTER
+        | MavType::MAV_TYPE_COAXIAL => crate::vehicle::copter_mode_name(custom_mode),
+        _ => None,
+    }
+}
+
+fn publish_vehicles(
+    tx: &watch::Sender<BTreeMap<u8, VehicleSummary>>,
+    entries: &HashMap<u8, VehicleEntry>,
+) {
+    let next: BTreeMap<u8, VehicleSummary> = entries
+        .iter()
+        .map(|(&id, e)| (id, e.summary.clone()))
+        .collect();
+    tx.send_if_modified(|cur| {
+        if *cur == next {
+            false
+        } else {
+            *cur = next;
+            true
+        }
+    });
+}
+
+fn update_summary_telemetry(summary: &mut VehicleSummary, msg: &MavMessage) -> bool {
+    let mut changed = false;
+    match msg {
+        MavMessage::GLOBAL_POSITION_INT(p) => {
+            if p.lat != 0 || p.lon != 0 {
+                let lat = f64::from(p.lat) / 1e7;
+                let lon = f64::from(p.lon) / 1e7;
+                if lat.is_finite()
+                    && lon.is_finite()
+                    && (-90.0..=90.0).contains(&lat)
+                    && (-180.0..=180.0).contains(&lon)
+                {
+                    if summary.lat != Some(lat) {
+                        summary.lat = Some(lat);
+                        changed = true;
+                    }
+                    if summary.lon != Some(lon) {
+                        summary.lon = Some(lon);
+                        changed = true;
+                    }
+                }
+            }
+            let alt_rel = p.relative_alt as f32 / 1000.0;
+            if summary.alt_rel_m != Some(alt_rel) {
+                summary.alt_rel_m = Some(alt_rel);
+                changed = true;
+            }
+            if p.hdg != u16::MAX && p.hdg <= 36000 {
+                let hdg = f32::from(p.hdg) / 100.0;
+                if summary.heading_deg != Some(hdg) {
+                    summary.heading_deg = Some(hdg);
+                    changed = true;
+                }
+            }
+        }
+        MavMessage::SYS_STATUS(s) => {
+            if s.battery_remaining >= 0 && summary.battery_pct != Some(s.battery_remaining) {
+                summary.battery_pct = Some(s.battery_remaining);
+                changed = true;
+            }
+        }
+        MavMessage::VFR_HUD(v) => {
+            if (0..=360).contains(&v.heading) && summary.heading_deg.is_none() {
+                summary.heading_deg = Some(v.heading as f32);
+                changed = true;
+            }
+            if summary.alt_rel_m.is_none() && v.alt.is_finite() {
+                summary.alt_rel_m = Some(v.alt);
+                changed = true;
+            }
+        }
+        _ => {}
+    }
+    changed
 }
 
 struct InFlightCommand {
@@ -617,12 +765,14 @@ async fn run(
     options: ConnectionOptions,
     events: mpsc::Sender<ConnectionEvent>,
     stats: watch::Sender<LinkStats>,
+    vehicles_tx: watch::Sender<BTreeMap<u8, VehicleSummary>>,
     mut cmd_rx: mpsc::Receiver<CommandTaskMsg>,
     live_state_tx: watch::Sender<LiveVehicleState>,
     mut param_rx: mpsc::Receiver<crate::params::protocol::ParamTaskMsg>,
     param_store: std::sync::Arc<tokio::sync::RwLock<HashMap<String, crate::params::ParamValue>>>,
     param_status_tx: watch::Sender<crate::params::ParamPullStatus>,
     param_pull_info_tx: watch::Sender<Option<crate::params::ParamPullInfo>>,
+    param_writing_tx: watch::Sender<bool>,
     auto_param_client: crate::params::ParamClient,
     mut mission_rx: mpsc::Receiver<crate::mission::protocol::MissionTaskMsg>,
     mission_current_tx: watch::Sender<Option<u16>>,
@@ -642,10 +792,15 @@ async fn run(
     let mut heartbeat = interval(options.heartbeat_interval);
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut vehicle: Option<VehicleTrack> = None;
+    let mut vehicles_map: HashMap<u8, VehicleEntry> = HashMap::new();
     let mut alerts = AlertThrottle::default();
     let mut monitor = crate::security::SecurityMonitor::new(options.monitor.clone());
-    let mut param_engine =
-        crate::params::ParamEngine::new(param_store, param_status_tx, param_pull_info_tx);
+    let mut param_engine = crate::params::ParamEngine::new(
+        param_store,
+        param_status_tx,
+        param_pull_info_tx,
+        param_writing_tx,
+    );
     let mut mission_engine = crate::mission::protocol::MissionEngine::new(
         mission_current_tx,
         mission_reached_tx,
@@ -673,6 +828,11 @@ async fn run(
             .filter(|v| v.connected)
             .map(|v| v.last_heartbeat + options.vehicle_timeout);
 
+        let vehicle_expiry_deadline = vehicles_map
+            .values()
+            .map(|e| e.summary.last_seen + options.vehicle_timeout)
+            .min();
+
         let earliest_cmd_deadline = in_flight.values().map(|c| c.next_deadline).min();
         let earliest_param_deadline = param_engine.next_deadline();
         let earliest_mission_deadline = mission_engine.next_deadline();
@@ -681,6 +841,7 @@ async fn run(
             earliest_param_deadline,
             earliest_mission_deadline,
             pending_auto_pull_at,
+            vehicle_expiry_deadline,
         ]
         .into_iter()
         .flatten()
@@ -731,11 +892,14 @@ async fn run(
 
                 let frame_sysid = u8::try_from(frame.header.system_id).unwrap_or(u8::MAX);
                 if let Some(v) = &vehicle
-                    && v.identity.system_id == frame_sysid && frame.version == MavlinkVersion::V1 {
-                        mavlink1_seen = true;
-                    }
+                    && v.identity.system_id == frame_sysid
+                    && frame.version == MavlinkVersion::V1
+                {
+                    mavlink1_seen = true;
+                }
 
                 if let MavMessage::HEARTBEAT(hb) = &frame.message
+                    && frame.header.component_id == 1
                     && is_autopilot_heartbeat(hb)
                 {
                     let identity = VehicleIdentity {
@@ -744,6 +908,42 @@ async fn run(
                         mav_type: hb.mavtype,
                         autopilot: hb.autopilot,
                     };
+                    let hb_armed = hb.base_mode.bits() & 0x80 != 0;
+                    let mode_name = summary_mode_name(hb.mavtype, hb.custom_mode);
+                    if let Some(entry) = vehicles_map.get_mut(&frame_sysid) {
+                        entry.summary.component_id = frame.header.component_id;
+                        entry.summary.mav_type = hb.mavtype;
+                        entry.summary.autopilot = hb.autopilot;
+                        entry.summary.armed = hb_armed;
+                        entry.summary.custom_mode = hb.custom_mode;
+                        entry.summary.mode_name = mode_name;
+                        entry.summary.last_seen = now;
+                        entry.last_signature = frame.signature;
+                    } else {
+                        vehicles_map.insert(
+                            frame_sysid,
+                            VehicleEntry {
+                                summary: VehicleSummary {
+                                    system_id: frame_sysid,
+                                    component_id: frame.header.component_id,
+                                    mav_type: hb.mavtype,
+                                    autopilot: hb.autopilot,
+                                    armed: hb_armed,
+                                    custom_mode: hb.custom_mode,
+                                    mode_name,
+                                    lat: None,
+                                    lon: None,
+                                    alt_rel_m: None,
+                                    heading_deg: None,
+                                    battery_pct: None,
+                                    last_seen: now,
+                                },
+                                last_signature: frame.signature,
+                            },
+                        );
+                    }
+                    publish_vehicles(&vehicles_tx, &vehicles_map);
+
                     match &mut vehicle {
                         None => {
                             monitor.set_vehicle(frame_sysid);
@@ -789,7 +989,7 @@ async fn run(
                     }
 
                     if vehicle.as_ref().is_some_and(|v| v.identity.system_id == frame_sysid) {
-                        armed = hb.base_mode.bits() & 0x80 != 0;
+                        armed = hb_armed;
                         ftp_armed_tx.send_replace(armed);
                         custom_mode = hb.custom_mode;
                         last_sig = frame.signature;
@@ -807,6 +1007,11 @@ async fn run(
                             failsafe_danger,
                         );
                     }
+                } else if frame.header.component_id == 1
+                    && let Some(entry) = vehicles_map.get_mut(&frame_sysid)
+                    && update_summary_telemetry(&mut entry.summary, &frame.message)
+                {
+                    publish_vehicles(&vehicles_tx, &vehicles_map);
                 }
 
                 if let Some(v) = vehicle.as_mut()
@@ -888,7 +1093,13 @@ async fn run(
                         }
                     }
 
-                if let MavMessage::PARAM_VALUE(pv) = &frame.message {
+                let is_active_vehicle_frame = vehicle
+                    .as_ref()
+                    .is_some_and(|v| v.identity.system_id == frame_sysid);
+
+                if is_active_vehicle_frame
+                    && let MavMessage::PARAM_VALUE(pv) = &frame.message
+                {
                     if pending_auto_pull_at.take().is_some()
                         && let Some(v) = vehicle.as_ref().filter(|v| v.connected)
                         && let Err(e) = param_engine.start_pull(v.identity.clone(), &sender).await
@@ -913,19 +1124,21 @@ async fn run(
                     );
                 }
 
-                #[allow(deprecated)]
-                match &frame.message {
-                    MavMessage::MISSION_REQUEST_INT(_)
-                    | MavMessage::MISSION_REQUEST(_)
-                    | MavMessage::MISSION_COUNT(_)
-                    | MavMessage::MISSION_ITEM_INT(_)
-                    | MavMessage::MISSION_ITEM(_)
-                    | MavMessage::MISSION_ACK(_)
-                    | MavMessage::MISSION_CURRENT(_)
-                    | MavMessage::MISSION_ITEM_REACHED(_) => {
-                        mission_engine.on_frame(&frame, &sender, &events).await;
+                if is_active_vehicle_frame {
+                    #[allow(deprecated)]
+                    match &frame.message {
+                        MavMessage::MISSION_REQUEST_INT(_)
+                        | MavMessage::MISSION_REQUEST(_)
+                        | MavMessage::MISSION_COUNT(_)
+                        | MavMessage::MISSION_ITEM_INT(_)
+                        | MavMessage::MISSION_ITEM(_)
+                        | MavMessage::MISSION_ACK(_)
+                        | MavMessage::MISSION_CURRENT(_)
+                        | MavMessage::MISSION_ITEM_REACHED(_) => {
+                            mission_engine.on_frame(&frame, &sender, &events).await;
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
 
                 // Calibration traffic is only trusted from our own vehicle (autopilot component).
@@ -985,7 +1198,14 @@ async fn run(
                     }
                 }
 
-                if events.send(ConnectionEvent::Message(Box::new(frame))).await.is_err() {
+                if vehicle
+                    .as_ref()
+                    .is_none_or(|v| v.identity.system_id == frame_sysid)
+                    && events
+                        .send(ConnectionEvent::Message(Box::new(frame)))
+                        .await
+                        .is_err()
+                {
                     return;
                 }
             }
@@ -998,6 +1218,13 @@ async fn run(
                 }
             } => {
                 let now = Instant::now();
+                let before_len = vehicles_map.len();
+                vehicles_map.retain(|_, e| {
+                    now.saturating_duration_since(e.summary.last_seen) < options.vehicle_timeout
+                });
+                if vehicles_map.len() != before_len {
+                    publish_vehicles(&vehicles_tx, &vehicles_map);
+                }
                 if pending_auto_pull_at.is_some_and(|d| d <= now) {
                     pending_auto_pull_at = None;
                     if let Some(v) = vehicle.as_ref().filter(|v| v.connected)
@@ -1151,6 +1378,112 @@ async fn run(
                             params_loaded,
                             failsafe_danger,
                         );
+                    }
+                    CommandTaskMsg::SetActiveVehicle { sysid, reply } => {
+                        let now = Instant::now();
+                        vehicles_map.retain(|_, e| {
+                            now.saturating_duration_since(e.summary.last_seen)
+                                < options.vehicle_timeout
+                        });
+                        publish_vehicles(&vehicles_tx, &vehicles_map);
+
+                        let Some(entry) = vehicles_map.get(&sysid) else {
+                            let _ = reply.send(Err(CommandError::InvalidInput(format!(
+                                "vehicle #{sysid} not present"
+                            ))));
+                            continue;
+                        };
+                        if let Some(v) = vehicle
+                            .as_ref()
+                            .filter(|v| v.identity.system_id == sysid && v.connected)
+                        {
+                            let _ = reply.send(Ok(v.identity.clone()));
+                            continue;
+                        }
+
+                        let new_identity = VehicleIdentity {
+                            system_id: entry.summary.system_id,
+                            component_id: entry.summary.component_id,
+                            mav_type: entry.summary.mav_type,
+                            autopilot: entry.summary.autopilot,
+                        };
+                        let last_seen = entry.summary.last_seen;
+                        let entry_armed = entry.summary.armed;
+                        let entry_custom_mode = entry.summary.custom_mode;
+                        let entry_sig = entry.last_signature;
+
+                        for (_, cmd) in in_flight.drain() {
+                            let _ = cmd.reply.send(Err(CommandError::PreconditionFailed(
+                                "active vehicle switched".to_string(),
+                            )));
+                        }
+                        statustext_log.clear();
+                        foreign_seen_at = None;
+                        mavlink1_seen = false;
+                        pending_auto_pull_at = None;
+                        params_loaded = false;
+                        failsafe_danger = false;
+
+                        param_engine.reset().await;
+                        mission_engine.reset();
+                        calib_engine.reset();
+                        log_engine.reset();
+                        monitor.set_vehicle(sysid);
+
+                        armed = entry_armed;
+                        custom_mode = entry_custom_mode;
+                        last_sig = entry_sig;
+                        vehicle = Some(VehicleTrack {
+                            identity: new_identity.clone(),
+                            last_heartbeat: last_seen,
+                            connected: true,
+                            streams_requested_at: None,
+                            stream_retries: 0,
+                            attitude_seen: false,
+                        });
+                        ftp_target_tx.send_replace(Some(new_identity.clone()));
+                        ftp_armed_tx.send_replace(armed);
+                        ftp_capable_tx.send_replace(None);
+                        update_live_state(
+                            &live_state_tx,
+                            &vehicle,
+                            armed,
+                            custom_mode,
+                            last_sig,
+                            mavlink1_seen,
+                            foreign_seen_at,
+                            link_degraded,
+                            allow_blocked_arm,
+                            params_loaded,
+                            failsafe_danger,
+                        );
+                        tracing::info!(sysid, "switched active vehicle");
+                        if events
+                            .send(ConnectionEvent::VehicleConnected(new_identity.clone()))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                        if options.request_streams {
+                            request_streams(&sender, &new_identity).await;
+                            if let Some(v) = vehicle.as_mut() {
+                                v.streams_requested_at = Some(Instant::now());
+                            }
+                        }
+                        if options.auto_param_pull {
+                            if options.request_streams {
+                                pending_auto_pull_at = Some(Instant::now() + Duration::from_millis(300));
+                            } else if let Err(e) =
+                                param_engine.start_pull(new_identity.clone(), &sender).await
+                            {
+                                tracing::warn!(
+                                    error = %e,
+                                    "automatic parameter pull failed to start on switch"
+                                );
+                            }
+                        }
+                        let _ = reply.send(Ok(new_identity));
                     }
                 }
             }
@@ -1335,6 +1668,8 @@ async fn run(
                     (v.identity.system_id, v.last_heartbeat.elapsed())
                 });
                 if let Some((lost_sysid, silent_for)) = lost {
+                    vehicles_map.remove(&lost_sysid);
+                    publish_vehicles(&vehicles_tx, &vehicles_map);
                     tracing::warn!(sysid = lost_sysid, ?silent_for, "vehicle lost");
                     ftp_target_tx.send_replace(None);
                     ftp_armed_tx.send_replace(false);
@@ -2843,5 +3178,173 @@ mod tests {
             ))
             .await;
         assert!(rally_task.await.unwrap().is_ok());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn multi_vehicle_switch_targets_new_sysid_and_isolates_frames() {
+        let mut opts = fast_options();
+        opts.request_streams = false;
+        opts.auto_param_pull = false;
+        opts.vehicle_timeout = Duration::from_secs(2);
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let addr = link.local_addr().unwrap();
+        let mut conn = Connection::start(link, opts);
+
+        let mut v1 = FakeVehicle::new(addr).await;
+        v1.system_id = 1;
+        let mut v2 = FakeVehicle::new(addr).await;
+        v2.system_id = 2;
+
+        // First vehicle connects as #1
+        v1.send(&vehicle_heartbeat()).await;
+        assert!(matches!(
+            next_non_message(&mut conn).await,
+            ConnectionEvent::VehicleConnected(v) if v.system_id == 1
+        ));
+
+        // Second autopilot on sysid 2 sends HEARTBEAT + SYS_STATUS + VFR_HUD
+        v2.send(&vehicle_heartbeat()).await;
+        v2.send(&MavMessage::SYS_STATUS(
+            mavlink::dialects::ardupilotmega::SYS_STATUS_DATA {
+                battery_remaining: 77,
+                ..Default::default()
+            },
+        ))
+        .await;
+        v2.send(&MavMessage::VFR_HUD(
+            mavlink::dialects::ardupilotmega::VFR_HUD_DATA {
+                heading: 123,
+                alt: 45.0,
+                ..Default::default()
+            },
+        ))
+        .await;
+
+        // A gimbal (compid != 1) heartbeat on sysid 3 must NOT appear in vehicles()
+        let mut gimbal = FakeVehicle::new(addr).await;
+        gimbal.system_id = 3;
+        gimbal.component_id = 154;
+        gimbal.send(&vehicle_heartbeat()).await;
+
+        // Non-active vehicle #2 sends PARAM_VALUE: must NOT reach #1's params cache!
+        let mut pid = [0u8; 16];
+        pid[..9].copy_from_slice(b"TEST_V2_P");
+        v2.send(&MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
+            param_value: 42.0,
+            param_count: 1,
+            param_index: 0,
+            param_id: pid.into(),
+            param_type: MavParamType::MAV_PARAM_TYPE_REAL32,
+        }))
+        .await;
+
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        let vehicles = conn.vehicles();
+        assert!(vehicles.contains_key(&1));
+        assert!(vehicles.contains_key(&2));
+        assert!(!vehicles.contains_key(&3));
+        assert_eq!(vehicles[&2].battery_pct, Some(77));
+        assert_eq!(vehicles[&2].heading_deg, Some(123.0));
+
+        // Active vehicle is #1 and has NOT received #2's PARAM_VALUE or telemetry frames
+        assert_eq!(conn.active_vehicle().map(|v| v.system_id), Some(1));
+        assert!(conn.params().get("TEST_V2_P").await.is_none());
+
+        // Drain any pending events from conn and assert none belong to sysid 2
+        while let Ok(Some(ev)) =
+            tokio::time::timeout(Duration::from_millis(30), conn.next_event()).await
+        {
+            if let ConnectionEvent::Message(frame) = ev {
+                assert_ne!(frame.header.system_id, 2, "non-active frame leaked");
+            }
+        }
+
+        // Absent sysid switch must be refused
+        assert!(conn.set_active_vehicle(99).await.is_err());
+        assert_eq!(conn.active_vehicle().map(|v| v.system_id), Some(1));
+
+        // Switch to #2
+        let new_id = conn.set_active_vehicle(2).await.expect("switch to #2");
+        assert_eq!(new_id.system_id, 2);
+        assert_eq!(conn.active_vehicle().map(|v| v.system_id), Some(2));
+
+        // Send a command after switching: must carry target_system = 2
+        let cmds = conn.commands();
+        let mode_task = tokio::spawn(async move { cmds.set_mode(5).await });
+        let cmd_msg = v2
+            .wait_for_msg(
+                |m| matches!(m, MavMessage::COMMAND_LONG(c) if c.target_system == 2 && c.command == MavCmd::MAV_CMD_DO_SET_MODE),
+                Duration::from_millis(1000),
+            )
+            .await
+            .expect("vehicle #2 should receive command with target_system=2");
+        if let MavMessage::COMMAND_LONG(c) = cmd_msg {
+            assert_eq!(c.target_system, 2);
+            v2.send(&MavMessage::COMMAND_ACK(
+                mavlink::dialects::ardupilotmega::COMMAND_ACK_DATA {
+                    command: c.command,
+                    result: MavResult::MAV_RESULT_ACCEPTED,
+                    ..Default::default()
+                },
+            ))
+            .await;
+        }
+        assert!(mode_task.await.unwrap().is_ok());
+
+        // Vehicle #1 sends a message while #2 is active -> must not leak to Message event
+        v1.send(&vehicle_heartbeat()).await;
+        v1.send(&MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
+            param_value: 99.0,
+            param_count: 1,
+            param_index: 0,
+            param_id: pid.into(),
+            param_type: MavParamType::MAV_PARAM_TYPE_REAL32,
+        }))
+        .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(conn.params().get("TEST_V2_P").await.is_none());
+        while let Ok(Some(ev)) =
+            tokio::time::timeout(Duration::from_millis(30), conn.next_event()).await
+        {
+            if let ConnectionEvent::Message(frame) = ev {
+                assert_ne!(frame.header.system_id, 1, "non-active #1 frame leaked");
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn multi_vehicle_entry_expires_after_vehicle_timeout() {
+        let mut opts = fast_options();
+        opts.request_streams = false;
+        opts.auto_param_pull = false;
+        opts.vehicle_timeout = Duration::from_millis(250);
+        let link = Link::open("udp:127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let addr = link.local_addr().unwrap();
+        let mut conn = Connection::start(link, opts);
+
+        let mut v1 = FakeVehicle::new(addr).await;
+        v1.system_id = 1;
+        let mut v2 = FakeVehicle::new(addr).await;
+        v2.system_id = 2;
+
+        v1.send(&vehicle_heartbeat()).await;
+        let _ = next_non_message(&mut conn).await;
+        v2.send(&vehicle_heartbeat()).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(conn.vehicles().contains_key(&2));
+
+        // Keep v1 alive past v2's timeout
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        v1.send(&vehicle_heartbeat()).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let vehicles = conn.vehicles();
+        assert!(vehicles.contains_key(&1));
+        assert!(!vehicles.contains_key(&2));
     }
 }

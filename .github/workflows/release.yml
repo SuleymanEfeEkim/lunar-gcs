@@ -1,0 +1,106 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  linux:
+    name: Linux (AppImage + deb)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Linux system deps (egui / file dialog / serial)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev libasound2-dev \
+            libssl-dev libudev-dev libspeechd-dev libclang-dev clang pkg-config build-essential
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked
+
+      - name: Download appimagetool (pinned v1.9.1)
+        run: |
+          APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+          curl -fsSL -o /tmp/appimagetool.AppImage "$APPIMAGETOOL_URL"
+          echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool.AppImage" | sha256sum --check -
+          chmod +x /tmp/appimagetool.AppImage
+
+      - name: Build AppImage and .deb
+        env:
+          APPIMAGETOOL: /tmp/appimagetool.AppImage
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          sh -n scripts/linux/build-appimage.sh scripts/linux/build-deb.sh
+          sh scripts/linux/build-appimage.sh
+          sh scripts/linux/build-deb.sh
+          (cd dist && sha256sum *.AppImage *.deb > SHA256SUMS.txt)
+
+      - name: Upload Linux release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --generate-notes || true
+          fi
+          gh release upload "$TAG" dist/*.AppImage dist/*.deb dist/SHA256SUMS.txt --clobber
+
+  windows:
+    name: Windows (Inno Setup)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: powershell
+        run: |
+          $iscc = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+
+      - name: Build Windows installer
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/build-installer.ps1
+          $setup = Get-ChildItem -Path dist -Filter 'LunarGCS-*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Installer executable not found in dist/' }
+          $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($setup.Name)" | Set-Content -LiteralPath 'dist\SHA256SUMS-windows.txt' -Encoding ascii
+
+      - name: Upload Windows release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title $tag --generate-notes 2>$null | Out-Null
+          }
+          $setup = Get-ChildItem -Path dist -Filter 'LunarGCS-*-setup.exe' | Select-Object -First 1
+          gh release upload $tag $setup.FullName 'dist\SHA256SUMS-windows.txt' --clobber
