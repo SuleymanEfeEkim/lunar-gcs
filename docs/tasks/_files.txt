@@ -29,6 +29,7 @@ crates/lunar-app/src/health.rs
 crates/lunar-app/src/keys.rs
 crates/lunar-app/src/layout.rs
 crates/lunar-app/src/lib.rs
+crates/lunar-app/src/log_ftp.rs
 crates/lunar-app/src/mission.rs
 crates/lunar-app/src/params.rs
 crates/lunar-app/src/plugins.rs
@@ -406,6 +407,7 @@ docs/tasks/076-servo-outputs.md
 docs/tasks/077-mavftp.md
 docs/tasks/078-linux-and-updates.md
 docs/tasks/079-multi-vehicle.md
+docs/tasks/080-ftp-log-download.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
