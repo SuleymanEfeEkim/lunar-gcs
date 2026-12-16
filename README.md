@@ -209,6 +209,13 @@ Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı
 - Uçtan uca test (`crates/lunar-app/tests/sim_e2e.rs`): SITL indir, başlat, ağda iki istemciyle bağlan, motor sırasını gerçek servo çıkışlarında ölç, GUIDED kalkış yap.
 - **Ağda paylaşım:** UDP `14550` üzerinden yerel ağdaki herkes (Lunar GCS, QGC, Mission Planner) bağlanabilir.
 
+#### Ekip ve saha
+- **Bağlantıyı ağda paylaş (Ayarlar → Paylaşım):** radyo bir PC'de takılıyken telefon (QGC) veya başka bir Lunar GCS, UDP `14551` üzerinden bağlanır. Varsayılan **salt okunur**: arm, mod, görev ve parametre yazma gibi paketler PC'de durdurulur; uçuşta log/FTP okuması ve yayın hızı değişikliği de engellenir. **Tam kontrol** yalnızca araç disarm iken, onayla açılır.
+- **Birden fazla araç:** aynı bağlantıdaki araçlar haritada `#2`, `#3` diye görünür; üst bardan seçilen araç komut alır, onay pencereleri araç numarasını yazar.
+- **RTK:** NTRIP istemcisi veya seri baz istasyonu, `GPS_RTCM_DATA` ile araca.
+- **ADS-B:** yakın trafik için uyarılar ve haritada uçaklar.
+- **MAVFTP:** parametreler ve `.bin` loglar saniyeler içinde iner (1,4 MB log 3,5 s, SITL); dosya gezgini ve Lua betik yükleme (araç disarm iken).
+
 #### Dil
 - Türkçe / English: tüm arayüz, yeniden başlatmadan. Araç mod adları ve parametre adları ArduPilot'taki gibi kalır.
 
@@ -263,11 +270,15 @@ flowchart LR
 - [x] Gerçek kartta firmware yükleme ve sensör kalibrasyonu (Cube Orange+ + Here 3+)
 - [x] `.bin` log grafikleri ve `.tlog` kaydı / tekrar oynatma
 - [x] CompassMot ve PID ayar ekranı
+- [x] Çevrimdışı harita indirme, joystick
+- [x] RTK (NTRIP / seri baz istasyonu), ADS-B trafik uyarısı, kamera ve gimbal kontrolü, alan tarama görevi
+- [x] Servo / röle çıkışları, MAVFTP (hızlı parametre ve log indirme, dosya gezgini, Lua betikleri)
+- [x] Aynı bağlantıda birden fazla araç, bağlantıyı ağda paylaşma (salt okunur / tam kontrol)
+- [x] Linux paketleri (AppImage, .deb) ve güncelleme kontrolü
+- [x] Drone tarafı **Lunar Agent** v1
+- [ ] Android: Wi-Fi/UDP sürümü derleniyor (APK), telefonda deneme ve USB OTG sırada
 - [ ] Dronda motor / ESC testleri ve gerçek uçuş
-- [ ] Çevrimdışı harita indirme, joystick
-- [ ] Android (önce Wi-Fi/UDP telemetri, sonra USB OTG)
-- [ ] Tarayıcıdan uzaktan izleme istemcisi
-- [ ] Drone tarafı **Lunar Agent** ve ArduPilot Lua mod bekçisi
+- [ ] ArduPilot Lua mod bekçisi
 
 Ayrıntılar: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md) · [docs/NEXT-STEPS.md](docs/NEXT-STEPS.md) (sıradaki işler ve donanım test planı)
 
@@ -476,6 +487,13 @@ Plugins run as separate processes with a dependency tree, permissions and live l
 - End-to-end test (`crates/lunar-app/tests/sim_e2e.rs`): download and start SITL, connect two LAN clients, measure the motor order on real servo outputs, fly a GUIDED takeoff.
 - **LAN sharing:** anyone on the local network (Lunar GCS, QGC, Mission Planner) can connect via UDP `14550`.
 
+#### Team and field
+- **Share the vehicle link (Settings → Sharing):** while the radio is plugged into one PC, a phone (QGC) or another Lunar GCS connects over UDP `14551`. Default is **read-only**: arm, mode, mission and parameter writes are stopped on the PC; in flight, log/FTP reads and stream-rate changes are blocked too. **Full control** can only be enabled while disarmed, with a confirmation.
+- **Several vehicles:** vehicles on the same link show as `#2`, `#3` on the map; the one picked in the top bar receives commands, and confirm dialogs name the vehicle number.
+- **RTK:** NTRIP client or serial base station, sent to the vehicle as `GPS_RTCM_DATA`.
+- **ADS-B:** nearby-traffic alerts and aircraft on the map.
+- **MAVFTP:** parameters and `.bin` logs download in seconds (1.4 MB log in 3.5 s on SITL); file browser and Lua script upload (while disarmed).
+
 #### Language
 - English / Türkçe: the whole UI, switch without restarting. Flight mode and parameter names stay as in ArduPilot.
 
@@ -530,11 +548,15 @@ flowchart LR
 - [x] Firmware flashing and sensor calibration on real hardware (Cube Orange+ + Here 3+)
 - [x] `.bin` log charts and `.tlog` recording / replay
 - [x] CompassMot and PID tuning view
+- [x] Offline map download, joystick
+- [x] RTK (NTRIP / serial base), ADS-B traffic alerts, camera and gimbal control, area survey missions
+- [x] Servo / relay outputs, MAVFTP (fast parameter and log download, file browser, Lua scripts)
+- [x] Several vehicles on one link, sharing the link on the network (read-only / full control)
+- [x] Linux packages (AppImage, .deb) and update check
+- [x] Onboard **Lunar Agent** v1
+- [ ] Android: Wi-Fi/UDP build compiles (APK); on-device testing and USB OTG next
 - [ ] Motor / ESC tests and real flights on a drone
-- [ ] Offline map download, joystick
-- [ ] Android (Wi-Fi/UDP telemetry first, then USB OTG)
-- [ ] Browser-based remote monitoring client
-- [ ] Onboard **Lunar Agent** and ArduPilot Lua mode guard
+- [ ] ArduPilot Lua mode guard
 
 Details: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md) · [docs/NEXT-STEPS.md](docs/NEXT-STEPS.md) (next steps and hardware test plan, Turkish)
 

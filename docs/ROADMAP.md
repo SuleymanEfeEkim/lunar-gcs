@@ -6,7 +6,7 @@ Hedef: QGroundControl / Mission Planner seviyesinde; Windows + Linux + Android'd
 
 ## 1. Şu an neredeyiz?
 
-*Güncelleme: 16 Aralık 2026.* MVP (Aşama 0-7) bitti; üstüne plugin sistemi, firmware yükleme ve analiz araçları geldi. Saf Rust (egui) masaüstü uygulaması Windows'ta çalışıyor ve gerçek bir **Cube Orange+ + Here 3+** ile masa başında denendi.
+*Güncelleme: 17 Aralık 2026.* MVP (Aşama 0-7) bitti; üstüne plugin sistemi, firmware yükleme ve analiz araçları geldi. Saf Rust (egui) masaüstü uygulaması Windows'ta çalışıyor ve gerçek bir **Cube Orange+ + Here 3+** ile masa başında denendi.
 
 | Parça | Durum |
 |---|---|
@@ -17,9 +17,13 @@ Hedef: QGroundControl / Mission Planner seviyesinde; Windows + Linux + Android'd
 | Firmware yükleme | Bitti; gerçek Cube Orange+'a ArduCopter 4.7.3 yüklendi |
 | Plugin sistemi v1, uzaktan erişim (`lunar-remote`) | Bitti |
 | Analiz: MAVLink denetleyici, canlı grafik, `.bin` log grafikleri, `.tlog` kaydı/oynatma | Bitti |
-| Windows kurulum dosyası (Inno Setup) | Var; ilk sürüm yayınlanmadı |
+| Windows kurulum dosyası (Inno Setup), Linux AppImage/.deb, `v*` etiketiyle otomatik release, güncelleme kontrolü | Var; ilk sürüm yayınlanmadı |
+| RTK, ADS-B, kamera/gimbal, alan tarama, servo/röle, MAVFTP (parametre, log, dosya, Lua) | Bitti (SITL); gerçek RTK ve Cube SD kartı donanım bekliyor |
+| Aynı bağlantıda birden fazla araç; bağlantıyı ağda paylaşma (salt okunur / tam kontrol) | Bitti (SITL, iki araç ve iki istasyonla) |
+| Lunar Agent v1 (Pi, kontrol kanalı, drone tarafı plugin) | Bitti (masaüstünde); Pi kurulumu donanım bekliyor |
+| Android 10a (Wi-Fi/UDP) | APK derleniyor; telefonda henüz denenmedi. 10b (USB OTG) başlanmadı |
 | Motor testi, ESC kalibrasyonu, CompassMot gerçek motorla, gerçek uçuş | **Donanım bekliyor** (motorlu drone yok) |
-| Android, Lunar Agent | Başlanmadı |
+| Lua mod bekçisi (8.3) | Kullanıcı kararı bekliyor (uçuşta pilotun mod değişikliğini geri alma riski) |
 
 ---
 
