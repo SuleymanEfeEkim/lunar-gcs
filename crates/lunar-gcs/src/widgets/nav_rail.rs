@@ -58,7 +58,13 @@ fn is_hidden(page: Page, role: Option<Role>) -> bool {
 }
 
 /// Computes the exact pixel width of the pill navigation bar for centering/layout.
-pub fn pill_nav_width(ui: &Ui, role: Option<Role>, icons_only: bool, colors: &ThemeColors) -> f32 {
+pub fn pill_nav_width(
+    ui: &Ui,
+    role: Option<Role>,
+    icons_only: bool,
+    pad_x: f32,
+    colors: &ThemeColors,
+) -> f32 {
     let icon_font = FontId::new(15.0, egui::FontFamily::Proportional);
     let mut items_w = 0.0_f32;
     let mut count = 0_usize;
@@ -78,16 +84,18 @@ pub fn pill_nav_width(ui: &Ui, role: Option<Role>, icons_only: bool, colors: &Th
             )
             .size()
             .x;
+        // Must match `shared::pill_nav_item`: icon gap only when a label follows.
+        let icon_gap = if display_label.is_empty() { 0.0 } else { 6.0 };
         let icon_w = if !icon.is_empty() {
             ui.painter()
                 .layout_no_wrap(icon.to_string(), icon_font.clone(), colors.fg)
                 .size()
                 .x
-                + 6.0
+                + icon_gap
         } else {
             0.0
         };
-        items_w += 24.0 + icon_w + measure_label;
+        items_w += pad_x * 2.0 + icon_w + measure_label;
     }
 
     let gaps = if count > 1 {
@@ -104,6 +112,7 @@ pub fn render_pill_nav(
     current_page: &mut Page,
     role: Option<Role>,
     icons_only: bool,
+    pad_x: f32,
     colors: &ThemeColors,
 ) {
     if is_hidden(*current_page, role) {
@@ -133,7 +142,7 @@ pub fn render_pill_nav(
                         hint.to_string()
                     };
 
-                    if pill_nav_item(ui, colors, icon, item_label, is_selected)
+                    if pill_nav_item(ui, colors, icon, item_label, is_selected, pad_x)
                         .on_hover_text(tooltip)
                         .clicked()
                     {

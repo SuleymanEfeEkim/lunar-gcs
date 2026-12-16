@@ -333,7 +333,8 @@ pub fn render_top_bar(
 
     // 2. Left brand block: 28x28 brand mark + "Lunar GCS" + real link string
     let role = session.actor().map(|(_, r)| r);
-    let min_nav_w = pill_nav_width(ui, role, true, colors);
+    // Smallest nav the header can fall back to (icons only, tight padding).
+    let min_nav_w = pill_nav_width(ui, role, true, 6.0, colors);
     let left_max_w = (full.width() - right_w - min_nav_w - 24.0).clamp(32.0, 240.0);
     let show_brand_text = left_max_w >= 110.0;
     let left_max_rect = Rect::from_min_size(full.min, vec2(left_max_w, full.height()));
@@ -397,12 +398,18 @@ pub fn render_top_bar(
     let gap_w = (gap_max_x - gap_min_x).max(0.0);
 
     if gap_w > 0.0 {
-        let full_nav_w = pill_nav_width(ui, role, false, colors);
+        let full_nav_w = pill_nav_width(ui, role, false, 12.0, colors);
         let icons_only = window_w < 1180.0 || gap_w < full_nav_w;
-        let nav_w = if icons_only {
-            pill_nav_width(ui, role, true, colors)
+        // Icon-only tabs tighten their padding before the pill would be clipped (e.g. 1024 px
+        // wide while disconnected, when the connection controls take more room).
+        let (nav_pad, nav_w) = if icons_only {
+            [12.0_f32, 9.0, 6.0]
+                .iter()
+                .map(|&pad| (pad, pill_nav_width(ui, role, true, pad, colors)))
+                .find(|&(_, w)| w <= gap_w)
+                .unwrap_or((6.0, pill_nav_width(ui, role, true, 6.0, colors)))
         } else {
-            full_nav_w
+            (12.0, full_nav_w)
         };
         let ideal_x = full.center().x - nav_w * 0.5;
         let nav_x = ideal_x.clamp(gap_min_x, (gap_max_x - nav_w).max(gap_min_x));
@@ -417,7 +424,7 @@ pub fn render_top_bar(
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
                 ui.set_clip_rect(nav_rect);
-                render_pill_nav(ui, current_page, role, icons_only, colors);
+                render_pill_nav(ui, current_page, role, icons_only, nav_pad, colors);
             },
         );
     }

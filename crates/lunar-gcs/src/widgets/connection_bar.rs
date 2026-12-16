@@ -521,8 +521,35 @@ pub fn render_connection_bar(
         }
 
         // 5. Show last connection error if any (last in right_to_left, so appears on the left)
+        // Capped width + truncation: a long OS error must not squeeze the page navigation; the
+        // full text stays available on hover.
         if let Some(err) = state.last_error.as_ref().or(snapshot.last_error.as_ref()) {
-            ui.label(RichText::new(err).size(11.0).color(colors.danger));
+            // Room left of the controls after keeping space for the brand mark and the full page
+            // navigation pill (8 tabs).
+            const NAV_RESERVE: f32 = 520.0;
+            let cap = if density == BarDensity::Full {
+                240.0
+            } else {
+                140.0
+            };
+            let max_w = (ui.available_width() - NAV_RESERVE).min(cap);
+            if max_w >= 80.0 {
+                ui.scope(|ui| {
+                    ui.set_max_width(max_w);
+                    ui.add(
+                        egui::Label::new(RichText::new(err).size(11.0).color(colors.danger))
+                            .truncate(),
+                    )
+                    .on_hover_text(err);
+                });
+            } else {
+                ui.label(
+                    RichText::new(icons::WARNING)
+                        .size(14.0)
+                        .color(colors.danger),
+                )
+                .on_hover_text(err);
+            }
         }
     }
 

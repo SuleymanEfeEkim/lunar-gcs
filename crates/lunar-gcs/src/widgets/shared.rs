@@ -279,13 +279,15 @@ pub fn paint_overlay_top_highlight(
 
 /// Pill-shaped navigation item (rounded-full): active uses `moon_soft` fill, `moon` text,
 /// and a moonlight underline glow; inactive uses transparent fill and `fg_muted` text
-/// (with `surface2` fill on hover).
+/// (with `surface2` fill on hover). `pad_x` is the padding on each side (12 normally, less when
+/// the header is short of room).
 pub fn pill_nav_item(
     ui: &mut Ui,
     colors: &ThemeColors,
     icon: &str,
     label: &str,
     active: bool,
+    pad_x: f32,
 ) -> Response {
     let label_font = if active {
         theme::font_body_semibold()
@@ -303,9 +305,10 @@ pub fn pill_nav_item(
         ui.painter()
             .layout_no_wrap(icon.to_string(), icon_font.clone(), colors.fg)
     });
-    let icon_w = icon_galley.as_ref().map_or(0.0, |g| g.size().x + 6.0);
+    // The icon-to-label gap only exists when there is a label, so icon-only tabs stay centered.
+    let icon_gap = if label.is_empty() { 0.0 } else { 6.0 };
+    let icon_w = icon_galley.as_ref().map_or(0.0, |g| g.size().x + icon_gap);
 
-    let pad_x = 12.0;
     let total_w = pad_x * 2.0 + icon_w + measure_label;
     let (rect, response) = ui.allocate_exact_size(vec2(total_w, 32.0), Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -337,7 +340,7 @@ pub fn pill_nav_item(
             let ic_w = ic_g.size().x;
             let ic_pos = Pos2::new(x, rect.center().y - ic_g.size().y * 0.5);
             ui.painter().galley(ic_pos, ic_g, fg);
-            x += ic_w + 6.0;
+            x += ic_w + icon_gap;
         }
 
         let lbl_g = ui
