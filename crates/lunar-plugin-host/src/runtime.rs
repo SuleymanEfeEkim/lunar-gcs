@@ -183,7 +183,11 @@ impl PluginRuntime {
                 .read()
                 .unwrap_or_else(|e| e.into_inner());
             if !regs.contains_key(&id) {
-                return Err(format!("Eklenti bulunamadı: {id}"));
+                return Err(if lunar_core::lang::is_english() {
+                    format!("Plugin not found: {id}")
+                } else {
+                    format!("Eklenti bulunamadı: {id}")
+                });
             }
         }
 
@@ -322,9 +326,13 @@ impl PluginRuntimeInner {
         Box::pin(async move {
             let reg = {
                 let regs = self.registrations.read().unwrap_or_else(|e| e.into_inner());
-                regs.get(id)
-                    .cloned()
-                    .ok_or_else(|| format!("Eklenti bulunamadı: {id}"))?
+                regs.get(id).cloned().ok_or_else(|| {
+                    if lunar_core::lang::is_english() {
+                        format!("Plugin not found: {id}")
+                    } else {
+                        format!("Eklenti bulunamadı: {id}")
+                    }
+                })?
             };
 
             {
@@ -341,7 +349,11 @@ impl PluginRuntimeInner {
             };
 
             if !has_entrypoint {
-                let err_msg = "Bu eklentinin çalıştırılabilir dosyası tanımlı değil".to_string();
+                let err_msg = lunar_core::lang::pick(
+                    "Bu eklentinin çalıştırılabilir dosyası tanımlı değil",
+                    "No executable entrypoint is defined for this plugin",
+                )
+                .to_string();
                 let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
                 states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
                 return Err(err_msg);
@@ -355,7 +367,11 @@ impl PluginRuntimeInner {
                 let exe_path = file_path.clone();
 
                 if !file_path.is_file() && !exe_path.is_file() {
-                    let err_msg = format!("Çalıştırılabilir dosya bulunamadı: {rel}");
+                    let err_msg = if lunar_core::lang::is_english() {
+                        format!("Executable file not found: {rel}")
+                    } else {
+                        format!("Çalıştırılabilir dosya bulunamadı: {rel}")
+                    };
                     let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
                     states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
                     return Err(err_msg);
@@ -367,7 +383,13 @@ impl PluginRuntimeInner {
                 Err(e) => {
                     let err_str = e.to_string();
                     let err_msg = if err_str.to_lowercase().contains("entrypoint") {
-                        "Bu eklentinin çalıştırılabilir dosyası tanımlı değil".to_string()
+                        lunar_core::lang::pick(
+                            "Bu eklentinin çalıştırılabilir dosyası tanımlı değil",
+                            "No executable entrypoint is defined for this plugin",
+                        )
+                        .to_string()
+                    } else if lunar_core::lang::is_english() {
+                        format!("Could not resolve launch command: {e}")
                     } else {
                         format!("Çalıştırma komutu çözülemedi: {e}")
                     };
@@ -389,7 +411,13 @@ impl PluginRuntimeInner {
                         || s.contains("bulamıyor")
                         || s.to_lowercase().contains("not found");
                     let err_msg = if is_not_found {
-                        format!("Çalıştırılabilir dosya bulunamadı: {rel}")
+                        if lunar_core::lang::is_english() {
+                            format!("Executable file not found: {rel}")
+                        } else {
+                            format!("Çalıştırılabilir dosya bulunamadı: {rel}")
+                        }
+                    } else if lunar_core::lang::is_english() {
+                        format!("Could not start process: {e}")
                     } else {
                         format!("Süreç başlatılamadı: {e}")
                     };
@@ -418,7 +446,13 @@ impl PluginRuntimeInner {
                         || err_str.to_lowercase().contains("elapsed")
                         || err_str.to_lowercase().contains("deadline");
                     let err_msg = if is_timeout {
-                        "Eklenti başlangıçta yanıt vermedi".to_string()
+                        lunar_core::lang::pick(
+                            "Eklenti başlangıçta yanıt vermedi",
+                            "Plugin did not respond during startup",
+                        )
+                        .to_string()
+                    } else if lunar_core::lang::is_english() {
+                        format!("Plugin did not respond during startup: {e}")
                     } else {
                         format!("Eklenti başlangıçta yanıt vermedi: {e}")
                     };
@@ -430,7 +464,11 @@ impl PluginRuntimeInner {
             }
 
             if let Err(e) = proc.notify("start", Value::Null).await {
-                let err_msg = format!("Başlatma bildirimi gönderilemedi: {e}");
+                let err_msg = if lunar_core::lang::is_english() {
+                    format!("Could not send start notification: {e}")
+                } else {
+                    format!("Başlatma bildirimi gönderilemedi: {e}")
+                };
                 proc.shutdown(Duration::from_millis(100)).await;
                 let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
                 states.insert(id.to_string(), PluginState::Error(err_msg.clone()));
@@ -586,7 +624,10 @@ impl PluginRuntimeInner {
                                             _ => Response::err(
                                                 req.id,
                                                 rpc::METHOD_NOT_FOUND,
-                                                "Henüz desteklenmiyor",
+                                                lunar_core::lang::pick(
+                                                    "Henüz desteklenmiyor",
+                                                    "Not supported yet",
+                                                ),
                                             ),
                                         }
                                     }
@@ -691,7 +732,7 @@ impl PluginRuntimeInner {
             proc_guard.shutdown(Duration::from_millis(100)).await;
         }
 
-        let crash_msg = "Yanıt vermiyor".to_string();
+        let crash_msg = lunar_core::lang::pick("Yanıt vermiyor", "Not responding").to_string();
         {
             let mut states = self.states.write().unwrap_or_else(|e| e.into_inner());
             states.insert(id.to_string(), PluginState::Crashed(crash_msg.clone()));
@@ -870,17 +911,26 @@ pub(crate) fn handle_storage_get(
     plugin_id: &str,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    use lunar_core::lang::{describe_io_error, pick};
     let key = params.get("key").and_then(Value::as_str).ok_or_else(|| {
         (
             rpc::INVALID_PARAMS,
-            "Eksik veya geçersiz 'key' parametresi".to_string(),
+            pick(
+                "Eksik veya geçersiz 'key' parametresi",
+                "Missing or invalid 'key' parameter",
+            )
+            .to_string(),
         )
     })?;
 
     if key.chars().count() > 64 {
         return Err((
             rpc::INVALID_PARAMS,
-            "Anahtar uzunluğu en fazla 64 karakter olabilir".to_string(),
+            pick(
+                "Anahtar uzunluğu en fazla 64 karakter olabilir",
+                "Key length can be at most 64 characters",
+            )
+            .to_string(),
         ));
     }
 
@@ -889,14 +939,24 @@ pub(crate) fn handle_storage_get(
         let content = std::fs::read_to_string(&file_path).map_err(|e| {
             (
                 rpc::INTERNAL_ERROR,
-                format!("Depolama dosyası okunamadı: {e}"),
+                format!(
+                    "{}: {}",
+                    pick("Depolama dosyası okunamadı", "Could not read storage file"),
+                    describe_io_error(&e)
+                ),
             )
         })?;
         let json_map: serde_json::Map<String, Value> =
             serde_json::from_str(&content).map_err(|e| {
                 (
                     rpc::INTERNAL_ERROR,
-                    format!("Depolama JSON ayrıştırılamadı: {e}"),
+                    format!(
+                        "{}: {e}",
+                        pick(
+                            "Depolama JSON ayrıştırılamadı",
+                            "Could not parse storage JSON"
+                        )
+                    ),
                 )
             })?;
         json_map.get(key).cloned().unwrap_or(Value::Null)
@@ -915,24 +975,35 @@ pub(crate) fn handle_storage_set(
     plugin_id: &str,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    use lunar_core::lang::{describe_io_error, pick};
     let key = params.get("key").and_then(Value::as_str).ok_or_else(|| {
         (
             rpc::INVALID_PARAMS,
-            "Eksik veya geçersiz 'key' parametresi".to_string(),
+            pick(
+                "Eksik veya geçersiz 'key' parametresi",
+                "Missing or invalid 'key' parameter",
+            )
+            .to_string(),
         )
     })?;
 
     if key.chars().count() > 64 {
         return Err((
             rpc::INVALID_PARAMS,
-            "Anahtar uzunluğu en fazla 64 karakter olabilir".to_string(),
+            pick(
+                "Anahtar uzunluğu en fazla 64 karakter olabilir",
+                "Key length can be at most 64 characters",
+            )
+            .to_string(),
         ));
     }
 
-    let value = params
-        .get("value")
-        .cloned()
-        .ok_or_else(|| (rpc::INVALID_PARAMS, "Eksik 'value' parametresi".to_string()))?;
+    let value = params.get("value").cloned().ok_or_else(|| {
+        (
+            rpc::INVALID_PARAMS,
+            pick("Eksik 'value' parametresi", "Missing 'value' parameter").to_string(),
+        )
+    })?;
 
     let file_path = storage_dir.join(format!("{}.json", sanitize_plugin_id(plugin_id)));
 
@@ -940,7 +1011,11 @@ pub(crate) fn handle_storage_set(
         let content = std::fs::read_to_string(&file_path).map_err(|e| {
             (
                 rpc::INTERNAL_ERROR,
-                format!("Depolama dosyası okunamadı: {e}"),
+                format!(
+                    "{}: {}",
+                    pick("Depolama dosyası okunamadı", "Could not read storage file"),
+                    describe_io_error(&e)
+                ),
             )
         })?;
         serde_json::from_str(&content).unwrap_or_default()
@@ -950,26 +1025,52 @@ pub(crate) fn handle_storage_set(
 
     json_map.insert(key.to_string(), value.clone());
 
-    let serialized = serde_json::to_string_pretty(&json_map)
-        .map_err(|e| (rpc::INTERNAL_ERROR, format!("JSON serileştirilemedi: {e}")))?;
+    let serialized = serde_json::to_string_pretty(&json_map).map_err(|e| {
+        (
+            rpc::INTERNAL_ERROR,
+            format!(
+                "{}: {e}",
+                pick("JSON serileştirilemedi", "Could not serialize JSON")
+            ),
+        )
+    })?;
 
     if serialized.len() > 1024 * 1024 {
         return Err((
             rpc::INVALID_PARAMS,
-            "Depolama boyutu 1 MiB sınırını aşıyor".to_string(),
+            pick(
+                "Depolama boyutu 1 MiB sınırını aşıyor",
+                "Storage size exceeds the 1 MiB limit",
+            )
+            .to_string(),
         ));
     }
 
     if let Some(parent) = file_path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| (rpc::INTERNAL_ERROR, format!("Dizin oluşturulamadı: {e}")))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            (
+                rpc::INTERNAL_ERROR,
+                format!(
+                    "{}: {}",
+                    pick("Dizin oluşturulamadı", "Could not create directory"),
+                    describe_io_error(&e)
+                ),
+            )
+        })?;
     }
 
     let tmp_path = file_path.with_extension(format!("tmp.{}", std::process::id()));
     std::fs::write(&tmp_path, serialized.as_bytes()).map_err(|e| {
         (
             rpc::INTERNAL_ERROR,
-            format!("Geçici dosyaya yazılamadı: {e}"),
+            format!(
+                "{}: {}",
+                pick(
+                    "Geçici dosyaya yazılamadı",
+                    "Could not write temporary file"
+                ),
+                describe_io_error(&e)
+            ),
         )
     })?;
 
@@ -979,7 +1080,12 @@ pub(crate) fn handle_storage_set(
             let _ = std::fs::remove_file(&tmp_path);
             return Err((
                 rpc::INTERNAL_ERROR,
-                format!("Atomik dosya yazma başarısız: {e} / {e2}"),
+                format!(
+                    "{}: {} / {}",
+                    pick("Atomik dosya yazma başarısız", "Atomic file write failed"),
+                    describe_io_error(&e),
+                    describe_io_error(&e2)
+                ),
             ));
         }
     }
@@ -995,17 +1101,26 @@ fn handle_ui_notify(
     plugin_id: &str,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    use lunar_core::lang::pick;
     let text = params.get("text").and_then(Value::as_str).ok_or_else(|| {
         (
             rpc::INVALID_PARAMS,
-            "Eksik veya geçersiz 'text' parametresi".to_string(),
+            pick(
+                "Eksik veya geçersiz 'text' parametresi",
+                "Missing or invalid 'text' parameter",
+            )
+            .to_string(),
         )
     })?;
 
     if text.chars().count() > 300 {
         return Err((
             rpc::INVALID_PARAMS,
-            "Bildirim metni 300 karakterden uzun olamaz".to_string(),
+            pick(
+                "Bildirim metni 300 karakterden uzun olamaz",
+                "Notification text cannot exceed 300 characters",
+            )
+            .to_string(),
         ));
     }
 
@@ -1017,7 +1132,11 @@ fn handle_ui_notify(
     if level != "info" && level != "warning" && level != "error" {
         return Err((
             rpc::INVALID_PARAMS,
-            "Geçersiz 'level' parametresi (info, warning, error olmalı)".to_string(),
+            pick(
+                "Geçersiz 'level' parametresi (info, warning, error olmalı)",
+                "Invalid 'level' parameter (must be info, warning, or error)",
+            )
+            .to_string(),
         ));
     }
 
@@ -1035,10 +1154,15 @@ async fn handle_param_get(
     plugin_id: &str,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    use lunar_core::lang::pick;
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| {
         (
             rpc::INVALID_PARAMS,
-            "Eksik veya geçersiz 'name' parametresi".to_string(),
+            pick(
+                "Eksik veya geçersiz 'name' parametresi",
+                "Missing or invalid 'name' parameter",
+            )
+            .to_string(),
         )
     })?;
 
@@ -1051,13 +1175,22 @@ async fn handle_param_get(
         })
         .is_err()
     {
-        return Err((rpc::INTERNAL_ERROR, "Host çağrı kanalı kapandı".to_string()));
+        return Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host çağrı kanalı kapandı", "Host call channel closed").to_string(),
+        ));
     }
 
     match tokio::time::timeout(Duration::from_secs(2), reply_rx).await {
         Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
-        Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (2 sn)".to_string())),
+        Ok(Err(_)) => Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host yanıt kanalı kapandı", "Host reply channel closed").to_string(),
+        )),
+        Err(_) => Err((
+            rpc::TIMEOUT,
+            pick("Zaman aşımı (2 sn)", "Timeout (2 s)").to_string(),
+        )),
     }
 }
 
@@ -1066,17 +1199,26 @@ async fn handle_vehicle_command(
     plugin_id: &str,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    use lunar_core::lang::{is_english, pick};
     let cmd = params.get("cmd").and_then(Value::as_str).ok_or_else(|| {
         (
             rpc::INVALID_PARAMS,
-            "Eksik veya geçersiz 'cmd' parametresi".to_string(),
+            pick(
+                "Eksik veya geçersiz 'cmd' parametresi",
+                "Missing or invalid 'cmd' parameter",
+            )
+            .to_string(),
         )
     })?;
 
     if !crate::api::plugin_command_allowed(cmd) {
         return Err((
             rpc::PERMISSION_DENIED,
-            format!("Eklentiler bu komutu gönderemez: {cmd}"),
+            if is_english() {
+                format!("Plugins cannot send this command: {cmd}")
+            } else {
+                format!("Eklentiler bu komutu gönderemez: {cmd}")
+            },
         ));
     }
 
@@ -1090,13 +1232,22 @@ async fn handle_vehicle_command(
         })
         .is_err()
     {
-        return Err((rpc::INTERNAL_ERROR, "Host çağrı kanalı kapandı".to_string()));
+        return Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host çağrı kanalı kapandı", "Host call channel closed").to_string(),
+        ));
     }
 
     match tokio::time::timeout(Duration::from_secs(10), reply_rx).await {
         Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
-        Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (10 sn)".to_string())),
+        Ok(Err(_)) => Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host yanıt kanalı kapandı", "Host reply channel closed").to_string(),
+        )),
+        Err(_) => Err((
+            rpc::TIMEOUT,
+            pick("Zaman aşımı (10 sn)", "Timeout (10 s)").to_string(),
+        )),
     }
 }
 
@@ -1105,10 +1256,15 @@ async fn handle_vehicle_goto(
     plugin_id: &str,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    use lunar_core::lang::pick;
     if !crate::api::plugin_command_allowed("goto") {
         return Err((
             rpc::PERMISSION_DENIED,
-            "Eklentiler bu komutu gönderemez: goto".to_string(),
+            pick(
+                "Eklentiler bu komutu gönderemez: goto",
+                "Plugins cannot send this command: goto",
+            )
+            .to_string(),
         ));
     }
 
@@ -1122,13 +1278,22 @@ async fn handle_vehicle_goto(
         })
         .is_err()
     {
-        return Err((rpc::INTERNAL_ERROR, "Host çağrı kanalı kapandı".to_string()));
+        return Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host çağrı kanalı kapandı", "Host call channel closed").to_string(),
+        ));
     }
 
     match tokio::time::timeout(Duration::from_secs(10), reply_rx).await {
         Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
-        Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (10 sn)".to_string())),
+        Ok(Err(_)) => Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host yanıt kanalı kapandı", "Host reply channel closed").to_string(),
+        )),
+        Err(_) => Err((
+            rpc::TIMEOUT,
+            pick("Zaman aşımı (10 sn)", "Timeout (10 s)").to_string(),
+        )),
     }
 }
 
@@ -1137,10 +1302,15 @@ async fn handle_param_set(
     plugin_id: &str,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    use lunar_core::lang::pick;
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| {
         (
             rpc::INVALID_PARAMS,
-            "Eksik veya geçersiz 'name' parametresi".to_string(),
+            pick(
+                "Eksik veya geçersiz 'name' parametresi",
+                "Missing or invalid 'name' parameter",
+            )
+            .to_string(),
         )
     })?;
 
@@ -1150,7 +1320,11 @@ async fn handle_param_set(
         .ok_or_else(|| {
             (
                 rpc::INVALID_PARAMS,
-                "Eksik veya geçersiz 'value' parametresi".to_string(),
+                pick(
+                    "Eksik veya geçersiz 'value' parametresi",
+                    "Missing or invalid 'value' parameter",
+                )
+                .to_string(),
             )
         })?;
 
@@ -1164,13 +1338,22 @@ async fn handle_param_set(
         })
         .is_err()
     {
-        return Err((rpc::INTERNAL_ERROR, "Host çağrı kanalı kapandı".to_string()));
+        return Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host çağrı kanalı kapandı", "Host call channel closed").to_string(),
+        ));
     }
 
     match tokio::time::timeout(Duration::from_secs(10), reply_rx).await {
         Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err((rpc::INTERNAL_ERROR, "Host yanıt kanalı kapandı".to_string())),
-        Err(_) => Err((rpc::TIMEOUT, "Zaman aşımı (10 sn)".to_string())),
+        Ok(Err(_)) => Err((
+            rpc::INTERNAL_ERROR,
+            pick("Host yanıt kanalı kapandı", "Host reply channel closed").to_string(),
+        )),
+        Err(_) => Err((
+            rpc::TIMEOUT,
+            pick("Zaman aşımı (10 sn)", "Timeout (10 s)").to_string(),
+        )),
     }
 }
 
@@ -1190,7 +1373,11 @@ fn handle_bus_subscribe(
     if topic != "telemetry" {
         return Err((
             rpc::INVALID_PARAMS,
-            format!("Desteklenmeyen konu: '{topic}' (yalnızca 'telemetry' destekleniyor)"),
+            if lunar_core::lang::is_english() {
+                format!("Unsupported topic: '{topic}' (only 'telemetry' is supported)")
+            } else {
+                format!("Desteklenmeyen konu: '{topic}' (yalnızca 'telemetry' destekleniyor)")
+            },
         ));
     }
 

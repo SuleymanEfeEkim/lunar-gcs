@@ -9,20 +9,80 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Errors produced when managing or persisting dashboard layouts.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum LayoutError {
-    #[error("Düzen dosyası kaydedilemedi: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Düzen JSON biçimi geçersiz: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("Harita ve Araç widget'ları kaldırılamaz")]
+    Io(std::io::Error),
+    Json(serde_json::Error),
     ProtectedWidget,
-    #[error("Widget bulunamadı: {0}")]
     WidgetNotFound(u32),
-    #[error("En az bir görünüm kalmalıdır")]
     LastView,
-    #[error("Geçersiz görünüm indeksi: {0}")]
     InvalidViewIndex(usize),
+}
+
+impl std::fmt::Display for LayoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => {
+                let msg = lunar_core::lang::describe_io_error(e);
+                if lunar_core::lang::is_english() {
+                    write!(f, "Could not save layout file: {msg}")
+                } else {
+                    write!(f, "Düzen dosyası kaydedilemedi: {msg}")
+                }
+            }
+            Self::Json(e) => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "Invalid layout JSON format: {e}")
+                } else {
+                    write!(f, "Düzen JSON biçimi geçersiz: {e}")
+                }
+            }
+            Self::ProtectedWidget => f.write_str(lunar_core::lang::pick(
+                "Harita ve Araç widget'ları kaldırılamaz",
+                "Map and Vehicle widgets cannot be removed",
+            )),
+            Self::WidgetNotFound(id) => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "Widget not found: {id}")
+                } else {
+                    write!(f, "Widget bulunamadı: {id}")
+                }
+            }
+            Self::LastView => f.write_str(lunar_core::lang::pick(
+                "En az bir görünüm kalmalıdır",
+                "At least one view must remain",
+            )),
+            Self::InvalidViewIndex(idx) => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "Invalid view index: {idx}")
+                } else {
+                    write!(f, "Geçersiz görünüm indeksi: {idx}")
+                }
+            }
+        }
+    }
+}
+
+impl std::error::Error for LayoutError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            Self::Json(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for LayoutError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl From<serde_json::Error> for LayoutError {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Json(e)
+    }
 }
 
 /// Supported widget types on the Fly dashboard.
@@ -43,20 +103,24 @@ pub enum WidgetKind {
 }
 
 impl WidgetKind {
-    /// Turkish display name for UI labels.
-    pub const fn label_tr(self) -> &'static str {
+    /// Turkish/English display name for UI labels.
+    pub fn label_tr(self) -> &'static str {
         match self {
-            Self::Map => "Harita",
-            Self::Vehicle => "Araç",
-            Self::Attitude => "Yapay ufuk",
-            Self::Compass => "Pusula",
-            Self::FlightValues => "Uçuş göstergesi",
-            Self::SystemHealth => "Sistem sağlığı",
-            Self::Messages => "Mesajlar",
-            Self::Video => "Video",
-            Self::TeknofestMission => "Teknofest görevi",
-            Self::TestFlightTelemetry => "Test uçuşu telemetrisi",
-            Self::TestFlightLog => "Test uçuşu günlüğü",
+            Self::Map => lunar_core::lang::pick("Harita", "Map"),
+            Self::Vehicle => lunar_core::lang::pick("Araç", "Vehicle"),
+            Self::Attitude => lunar_core::lang::pick("Yapay ufuk", "Artificial Horizon"),
+            Self::Compass => lunar_core::lang::pick("Pusula", "Compass"),
+            Self::FlightValues => lunar_core::lang::pick("Uçuş göstergesi", "Flight Instruments"),
+            Self::SystemHealth => lunar_core::lang::pick("Sistem sağlığı", "System Health"),
+            Self::Messages => lunar_core::lang::pick("Mesajlar", "Messages"),
+            Self::Video => lunar_core::lang::pick("Video", "Video"),
+            Self::TeknofestMission => {
+                lunar_core::lang::pick("Teknofest görevi", "Teknofest Mission")
+            }
+            Self::TestFlightTelemetry => {
+                lunar_core::lang::pick("Test uçuşu telemetrisi", "Test Flight Telemetry")
+            }
+            Self::TestFlightLog => lunar_core::lang::pick("Test uçuşu günlüğü", "Test Flight Log"),
         }
     }
 
@@ -244,15 +308,15 @@ impl KpiKind {
         Self::AltSpeed,
     ];
 
-    /// Turkish display label for the KPI card selector.
-    pub const fn label_tr(self) -> &'static str {
+    /// Turkish/English display label for the KPI card selector.
+    pub fn label_tr(self) -> &'static str {
         match self {
-            Self::Mode => "Mod",
-            Self::Battery => "Batarya",
+            Self::Mode => lunar_core::lang::pick("Mod", "Mode"),
+            Self::Battery => lunar_core::lang::pick("Batarya", "Battery"),
             Self::Gps => "GPS",
             Self::Ekf => "EKF",
-            Self::Link => "Link",
-            Self::AltSpeed => "İrtifa·Hız",
+            Self::Link => lunar_core::lang::pick("Link", "Link"),
+            Self::AltSpeed => lunar_core::lang::pick("İrtifa·Hız", "Alt·Speed"),
         }
     }
 }
@@ -332,7 +396,7 @@ impl LayoutStore {
     /// Builds the default dashboard view matching the standard Fly screen (048/049).
     pub fn default_view() -> DashboardView {
         DashboardView {
-            name: "Varsayılan".to_string(),
+            name: lunar_core::lang::pick("Varsayılan", "Default").to_string(),
             widgets: vec![
                 WidgetInstance {
                     id: 1,
@@ -472,7 +536,7 @@ impl LayoutStore {
     /// Validates a single dashboard view in place.
     pub fn validate_view(view: &mut DashboardView) {
         if view.name.trim().is_empty() {
-            view.name = "Görünüm".to_string();
+            view.name = lunar_core::lang::pick("Görünüm", "View").to_string();
         }
 
         // 1. Clamp every widget rect
@@ -665,7 +729,8 @@ impl LayoutStore {
             return Err(LayoutError::InvalidViewIndex(index));
         };
         let mut copy = source;
-        copy.name = format!("{} (kopya)", copy.name);
+        let copy_suffix = lunar_core::lang::pick("kopya", "copy");
+        copy.name = format!("{} ({copy_suffix})", copy.name);
         Self::validate_view(&mut copy);
         self.views.push(copy);
         self.active = self.views.len() - 1;

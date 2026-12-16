@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lunar-core = { workspace = true }
 semver = "1.0"
 toml = "0.8"
 serde.workspace = true

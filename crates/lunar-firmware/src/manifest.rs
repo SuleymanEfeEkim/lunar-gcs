@@ -19,11 +19,11 @@ pub enum FirmwareReleaseType {
 }
 
 impl FirmwareReleaseType {
-    pub const fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
-            Self::Official => "Kararlı (Official)",
+            Self::Official => lunar_core::lang::pick("Kararlı (Official)", "Stable (Official)"),
             Self::Beta => "Beta",
-            Self::Dev => "En Son (Dev)",
+            Self::Dev => lunar_core::lang::pick("En Son (Dev)", "Latest (Dev)"),
         }
     }
 }
@@ -114,9 +114,12 @@ pub fn parse_and_filter_manifest(
 ) -> Result<Vec<ManifestFirmware>, FirmwareError> {
     let mut decoder = flate2::read::GzDecoder::new(gz_bytes);
     let mut json_str = String::new();
-    decoder
-        .read_to_string(&mut json_str)
-        .map_err(|e| FirmwareError::ManifestError(format!("Gzip açma hatası: {e}")))?;
+    decoder.read_to_string(&mut json_str).map_err(|e| {
+        FirmwareError::ManifestError(format!(
+            "{}: {e}",
+            lunar_core::lang::pick("Gzip açma hatası", "Gzip decompression error")
+        ))
+    })?;
 
     parse_and_filter_json(&json_str, board_id)
 }
@@ -127,8 +130,12 @@ pub fn parse_and_filter_json(
     json_str: &str,
     board_id: Option<u32>,
 ) -> Result<Vec<ManifestFirmware>, FirmwareError> {
-    let manifest: RawManifest = serde_json::from_str(json_str)
-        .map_err(|e| FirmwareError::ManifestError(format!("JSON ayrıştırma hatası: {e}")))?;
+    let manifest: RawManifest = serde_json::from_str(json_str).map_err(|e| {
+        FirmwareError::ManifestError(format!(
+            "{}: {e}",
+            lunar_core::lang::pick("JSON ayrıştırma hatası", "JSON parse error")
+        ))
+    })?;
 
     let mut out = Vec::new();
     for item in manifest.firmware {
@@ -226,7 +233,12 @@ pub async fn fetch_manifest_gz(cache_path: &Path) -> Result<Vec<u8>, FirmwareErr
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
-        .map_err(|e| FirmwareError::ManifestError(format!("HTTP istemci hatası: {e}")))?;
+        .map_err(|e| {
+            FirmwareError::ManifestError(format!(
+                "{}: {e}",
+                lunar_core::lang::pick("HTTP istemci hatası", "HTTP client error")
+            ))
+        })?;
 
     match client.get(MANIFEST_URL).send().await {
         Ok(resp) if resp.status().is_success() => {
@@ -265,7 +277,11 @@ pub async fn fetch_manifest_gz(cache_path: &Path) -> Result<Vec<u8>, FirmwareErr
     }
 
     Err(FirmwareError::ManifestError(
-        "Manifest indirilemedi ve çevrimdışı önbellek bulunamadı".to_string(),
+        lunar_core::lang::pick(
+            "Manifest indirilemedi ve çevrimdışı önbellek bulunamadı",
+            "Could not download manifest and no offline cache found",
+        )
+        .to_string(),
     ))
 }
 

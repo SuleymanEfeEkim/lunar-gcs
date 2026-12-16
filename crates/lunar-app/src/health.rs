@@ -271,7 +271,7 @@ impl HealthMonitorState {
         // Battery
         if battery == HealthLevel::Crit && self.prev_battery != HealthLevel::Crit {
             new_criticals.push(HealthAlertKind::BatteryCritical);
-            spoken = Some("Batarya kritik");
+            spoken = Some(lunar_core::lang::pick("Batarya kritik", "Battery critical"));
         } else if battery == HealthLevel::Warn
             && self.prev_battery != HealthLevel::Warn
             && self.prev_battery != HealthLevel::Crit
@@ -283,7 +283,7 @@ impl HealthMonitorState {
         if link == HealthLevel::Crit && self.prev_link != HealthLevel::Crit {
             new_criticals.push(HealthAlertKind::LinkCritical);
             if spoken.is_none() {
-                spoken = Some("Bağlantı kritik");
+                spoken = Some(lunar_core::lang::pick("Bağlantı kritik", "Link critical"));
             }
         } else if link == HealthLevel::Warn
             && self.prev_link != HealthLevel::Warn
@@ -296,7 +296,7 @@ impl HealthMonitorState {
         if gps == HealthLevel::Crit && self.prev_gps != HealthLevel::Crit {
             new_criticals.push(HealthAlertKind::GpsCritical);
             if spoken.is_none() {
-                spoken = Some("GPS güvenilmez");
+                spoken = Some(lunar_core::lang::pick("GPS güvenilmez", "GPS unreliable"));
             }
         } else if gps == HealthLevel::Warn
             && self.prev_gps != HealthLevel::Warn
@@ -309,7 +309,7 @@ impl HealthMonitorState {
         if ekf == HealthLevel::Crit && self.prev_ekf != HealthLevel::Crit {
             new_criticals.push(HealthAlertKind::EkfCritical);
             if spoken.is_none() {
-                spoken = Some("EKF güvenilmez");
+                spoken = Some(lunar_core::lang::pick("EKF güvenilmez", "EKF unreliable"));
             }
         } else if ekf == HealthLevel::Warn
             && self.prev_ekf != HealthLevel::Warn

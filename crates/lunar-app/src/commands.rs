@@ -101,8 +101,49 @@ pub fn map_link_error(err: &LinkError) -> UiError {
     }
 }
 
-/// Maps command execution errors from `lunar_core` to Turkish UI errors.
+fn arm_blocker_label(blocker: &ArmBlocker, detailed_params: bool) -> &'static str {
+    use lunar_core::lang::pick;
+    match blocker {
+        ArmBlocker::UnsignedLink => pick(
+            "İmzasız bağlantı (link signing kapalı)",
+            "Unsigned link (link signing disabled)",
+        ),
+        ArmBlocker::VehicleNotSigning => pick(
+            "Araç imzalamıyor (doğrulanmış imza yok)",
+            "Vehicle is not signing (no verified signature)",
+        ),
+        ArmBlocker::Mavlink1Link => pick(
+            "MAVLink 1 trafiği tespit edildi",
+            "MAVLink 1 traffic detected",
+        ),
+        ArmBlocker::ForeignGcsActive => pick(
+            "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi",
+            "Foreign GCS or unauthorized command detected in the last 30 s",
+        ),
+        ArmBlocker::LinkDegraded => pick(
+            "Bağlantı kalitesi bozuk (yüksek paket kaybı)",
+            "Link quality degraded (high packet loss)",
+        ),
+        ArmBlocker::ParamsNotLoaded => {
+            if detailed_params {
+                pick(
+                    "Parametreler henüz tam olarak indirilmedi",
+                    "Parameters have not finished downloading yet",
+                )
+            } else {
+                pick("Parametreler henüz yüklenmedi", "Parameters not loaded yet")
+            }
+        }
+        ArmBlocker::FailsafeMisconfigured => pick(
+            "Kritik failsafe ayarları hatalı veya devre dışı",
+            "Critical failsafe settings are misconfigured or disabled",
+        ),
+    }
+}
+
+/// Maps command execution errors from `lunar_core` to UI errors in the current language.
 pub fn map_cmd_error(err: CommandError) -> UiError {
+    use lunar_core::lang::{is_english, pick};
     match err {
         CommandError::Rejected { result, reasons } => {
             let detail = if reasons.is_empty() {
@@ -111,57 +152,70 @@ pub fn map_cmd_error(err: CommandError) -> UiError {
                 format!("{result:?}: {}", reasons.join("; "))
             };
             let message_tr = if reasons.is_empty() {
-                "Araç reddetti".to_string()
+                pick("Araç reddetti", "Vehicle rejected").to_string()
+            } else if is_english() {
+                format!("Vehicle rejected: {}", reasons.join(", "))
             } else {
                 format!("Araç reddetti: {}", reasons.join(", "))
             };
             UiError::new(message_tr, detail)
         }
         CommandError::Timeout => UiError::new(
-            "Araç yanıt vermedi (zaman aşımı)",
+            pick(
+                "Araç yanıt vermedi (zaman aşımı)",
+                "Vehicle did not respond (timeout)",
+            ),
             "command timed out with no ACK",
         ),
-        CommandError::NoVehicle => UiError::new("Bağlı araç yok", "no vehicle connected"),
+        CommandError::NoVehicle => UiError::new(
+            pick("Bağlı araç yok", "No vehicle connected"),
+            "no vehicle connected",
+        ),
         CommandError::Blocked(blockers) => {
-            let tr_reasons: Vec<&'static str> = blockers
+            let reasons: Vec<&'static str> = blockers
                 .iter()
-                .map(|b| match b {
-                    ArmBlocker::UnsignedLink => "İmzasız bağlantı (link signing kapalı)",
-                    ArmBlocker::VehicleNotSigning => "Araç imzalamıyor (doğrulanmış imza yok)",
-                    ArmBlocker::Mavlink1Link => "MAVLink 1 trafiği tespit edildi",
-                    ArmBlocker::ForeignGcsActive => {
-                        "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi"
-                    }
-                    ArmBlocker::LinkDegraded => "Bağlantı kalitesi bozuk (yüksek paket kaybı)",
-                    ArmBlocker::ParamsNotLoaded => "Parametreler henüz yüklenmedi",
-                    ArmBlocker::FailsafeMisconfigured => {
-                        "Kritik failsafe ayarları hatalı veya devre dışı"
-                    }
-                })
+                .map(|b| arm_blocker_label(b, false))
                 .collect();
-            UiError::new(
-                format!("Arm engellendi: {}", tr_reasons.join(", ")),
-                format!("{blockers:?}"),
-            )
+            let msg = if is_english() {
+                format!("Arm blocked: {}", reasons.join(", "))
+            } else {
+                format!("Arm engellendi: {}", reasons.join(", "))
+            };
+            UiError::new(msg, format!("{blockers:?}"))
         }
-        CommandError::InvalidInput(msg) => UiError::new(format!("Geçersiz parametre: {msg}"), msg),
+        CommandError::InvalidInput(msg) => {
+            let err_msg = if is_english() {
+                format!("Invalid parameter: {msg}")
+            } else {
+                format!("Geçersiz parametre: {msg}")
+            };
+            UiError::new(err_msg, msg)
+        }
         CommandError::PreconditionFailed(msg) => {
-            let tr = match msg.as_str() {
-                "vehicle must be armed before takeoff" => {
-                    "Kalkış için araç önce arm edilmeli".to_string()
-                }
-                "vehicle must be in GUIDED mode for takeoff" => {
-                    "Kalkış için GUIDED modunda olmalı".to_string()
-                }
-                "vehicle must be armed before starting mission" => {
-                    "Görevi başlatmak için araç önce arm edilmeli".to_string()
-                }
-                "vehicle must be disarmed before reboot" => {
-                    "Yeniden başlatmak için araç önce disarm edilmeli".to_string()
-                }
+            let text = match msg.as_str() {
+                "vehicle must be armed before takeoff" => pick(
+                    "Kalkış için araç önce arm edilmeli",
+                    "Vehicle must be armed before takeoff",
+                )
+                .to_string(),
+                "vehicle must be in GUIDED mode for takeoff" => pick(
+                    "Kalkış için GUIDED modunda olmalı",
+                    "Vehicle must be in GUIDED mode for takeoff",
+                )
+                .to_string(),
+                "vehicle must be armed before starting mission" => pick(
+                    "Görevi başlatmak için araç önce arm edilmeli",
+                    "Vehicle must be armed before starting mission",
+                )
+                .to_string(),
+                "vehicle must be disarmed before reboot" => pick(
+                    "Yeniden başlatmak için araç önce disarm edilmeli",
+                    "Vehicle must be disarmed before reboot",
+                )
+                .to_string(),
                 _ => msg.clone(),
             };
-            UiError::new(tr, msg)
+            UiError::new(text, msg)
         }
         CommandError::Link(err) => map_link_error(&err),
     }
@@ -169,7 +223,12 @@ pub fn map_cmd_error(err: CommandError) -> UiError {
 
 /// Helper function to ensure an active vehicle connection exists.
 fn require_client(client: Option<&CommandClient>) -> Result<&CommandClient, UiError> {
-    client.ok_or_else(|| UiError::new("Bağlı araç yok", "no vehicle connected"))
+    client.ok_or_else(|| {
+        UiError::new(
+            lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+            "no vehicle connected",
+        )
+    })
 }
 
 /// Arm vehicle motors.
@@ -236,27 +295,15 @@ pub async fn goto(
     Ok(())
 }
 
-/// Returns list of active pre-arm blockers translated to Turkish strings.
+/// Returns list of active pre-arm blockers in the current language.
 pub fn arm_blockers(client: Option<&CommandClient>) -> Result<Vec<String>, UiError> {
     let client = require_client(client)?;
     let blockers = client.arm_blockers();
-    let tr_blockers = blockers
+    let list = blockers
         .iter()
-        .map(|b| match b {
-            ArmBlocker::UnsignedLink => "İmzasız bağlantı (link signing kapalı)".to_string(),
-            ArmBlocker::VehicleNotSigning => "Araç imzalamıyor (doğrulanmış imza yok)".to_string(),
-            ArmBlocker::Mavlink1Link => "MAVLink 1 trafiği tespit edildi".to_string(),
-            ArmBlocker::ForeignGcsActive => {
-                "Son 30 sn içinde yabancı GCS veya yetkisiz komut tespit edildi".to_string()
-            }
-            ArmBlocker::LinkDegraded => "Bağlantı kalitesi bozuk (yüksek paket kaybı)".to_string(),
-            ArmBlocker::ParamsNotLoaded => "Parametreler henüz tam olarak indirilmedi".to_string(),
-            ArmBlocker::FailsafeMisconfigured => {
-                "Kritik failsafe ayarları hatalı veya devre dışı".to_string()
-            }
-        })
+        .map(|b| arm_blocker_label(b, true).to_string())
         .collect();
-    Ok(tr_blockers)
+    Ok(list)
 }
 
 #[cfg(test)]
@@ -595,5 +642,18 @@ mod tests {
             blockers_res,
             Err(UiError::new("Bağlı araç yok", "no vehicle connected"))
         );
+    }
+
+    #[test]
+    fn test_english_error_mapping_and_reset() {
+        // Thread-local language: other tests running in parallel keep Turkish.
+        lunar_core::lang::with_language(true, || {
+            let link_err = map_link_error(&LinkError::Closed);
+            assert_eq!(link_err.message_tr, "The connection was lost or closed");
+
+            let cmd_err = map_cmd_error(CommandError::Timeout);
+            assert_eq!(cmd_err.message_tr, "Vehicle did not respond (timeout)");
+        });
+        assert!(!lunar_core::lang::is_english());
     }
 }

@@ -91,8 +91,15 @@ impl PluginManager {
         id: &str,
         enable: bool,
     ) -> Result<Vec<String>, String> {
-        if !session.authorize(Permission::AppAdmin, "Eklenti aç/kapat") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !session.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Eklenti aç/kapat", "Enable/disable plugin"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         let mut host = self
             .host
@@ -103,8 +110,15 @@ impl PluginManager {
 
     /// Starts an installed plugin process.
     pub fn start(&self, session: &Session, id: &str) -> Result<(), String> {
-        if !session.authorize(Permission::AppAdmin, "Eklenti başlat") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !session.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Eklenti başlat", "Start plugin"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         let host = self
             .host
@@ -115,8 +129,15 @@ impl PluginManager {
 
     /// Stops a running plugin process.
     pub fn stop(&self, session: &Session, id: &str) -> Result<(), String> {
-        if !session.authorize(Permission::AppAdmin, "Eklenti durdur") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !session.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Eklenti durdur", "Stop plugin"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         self.runtime.stop(id).map_err(|e| e.to_string())
     }
@@ -226,7 +247,11 @@ impl PluginManager {
             } => {
                 let snapshot = session.snapshot();
                 if snapshot.status != SessionStatus::Connected {
-                    let _ = reply.send(Err((rpc::NOT_CONNECTED, "Araç bağlı değil".to_string())));
+                    let _ = reply.send(Err((
+                        rpc::NOT_CONNECTED,
+                        lunar_core::lang::pick("Araç bağlı değil", "Vehicle not connected")
+                            .to_string(),
+                    )));
                 } else if let Some(p) = snapshot
                     .params
                     .iter()
@@ -239,7 +264,8 @@ impl PluginManager {
                 } else {
                     let _ = reply.send(Err((
                         rpc::INVALID_PARAMS,
-                        "Parametre bulunamadı".to_string(),
+                        lunar_core::lang::pick("Parametre bulunamadı", "Parameter not found")
+                            .to_string(),
                     )));
                 }
             }
@@ -269,10 +295,12 @@ impl PluginManager {
             } => {
                 if !plugin_command_allowed(&cmd) {
                     session.audit_plugin(&plugin_id, &cmd, false);
-                    let _ = reply.send(Err((
-                        rpc::PERMISSION_DENIED,
-                        format!("Eklentiler bu komutu gönderemez: {cmd}"),
-                    )));
+                    let msg = if lunar_core::lang::is_english() {
+                        format!("Plugins cannot send this command: {cmd}")
+                    } else {
+                        format!("Eklentiler bu komutu gönderemez: {cmd}")
+                    };
+                    let _ = reply.send(Err((rpc::PERMISSION_DENIED, msg)));
                     return;
                 }
 
@@ -288,7 +316,11 @@ impl PluginManager {
                     if !is_guided {
                         let _ = reply.send(Err((
                             rpc::INVALID_REQUEST,
-                            "Buraya git sadece GUIDED modda".to_string(),
+                            lunar_core::lang::pick(
+                                "Buraya git sadece GUIDED modda",
+                                "Fly to here is only available in GUIDED mode",
+                            )
+                            .to_string(),
                         )));
                         return;
                     }
@@ -296,7 +328,11 @@ impl PluginManager {
 
                 let client = session.raw_command_client();
                 if client.is_none() {
-                    let _ = reply.send(Err((rpc::NOT_CONNECTED, "Bağlı araç yok".to_string())));
+                    let _ = reply.send(Err((
+                        rpc::NOT_CONNECTED,
+                        lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected")
+                            .to_string(),
+                    )));
                     return;
                 }
 
@@ -326,12 +362,22 @@ impl PluginManager {
                                     Some(m) if PLUGIN_ALLOWED_MODES.contains(&m) => {
                                         crate::commands::set_mode(client.as_ref(), m).await
                                     }
-                                    Some(m) => Err(crate::commands::UiError::new(
-                                        format!("Eklentiler bu moda geçemez: {m}"),
-                                        "mode not allowed for plugins",
-                                    )),
+                                    Some(m) => {
+                                        let msg = if lunar_core::lang::is_english() {
+                                            format!("Plugins cannot switch to this mode: {m}")
+                                        } else {
+                                            format!("Eklentiler bu moda geçemez: {m}")
+                                        };
+                                        Err(crate::commands::UiError::new(
+                                            msg,
+                                            "mode not allowed for plugins",
+                                        ))
+                                    }
                                     None => Err(crate::commands::UiError::new(
-                                        "Eksik mod parametresi",
+                                        lunar_core::lang::pick(
+                                            "Eksik mod parametresi",
+                                            "Missing mode parameter",
+                                        ),
                                         "missing mode param",
                                     )),
                                 }
@@ -364,13 +410,19 @@ impl PluginManager {
                                         crate::commands::goto(client.as_ref(), lat, lon, alt).await
                                     }
                                     _ => Err(crate::commands::UiError::new(
-                                        "Eksik lat, lon veya alt parametresi",
+                                        lunar_core::lang::pick(
+                                            "Eksik lat, lon veya alt parametresi",
+                                            "Missing lat, lon, or alt parameter",
+                                        ),
                                         "missing goto coordinate params",
                                     )),
                                 }
                             }
                             _ => Err(crate::commands::UiError::new(
-                                "Desteklenmeyen komut",
+                                lunar_core::lang::pick(
+                                    "Desteklenmeyen komut",
+                                    "Unsupported command",
+                                ),
                                 "unsupported command",
                             )),
                         };
@@ -387,7 +439,8 @@ impl PluginManager {
                 } else {
                     let _ = reply.send(Err((
                         rpc::INTERNAL_ERROR,
-                        "Runtime mevcut değil".to_string(),
+                        lunar_core::lang::pick("Runtime mevcut değil", "Runtime not available")
+                            .to_string(),
                     )));
                 }
             }
@@ -399,10 +452,12 @@ impl PluginManager {
             } => {
                 if lunar_core::params::protocol::is_protected(&name) {
                     session.audit_plugin(&plugin_id, &format!("param.set:{name}"), false);
-                    let _ = reply.send(Err((
-                        rpc::PROTECTED_PARAM,
-                        format!("Korunan parametre eklentiden yazılamaz: {name}"),
-                    )));
+                    let msg = if lunar_core::lang::is_english() {
+                        format!("Protected parameter cannot be written from a plugin: {name}")
+                    } else {
+                        format!("Korunan parametre eklentiden yazılamaz: {name}")
+                    };
+                    let _ = reply.send(Err((rpc::PROTECTED_PARAM, msg)));
                     return;
                 }
 
@@ -410,7 +465,11 @@ impl PluginManager {
 
                 let client = session.raw_param_client();
                 let Some(pc) = client else {
-                    let _ = reply.send(Err((rpc::NOT_CONNECTED, "Araç bağlı değil".to_string())));
+                    let _ = reply.send(Err((
+                        rpc::NOT_CONNECTED,
+                        lunar_core::lang::pick("Araç bağlı değil", "Vehicle not connected")
+                            .to_string(),
+                    )));
                     return;
                 };
 
@@ -435,7 +494,8 @@ impl PluginManager {
                 } else {
                     let _ = reply.send(Err((
                         rpc::INTERNAL_ERROR,
-                        "Runtime mevcut değil".to_string(),
+                        lunar_core::lang::pick("Runtime mevcut değil", "Runtime not available")
+                            .to_string(),
                     )));
                 }
             }

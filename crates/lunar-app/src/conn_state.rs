@@ -25,44 +25,64 @@ pub fn connection_state(
     signing: bool,
     lost_silent_for_s: Option<f32>,
 ) -> ConnectionState {
+    use lunar_core::lang::{is_english, pick};
     match status {
         SessionStatus::Connected => {
             if signing {
                 ConnectionState {
                     tone: Tone::Ok,
-                    text: "Bağlı · imzalı".to_string(),
-                    hint: "MAVLink2 imzalı bağlantı".to_string(),
+                    text: pick("Bağlı · imzalı", "Connected · signed").to_string(),
+                    hint: pick("MAVLink2 imzalı bağlantı", "MAVLink2 signed connection")
+                        .to_string(),
                 }
             } else {
                 ConnectionState {
                     tone: Tone::Warn,
-                    text: "Bağlı · korumasız".to_string(),
-                    hint: "İmzasız bağlantı: başka bir GCS araca komut gönderebilir. Ayarlar sayfası, İmza anahtarları bölümü.".to_string(),
+                    text: pick("Bağlı · korumasız", "Connected · unprotected").to_string(),
+                    hint: pick(
+                        "İmzasız bağlantı: başka bir GCS araca komut gönderebilir. Ayarlar sayfası, İmza anahtarları bölümü.",
+                        "Unsigned connection: another GCS could send commands to the vehicle. Settings page, Signing keys section.",
+                    )
+                    .to_string(),
                 }
             }
         }
         SessionStatus::Lost => ConnectionState {
             tone: Tone::Critical,
             text: match lost_silent_for_s {
-                Some(s) => format!("Bağlantı koptu ({:.0} s)", s),
-                None => "Bağlantı koptu".to_string(),
+                Some(s) => {
+                    if is_english() {
+                        format!("Connection lost ({:.0} s)", s)
+                    } else {
+                        format!("Bağlantı koptu ({:.0} s)", s)
+                    }
+                }
+                None => pick("Bağlantı koptu", "Connection lost").to_string(),
             },
-            hint: "Araçtan heartbeat gelmiyor".to_string(),
+            hint: pick(
+                "Araçtan heartbeat gelmiyor",
+                "No heartbeat received from vehicle",
+            )
+            .to_string(),
         },
         SessionStatus::Connecting => ConnectionState {
             tone: Tone::Danger,
-            text: "Bağlanıyor…".to_string(),
-            hint: "Bağlantı açılıyor".to_string(),
+            text: pick("Bağlanıyor…", "Connecting…").to_string(),
+            hint: pick("Bağlantı açılıyor", "Opening connection").to_string(),
         },
         SessionStatus::Waiting => ConnectionState {
             tone: Tone::Danger,
-            text: "Araç bekleniyor…".to_string(),
-            hint: "Bağlantı açık, araçtan heartbeat yok".to_string(),
+            text: pick("Araç bekleniyor…", "Waiting for vehicle…").to_string(),
+            hint: pick(
+                "Bağlantı açık, araçtan heartbeat yok",
+                "Connection open, no heartbeat from vehicle",
+            )
+            .to_string(),
         },
         SessionStatus::Idle => ConnectionState {
             tone: Tone::Danger,
-            text: "Bağlı değil".to_string(),
-            hint: "Araç bağlı değil".to_string(),
+            text: pick("Bağlı değil", "Disconnected").to_string(),
+            hint: pick("Araç bağlı değil", "No vehicle connected").to_string(),
         },
     }
 }

@@ -71,32 +71,65 @@ impl SetupStep {
     pub fn title_tr(self) -> &'static str {
         match self {
             Self::Firmware => "Firmware",
-            Self::Frame => "Çerçeve",
-            Self::Accel => "İvmeölçer",
-            Self::Level => "Seviye & sensörler",
-            Self::Compass => "Pusula",
-            Self::Rc => "Kumanda",
-            Self::FlightModes => "Uçuş modları",
-            Self::Battery => "Güç & batarya",
+            Self::Frame => lunar_core::lang::pick("Çerçeve", "Frame"),
+            Self::Accel => lunar_core::lang::pick("İvmeölçer", "Accelerometer"),
+            Self::Level => lunar_core::lang::pick("Seviye & sensörler", "Level & sensors"),
+            Self::Compass => lunar_core::lang::pick("Pusula", "Compass"),
+            Self::Rc => lunar_core::lang::pick("Kumanda", "Radio"),
+            Self::FlightModes => lunar_core::lang::pick("Uçuş modları", "Flight modes"),
+            Self::Battery => lunar_core::lang::pick("Güç & batarya", "Power & battery"),
             Self::Failsafe => "Failsafe",
-            Self::MotorTest => "Motor testi",
+            Self::MotorTest => lunar_core::lang::pick("Motor testi", "Motor test"),
             Self::Esc => "ESC",
         }
     }
 
     pub fn desc_tr(self) -> &'static str {
         match self {
-            Self::Firmware => "Otopilot kartına ArduPilot yazılımını yükleyin",
-            Self::Frame => "Gövde sınıfı ve motor yerleşimini belirleyin",
-            Self::Accel => "6 eksenli ivmeölçer oryantasyon kalibrasyonu",
-            Self::Level => "Yatay ufuk, jiroskop ve barometre sıfırlaması",
-            Self::Compass => "Dahili ve harici pusula manyetik kalibrasyonu",
-            Self::Rc => "Kumanda kanalları, sınır değerler ve yön ayarları",
-            Self::FlightModes => "Kanal 5/mod anahtarı uçuş modu atamaları",
-            Self::Battery => "Batarya monitörü, kapasite ve voltaj çarpanı",
-            Self::Failsafe => "Sinyal ve güç kaybı güvenlik eylemleri",
-            Self::MotorTest => "Motor yönlerini ve dönüş sırasını güvenle test edin",
-            Self::Esc => "Elektronik hız kontrolcüsü (ESC) gaz aralığı kalibrasyonu",
+            Self::Firmware => lunar_core::lang::pick(
+                "Otopilot kartına ArduPilot yazılımını yükleyin",
+                "Flash ArduPilot firmware to the autopilot board",
+            ),
+            Self::Frame => lunar_core::lang::pick(
+                "Gövde sınıfı ve motor yerleşimini belirleyin",
+                "Select frame class and motor layout",
+            ),
+            Self::Accel => lunar_core::lang::pick(
+                "6 eksenli ivmeölçer oryantasyon kalibrasyonu",
+                "6-axis accelerometer orientation calibration",
+            ),
+            Self::Level => lunar_core::lang::pick(
+                "Yatay ufuk, jiroskop ve barometre sıfırlaması",
+                "Level horizon, gyroscope, and barometer zeroing",
+            ),
+            Self::Compass => lunar_core::lang::pick(
+                "Dahili ve harici pusula manyetik kalibrasyonu",
+                "Internal and external compass magnetic calibration",
+            ),
+            Self::Rc => lunar_core::lang::pick(
+                "Kumanda kanalları, sınır değerler ve yön ayarları",
+                "Radio channels, endpoints, and reverse settings",
+            ),
+            Self::FlightModes => lunar_core::lang::pick(
+                "Kanal 5/mod anahtarı uçuş modu atamaları",
+                "Channel 5 / mode switch flight mode assignments",
+            ),
+            Self::Battery => lunar_core::lang::pick(
+                "Batarya monitörü, kapasite ve voltaj çarpanı",
+                "Battery monitor, capacity, and voltage multiplier",
+            ),
+            Self::Failsafe => lunar_core::lang::pick(
+                "Sinyal ve güç kaybı güvenlik eylemleri",
+                "Signal and power loss safety actions",
+            ),
+            Self::MotorTest => lunar_core::lang::pick(
+                "Motor yönlerini ve dönüş sırasını güvenle test edin",
+                "Safely test motor directions and spin order",
+            ),
+            Self::Esc => lunar_core::lang::pick(
+                "Elektronik hız kontrolcüsü (ESC) gaz aralığı kalibrasyonu",
+                "Electronic speed controller (ESC) throttle range calibration",
+            ),
         }
     }
 }
@@ -144,13 +177,13 @@ pub enum FlashStage {
 impl FlashStage {
     pub fn label_tr(self) -> &'static str {
         match self {
-            Self::Detecting => "Kart algılanıyor...",
-            Self::Erasing => "Flaş siliniyor...",
-            Self::Programming => "Yazılıyor...",
-            Self::Verifying => "Doğrulanıyor...",
-            Self::Rebooting => "Yeniden başlatılıyor...",
-            Self::Done => "Tamamlandı",
-            Self::Failed => "Başarısız",
+            Self::Detecting => lunar_core::lang::pick("Kart algılanıyor...", "Detecting board..."),
+            Self::Erasing => lunar_core::lang::pick("Flaş siliniyor...", "Erasing flash..."),
+            Self::Programming => lunar_core::lang::pick("Yazılıyor...", "Programming..."),
+            Self::Verifying => lunar_core::lang::pick("Doğrulanıyor...", "Verifying..."),
+            Self::Rebooting => lunar_core::lang::pick("Yeniden başlatılıyor...", "Rebooting..."),
+            Self::Done => lunar_core::lang::pick("Tamamlandı", "Done"),
+            Self::Failed => lunar_core::lang::pick("Başarısız", "Failed"),
         }
     }
 }
@@ -214,7 +247,7 @@ pub fn board_id_name(id: u32) -> &'static str {
         1041 => "Holybro KakuteF7",
         1050 => "MatekH743",
         1051 => "MatekF405",
-        _ => "ArduPilot Kartı",
+        _ => lunar_core::lang::pick("ArduPilot Kartı", "ArduPilot Board"),
     }
 }
 
@@ -527,7 +560,11 @@ impl SetupSnapshot {
             FirmwareProgress::Programming { pct } => FlashProgressUi {
                 stage: FlashStage::Programming,
                 fraction: (*pct as f32) / 100.0,
-                message: Some(format!("%{pct}")),
+                message: Some(if lunar_core::lang::is_english() {
+                    format!("{pct}%")
+                } else {
+                    format!("%{pct}")
+                }),
             },
             FirmwareProgress::Verifying => FlashProgressUi {
                 stage: FlashStage::Verifying,
@@ -568,36 +605,70 @@ impl SetupSnapshot {
     }
 }
 
-/// Translates a calibration error into user-facing Turkish UI error text.
+/// Translates a calibration error into user-facing UI error text.
 pub fn map_calib_error(err: &CalibrationError) -> UiError {
     match err {
-        CalibrationError::NoVehicle => {
-            UiError::new("Araç bağlı değil", "Komut gönderilemedi: bağlı araç yok")
-        }
-        CalibrationError::AlreadyInProgress => UiError::new(
-            "İşlem devam ediyor",
-            "Başka bir kalibrasyon işlemi zaten devam ediyor",
+        CalibrationError::NoVehicle => UiError::new(
+            lunar_core::lang::pick("Araç bağlı değil", "Vehicle not connected"),
+            lunar_core::lang::pick(
+                "Komut gönderilemedi: bağlı araç yok",
+                "Could not send command: no vehicle connected",
+            ),
         ),
-        CalibrationError::Rejected(s) => {
-            UiError::new("Araç reddetti", format!("Araç işlemi reddetti: {s}"))
-        }
+        CalibrationError::AlreadyInProgress => UiError::new(
+            lunar_core::lang::pick("İşlem devam ediyor", "Operation in progress"),
+            lunar_core::lang::pick(
+                "Başka bir kalibrasyon işlemi zaten devam ediyor",
+                "Another calibration is already in progress",
+            ),
+        ),
+        CalibrationError::Rejected(s) => UiError::new(
+            lunar_core::lang::pick("Araç reddetti", "Vehicle rejected"),
+            if lunar_core::lang::is_english() {
+                format!("Vehicle rejected operation: {s}")
+            } else {
+                format!("Araç işlemi reddetti: {s}")
+            },
+        ),
         CalibrationError::Timeout => UiError::new(
-            "Zaman aşımı",
-            "Kalibrasyon zaman aşımına uğradı (araç yanıt vermedi)",
+            lunar_core::lang::pick("Zaman aşımı", "Timeout"),
+            lunar_core::lang::pick(
+                "Kalibrasyon zaman aşımına uğradı (araç yanıt vermedi)",
+                "Calibration timed out (vehicle did not respond)",
+            ),
         ),
         CalibrationError::InvalidState(s) => UiError::new(
-            "Geçersiz durum",
-            format!("Geçersiz kalibrasyon durumu: {s}"),
+            lunar_core::lang::pick("Geçersiz durum", "Invalid state"),
+            if lunar_core::lang::is_english() {
+                format!("Invalid calibration state: {s}")
+            } else {
+                format!("Geçersiz kalibrasyon durumu: {s}")
+            },
         ),
-        CalibrationError::PreconditionFailed(s) => {
-            UiError::new("Güvenlik engeli", format!("Güvenlik engeli: {s}"))
-        }
-        CalibrationError::InvalidInput(s) => {
-            UiError::new("Geçersiz parametre", format!("Geçersiz parametre: {s}"))
-        }
-        CalibrationError::Link(e) => {
-            UiError::new("Bağlantı hatası", format!("Bağlantı hatası: {e}"))
-        }
+        CalibrationError::PreconditionFailed(s) => UiError::new(
+            lunar_core::lang::pick("Güvenlik engeli", "Safety check failed"),
+            if lunar_core::lang::is_english() {
+                format!("Safety check failed: {s}")
+            } else {
+                format!("Güvenlik engeli: {s}")
+            },
+        ),
+        CalibrationError::InvalidInput(s) => UiError::new(
+            lunar_core::lang::pick("Geçersiz parametre", "Invalid parameter"),
+            if lunar_core::lang::is_english() {
+                format!("Invalid parameter: {s}")
+            } else {
+                format!("Geçersiz parametre: {s}")
+            },
+        ),
+        CalibrationError::Link(e) => UiError::new(
+            lunar_core::lang::pick("Bağlantı hatası", "Connection error"),
+            if lunar_core::lang::is_english() {
+                format!("Connection error: {e}")
+            } else {
+                format!("Bağlantı hatası: {e}")
+            },
+        ),
         CalibrationError::Command(e) => match e {
             lunar_core::command::CommandError::Rejected { result, reasons } => {
                 let reason_str = if reasons.is_empty() {
@@ -606,29 +677,60 @@ pub fn map_calib_error(err: &CalibrationError) -> UiError {
                     reasons.join(", ")
                 };
                 UiError::new(
-                    "Komut reddedildi",
-                    format!("Araç komutu reddetti: {reason_str}"),
+                    lunar_core::lang::pick("Komut reddedildi", "Command rejected"),
+                    if lunar_core::lang::is_english() {
+                        format!("Vehicle rejected command: {reason_str}")
+                    } else {
+                        format!("Araç komutu reddetti: {reason_str}")
+                    },
                 )
             }
-            lunar_core::command::CommandError::Timeout => {
-                UiError::new("Zaman aşımı", "Araç komuta zamanında yanıt vermedi")
-            }
-            lunar_core::command::CommandError::NoVehicle => {
-                UiError::new("Araç bağlı değil", "Komut gönderilemedi: bağlı araç yok")
-            }
-            lunar_core::command::CommandError::Blocked(blockers) => UiError::new(
-                "Güvenlik engeli",
-                format!("Komut güvenlik kuralları tarafından engellendi: {blockers:?}"),
+            lunar_core::command::CommandError::Timeout => UiError::new(
+                lunar_core::lang::pick("Zaman aşımı", "Timeout"),
+                lunar_core::lang::pick(
+                    "Araç komuta zamanında yanıt vermedi",
+                    "Vehicle did not respond to command in time",
+                ),
             ),
-            lunar_core::command::CommandError::Link(le) => {
-                UiError::new("Bağlantı hatası", format!("Bağlantı hatası: {le}"))
-            }
-            lunar_core::command::CommandError::InvalidInput(s) => {
-                UiError::new("Geçersiz parametre", format!("Geçersiz parametre: {s}"))
-            }
-            lunar_core::command::CommandError::PreconditionFailed(s) => {
-                UiError::new("Ön koşul sağlanamadı", format!("Ön koşul sağlanamadı: {s}"))
-            }
+            lunar_core::command::CommandError::NoVehicle => UiError::new(
+                lunar_core::lang::pick("Araç bağlı değil", "Vehicle not connected"),
+                lunar_core::lang::pick(
+                    "Komut gönderilemedi: bağlı araç yok",
+                    "Could not send command: no vehicle connected",
+                ),
+            ),
+            lunar_core::command::CommandError::Blocked(blockers) => UiError::new(
+                lunar_core::lang::pick("Güvenlik engeli", "Safety check failed"),
+                if lunar_core::lang::is_english() {
+                    format!("Command blocked by safety checks: {blockers:?}")
+                } else {
+                    format!("Komut güvenlik kuralları tarafından engellendi: {blockers:?}")
+                },
+            ),
+            lunar_core::command::CommandError::Link(le) => UiError::new(
+                lunar_core::lang::pick("Bağlantı hatası", "Connection error"),
+                if lunar_core::lang::is_english() {
+                    format!("Connection error: {le}")
+                } else {
+                    format!("Bağlantı hatası: {le}")
+                },
+            ),
+            lunar_core::command::CommandError::InvalidInput(s) => UiError::new(
+                lunar_core::lang::pick("Geçersiz parametre", "Invalid parameter"),
+                if lunar_core::lang::is_english() {
+                    format!("Invalid parameter: {s}")
+                } else {
+                    format!("Geçersiz parametre: {s}")
+                },
+            ),
+            lunar_core::command::CommandError::PreconditionFailed(s) => UiError::new(
+                lunar_core::lang::pick("Ön koşul sağlanamadı", "Precondition not met"),
+                if lunar_core::lang::is_english() {
+                    format!("Precondition not met: {s}")
+                } else {
+                    format!("Ön koşul sağlanamadı: {s}")
+                },
+            ),
         },
     }
 }
@@ -765,8 +867,11 @@ pub async fn run_motor_test(
 ) -> Result<(), UiError> {
     if cmd.is_armed_or_arming() {
         return Err(UiError::new(
-            "Motor testi engellendi",
-            "Araç arm durumundayken motor testi yapılamaz. Önce disarm edin.",
+            lunar_core::lang::pick("Motor testi engellendi", "Motor test blocked"),
+            lunar_core::lang::pick(
+                "Araç arm durumundayken motor testi yapılamaz. Önce disarm edin.",
+                "Motor test cannot run while the vehicle is armed. Disarm first.",
+            ),
         ));
     }
     let throttle_capped = throttle_pct.clamp(1.0, 20.0);
@@ -779,7 +884,10 @@ pub async fn run_motor_test(
 }
 
 fn map_param_err(err: lunar_core::params::ParamError) -> UiError {
-    UiError::new("Parametre yazılamadı", crate::params::map_param_error(&err))
+    UiError::new(
+        lunar_core::lang::pick("Parametre yazılamadı", "Could not write parameter"),
+        crate::params::map_param_error(&err),
+    )
 }
 
 /// Writes `ESC_CALIBRATION=3` to vehicle parameters with confirmed echo verification.
@@ -789,10 +897,11 @@ pub async fn write_esc_calibration(
     params: &ParamClient,
 ) -> Result<(), UiError> {
     if cmd.is_armed_or_arming() {
-        return Err(UiError::new(
+        let msg = lunar_core::lang::pick(
             "Araç arm durumundayken ESC kalibrasyonu ayarlanamaz",
-            "Araç arm durumundayken ESC kalibrasyonu ayarlanamaz",
-        ));
+            "ESC calibration cannot be set while the vehicle is armed",
+        );
+        return Err(UiError::new(msg, msg));
     }
     params
         .set("ESC_CALIBRATION", 3.0, true)
@@ -843,8 +952,15 @@ pub async fn write_rc_params(
     for (name, val) in &rcmap {
         if *val < 1 || *val > 16 {
             return Err(UiError::new(
-                "Geçersiz kumanda parametreleri",
-                format!("{name} değeri 1 ile 16 arasında olmalıdır: {val}"),
+                lunar_core::lang::pick(
+                    "Geçersiz kumanda parametreleri",
+                    "Invalid radio parameters",
+                ),
+                if lunar_core::lang::is_english() {
+                    format!("{name} value must be between 1 and 16: {val}")
+                } else {
+                    format!("{name} değeri 1 ile 16 arasında olmalıdır: {val}")
+                },
             ));
         }
     }
@@ -852,8 +968,15 @@ pub async fn write_rc_params(
     for (name, val) in &rcmap {
         if !seen.insert(*val) {
             return Err(UiError::new(
-                "Geçersiz kumanda parametreleri",
-                format!("RCMAP kanal atamaları birbirinden farklı olmalıdır ({name}: {val})"),
+                lunar_core::lang::pick(
+                    "Geçersiz kumanda parametreleri",
+                    "Invalid radio parameters",
+                ),
+                if lunar_core::lang::is_english() {
+                    format!("RCMAP channel assignments must be distinct ({name}: {val})")
+                } else {
+                    format!("RCMAP kanal atamaları birbirinden farklı olmalıdır ({name}: {val})")
+                },
             ));
         }
     }
@@ -869,18 +992,36 @@ pub async fn write_rc_params(
         if !(800..=2200).contains(&mi) || !(800..=2200).contains(&tr) || !(800..=2200).contains(&ma)
         {
             return Err(UiError::new(
-                "Geçersiz kumanda parametreleri",
-                format!(
-                    "Kanal {ch} sınırları 800..2200 aralığında olmalıdır (min: {mi}, trim: {tr}, max: {ma})"
+                lunar_core::lang::pick(
+                    "Geçersiz kumanda parametreleri",
+                    "Invalid radio parameters",
                 ),
+                if lunar_core::lang::is_english() {
+                    format!(
+                        "Channel {ch} limits must be within 800..2200 (min: {mi}, trim: {tr}, max: {ma})"
+                    )
+                } else {
+                    format!(
+                        "Kanal {ch} sınırları 800..2200 aralığında olmalıdır (min: {mi}, trim: {tr}, max: {ma})"
+                    )
+                },
             ));
         }
         if !(mi < tr && tr < ma) {
             return Err(UiError::new(
-                "Geçersiz kumanda parametreleri",
-                format!(
-                    "Kanal {ch} için MIN < TRIM < MAX şartı sağlanmalıdır (min: {mi}, trim: {tr}, max: {ma})"
+                lunar_core::lang::pick(
+                    "Geçersiz kumanda parametreleri",
+                    "Invalid radio parameters",
                 ),
+                if lunar_core::lang::is_english() {
+                    format!(
+                        "Channel {ch} must satisfy MIN < TRIM < MAX (min: {mi}, trim: {tr}, max: {ma})"
+                    )
+                } else {
+                    format!(
+                        "Kanal {ch} için MIN < TRIM < MAX şartı sağlanmalıdır (min: {mi}, trim: {tr}, max: {ma})"
+                    )
+                },
             ));
         }
     }
@@ -935,7 +1076,10 @@ pub async fn write_rc_params(
 
     if !failed_params.is_empty() {
         return Err(UiError::new(
-            "Kumanda parametrelerinin bir kısmı yazılamadı",
+            lunar_core::lang::pick(
+                "Kumanda parametrelerinin bir kısmı yazılamadı",
+                "Some radio parameters could not be written",
+            ),
             failed_params.join(", "),
         ));
     }
@@ -1085,7 +1229,9 @@ pub async fn detect_board(
 
     // 3. Check if an autopilot port is detected on USB
     if let Some(ap_port) = usb_ids::find_autopilot_port() {
-        let label = ap_port.autopilot.unwrap_or("Otopilot");
+        let label = ap_port
+            .autopilot
+            .unwrap_or(lunar_core::lang::pick("Otopilot", "Autopilot"));
         return Ok(Some(DetectedBoardInfo {
             board_id: 0,
             name: label.to_string(),
@@ -1104,9 +1250,18 @@ pub async fn fetch_firmware_manifest(
     let cache = lunar_firmware::manifest::default_manifest_cache_path();
     let gz_bytes = lunar_firmware::manifest::fetch_manifest_gz(&cache)
         .await
-        .map_err(|e| UiError::new("Manifest indirilemedi", e.to_string()))?;
-    lunar_firmware::manifest::parse_and_filter_manifest(&gz_bytes, board_id)
-        .map_err(|e| UiError::new("Manifest ayrıştırılamadı", e.to_string()))
+        .map_err(|e| {
+            UiError::new(
+                lunar_core::lang::pick("Manifest indirilemedi", "Could not download manifest"),
+                e.to_string(),
+            )
+        })?;
+    lunar_firmware::manifest::parse_and_filter_manifest(&gz_bytes, board_id).map_err(|e| {
+        UiError::new(
+            lunar_core::lang::pick("Manifest ayrıştırılamadı", "Could not parse manifest"),
+            e.to_string(),
+        )
+    })
 }
 
 /// Performs firmware flashing over USB with strict safety checks.
@@ -1122,30 +1277,51 @@ pub async fn flash_firmware(
     // 1. Armed check
     if let Some(cmd) = cmd_client {
         if cmd.is_armed_or_arming() {
-            let reason = "Araç arm durumundayken firmware yüklenemez".to_string();
+            let reason = lunar_core::lang::pick(
+                "Araç arm durumundayken firmware yüklenemez",
+                "Firmware cannot be flashed while the vehicle is armed",
+            )
+            .to_string();
             on_progress(FirmwareProgress::Failed {
                 reason: reason.clone(),
             });
-            return Err(UiError::new("Firmware yükleme engellendi", reason));
+            return Err(UiError::new(
+                lunar_core::lang::pick("Firmware yükleme engellendi", "Firmware flashing blocked"),
+                reason,
+            ));
         }
 
         // 2. USB check
         if !is_usb {
-            let reason = "Firmware yüklemek için kartı USB kablo ile bağlayın".to_string();
+            let reason = lunar_core::lang::pick(
+                "Firmware yüklemek için kartı USB kablo ile bağlayın",
+                "Connect the board with a USB cable to flash firmware",
+            )
+            .to_string();
             on_progress(FirmwareProgress::Failed {
                 reason: reason.clone(),
             });
-            return Err(UiError::new("Bağlantı türü uyumsuz", reason));
+            return Err(UiError::new(
+                lunar_core::lang::pick("Bağlantı türü uyumsuz", "Incompatible connection type"),
+                reason,
+            ));
         }
     }
 
     // Check target board ID
     let Some(target_id) = target_board_id.filter(|&id| id != 0) else {
-        let reason = "Kart algılanmadı, firmware yüklenmedi".to_string();
+        let reason = lunar_core::lang::pick(
+            "Kart algılanmadı, firmware yüklenmedi",
+            "Board not detected, firmware not flashed",
+        )
+        .to_string();
         on_progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
-        return Err(UiError::new("Kart algılanmadı", reason));
+        return Err(UiError::new(
+            lunar_core::lang::pick("Kart algılanmadı", "Board not detected"),
+            reason,
+        ));
     };
 
     // 3. Load and parse .apj before rebooting vehicle
@@ -1161,20 +1337,36 @@ pub async fn flash_firmware(
             on_progress(FirmwareProgress::Failed {
                 reason: reason.clone(),
             });
-            return Err(UiError::new("Firmware paketi yüklenemedi", reason));
+            return Err(UiError::new(
+                lunar_core::lang::pick(
+                    "Firmware paketi yüklenemedi",
+                    "Could not load firmware package",
+                ),
+                reason,
+            ));
         }
     };
 
     // 4. Board-id check against loaded APJ
     if apj.board_id != target_id {
-        let reason = format!(
-            "Firmware dosyası ({}) hedeflenen kart ({}) ile eşleşmiyor",
-            apj.board_id, target_id
-        );
+        let reason = if lunar_core::lang::is_english() {
+            format!(
+                "Firmware file ({}) does not match target board ({})",
+                apj.board_id, target_id
+            )
+        } else {
+            format!(
+                "Firmware dosyası ({}) hedeflenen kart ({}) ile eşleşmiyor",
+                apj.board_id, target_id
+            )
+        };
         on_progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
-        return Err(UiError::new("Kart uyumsuz", reason));
+        return Err(UiError::new(
+            lunar_core::lang::pick("Kart uyumsuz", "Incompatible board"),
+            reason,
+        ));
     }
 
     // 5. Only then reboot to bootloader
@@ -1192,10 +1384,19 @@ pub async fn flash_firmware(
         Err(e) => {
             let err = match e {
                 lunar_firmware::FirmwareError::NoBootloaderFound => UiError::new(
-                    "Bootloader bulunamadı",
-                    "Bootloader portu bulunamadı (15 sn içinde kart algılanmadı). Lütfen kartı USB kablosuyla takıp tekrar deneyin.",
+                    lunar_core::lang::pick("Bootloader bulunamadı", "Bootloader not found"),
+                    lunar_core::lang::pick(
+                        "Bootloader portu bulunamadı (15 sn içinde kart algılanmadı). Lütfen kartı USB kablosuyla takıp tekrar deneyin.",
+                        "Bootloader port not found (board not detected within 15 s). Please connect the board via USB cable and try again.",
+                    ),
                 ),
-                other => UiError::new("Bootloader algılama hatası", other.to_string()),
+                other => UiError::new(
+                    lunar_core::lang::pick(
+                        "Bootloader algılama hatası",
+                        "Bootloader detection error",
+                    ),
+                    other.to_string(),
+                ),
             };
             on_progress(FirmwareProgress::Failed {
                 reason: err.detail.clone(),
@@ -1206,7 +1407,12 @@ pub async fn flash_firmware(
 
     lunar_firmware::flash_to_port(&port_name, &apj, on_progress)
         .await
-        .map_err(|e| UiError::new("Yükleme hatası", e.to_string()))?;
+        .map_err(|e| {
+            UiError::new(
+                lunar_core::lang::pick("Yükleme hatası", "Flash error"),
+                e.to_string(),
+            )
+        })?;
 
     Ok(())
 }

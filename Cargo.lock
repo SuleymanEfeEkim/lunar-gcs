@@ -3076,6 +3076,7 @@ dependencies = [
 name = "lunar-plugin-host"
 version = "0.1.0"
 dependencies = [
+ "lunar-core",
  "semver",
  "serde",
  "serde_json",

@@ -21,48 +21,126 @@ use crate::mission::{FRAME_GLOBAL, MAV_CMD_NAV_WAYPOINT, MissionItem, MissionTyp
 pub const TIMEOUT: Duration = Duration::from_millis(1500);
 pub const MAX_RETRIES: u8 = 5;
 
-/// Mission protocol errors with Turkish descriptions.
-#[derive(Debug, thiserror::Error)]
+/// Mission protocol errors.
+#[derive(Debug)]
 pub enum MissionError {
-    #[error("Araç işlemi reddetti: {0}")]
     AckError(String),
-    #[error("Görev işlemi zaman aşımına uğradı (araç yanıt vermedi)")]
     Timeout,
-    #[error("Araç bağlı değil")]
     NoVehicle,
-    #[error("Bağlantı kapandı")]
     LinkClosed,
-    #[error("Aktarım zaten devam ediyor ({0:?})")]
     AlreadyInProgress(MissionType),
-    #[error("Geçersiz görev öğesi: {0}")]
     InvalidItem(String),
-    #[error("Görev doğrulama hatası: {0}")]
     Validation(String),
-    #[error("Link hatası: {0}")]
-    Link(#[from] LinkError),
+    Link(LinkError),
 }
 
-/// Turkish mapping for MAVLink MISSION_ACK result codes.
-pub fn mission_result_turkish(res: MavMissionResult) -> &'static str {
-    match res {
-        MavMissionResult::MAV_MISSION_ACCEPTED => "Görev kabul edildi",
-        MavMissionResult::MAV_MISSION_ERROR => "Genel görev hatası",
-        MavMissionResult::MAV_MISSION_UNSUPPORTED_FRAME => {
-            "Desteklenmeyen koordinat sistemi (frame)"
+impl std::fmt::Display for MissionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::lang::{is_english, pick};
+        match self {
+            Self::AckError(s) => write!(
+                f,
+                "{}: {s}",
+                pick("Araç işlemi reddetti", "Vehicle rejected the operation")
+            ),
+            Self::Timeout => f.write_str(pick(
+                "Görev işlemi zaman aşımına uğradı (araç yanıt vermedi)",
+                "Mission operation timed out (vehicle did not respond)",
+            )),
+            Self::NoVehicle => f.write_str(pick("Araç bağlı değil", "No vehicle connected")),
+            Self::LinkClosed => f.write_str(pick("Bağlantı kapandı", "Connection closed")),
+            Self::AlreadyInProgress(t) => {
+                if is_english() {
+                    write!(f, "Transfer already in progress ({t:?})")
+                } else {
+                    write!(f, "Aktarım zaten devam ediyor ({t:?})")
+                }
+            }
+            Self::InvalidItem(s) => write!(
+                f,
+                "{}: {s}",
+                pick("Geçersiz görev öğesi", "Invalid mission item")
+            ),
+            Self::Validation(s) => write!(
+                f,
+                "{}: {s}",
+                pick("Görev doğrulama hatası", "Mission validation error")
+            ),
+            Self::Link(e) => write!(f, "{}: {e}", pick("Link hatası", "Link error")),
         }
-        MavMissionResult::MAV_MISSION_UNSUPPORTED => "Desteklenmeyen görev komutu",
-        MavMissionResult::MAV_MISSION_NO_SPACE => "Araç hafızasında yer yok (görev çok uzun)",
-        MavMissionResult::MAV_MISSION_INVALID => "Geçersiz görev öğesi",
-        MavMissionResult::MAV_MISSION_INVALID_PARAM1 => "Geçersiz parametre 1",
-        MavMissionResult::MAV_MISSION_INVALID_PARAM2 => "Geçersiz parametre 2",
-        MavMissionResult::MAV_MISSION_INVALID_PARAM3 => "Geçersiz parametre 3",
-        MavMissionResult::MAV_MISSION_INVALID_PARAM4 => "Geçersiz parametre 4",
-        MavMissionResult::MAV_MISSION_INVALID_PARAM5_X => "Geçersiz enlem (param5 / X)",
-        MavMissionResult::MAV_MISSION_INVALID_PARAM6_Y => "Geçersiz boylam (param6 / Y)",
-        MavMissionResult::MAV_MISSION_INVALID_PARAM7 => "Geçersiz irtifa (param7 / Z)",
-        MavMissionResult::MAV_MISSION_INVALID_SEQUENCE => "Geçersiz görev sırası (sequence)",
-        MavMissionResult::MAV_MISSION_DENIED => "Görev işlemi araç tarafından reddedildi",
-        MavMissionResult::MAV_MISSION_OPERATION_CANCELLED => "Görev işlemi iptal edildi",
+    }
+}
+
+impl std::error::Error for MissionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Link(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<LinkError> for MissionError {
+    fn from(err: LinkError) -> Self {
+        Self::Link(err)
+    }
+}
+
+/// Localized mapping for MAVLink MISSION_ACK result codes.
+pub fn mission_result_turkish(res: MavMissionResult) -> &'static str {
+    use crate::lang::pick;
+    match res {
+        MavMissionResult::MAV_MISSION_ACCEPTED => pick("Görev kabul edildi", "Mission accepted"),
+        MavMissionResult::MAV_MISSION_ERROR => pick("Genel görev hatası", "General mission error"),
+        MavMissionResult::MAV_MISSION_UNSUPPORTED_FRAME => pick(
+            "Desteklenmeyen koordinat sistemi (frame)",
+            "Unsupported coordinate frame",
+        ),
+        MavMissionResult::MAV_MISSION_UNSUPPORTED => {
+            pick("Desteklenmeyen görev komutu", "Unsupported mission command")
+        }
+        MavMissionResult::MAV_MISSION_NO_SPACE => pick(
+            "Araç hafızasında yer yok (görev çok uzun)",
+            "Not enough space on vehicle (mission too long)",
+        ),
+        MavMissionResult::MAV_MISSION_INVALID => {
+            pick("Geçersiz görev öğesi", "Invalid mission item")
+        }
+        MavMissionResult::MAV_MISSION_INVALID_PARAM1 => {
+            pick("Geçersiz parametre 1", "Invalid parameter 1")
+        }
+        MavMissionResult::MAV_MISSION_INVALID_PARAM2 => {
+            pick("Geçersiz parametre 2", "Invalid parameter 2")
+        }
+        MavMissionResult::MAV_MISSION_INVALID_PARAM3 => {
+            pick("Geçersiz parametre 3", "Invalid parameter 3")
+        }
+        MavMissionResult::MAV_MISSION_INVALID_PARAM4 => {
+            pick("Geçersiz parametre 4", "Invalid parameter 4")
+        }
+        MavMissionResult::MAV_MISSION_INVALID_PARAM5_X => pick(
+            "Geçersiz enlem (param5 / X)",
+            "Invalid latitude (param5 / X)",
+        ),
+        MavMissionResult::MAV_MISSION_INVALID_PARAM6_Y => pick(
+            "Geçersiz boylam (param6 / Y)",
+            "Invalid longitude (param6 / Y)",
+        ),
+        MavMissionResult::MAV_MISSION_INVALID_PARAM7 => pick(
+            "Geçersiz irtifa (param7 / Z)",
+            "Invalid altitude (param7 / Z)",
+        ),
+        MavMissionResult::MAV_MISSION_INVALID_SEQUENCE => pick(
+            "Geçersiz görev sırası (sequence)",
+            "Invalid mission sequence",
+        ),
+        MavMissionResult::MAV_MISSION_DENIED => pick(
+            "Görev işlemi araç tarafından reddedildi",
+            "Mission operation denied by vehicle",
+        ),
+        MavMissionResult::MAV_MISSION_OPERATION_CANCELLED => {
+            pick("Görev işlemi iptal edildi", "Mission operation cancelled")
+        }
     }
 }
 
@@ -154,7 +232,11 @@ impl MissionClient {
             MissionType::Mission => {
                 if items.is_empty() {
                     return Err(MissionError::Validation(
-                        "Görev boş, en az bir nokta ekleyin.".to_string(),
+                        crate::lang::pick(
+                            "Görev boş, en az bir nokta ekleyin.",
+                            "Mission is empty; add at least one waypoint.",
+                        )
+                        .to_string(),
                     ));
                 }
                 // Altitude limits stay UI warnings (frames differ); the core only hard-blocks
@@ -177,10 +259,19 @@ impl MissionClient {
                                 item.lon(),
                             );
                             if dist > max_dist && !confirm_far {
-                                return Err(MissionError::Validation(format!(
-                                    "Nokta #{} kalkış noktasından ({:.0} m) izin verilen azami mesafeden ({:.0} m) daha uzak.",
-                                    item.seq, dist, max_dist
-                                )));
+                                return Err(MissionError::Validation(
+                                    if crate::lang::is_english() {
+                                        format!(
+                                            "Waypoint #{} is farther from Home ({:.0} m) than the allowed maximum ({:.0} m).",
+                                            item.seq, dist, max_dist
+                                        )
+                                    } else {
+                                        format!(
+                                            "Nokta #{} kalkış noktasından ({:.0} m) izin verilen azami mesafeden ({:.0} m) daha uzak.",
+                                            item.seq, dist, max_dist
+                                        )
+                                    },
+                                ));
                             }
                         }
                     }
@@ -227,8 +318,11 @@ impl MissionClient {
 
                     if has_inclusion && !inside_any {
                         return Err(MissionError::Validation(
-                            "Geofence güvenli alanı kalkış noktasını (Home) kapsamıyor."
-                                .to_string(),
+                            crate::lang::pick(
+                                "Geofence güvenli alanı kalkış noktasını (Home) kapsamıyor.",
+                                "Geofence inclusion area does not contain the Home location.",
+                            )
+                            .to_string(),
                         ));
                     }
                 }

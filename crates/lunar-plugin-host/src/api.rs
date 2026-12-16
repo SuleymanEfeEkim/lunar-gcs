@@ -51,6 +51,7 @@ pub enum HostCall {
 /// - `param.set` -> requires `param_write`
 /// - unknown methods -> METHOD_NOT_FOUND
 pub fn check_permission(granted: &[String], method: &str) -> Result<(), (i64, String)> {
+    use lunar_core::lang::{is_english, pick};
     match method {
         "ui.notify" | "storage.get" | "storage.set" | "bus.publish" => Ok(()),
         "bus.subscribe" | "telemetry" => {
@@ -59,7 +60,11 @@ pub fn check_permission(granted: &[String], method: &str) -> Result<(), (i64, St
             } else {
                 Err((
                     rpc::PERMISSION_DENIED,
-                    "Bu işlem için 'telemetry_read' izni gereklidir".to_string(),
+                    pick(
+                        "Bu işlem için 'telemetry_read' izni gereklidir",
+                        "This action requires 'telemetry_read' permission",
+                    )
+                    .to_string(),
                 ))
             }
         }
@@ -69,7 +74,11 @@ pub fn check_permission(granted: &[String], method: &str) -> Result<(), (i64, St
             } else {
                 Err((
                     rpc::PERMISSION_DENIED,
-                    "Bu işlem için 'param_read' izni gereklidir".to_string(),
+                    pick(
+                        "Bu işlem için 'param_read' izni gereklidir",
+                        "This action requires 'param_read' permission",
+                    )
+                    .to_string(),
                 ))
             }
         }
@@ -79,7 +88,11 @@ pub fn check_permission(granted: &[String], method: &str) -> Result<(), (i64, St
             } else {
                 Err((
                     rpc::PERMISSION_DENIED,
-                    "Bu eklentinin vehicle_command izni yok".to_string(),
+                    pick(
+                        "Bu eklentinin vehicle_command izni yok",
+                        "This plugin does not have vehicle_command permission",
+                    )
+                    .to_string(),
                 ))
             }
         }
@@ -89,11 +102,22 @@ pub fn check_permission(granted: &[String], method: &str) -> Result<(), (i64, St
             } else {
                 Err((
                     rpc::PERMISSION_DENIED,
-                    "Bu eklentinin param_write izni yok".to_string(),
+                    pick(
+                        "Bu eklentinin param_write izni yok",
+                        "This plugin does not have param_write permission",
+                    )
+                    .to_string(),
                 ))
             }
         }
-        _ => Err((rpc::METHOD_NOT_FOUND, format!("Bilinmeyen metot: {method}"))),
+        _ => Err((
+            rpc::METHOD_NOT_FOUND,
+            if is_english() {
+                format!("Unknown method: {method}")
+            } else {
+                format!("Bilinmeyen metot: {method}")
+            },
+        )),
     }
 }
 

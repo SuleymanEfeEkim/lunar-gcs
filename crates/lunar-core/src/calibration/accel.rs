@@ -59,24 +59,34 @@ impl AccelCalEngine {
         }
 
         if pos_val == ACCEL_POS_SUCCESS {
+            let msg = crate::lang::pick(
+                "İvmeölçer kalibrasyonu başarıyla tamamlandı",
+                "Accelerometer calibration completed successfully",
+            )
+            .to_string();
             self.state = AccelCalState::Completed {
                 success: true,
-                message: "İvmeölçer kalibrasyonu başarıyla tamamlandı".to_string(),
+                message: msg.clone(),
             };
             return Some(CalibrationEvent::AccelComplete {
                 success: true,
-                message: "İvmeölçer kalibrasyonu başarıyla tamamlandı".to_string(),
+                message: msg,
             });
         }
 
         if pos_val == ACCEL_POS_FAILED {
+            let msg = crate::lang::pick(
+                "İvmeölçer kalibrasyonu başarısız oldu",
+                "Accelerometer calibration failed",
+            )
+            .to_string();
             self.state = AccelCalState::Completed {
                 success: false,
-                message: "İvmeölçer kalibrasyonu başarısız oldu".to_string(),
+                message: msg.clone(),
             };
             return Some(CalibrationEvent::AccelComplete {
                 success: false,
-                message: "İvmeölçer kalibrasyonu başarısız oldu".to_string(),
+                message: msg,
             });
         }
 
@@ -121,7 +131,11 @@ impl AccelCalEngine {
     pub fn acknowledge_pos(&mut self, pos: u32) -> Result<(), CalibrationError> {
         if !self.is_active() {
             return Err(CalibrationError::InvalidState(
-                "İvmeölçer kalibrasyonu aktif değil".to_string(),
+                crate::lang::pick(
+                    "İvmeölçer kalibrasyonu aktif değil",
+                    "Accelerometer calibration is not active",
+                )
+                .to_string(),
             ));
         }
         self.state = AccelCalState::PosAcknowledged { pos };

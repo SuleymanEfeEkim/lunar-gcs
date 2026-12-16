@@ -16,9 +16,12 @@ pub struct KeyInfo {
 /// Lists all signing keys available in the default key store.
 pub fn list_signing_keys() -> Result<Vec<KeyInfo>, String> {
     let store = KeyStore::default_location();
-    let names = store
-        .list()
-        .map_err(|e| format!("Anahtar klasörü okunamadı: {e}"))?;
+    let names = store.list().map_err(|e| {
+        format!(
+            "{}: {e}",
+            lunar_core::lang::pick("Anahtar klasörü okunamadı", "Could not read key directory")
+        )
+    })?;
 
     let mut keys = Vec::new();
     for name in names {
@@ -35,21 +38,41 @@ pub fn list_signing_keys() -> Result<Vec<KeyInfo>, String> {
 
 /// Creates a new signing key either randomly or derived from a passphrase.
 pub fn create_signing_key(name: &str, passphrase: Option<&str>) -> Result<KeyInfo, String> {
+    use lunar_core::lang::{is_english, pick};
     let name = name.trim();
     if name.is_empty() {
-        return Err("Anahtar adı boş olamaz".to_string());
+        return Err(pick("Anahtar adı boş olamaz", "Key name cannot be empty").to_string());
     }
 
     let key = match passphrase.map(str::trim).filter(|p| !p.is_empty()) {
-        Some(pass) => SigningKey::from_passphrase(pass)
-            .map_err(|e| format!("Paroladan anahtar üretilemedi: {e}"))?,
-        None => SigningKey::generate().map_err(|e| format!("Rastgele anahtar üretilemedi: {e}"))?,
+        Some(pass) => SigningKey::from_passphrase(pass).map_err(|e| {
+            format!(
+                "{}: {e}",
+                pick(
+                    "Paroladan anahtar üretilemedi",
+                    "Could not derive key from passphrase"
+                )
+            )
+        })?,
+        None => SigningKey::generate().map_err(|e| {
+            format!(
+                "{}: {e}",
+                pick(
+                    "Rastgele anahtar üretilemedi",
+                    "Could not generate random key"
+                )
+            )
+        })?,
     };
 
     let store = KeyStore::default_location();
-    store
-        .save(name, &key, false)
-        .map_err(|e| format!("'{name}' anahtarı kaydedilemedi: {e}"))?;
+    store.save(name, &key, false).map_err(|e| {
+        if is_english() {
+            format!("Could not save key '{name}': {e}")
+        } else {
+            format!("'{name}' anahtarı kaydedilemedi: {e}")
+        }
+    })?;
 
     Ok(KeyInfo {
         name: name.to_string(),
@@ -59,6 +82,7 @@ pub fn create_signing_key(name: &str, passphrase: Option<&str>) -> Result<KeyInf
 
 /// Deletes an existing signing key by name.
 pub fn delete_signing_key(name: &str) -> Result<(), String> {
+    use lunar_core::lang::{describe_io_error, is_english, pick};
     let name = name.trim();
     let valid = !name.is_empty()
         && name.len() <= 64
@@ -66,13 +90,23 @@ pub fn delete_signing_key(name: &str) -> Result<(), String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !valid {
-        return Err(format!("Geçersiz anahtar adı: '{name}'"));
+        return Err(if is_english() {
+            format!("Invalid key name: '{name}'")
+        } else {
+            format!("Geçersiz anahtar adı: '{name}'")
+        });
     }
 
     let store = KeyStore::default_location();
     let path = store.dir().join(format!("{name}.key"));
     if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| format!("Anahtar dosyası silinemedi: {e}"))?;
+        std::fs::remove_file(&path).map_err(|e| {
+            format!(
+                "{}: {}",
+                pick("Anahtar dosyası silinemedi", "Could not delete key file"),
+                describe_io_error(&e)
+            )
+        })?;
     }
     Ok(())
 }

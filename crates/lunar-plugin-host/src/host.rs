@@ -280,7 +280,11 @@ impl PluginHost {
         if let Some(ref rt) = self.runtime {
             rt.start(plugin_id, self)
         } else {
-            Err("Plugin çalıştırma Aşama 8b'de eklenecektir".to_string())
+            Err(lunar_core::lang::pick(
+                "Plugin çalıştırma Aşama 8b'de eklenecektir",
+                "Plugin start will be added in Stage 8b",
+            )
+            .to_string())
         }
     }
 
@@ -289,7 +293,11 @@ impl PluginHost {
         if let Some(ref rt) = self.runtime {
             rt.stop(plugin_id)
         } else {
-            Err("Plugin durdurma Aşama 8b'de eklenecektir".to_string())
+            Err(lunar_core::lang::pick(
+                "Plugin durdurma Aşama 8b'de eklenecektir",
+                "Plugin stop will be added in Stage 8b",
+            )
+            .to_string())
         }
     }
 }

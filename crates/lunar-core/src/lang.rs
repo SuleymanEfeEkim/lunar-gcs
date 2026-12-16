@@ -4,9 +4,16 @@
 //! errors and status texts built in `lunar-core` / `lunar-app` / plugins come out in the language
 //! the user picked. Messages are rendered at the moment they are created.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// Per-thread override used by tests, so a test checking English text can't flip the
+    /// language under other tests running in parallel.
+    static OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+}
 
 /// Selects English (`true`) or Turkish (`false`) for backend messages.
 pub fn set_english(english: bool) {
@@ -15,7 +22,21 @@ pub fn set_english(english: bool) {
 
 /// Returns true when backend messages should be English.
 pub fn is_english() -> bool {
-    ENGLISH.load(Ordering::Relaxed)
+    OVERRIDE
+        .with(Cell::get)
+        .unwrap_or_else(|| ENGLISH.load(Ordering::Relaxed))
+}
+
+/// Runs `f` with the language forced for the current thread only (for tests).
+pub fn with_language<R>(english: bool, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OVERRIDE.with(|o| o.set(self.0));
+        }
+    }
+    let _restore = Restore(OVERRIDE.with(|o| o.replace(Some(english))));
+    f()
 }
 
 /// Picks the Turkish or English variant of a message for the current language.
@@ -77,10 +98,8 @@ mod tests {
         let err = std::io::Error::from_raw_os_error(if cfg!(windows) { 10061 } else { 111 });
         assert_eq!(err.kind(), std::io::ErrorKind::ConnectionRefused);
 
-        set_english(true);
-        let en = describe_io_error(&err);
-        set_english(false);
-        let tr = describe_io_error(&err);
+        let en = with_language(true, || describe_io_error(&err));
+        let tr = with_language(false, || describe_io_error(&err));
 
         assert!(en.starts_with("Connection refused"), "{en}");
         assert!(tr.starts_with("Bağlantı reddedildi"), "{tr}");

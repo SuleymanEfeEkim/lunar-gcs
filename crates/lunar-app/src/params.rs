@@ -22,14 +22,14 @@ pub enum ParamFilter {
 }
 
 impl ParamFilter {
-    /// Turkish display label for toolbar filter chips.
+    /// Display label for toolbar filter chips.
     pub fn label_tr(&self) -> &'static str {
         match self {
-            Self::All => "Tümü",
-            Self::Changed => "Değişenler",
-            Self::Standard => "Standart",
-            Self::Advanced => "Gelişmiş",
-            Self::Protected => "Korumalı",
+            Self::All => lunar_core::lang::pick("Tümü", "All"),
+            Self::Changed => lunar_core::lang::pick("Değişenler", "Changed"),
+            Self::Standard => lunar_core::lang::pick("Standart", "Standard"),
+            Self::Advanced => lunar_core::lang::pick("Gelişmiş", "Advanced"),
+            Self::Protected => lunar_core::lang::pick("Korumalı", "Protected"),
         }
     }
 }
@@ -160,13 +160,13 @@ pub enum ParamWriteStatus {
 }
 
 impl ParamWriteStatus {
-    /// Short Turkish label for table row badges.
+    /// Short label for table row badges.
     pub fn label_tr(&self) -> &'static str {
         match self {
-            Self::Ok => "Tamam",
-            Self::Mismatch { .. } => "Uyuşmadı",
-            Self::Timeout => "Zaman aşımı",
-            Self::Error(_) => "Hata",
+            Self::Ok => lunar_core::lang::pick("Tamam", "OK"),
+            Self::Mismatch { .. } => lunar_core::lang::pick("Uyuşmadı", "Mismatch"),
+            Self::Timeout => lunar_core::lang::pick("Zaman aşımı", "Timeout"),
+            Self::Error(_) => lunar_core::lang::pick("Hata", "Error"),
         }
     }
 
@@ -180,32 +180,65 @@ impl ParamWriteStatus {
 pub fn map_param_error(err: &ParamError) -> String {
     match err {
         ParamError::NotFound(name) => {
-            format!("'{name}' parametresi bulunamadı")
+            if lunar_core::lang::is_english() {
+                format!("Parameter '{name}' not found")
+            } else {
+                format!("'{name}' parametresi bulunamadı")
+            }
         }
         ParamError::ProtectedWithoutConfirm(name) => {
-            format!("'{name}' kritik bir parametredir, yazmak için onay kutusunu işaretleyin")
+            if lunar_core::lang::is_english() {
+                format!("'{name}' is a critical parameter; check the confirmation box to write")
+            } else {
+                format!("'{name}' kritik bir parametredir, yazmak için onay kutusunu işaretleyin")
+            }
         }
         ParamError::InvalidValue { name, reason } => {
-            format!("'{name}' için geçersiz değer: {reason}")
+            if lunar_core::lang::is_english() {
+                format!("Invalid value for '{name}': {reason}")
+            } else {
+                format!("'{name}' için geçersiz değer: {reason}")
+            }
         }
         ParamError::Mismatch {
             name,
             requested,
             actual,
         } => {
-            format!(
-                "'{name}' için yazılan değer doğrulanamadı (istenen: {requested}, okunan: {actual})"
-            )
+            if lunar_core::lang::is_english() {
+                format!(
+                    "Written value for '{name}' could not be verified (requested: {requested}, read: {actual})"
+                )
+            } else {
+                format!(
+                    "'{name}' için yazılan değer doğrulanamadı (istenen: {requested}, okunan: {actual})"
+                )
+            }
         }
         ParamError::Timeout(name) => {
-            format!("'{name}' parametresi için araç yanıt vermedi (zaman aşımı)")
+            if lunar_core::lang::is_english() {
+                format!("Vehicle did not respond for parameter '{name}' (timeout)")
+            } else {
+                format!("'{name}' parametresi için araç yanıt vermedi (zaman aşımı)")
+            }
         }
-        ParamError::NoVehicle => "Bağlı araç yok".to_string(),
-        ParamError::LinkClosed => "Bağlantı koptu veya kapandı".to_string(),
-        ParamError::PullInProgress => "Parametre indirme işlemi zaten devam ediyor".to_string(),
-        ParamError::PullTimeout => {
-            "Parametre indirme zaman aşımına uğradı (araç yanıt vermedi)".to_string()
+        ParamError::NoVehicle => {
+            lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string()
         }
+        ParamError::LinkClosed => {
+            lunar_core::lang::pick("Bağlantı koptu veya kapandı", "Connection lost or closed")
+                .to_string()
+        }
+        ParamError::PullInProgress => lunar_core::lang::pick(
+            "Parametre indirme işlemi zaten devam ediyor",
+            "Parameter download already in progress",
+        )
+        .to_string(),
+        ParamError::PullTimeout => lunar_core::lang::pick(
+            "Parametre indirme zaman aşımına uğradı (araç yanıt vermedi)",
+            "Parameter download timed out (vehicle did not respond)",
+        )
+        .to_string(),
     }
 }
 

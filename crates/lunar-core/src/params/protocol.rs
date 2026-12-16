@@ -94,7 +94,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
             param: "FS_THR_ENABLE".into(),
             current_value: val,
             severity: FailsafeSeverity::Danger,
-            message_tr: "Gaz (RC) failsafe devre dışı (FS_THR_ENABLE = 0)".into(),
+            message_tr: crate::lang::pick(
+                "Gaz (RC) failsafe devre dışı (FS_THR_ENABLE = 0)",
+                "Throttle (RC) failsafe is disabled (FS_THR_ENABLE = 0)",
+            )
+            .into(),
         });
     }
 
@@ -106,7 +110,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
             param: "FS_GCS_ENABLE".into(),
             current_value: val,
             severity: FailsafeSeverity::Danger,
-            message_tr: "GCS bağlantı kaybı failsafe devre dışı (FS_GCS_ENABLE = 0)".into(),
+            message_tr: crate::lang::pick(
+                "GCS bağlantı kaybı failsafe devre dışı (FS_GCS_ENABLE = 0)",
+                "GCS connection loss failsafe is disabled (FS_GCS_ENABLE = 0)",
+            )
+            .into(),
         });
     }
 
@@ -119,9 +127,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
                 param: "BATT_FS_LOW_ACT".into(),
                 current_value: low,
                 severity: FailsafeSeverity::Danger,
-                message_tr:
-                    "Batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0 ve BATT_FS_CRT_ACT = 0)"
-                        .into(),
+                message_tr: crate::lang::pick(
+                    "Batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0 ve BATT_FS_CRT_ACT = 0)",
+                    "Battery failsafe is disabled (BATT_FS_LOW_ACT = 0 and BATT_FS_CRT_ACT = 0)",
+                )
+                .into(),
             });
         }
     } else if let Some(low) = low_act
@@ -131,7 +141,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
             param: "BATT_FS_LOW_ACT".into(),
             current_value: low,
             severity: FailsafeSeverity::Danger,
-            message_tr: "Düşük batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0)".into(),
+            message_tr: crate::lang::pick(
+                "Düşük batarya failsafe devre dışı (BATT_FS_LOW_ACT = 0)",
+                "Low battery failsafe is disabled (BATT_FS_LOW_ACT = 0)",
+            )
+            .into(),
         });
     }
 
@@ -143,7 +157,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
             param: "FS_EKF_ACTION".into(),
             current_value: val,
             severity: FailsafeSeverity::Danger,
-            message_tr: "EKF failsafe eylemi devre dışı (FS_EKF_ACTION = 0)".into(),
+            message_tr: crate::lang::pick(
+                "EKF failsafe eylemi devre dışı (FS_EKF_ACTION = 0)",
+                "EKF failsafe action is disabled (FS_EKF_ACTION = 0)",
+            )
+            .into(),
         });
     }
 
@@ -155,7 +173,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
             param: "FENCE_ENABLE".into(),
             current_value: val,
             severity: FailsafeSeverity::Warn,
-            message_tr: "Geofence devre dışı (FENCE_ENABLE = 0)".into(),
+            message_tr: crate::lang::pick(
+                "Geofence devre dışı (FENCE_ENABLE = 0)",
+                "Geofence is disabled (FENCE_ENABLE = 0)",
+            )
+            .into(),
         });
     }
 
@@ -166,7 +188,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
                 param: "ARMING_CHECK".into(),
                 current_value: val,
                 severity: FailsafeSeverity::Danger,
-                message_tr: "Tüm pre-arm kontrolleri kapalı (ARMING_CHECK=0)".into(),
+                message_tr: crate::lang::pick(
+                    "Tüm pre-arm kontrolleri kapalı (ARMING_CHECK=0)",
+                    "All pre-arm checks are disabled (ARMING_CHECK=0)",
+                )
+                .into(),
             });
         }
     } else if let Some(&val) = params.get("ARMING_SKIPCHK") {
@@ -181,18 +207,22 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
                     param: "ARMING_SKIPCHK".into(),
                     current_value: val,
                     severity: FailsafeSeverity::Danger,
-                    message_tr: format!(
-                        "Tüm pre-arm kontrolleri kapalı (ARMING_SKIPCHK={val_str})"
-                    ),
+                    message_tr: if crate::lang::is_english() {
+                        format!("All pre-arm checks are disabled (ARMING_SKIPCHK={val_str})")
+                    } else {
+                        format!("Tüm pre-arm kontrolleri kapalı (ARMING_SKIPCHK={val_str})")
+                    },
                 });
             } else {
                 issues.push(FailsafeIssue {
                     param: "ARMING_SKIPCHK".into(),
                     current_value: val,
                     severity: FailsafeSeverity::Warn,
-                    message_tr: format!(
-                        "Bazı pre-arm kontrolleri atlanıyor (ARMING_SKIPCHK={val_str})"
-                    ),
+                    message_tr: if crate::lang::is_english() {
+                        format!("Some pre-arm checks are skipped (ARMING_SKIPCHK={val_str})")
+                    } else {
+                        format!("Bazı pre-arm kontrolleri atlanıyor (ARMING_SKIPCHK={val_str})")
+                    },
                 });
             }
         }
@@ -201,7 +231,11 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
             param: "ARMING_CHECK".into(),
             current_value: 0.0,
             severity: FailsafeSeverity::Warn,
-            message_tr: "Arm kontrol parametresi bulunamadı".into(),
+            message_tr: crate::lang::pick(
+                "Arm kontrol parametresi bulunamadı",
+                "Arm check parameter not found",
+            )
+            .into(),
         });
     }
 
@@ -224,10 +258,17 @@ pub fn failsafe_issues(params: &HashMap<String, f64>) -> Vec<FailsafeIssue> {
             param: missing.join(", "),
             current_value: 0.0,
             severity: FailsafeSeverity::Info,
-            message_tr: format!(
-                "Bu aygıt yazılımında bulunmayan failsafe parametreleri: {}",
-                missing.join(", ")
-            ),
+            message_tr: if crate::lang::is_english() {
+                format!(
+                    "Failsafe parameters not present on this firmware: {}",
+                    missing.join(", ")
+                )
+            } else {
+                format!(
+                    "Bu aygıt yazılımında bulunmayan failsafe parametreleri: {}",
+                    missing.join(", ")
+                )
+            },
         });
     }
 
@@ -861,7 +902,11 @@ impl ParamEngine {
         if is_int_type && value.fract() != 0.0 {
             let _ = reply.send(Err(ParamError::InvalidValue {
                 name,
-                reason: "tam sayı olmalıdır (integer type requires a whole number)".to_string(),
+                reason: crate::lang::pick(
+                    "tam sayı olmalıdır (integer type requires a whole number)",
+                    "must be a whole number (integer parameter)",
+                )
+                .to_string(),
             }));
             return;
         }
@@ -873,7 +918,11 @@ impl ParamEngine {
         {
             let _ = reply.send(Err(ParamError::InvalidValue {
                 name,
-                reason: format!("değer {low} ile {high} aralığında olmalıdır"),
+                reason: if crate::lang::is_english() {
+                    format!("value must be between {low} and {high}")
+                } else {
+                    format!("değer {low} ile {high} aralığında olmalıdır")
+                },
             }));
             return;
         }

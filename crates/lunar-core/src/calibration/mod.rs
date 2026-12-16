@@ -104,7 +104,11 @@ impl CalibrationClient {
         let _ = self.event_tx.send(CalibrationEvent::SimpleCalComplete {
             kind: "gyro".to_string(),
             success: true,
-            message: "Gyro kalibrasyonu başarıyla tamamlandı".to_string(),
+            message: crate::lang::pick(
+                "Gyro kalibrasyonu başarıyla tamamlandı",
+                "Gyroscope calibration completed successfully",
+            )
+            .to_string(),
         });
         Ok(())
     }
@@ -114,7 +118,11 @@ impl CalibrationClient {
         let _ = self.event_tx.send(CalibrationEvent::SimpleCalComplete {
             kind: "level".to_string(),
             success: true,
-            message: "Level kalibrasyonu başarıyla tamamlandı".to_string(),
+            message: crate::lang::pick(
+                "Level kalibrasyonu başarıyla tamamlandı",
+                "Level calibration completed successfully",
+            )
+            .to_string(),
         });
         Ok(())
     }
@@ -124,7 +132,11 @@ impl CalibrationClient {
         let _ = self.event_tx.send(CalibrationEvent::SimpleCalComplete {
             kind: "baro".to_string(),
             success: true,
-            message: "Barometre kalibrasyonu başarıyla tamamlandı".to_string(),
+            message: crate::lang::pick(
+                "Barometre kalibrasyonu başarıyla tamamlandı",
+                "Barometer calibration completed successfully",
+            )
+            .to_string(),
         });
         Ok(())
     }
@@ -281,7 +293,11 @@ impl CalibrationClient {
         let _ = self.event_tx.send(CalibrationEvent::MotorTestComplete {
             motor,
             success: true,
-            message: format!("Motor {motor} testi tamamlandı"),
+            message: if crate::lang::is_english() {
+                format!("Motor {motor} test completed")
+            } else {
+                format!("Motor {motor} testi tamamlandı")
+            },
         });
         Ok(())
     }

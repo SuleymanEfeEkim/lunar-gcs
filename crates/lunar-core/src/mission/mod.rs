@@ -240,7 +240,11 @@ impl MissionItem {
             10 => mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT,
             other => {
                 return Err(MissionError::InvalidItem(format!(
-                    "Desteklenmeyen koordinat sistemi (frame): {other}"
+                    "{}: {other}",
+                    crate::lang::pick(
+                        "Desteklenmeyen koordinat sistemi (frame)",
+                        "Unsupported coordinate frame"
+                    )
                 )));
             }
         };
@@ -249,7 +253,8 @@ impl MissionItem {
             Some(c) => c,
             None => {
                 return Err(MissionError::InvalidItem(format!(
-                    "Desteklenmeyen görev komutu: {}",
+                    "{}: {}",
+                    crate::lang::pick("Desteklenmeyen görev komutu", "Unsupported mission command"),
                     self.command
                 )));
             }
@@ -378,7 +383,11 @@ pub fn validate_mission(
     if items.is_empty() {
         issues.push(ValidationIssue {
             severity: ValidationSeverity::Danger,
-            message_tr: "Görev boş, en az bir nokta ekleyin.".to_string(),
+            message_tr: crate::lang::pick(
+                "Görev boş, en az bir nokta ekleyin.",
+                "Mission is empty; add at least one waypoint.",
+            )
+            .to_string(),
         });
         return issues;
     }
@@ -394,18 +403,32 @@ pub fn validate_mission(
             if alt <= 0.0 {
                 issues.push(ValidationIssue {
                     severity: ValidationSeverity::Danger,
-                    message_tr: format!(
-                        "İrtifa 0 veya negatif olamaz (Nokta #{}: {:.1} m).",
-                        item.seq, alt
-                    ),
+                    message_tr: if crate::lang::is_english() {
+                        format!(
+                            "Altitude cannot be 0 or negative (Waypoint #{}: {:.1} m).",
+                            item.seq, alt
+                        )
+                    } else {
+                        format!(
+                            "İrtifa 0 veya negatif olamaz (Nokta #{}: {:.1} m).",
+                            item.seq, alt
+                        )
+                    },
                 });
             } else if alt > 120.0 {
                 issues.push(ValidationIssue {
                     severity: ValidationSeverity::Danger,
-                    message_tr: format!(
-                        "İrtifa azami yasal sınır olan 120 m üzerinde olamaz (Nokta #{}: {:.1} m).",
-                        item.seq, alt
-                    ),
+                    message_tr: if crate::lang::is_english() {
+                        format!(
+                            "Altitude cannot exceed the 120 m limit (Waypoint #{}: {:.1} m).",
+                            item.seq, alt
+                        )
+                    } else {
+                        format!(
+                            "İrtifa azami yasal sınır olan 120 m üzerinde olamaz (Nokta #{}: {:.1} m).",
+                            item.seq, alt
+                        )
+                    },
                 });
             }
         }
@@ -419,10 +442,17 @@ pub fn validate_mission(
                 if dist > 2000.0 {
                     issues.push(ValidationIssue {
                         severity: ValidationSeverity::Warn,
-                        message_tr: format!(
-                            "Nokta #{} kalkış noktasından (Home) 2 km'den daha uzak ({:.0} m).",
-                            item.seq, dist
-                        ),
+                        message_tr: if crate::lang::is_english() {
+                            format!(
+                                "Waypoint #{} is more than 2 km away from Home ({:.0} m).",
+                                item.seq, dist
+                            )
+                        } else {
+                            format!(
+                                "Nokta #{} kalkış noktasından (Home) 2 km'den daha uzak ({:.0} m).",
+                                item.seq, dist
+                            )
+                        },
                     });
                 }
             }
@@ -436,8 +466,11 @@ pub fn validate_mission(
         if first_user_item.command != MAV_CMD_NAV_TAKEOFF {
             issues.push(ValidationIssue {
                 severity: ValidationSeverity::Warn,
-                message_tr: "Araç yerdeyken ilk görev öğesi kalkış (TAKEOFF) olmalıdır."
-                    .to_string(),
+                message_tr: crate::lang::pick(
+                    "Araç yerdeyken ilk görev öğesi kalkış (TAKEOFF) olmalıdır.",
+                    "First mission item should be TAKEOFF when the vehicle is on the ground.",
+                )
+                .to_string(),
             });
         }
     }
@@ -456,8 +489,11 @@ pub fn validate_mission(
             if !in_any_poly && !in_any_circle {
                 issues.push(ValidationIssue {
                     severity: ValidationSeverity::Danger,
-                    message_tr: "Geofence güvenli alanı kalkış noktasını (Home) kapsamıyor."
-                        .to_string(),
+                    message_tr: crate::lang::pick(
+                        "Geofence güvenli alanı kalkış noktasını (Home) kapsamıyor.",
+                        "Geofence inclusion area does not contain the Home location.",
+                    )
+                    .to_string(),
                 });
             }
         }

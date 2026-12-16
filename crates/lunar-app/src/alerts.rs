@@ -140,15 +140,21 @@ impl AlertManager {
     /// - If the event is an unexpected threat, it records/updates a [`SecurityAlertItem`]
     ///   and returns `None`.
     pub fn handle_security_event(&mut self, ev: &SecurityEvent) -> Option<EventItem> {
+        use lunar_core::lang::{is_english, pick};
         match ev {
             SecurityEvent::ModeChanged {
                 from,
                 to,
                 expected: true,
             } => {
-                let from_name = copter_mode_name(*from).unwrap_or("Bilinmeyen");
-                let to_name = copter_mode_name(*to).unwrap_or("Bilinmeyen");
-                let text = format!("Mod değişti: {from_name} → {to_name} (GCS isteği)");
+                let unknown = pick("Bilinmeyen", "Unknown");
+                let from_name = copter_mode_name(*from).unwrap_or(unknown);
+                let to_name = copter_mode_name(*to).unwrap_or(unknown);
+                let text = if is_english() {
+                    format!("Mode changed: {from_name} → {to_name} (GCS request)")
+                } else {
+                    format!("Mod değişti: {from_name} → {to_name} (GCS isteği)")
+                };
                 Some(EventItem {
                     time: SystemTime::now(),
                     severity: EventSeverity::Info,
@@ -159,7 +165,7 @@ impl AlertManager {
             SecurityEvent::LinkRecovered => Some(EventItem {
                 time: SystemTime::now(),
                 severity: EventSeverity::Info,
-                text: "Link normale döndü".to_string(),
+                text: pick("Link normale döndü", "Link recovered").to_string(),
                 source: EventSource::Gcs,
             }),
             SecurityEvent::ModeChanged {
@@ -167,12 +173,20 @@ impl AlertManager {
                 to,
                 expected: false,
             } => {
-                let from_name = copter_mode_name(*from).unwrap_or("Bilinmeyen");
-                let to_name = copter_mode_name(*to).unwrap_or("Bilinmeyen");
+                let unknown = pick("Bilinmeyen", "Unknown");
+                let from_name = copter_mode_name(*from).unwrap_or(unknown);
+                let to_name = copter_mode_name(*to).unwrap_or(unknown);
                 let key = format!("sec:modeChanged:{from}:{to}");
-                let title = format!("Beklenmeyen mod değişimi: {from_name} → {to_name}");
-                let hint =
-                    "Araç veya harici bir kaynak tarafından izinsiz mod değiştirildi".to_string();
+                let title = if is_english() {
+                    format!("Unexpected mode change: {from_name} → {to_name}")
+                } else {
+                    format!("Beklenmeyen mod değişimi: {from_name} → {to_name}")
+                };
+                let hint = pick(
+                    "Araç veya harici bir kaynak tarafından izinsiz mod değiştirildi",
+                    "Mode was changed without GCS authorization by the vehicle or an external source",
+                )
+                .to_string();
                 self.push_or_update(key, AlertSeverity::Danger, title, hint, 1);
                 None
             }
@@ -181,8 +195,12 @@ impl AlertManager {
                 component_id,
             } => {
                 let key = format!("sec:foreignGcs:{system_id}:{component_id}");
-                let title = "Yabancı GCS tespit edildi".to_string();
-                let hint = format!("Sistem ID: {system_id}, Bileşen: {component_id}");
+                let title = pick("Yabancı GCS tespit edildi", "Foreign GCS detected").to_string();
+                let hint = if is_english() {
+                    format!("System ID: {system_id}, Component: {component_id}")
+                } else {
+                    format!("Sistem ID: {system_id}, Bileşen: {component_id}")
+                };
                 self.push_or_update(key, AlertSeverity::Danger, title, hint, 1);
                 None
             }
@@ -212,21 +230,43 @@ impl AlertManager {
                         73 => "MISSION_ITEM_INT".to_string(),
                         75 => "COMMAND_INT".to_string(),
                         76 => "COMMAND_LONG".to_string(),
-                        other => format!("Mesaj {other}"),
+                        other => {
+                            if is_english() {
+                                format!("Message {other}")
+                            } else {
+                                format!("Mesaj {other}")
+                            }
+                        }
                     }
                 };
                 let key = format!(
                     "sec:foreignCommand:{system_id}:{component_id}:{message_id}:{command:?}"
                 );
-                let title = "Yetkisiz komut tespit edildi".to_string();
-                let hint = format!("Sistem {system_id}, Bileşen {component_id}, {cmd_str}");
+                let title = pick(
+                    "Yetkisiz komut tespit edildi",
+                    "Unauthorized command detected",
+                )
+                .to_string();
+                let hint = if is_english() {
+                    format!("System {system_id}, Component {component_id}, {cmd_str}")
+                } else {
+                    format!("Sistem {system_id}, Bileşen {component_id}, {cmd_str}")
+                };
                 self.push_or_update(key, AlertSeverity::Danger, title, hint, *count);
                 None
             }
             SecurityEvent::LinkDegraded { loss_percent } => {
                 let key = "sec:linkDegraded".to_string();
-                let title = format!("Bağlantı kalitesi bozuldu (%{:.1} kayıp)", loss_percent);
-                let hint = "Telemetri linkinde yüksek paket kaybı tespit edildi".to_string();
+                let title = if is_english() {
+                    format!("Link quality degraded ({:.1}% loss)", loss_percent)
+                } else {
+                    format!("Bağlantı kalitesi bozuldu (%{:.1} kayıp)", loss_percent)
+                };
+                let hint = pick(
+                    "Telemetri linkinde yüksek paket kaybı tespit edildi",
+                    "High packet loss detected on the telemetry link",
+                )
+                .to_string();
                 self.push_or_update(key, AlertSeverity::Danger, title, hint, 1);
                 None
             }
@@ -238,13 +278,24 @@ impl AlertManager {
                 reason,
             } => {
                 let reason_str = match reason {
-                    RadioReason::LowMargin => "Düşük sinyal/gürültü marjı",
-                    RadioReason::RssiDrop => "Ani sinyal (RSSI) düşüşü",
+                    RadioReason::LowMargin => {
+                        pick("Düşük sinyal/gürültü marjı", "Low signal-to-noise margin")
+                    }
+                    RadioReason::RssiDrop => {
+                        pick("Ani sinyal (RSSI) düşüşü", "Sudden signal (RSSI) drop")
+                    }
                 };
                 let key = format!("sec:radioInterference:{reason:?}");
-                let title = format!("Radyo paraziti: {reason_str}");
-                let hint =
-                    format!("RSSI: {rssi}, Karşı RSSI: {remrssi}, Gürültü: {noise}/{remnoise}");
+                let title = if is_english() {
+                    format!("Radio interference: {reason_str}")
+                } else {
+                    format!("Radyo paraziti: {reason_str}")
+                };
+                let hint = if is_english() {
+                    format!("RSSI: {rssi}, Remote RSSI: {remrssi}, Noise: {noise}/{remnoise}")
+                } else {
+                    format!("RSSI: {rssi}, Karşı RSSI: {remrssi}, Gürültü: {noise}/{remnoise}")
+                };
                 self.push_or_update(key, AlertSeverity::Danger, title, hint, 1);
                 None
             }
@@ -260,39 +311,61 @@ impl AlertManager {
         count: u64,
         message_id: u32,
     ) {
+        use lunar_core::lang::{is_english, pick};
         let reason_str = match reason {
-            RejectReason::Unsigned => "İmzasız paket reddedildi",
-            RejectReason::BadSignature => "Geçersiz imza reddedildi",
-            RejectReason::MavlinkV1 => "MAVLink 1 paketi reddedildi",
+            RejectReason::Unsigned => pick("İmzasız paket reddedildi", "Unsigned packet rejected"),
+            RejectReason::BadSignature => {
+                pick("Geçersiz imza reddedildi", "Invalid signature rejected")
+            }
+            RejectReason::MavlinkV1 => {
+                pick("MAVLink 1 paketi reddedildi", "MAVLink 1 packet rejected")
+            }
         };
         let key = format!("reject:{system_id}:{component_id}:{reason:?}:{message_id}");
         let title = reason_str.to_string();
-        let hint = format!("Sistem {system_id}, Bileşen {component_id}, Mesaj ID {message_id}");
+        let hint = if is_english() {
+            format!("System {system_id}, Component {component_id}, Message ID {message_id}")
+        } else {
+            format!("Sistem {system_id}, Bileşen {component_id}, Mesaj ID {message_id}")
+        };
         self.push_or_update(key, AlertSeverity::Danger, title, hint, count);
     }
 
     /// Handles a health critical status (battery, link, GPS, EKF).
     pub fn handle_health_critical(&mut self, kind: HealthAlertKind) {
+        use lunar_core::lang::pick;
         let (key, title, hint) = match kind {
             HealthAlertKind::BatteryCritical => (
                 "health:batteryCritical",
-                "Batarya kritik",
-                "Batarya gerilimi veya kalan kapasite kritik seviyenin altında!",
+                pick("Batarya kritik", "Battery critical"),
+                pick(
+                    "Batarya gerilimi veya kalan kapasite kritik seviyenin altında!",
+                    "Battery voltage or remaining capacity is below critical level!",
+                ),
             ),
             HealthAlertKind::LinkCritical => (
                 "health:linkCritical",
-                "Telemetri bağlantısı kritik",
-                "Bağlantı paket kaybı %20 üzerinde veya araçtan yanıt alınamıyor!",
+                pick("Telemetri bağlantısı kritik", "Telemetry link critical"),
+                pick(
+                    "Bağlantı paket kaybı %20 üzerinde veya araçtan yanıt alınamıyor!",
+                    "Link packet loss is above 20% or vehicle is not responding!",
+                ),
             ),
             HealthAlertKind::GpsCritical => (
                 "health:gpsCritical",
-                "GPS güvenilmez",
-                "GPS fix kayboldu veya HDOP kritik seviyede!",
+                pick("GPS güvenilmez", "GPS unreliable"),
+                pick(
+                    "GPS fix kayboldu veya HDOP kritik seviyede!",
+                    "GPS fix lost or HDOP is at critical level!",
+                ),
             ),
             HealthAlertKind::EkfCritical => (
                 "health:ekfCritical",
-                "EKF güvenilmez",
-                "EKF varyansı kritik seviyenin üzerinde veya durum bayrakları hatalı!",
+                pick("EKF güvenilmez", "EKF unreliable"),
+                pick(
+                    "EKF varyansı kritik seviyenin üzerinde veya durum bayrakları hatalı!",
+                    "EKF variance is above critical level or status flags are unhealthy!",
+                ),
             ),
         };
         self.push_or_update(

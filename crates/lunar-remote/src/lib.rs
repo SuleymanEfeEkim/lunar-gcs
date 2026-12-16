@@ -46,12 +46,44 @@ pub struct ClientInfo {
 }
 
 /// Errors originating from [`RemoteServer`].
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum RemoteError {
-    #[error("Ağ soketi başlatılamadı: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Sunucu başlatma hatası: {0}")]
+    Io(std::io::Error),
     Server(String),
+}
+
+impl std::fmt::Display for RemoteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use lunar_core::lang::{describe_io_error, pick};
+        match self {
+            Self::Io(e) => write!(
+                f,
+                "{}: {}",
+                pick("Ağ soketi başlatılamadı", "Could not bind network socket"),
+                describe_io_error(e)
+            ),
+            Self::Server(s) => write!(
+                f,
+                "{}: {s}",
+                pick("Sunucu başlatma hatası", "Server startup error")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for RemoteError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for RemoteError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
 }
 
 #[derive(Clone)]
@@ -157,9 +189,10 @@ impl Drop for RemoteServer {
 }
 
 async fn root_handler() -> Html<&'static str> {
-    Html(
+    Html(lunar_core::lang::pick(
         "<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><title>LunarUAV</title></head><body><p>LunarUAV uzak istemcisi henüz hazır değil</p></body></html>",
-    )
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>LunarUAV</title></head><body><p>LunarUAV remote client is not ready yet</p></body></html>",
+    ))
 }
 
 async fn ws_handler(
@@ -179,7 +212,11 @@ async fn ws_handler(
             let _ = socket
                 .send(Message::Close(Some(axum::extract::ws::CloseFrame {
                     code: axum::extract::ws::close_code::POLICY,
-                    reason: "Bağlantı sınırı dolu".into(),
+                    reason: lunar_core::lang::pick(
+                        "Bağlantı sınırı dolu",
+                        "Connection limit reached",
+                    )
+                    .into(),
                 })))
                 .await;
         });
@@ -297,6 +334,7 @@ fn parse_remote_command(
     name: &str,
     args: Option<&serde_json::Value>,
 ) -> Result<RemoteCommand, &'static str> {
+    let invalid = || lunar_core::lang::pick("Geçersiz komut", "Invalid command");
     match name {
         "arm" => Ok(RemoteCommand::Arm),
         "disarm" => Ok(RemoteCommand::Disarm),
@@ -308,36 +346,27 @@ fn parse_remote_command(
                         .or_else(|| a.as_u64())
                 })
                 .and_then(|m| u32::try_from(m).ok())
-                .ok_or("Geçersiz komut")?;
+                .ok_or_else(invalid)?;
             Ok(RemoteCommand::SetMode(mode))
         }
         "takeoff" => {
             let alt = args
                 .and_then(|a| a.get("alt").and_then(|v| v.as_f64()).or_else(|| a.as_f64()))
-                .ok_or("Geçersiz komut")? as f32;
+                .ok_or_else(invalid)? as f32;
             Ok(RemoteCommand::Takeoff(alt))
         }
         "land" => Ok(RemoteCommand::Land),
         "rtl" => Ok(RemoteCommand::Rtl),
         "pause" => Ok(RemoteCommand::Pause),
         "goto" => {
-            let a = args.ok_or("Geçersiz komut")?;
-            let lat = a
-                .get("lat")
-                .and_then(|v| v.as_f64())
-                .ok_or("Geçersiz komut")?;
-            let lon = a
-                .get("lon")
-                .and_then(|v| v.as_f64())
-                .ok_or("Geçersiz komut")?;
-            let alt = a
-                .get("alt")
-                .and_then(|v| v.as_f64())
-                .ok_or("Geçersiz komut")? as f32;
+            let a = args.ok_or_else(invalid)?;
+            let lat = a.get("lat").and_then(|v| v.as_f64()).ok_or_else(invalid)?;
+            let lon = a.get("lon").and_then(|v| v.as_f64()).ok_or_else(invalid)?;
+            let alt = a.get("alt").and_then(|v| v.as_f64()).ok_or_else(invalid)? as f32;
             Ok(RemoteCommand::Goto { lat, lon, alt })
         }
         "start_mission" => Ok(RemoteCommand::StartMission),
-        _ => Err("Geçersiz komut"),
+        _ => Err(invalid()),
     }
 }
 
@@ -364,7 +393,11 @@ async fn handle_socket(guard: ConnGuard, mut socket: WebSocket, state: AppState)
                 let _ = socket
                     .send(Message::Close(Some(axum::extract::ws::CloseFrame {
                         code: axum::extract::ws::close_code::AWAY,
-                        reason: "Uzaktan erişim kapatıldı".into(),
+                        reason: lunar_core::lang::pick(
+                            "Uzaktan erişim kapatıldı",
+                            "Remote access closed",
+                        )
+                        .into(),
                     })))
                     .await;
                 break;
@@ -388,7 +421,11 @@ async fn handle_socket(guard: ConnGuard, mut socket: WebSocket, state: AppState)
                             let _ = socket
                                 .send(Message::Close(Some(axum::extract::ws::CloseFrame {
                                     code: 1009,
-                                    reason: "Mesaj boyutu sınırı aşıldı".into(),
+                                    reason: lunar_core::lang::pick(
+                                        "Mesaj boyutu sınırı aşıldı",
+                                        "Message size limit exceeded",
+                                    )
+                                    .into(),
                                 })))
                                 .await;
                             break;
@@ -396,9 +433,12 @@ async fn handle_socket(guard: ConnGuard, mut socket: WebSocket, state: AppState)
 
                         let Ok(val) = serde_json::from_str::<serde_json::Value>(text.as_str()) else {
                             let err_msg = if logged_in_user.is_none() {
-                                "Önce giriş yapın"
+                                lunar_core::lang::pick("Önce giriş yapın", "Sign in first")
                             } else {
-                                "Geçersiz JSON mesajı"
+                                lunar_core::lang::pick(
+                                    "Geçersiz JSON mesajı",
+                                    "Invalid JSON message",
+                                )
                             };
                             let err_reply = serde_json::json!({
                                 "t": "error",
@@ -416,7 +456,7 @@ async fn handle_socket(guard: ConnGuard, mut socket: WebSocket, state: AppState)
                             if msg_type != "login" {
                                 let err_reply = serde_json::json!({
                                     "t": "error",
-                                    "msg": "Önce giriş yapın"
+                                    "msg": lunar_core::lang::pick("Önce giriş yapın", "Sign in first")
                                 });
                                 if socket.send(Message::Text(err_reply.to_string().into())).await.is_err() {
                                     break;
@@ -493,7 +533,10 @@ async fn handle_socket(guard: ConnGuard, mut socket: WebSocket, state: AppState)
 
                                 let (ok, msg) = match parse_remote_command(cmd_name, args) {
                                     Ok(cmd) => match state.session.remote_command(user, cmd).await {
-                                        Ok(()) => (true, "Tamamlandı".to_string()),
+                                        Ok(()) => (
+                                            true,
+                                            lunar_core::lang::pick("Tamamlandı", "Done").to_string(),
+                                        ),
                                         Err(err_msg) => (false, err_msg),
                                     },
                                     Err(err_msg) => (false, err_msg.to_string()),
@@ -519,7 +562,10 @@ async fn handle_socket(guard: ConnGuard, mut socket: WebSocket, state: AppState)
                             } else {
                                 let err_reply = serde_json::json!({
                                     "t": "error",
-                                    "msg": "Bilinmeyen mesaj tipi"
+                                    "msg": lunar_core::lang::pick(
+                                        "Bilinmeyen mesaj tipi",
+                                        "Unknown message type",
+                                    )
                                 });
                                 if socket.send(Message::Text(err_reply.to_string().into())).await.is_err() {
                                     break;

@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 lunar-app = { workspace = true }
+lunar-core = { workspace = true }
 axum = { workspace = true }
 futures-util = { workspace = true }
 tokio = { version = "1.54.1", features = ["net", "sync", "time", "rt", "macros"] }

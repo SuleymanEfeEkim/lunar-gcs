@@ -26,16 +26,17 @@ pub fn accel_pos_name(pos: u32) -> &'static str {
 }
 
 pub fn accel_pos_name_tr(pos: u32) -> &'static str {
+    use crate::lang::pick;
     match pos {
-        ACCEL_POS_LEVEL => "Düz (Yatay)",
-        ACCEL_POS_LEFT => "Sol Yan",
-        ACCEL_POS_RIGHT => "Sağ Yan",
-        ACCEL_POS_NOSEDOWN => "Burun Aşağı",
-        ACCEL_POS_NOSEUP => "Burun Yukarı",
-        ACCEL_POS_BACK => "Sırtüstü (Ters)",
-        ACCEL_POS_SUCCESS => "Başarılı",
-        ACCEL_POS_FAILED => "Başarısız",
-        _ => "Bilinmeyen Pozisyon",
+        ACCEL_POS_LEVEL => pick("Düz (Yatay)", "Level"),
+        ACCEL_POS_LEFT => pick("Sol Yan", "Left Side"),
+        ACCEL_POS_RIGHT => pick("Sağ Yan", "Right Side"),
+        ACCEL_POS_NOSEDOWN => pick("Burun Aşağı", "Nose Down"),
+        ACCEL_POS_NOSEUP => pick("Burun Yukarı", "Nose Up"),
+        ACCEL_POS_BACK => pick("Sırtüstü (Ters)", "On Back"),
+        ACCEL_POS_SUCCESS => pick("Başarılı", "Success"),
+        ACCEL_POS_FAILED => pick("Başarısız", "Failed"),
+        _ => pick("Bilinmeyen Pozisyon", "Unknown Position"),
     }
 }
 
@@ -48,26 +49,77 @@ pub const MAG_CAL_FAILED: u8 = 5;
 pub const MAG_CAL_BAD_ORIENTATION: u8 = 6;
 pub const MAG_CAL_BAD_RADIUS: u8 = 7;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum CalibrationError {
-    #[error("Araç bağlı değil")]
     NoVehicle,
-    #[error("Kalibrasyon işlemi zaten devam ediyor")]
     AlreadyInProgress,
-    #[error("Komut araç tarafından reddedildi: {0}")]
     Rejected(String),
-    #[error("Zaman aşımı (araç yanıt vermedi)")]
     Timeout,
-    #[error("Geçersiz durum: {0}")]
     InvalidState(String),
-    #[error("Güvenlik engeli: {0}")]
     PreconditionFailed(String),
-    #[error("Geçersiz parametre: {0}")]
     InvalidInput(String),
-    #[error("Link hatası: {0}")]
-    Link(#[from] crate::link::LinkError),
-    #[error("Komut hatası: {0}")]
-    Command(#[from] crate::command::CommandError),
+    Link(crate::link::LinkError),
+    Command(crate::command::CommandError),
+}
+
+impl std::fmt::Display for CalibrationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::lang::pick;
+        match self {
+            Self::NoVehicle => f.write_str(pick("Araç bağlı değil", "No vehicle connected")),
+            Self::AlreadyInProgress => f.write_str(pick(
+                "Kalibrasyon işlemi zaten devam ediyor",
+                "Calibration is already in progress",
+            )),
+            Self::Rejected(s) => write!(
+                f,
+                "{}: {s}",
+                pick(
+                    "Komut araç tarafından reddedildi",
+                    "Command rejected by vehicle"
+                )
+            ),
+            Self::Timeout => f.write_str(pick(
+                "Zaman aşımı (araç yanıt vermedi)",
+                "Timeout (vehicle did not respond)",
+            )),
+            Self::InvalidState(s) => write!(f, "{}: {s}", pick("Geçersiz durum", "Invalid state")),
+            Self::PreconditionFailed(s) => {
+                write!(f, "{}: {s}", pick("Güvenlik engeli", "Safety check failed"))
+            }
+            Self::InvalidInput(s) => {
+                write!(
+                    f,
+                    "{}: {s}",
+                    pick("Geçersiz parametre", "Invalid parameter")
+                )
+            }
+            Self::Link(e) => write!(f, "{}: {e}", pick("Link hatası", "Link error")),
+            Self::Command(e) => write!(f, "{}: {e}", pick("Komut hatası", "Command error")),
+        }
+    }
+}
+
+impl std::error::Error for CalibrationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Link(e) => Some(e),
+            Self::Command(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<crate::link::LinkError> for CalibrationError {
+    fn from(err: crate::link::LinkError) -> Self {
+        Self::Link(err)
+    }
+}
+
+impl From<crate::command::CommandError> for CalibrationError {
+    fn from(err: crate::command::CommandError) -> Self {
+        Self::Command(err)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

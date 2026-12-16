@@ -19,12 +19,13 @@ pub enum Role {
 }
 
 impl Role {
-    /// Returns the Turkish label for this role.
+    /// Returns the localized label for this role.
     pub fn label(self) -> &'static str {
+        use lunar_core::lang::pick;
         match self {
-            Self::Admin => "Yönetici",
-            Self::Moderator => "Moderatör",
-            Self::Viewer => "Seyirci",
+            Self::Admin => pick("Yönetici", "Admin"),
+            Self::Moderator => pick("Moderatör", "Moderator"),
+            Self::Viewer => pick("Seyirci", "Viewer"),
         }
     }
 }
@@ -86,28 +87,62 @@ impl std::fmt::Debug for User {
     }
 }
 
-/// Authentication and user store errors with user-facing Turkish messages.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Authentication and user store errors with user-facing messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthError {
-    #[error("Kullanıcı adı veya şifre hatalı")]
     InvalidCredentials,
-    #[error("Çok fazla hatalı deneme, 60 sn bekleyin")]
     LockedOut,
-    #[error("Şifre en az 8 karakter olmalı")]
     WeakPassword,
-    #[error("Kullanıcı adı 3-32 karakter olmalı (harf, rakam, . _ -)")]
     InvalidUsername,
-    #[error("Bu kullanıcı adı zaten var")]
     UserExists,
-    #[error("Kullanıcı bulunamadı")]
     UnknownUser,
-    #[error("Son yönetici silinemez veya rolü düşürülemez")]
     LastAdmin,
-    #[error("Kullanıcı dosyası okunamadı/yazılamadı: {0}")]
     Io(String),
-    #[error("Şifre işlenemedi")]
     Hash,
 }
+
+impl std::fmt::Display for AuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use lunar_core::lang::{is_english, pick};
+        match self {
+            Self::InvalidCredentials => f.write_str(pick(
+                "Kullanıcı adı veya şifre hatalı",
+                "Invalid username or password",
+            )),
+            Self::LockedOut => f.write_str(pick(
+                "Çok fazla hatalı deneme, 60 sn bekleyin",
+                "Too many failed attempts, wait 60 s",
+            )),
+            Self::WeakPassword => f.write_str(pick(
+                "Şifre en az 8 karakter olmalı",
+                "Password must be at least 8 characters",
+            )),
+            Self::InvalidUsername => f.write_str(pick(
+                "Kullanıcı adı 3-32 karakter olmalı (harf, rakam, . _ -)",
+                "Username must be 3-32 characters (letters, digits, . _ -)",
+            )),
+            Self::UserExists => f.write_str(pick(
+                "Bu kullanıcı adı zaten var",
+                "This username already exists",
+            )),
+            Self::UnknownUser => f.write_str(pick("Kullanıcı bulunamadı", "User not found")),
+            Self::LastAdmin => f.write_str(pick(
+                "Son yönetici silinemez veya rolü düşürülemez",
+                "The last admin cannot be deleted or demoted",
+            )),
+            Self::Io(s) => {
+                if is_english() {
+                    write!(f, "Could not read/write user file: {s}")
+                } else {
+                    write!(f, "Kullanıcı dosyası okunamadı/yazılamadı: {s}")
+                }
+            }
+            Self::Hash => f.write_str(pick("Şifre işlenemedi", "Could not process password")),
+        }
+    }
+}
+
+impl std::error::Error for AuthError {}
 
 fn dummy_hash() -> &'static str {
     static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -181,7 +216,7 @@ impl UserStore {
                     failures: HashMap::new(),
                 });
             }
-            Err(e) => return Err(AuthError::Io(e.to_string())),
+            Err(e) => return Err(AuthError::Io(lunar_core::lang::describe_io_error(&e))),
         };
 
         let users = if content.trim().is_empty() {
@@ -201,13 +236,16 @@ impl UserStore {
         if let Some(parent) = self.path.parent()
             && !parent.as_os_str().is_empty()
         {
-            std::fs::create_dir_all(parent).map_err(|e| AuthError::Io(e.to_string()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| AuthError::Io(lunar_core::lang::describe_io_error(&e)))?;
         }
         let data =
             serde_json::to_string_pretty(&self.users).map_err(|e| AuthError::Io(e.to_string()))?;
         let tmp_path = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp_path, data).map_err(|e| AuthError::Io(e.to_string()))?;
-        std::fs::rename(&tmp_path, &self.path).map_err(|e| AuthError::Io(e.to_string()))?;
+        std::fs::write(&tmp_path, data)
+            .map_err(|e| AuthError::Io(lunar_core::lang::describe_io_error(&e)))?;
+        std::fs::rename(&tmp_path, &self.path)
+            .map_err(|e| AuthError::Io(lunar_core::lang::describe_io_error(&e)))?;
         Ok(())
     }
 

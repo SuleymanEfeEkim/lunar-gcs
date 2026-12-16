@@ -199,21 +199,24 @@ impl RemoteCommand {
         }
     }
 
-    /// Returns the Turkish label for this command (matching the local GCS action names).
+    /// Returns the localized label for this command (matching the local GCS action names).
     pub fn label(&self) -> String {
         match self {
             Self::Arm => "Arm".to_string(),
             Self::Disarm => "Disarm".to_string(),
             Self::SetMode(mode) => {
-                let mode_name = lunar_core::vehicle::copter_mode_name(*mode).unwrap_or("Mod");
-                format!("Mod ({mode_name})")
+                let fallback = lunar_core::lang::pick("Mod", "Mode");
+                let mode_name = lunar_core::vehicle::copter_mode_name(*mode).unwrap_or(fallback);
+                format!("{fallback} ({mode_name})")
             }
-            Self::Takeoff(_) => "Kalkış".to_string(),
-            Self::Land => "İniş".to_string(),
+            Self::Takeoff(_) => lunar_core::lang::pick("Kalkış", "Takeoff").to_string(),
+            Self::Land => lunar_core::lang::pick("İniş", "Land").to_string(),
             Self::Rtl => "RTL".to_string(),
-            Self::Pause => "Duraklat".to_string(),
-            Self::Goto { .. } => "Buraya git".to_string(),
-            Self::StartMission => "Görev başlat".to_string(),
+            Self::Pause => lunar_core::lang::pick("Duraklat", "Pause").to_string(),
+            Self::Goto { .. } => lunar_core::lang::pick("Buraya git", "Fly to here").to_string(),
+            Self::StartMission => {
+                lunar_core::lang::pick("Görev başlat", "Start mission").to_string()
+            }
         }
     }
 }
@@ -382,7 +385,11 @@ impl Session {
         } else {
             EventSeverity::Warning
         };
-        let text = format!("{plugin_id} eklentisi: {action}");
+        let text = if lunar_core::lang::is_english() {
+            format!("Plugin {plugin_id}: {action}")
+        } else {
+            format!("{plugin_id} eklentisi: {action}")
+        };
         self.shared
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -588,7 +595,11 @@ impl Session {
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     auth.user = Some(user.clone());
                 }
-                let event_text = format!("{} ({}) giriş yaptı", user.username, user.role.label());
+                let event_text = if lunar_core::lang::is_english() {
+                    format!("{} ({}) logged in", user.username, user.role.label())
+                } else {
+                    format!("{} ({}) giriş yaptı", user.username, user.role.label())
+                };
                 self.shared
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -598,7 +609,11 @@ impl Session {
                 Ok(user)
             }
             Err(err) => {
-                let event_text = format!("Hatalı giriş denemesi: {username}");
+                let event_text = if lunar_core::lang::is_english() {
+                    format!("Failed login attempt: {username}")
+                } else {
+                    format!("Hatalı giriş denemesi: {username}")
+                };
                 self.shared
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -621,11 +636,19 @@ impl Session {
         };
         let (event_text, u_str, r_str) = match &prev_user {
             Some(u) => (
-                format!("{} ({}) çıkış yaptı", u.username, u.role.label()),
+                if lunar_core::lang::is_english() {
+                    format!("{} ({}) logged out", u.username, u.role.label())
+                } else {
+                    format!("{} ({}) çıkış yaptı", u.username, u.role.label())
+                },
                 Some(u.username.as_str()),
                 Some(u.role.label()),
             ),
-            None => ("Çıkış yapıldı".to_string(), None, None),
+            None => (
+                lunar_core::lang::pick("Çıkış yapıldı", "Logged out").to_string(),
+                None,
+                None,
+            ),
         };
         self.shared
             .write()
@@ -638,7 +661,11 @@ impl Session {
     /// Enables or disables mandatory authentication.
     pub fn set_auth_required(&self, required: bool, store: &UserStore) -> Result<(), String> {
         if required && !store.has_admin() {
-            return Err("Önce bir yönetici hesabı oluşturun".to_string());
+            return Err(lunar_core::lang::pick(
+                "Önce bir yönetici hesabı oluşturun",
+                "Create an administrator account first",
+            )
+            .to_string());
         }
 
         let (current_required, current_actor) = {
@@ -657,7 +684,13 @@ impl Session {
         if !required && current_required {
             match current_actor.as_ref() {
                 Some((_, Role::Admin)) => {}
-                _ => return Err("Bu işlem için yetkiniz yok".to_string()),
+                _ => {
+                    return Err(lunar_core::lang::pick(
+                        "Bu işlem için yetkiniz yok",
+                        "You do not have permission for this action",
+                    )
+                    .to_string());
+                }
             }
         }
 
@@ -678,9 +711,14 @@ impl Session {
         };
 
         let event_text = if required {
-            "Kullanıcı doğrulama açıldı".to_string()
+            lunar_core::lang::pick("Kullanıcı doğrulama açıldı", "User authentication enabled")
+                .to_string()
         } else {
-            "Kullanıcı doğrulama kapatıldı".to_string()
+            lunar_core::lang::pick(
+                "Kullanıcı doğrulama kapatıldı",
+                "User authentication disabled",
+            )
+            .to_string()
         };
         self.shared
             .write()
@@ -718,7 +756,7 @@ impl Session {
         if required {
             let user_display = match &actor {
                 Some((u, r)) => format!("{u} ({})", r.label()),
-                None => "Giriş yapılmadı".to_string(),
+                None => lunar_core::lang::pick("Giriş yapılmadı", "Not logged in").to_string(),
             };
             if allowed {
                 let text = format!("{user_display}: {action}");
@@ -728,7 +766,8 @@ impl Session {
                     .push_event(EventSeverity::Info, text, EventSource::Gcs);
                 (self.repaint)();
             } else {
-                let text = format!("{user_display}: {action} — yetki yok");
+                let denied = lunar_core::lang::pick("yetki yok", "permission denied");
+                let text = format!("{user_display}: {action} — {denied}");
                 self.shared
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -740,9 +779,13 @@ impl Session {
         if !allowed {
             let label = match &actor {
                 Some((_, r)) => r.label(),
-                None => "giriş yok",
+                None => lunar_core::lang::pick("giriş yok", "not logged in"),
             };
-            let err_msg = format!("Bu işlem için yetkiniz yok ({label})");
+            let err_msg = if lunar_core::lang::is_english() {
+                format!("You do not have permission for this action ({label})")
+            } else {
+                format!("Bu işlem için yetkiniz yok ({label})")
+            };
             let outcome = CommandOutcome {
                 name: action.to_string(),
                 result: Err(UiError::new(err_msg, "permission denied")),
@@ -763,13 +806,18 @@ impl Session {
         let role_label = actor.role.label();
         self.record_audit(Some(&audit_user), Some(role_label), action, allowed);
 
-        let user_display = format!("{audit_user} ({role_label})");
+        let user_display = if lunar_core::lang::is_english() {
+            format!("remote:{} ({role_label})", actor.username)
+        } else {
+            format!("{audit_user} ({role_label})")
+        };
         let (severity, text) = if allowed {
             (EventSeverity::Info, format!("{user_display}: {action}"))
         } else {
+            let denied = lunar_core::lang::pick("yetki yok", "permission denied");
             (
                 EventSeverity::Warning,
-                format!("{user_display}: {action} — yetki yok"),
+                format!("{user_display}: {action} — {denied}"),
             )
         };
         self.shared
@@ -789,8 +837,15 @@ impl Session {
         role: Role,
         password: &str,
     ) -> Result<(), String> {
-        if !self.authorize(Permission::AppAdmin, "Kullanıcı ekle") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !self.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Kullanıcı ekle", "Add user"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         store
             .create_user(username, role, password)
@@ -800,8 +855,15 @@ impl Session {
     /// Deletes a user from the store if authorized as AppAdmin.
     /// If the deleted user is the currently logged-in user, logs them out.
     pub fn admin_delete_user(&self, store: &mut UserStore, username: &str) -> Result<(), String> {
-        if !self.authorize(Permission::AppAdmin, "Kullanıcı sil") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !self.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Kullanıcı sil", "Delete user"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         store.delete_user(username).map_err(|e| e.to_string())?;
         if self
@@ -822,8 +884,15 @@ impl Session {
         username: &str,
         role: Role,
     ) -> Result<(), String> {
-        if !self.authorize(Permission::AppAdmin, "Rol değiştir") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !self.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Rol değiştir", "Change role"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         store
             .change_role(username, role)
@@ -857,8 +926,15 @@ impl Session {
         username: &str,
         new_password: &str,
     ) -> Result<(), String> {
-        if !self.authorize(Permission::AppAdmin, "Şifre sıfırla") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !self.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Şifre sıfırla", "Reset password"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         store
             .change_password(username, new_password)
@@ -893,11 +969,20 @@ impl Session {
         new_password: &str,
     ) -> Result<(), String> {
         if !self.auth_required() {
-            return Err("Kullanıcı girişi kapalıyken şifre yok".to_string());
+            return Err(lunar_core::lang::pick(
+                "Kullanıcı girişi kapalıyken şifre yok",
+                "Passwords are disabled when user authentication is off",
+            )
+            .to_string());
         }
         let Some(user) = self.current_user() else {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         };
+        let action_label = lunar_core::lang::pick("Şifremi değiştir", "Change my password");
         match store.change_password(&user.username, new_password) {
             Ok(()) => {
                 if let Some(updated) = store
@@ -915,10 +1000,10 @@ impl Session {
                 self.record_audit(
                     Some(&user.username),
                     Some(user.role.label()),
-                    "Şifremi değiştir",
+                    action_label,
                     true,
                 );
-                let text = format!("{}: Şifremi değiştir", user.username);
+                let text = format!("{}: {action_label}", user.username);
                 self.shared
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -930,7 +1015,7 @@ impl Session {
                 self.record_audit(
                     Some(&user.username),
                     Some(user.role.label()),
-                    "Şifremi değiştir",
+                    action_label,
                     false,
                 );
                 Err(err.to_string())
@@ -940,13 +1025,20 @@ impl Session {
 
     /// Triggers 6-axis accelerometer calibration start.
     pub fn setup_start_accel(&self) {
-        if !self.authorize(Permission::VehicleConfig, "İvmeölçer Kalibrasyonu Başlat") {
+        let action = lunar_core::lang::pick(
+            "İvmeölçer Kalibrasyonu Başlat",
+            "Start Accelerometer Calibration",
+        );
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("İvmeölçer Kalibrasyonu Başlat", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::start_accel_cal(&c).await
         });
@@ -954,14 +1046,21 @@ impl Session {
 
     /// Confirms current accelerometer orientation position (1..6).
     pub fn setup_send_accel_pos(&self, pos: u32) {
-        let action_name = format!("İvmeölçer Pozisyon {pos}");
+        let action_name = if lunar_core::lang::is_english() {
+            format!("Accelerometer Position {pos}")
+        } else {
+            format!("İvmeölçer Pozisyon {pos}")
+        };
         if !self.authorize(Permission::VehicleConfig, &action_name) {
             return;
         }
         let calib = self.raw_calibration_client();
         self.execute_command(action_name, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::send_accel_pos(&c, pos).await
         });
@@ -969,13 +1068,17 @@ impl Session {
 
     /// Cancels active accelerometer calibration.
     pub fn setup_cancel_accel(&self) {
-        if !self.authorize(Permission::VehicleConfig, "İvmeölçer İptal") {
+        let action = lunar_core::lang::pick("İvmeölçer İptal", "Cancel Accelerometer Calibration");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("İvmeölçer İptal", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::cancel_accel_cal(&c).await
         });
@@ -983,13 +1086,17 @@ impl Session {
 
     /// Starts gyroscope calibration.
     pub fn setup_calibrate_gyro(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Jiroskop Kalibrasyonu") {
+        let action = lunar_core::lang::pick("Jiroskop Kalibrasyonu", "Gyroscope Calibration");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Jiroskop Kalibrasyonu", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::calibrate_gyro(&c).await
         });
@@ -997,13 +1104,17 @@ impl Session {
 
     /// Starts level horizon calibration.
     pub fn setup_calibrate_level(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Seviye Kalibrasyonu") {
+        let action = lunar_core::lang::pick("Seviye Kalibrasyonu", "Level Calibration");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Seviye Kalibrasyonu", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::calibrate_level(&c).await
         });
@@ -1011,13 +1122,17 @@ impl Session {
 
     /// Starts barometer calibration.
     pub fn setup_calibrate_baro(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Barometre Kalibrasyonu") {
+        let action = lunar_core::lang::pick("Barometre Kalibrasyonu", "Barometer Calibration");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Barometre Kalibrasyonu", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::calibrate_baro(&c).await
         });
@@ -1025,13 +1140,18 @@ impl Session {
 
     /// Starts onboard compass calibration.
     pub fn setup_start_compass(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Pusula Kalibrasyonu Başlat") {
+        let action =
+            lunar_core::lang::pick("Pusula Kalibrasyonu Başlat", "Start Compass Calibration");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Pusula Kalibrasyonu Başlat", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::start_compass_cal(&c).await
         });
@@ -1039,13 +1159,20 @@ impl Session {
 
     /// Accepts onboard compass calibration results.
     pub fn setup_accept_compass(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Pusula Kalibrasyonunu Kabul Et") {
+        let action = lunar_core::lang::pick(
+            "Pusula Kalibrasyonunu Kabul Et",
+            "Accept Compass Calibration",
+        );
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Pusula Kalibrasyonunu Kabul Et", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::accept_compass_cal(&c).await
         });
@@ -1053,15 +1180,22 @@ impl Session {
 
     /// Cancels onboard compass calibration.
     pub fn setup_cancel_compass(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Pusula Kalibrasyonunu İptal Et") {
+        let action = lunar_core::lang::pick(
+            "Pusula Kalibrasyonunu İptal Et",
+            "Cancel Compass Calibration",
+        );
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
         let shared = Arc::clone(&self.shared);
         let repaint = Arc::clone(&self.repaint);
-        self.execute_command("Pusula Kalibrasyonunu İptal Et", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             let res = crate::setup::cancel_compass_cal(&c).await;
             if res.is_ok() {
@@ -1079,13 +1213,17 @@ impl Session {
 
     /// Reboots autopilot board.
     pub fn setup_reboot_autopilot(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Otopilot Yeniden Başlat") {
+        let action = lunar_core::lang::pick("Otopilot Yeniden Başlat", "Reboot Autopilot");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let cmd = self.raw_command_client();
-        self.execute_command("Otopilot Yeniden Başlat", async move {
+        self.execute_command(action, async move {
             let Some(c) = cmd else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::reboot_autopilot(&c).await
         });
@@ -1093,7 +1231,10 @@ impl Session {
 
     /// Toggles RC channels stream on/off.
     pub fn setup_set_rc_stream(&self, enable: bool) {
-        if !self.authorize(Permission::ViewTelemetry, "RC akışı") {
+        if !self.authorize(
+            Permission::ViewTelemetry,
+            lunar_core::lang::pick("RC akışı", "RC stream"),
+        ) {
             return;
         }
         let calib = self.raw_calibration_client();
@@ -1108,13 +1249,18 @@ impl Session {
 
     /// Starts RC min/max recording calibration.
     pub fn setup_start_rc_cal(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Kumanda Kalibrasyonu Başlat") {
+        let action =
+            lunar_core::lang::pick("Kumanda Kalibrasyonu Başlat", "Start Radio Calibration");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Kumanda Kalibrasyonu Başlat", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::start_rc_cal(&c).await
         });
@@ -1122,13 +1268,17 @@ impl Session {
 
     /// Saves RC trim positions.
     pub fn setup_save_rc_trim(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Kumanda Trim Kaydet") {
+        let action = lunar_core::lang::pick("Kumanda Trim Kaydet", "Save Radio Trim");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Kumanda Trim Kaydet", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             let _ = crate::setup::save_rc_trim(&c).await?;
             Ok(())
@@ -1137,13 +1287,18 @@ impl Session {
 
     /// Stops RC calibration and commits min/max/trim.
     pub fn setup_stop_rc_cal(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Kumanda Kalibrasyonu Tamamla") {
+        let action =
+            lunar_core::lang::pick("Kumanda Kalibrasyonu Tamamla", "Complete Radio Calibration");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let calib = self.raw_calibration_client();
-        self.execute_command("Kumanda Kalibrasyonu Tamamla", async move {
+        self.execute_command(action, async move {
             let Some(c) = calib else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             let _ = crate::setup::stop_rc_cal(&c).await?;
             Ok(())
@@ -1152,7 +1307,11 @@ impl Session {
 
     /// Runs motor test with safety limits (throttle <= 20%, duration <= 5s, armed check).
     pub fn setup_motor_test(&self, motor: u8, throttle_pct: f32, duration_s: f32) {
-        let action_name = format!("Motor Testi {motor}");
+        let action_name = if lunar_core::lang::is_english() {
+            format!("Motor Test {motor}")
+        } else {
+            format!("Motor Testi {motor}")
+        };
         if !self.authorize(Permission::VehicleConfig, &action_name) {
             return;
         }
@@ -1162,7 +1321,10 @@ impl Session {
         let repaint = Arc::clone(&self.repaint);
         self.execute_command(action_name, async move {
             let (Some(cal), Some(cmd_c)) = (calib, cmd) else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             {
                 let mut lock = shared
@@ -1191,14 +1353,19 @@ impl Session {
 
     /// Writes ESC calibration flag (`ESC_CALIBRATION=3`).
     pub fn setup_write_esc_calibration(&self) {
-        if !self.authorize(Permission::VehicleConfig, "ESC Kalibrasyon Parametresi") {
+        let action =
+            lunar_core::lang::pick("ESC Kalibrasyon Parametresi", "ESC Calibration Parameter");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let cmd = self.raw_command_client();
         let params = self.raw_param_client();
-        self.execute_command("ESC Kalibrasyon Parametresi", async move {
+        self.execute_command(action, async move {
             let (Some(c), Some(p)) = (cmd, params) else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::write_esc_calibration(&c, &p).await
         });
@@ -1206,13 +1373,17 @@ impl Session {
 
     /// Writes Frame class and type.
     pub fn setup_write_frame(&self, frame_class: i32, frame_type: i32) {
-        if !self.authorize(Permission::VehicleConfig, "Çerçeve Parametreleri") {
+        let action = lunar_core::lang::pick("Çerçeve Parametreleri", "Frame Parameters");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let params = self.raw_param_client();
-        self.execute_command("Çerçeve Parametreleri", async move {
+        self.execute_command(action, async move {
             let Some(p) = params else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::write_frame(&p, frame_class, frame_type).await
         });
@@ -1232,13 +1403,18 @@ impl Session {
         trim: [u16; 8],
         calibrated: [bool; 8],
     ) {
-        if !self.authorize(Permission::VehicleConfig, "Kumanda Parametreleri Kaydet") {
+        let action =
+            lunar_core::lang::pick("Kumanda Parametreleri Kaydet", "Save Radio Parameters");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let params = self.raw_param_client();
-        self.execute_command("Kumanda Parametreleri Kaydet", async move {
+        self.execute_command(action, async move {
             let Some(p) = params else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::write_rc_params(
                 &p, roll, pitch, throttle, yaw, reversed, min, max, trim, calibrated,
@@ -1249,13 +1425,17 @@ impl Session {
 
     /// Writes Flight modes channel and 6 modes.
     pub fn setup_write_flight_modes(&self, ch: i32, modes: [i32; 6]) {
-        if !self.authorize(Permission::VehicleConfig, "Uçuş Modları Kaydet") {
+        let action = lunar_core::lang::pick("Uçuş Modları Kaydet", "Save Flight Modes");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let params = self.raw_param_client();
-        self.execute_command("Uçuş Modları Kaydet", async move {
+        self.execute_command(action, async move {
             let Some(p) = params else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::write_flight_modes(&p, ch, modes).await
         });
@@ -1269,13 +1449,18 @@ impl Session {
         volt_mult: f32,
         amp_per_vlt: f32,
     ) {
-        if !self.authorize(Permission::VehicleConfig, "Batarya Parametreleri Kaydet") {
+        let action =
+            lunar_core::lang::pick("Batarya Parametreleri Kaydet", "Save Battery Parameters");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let params = self.raw_param_client();
-        self.execute_command("Batarya Parametreleri Kaydet", async move {
+        self.execute_command(action, async move {
             let Some(p) = params else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::write_battery_params(&p, monitor, capacity, volt_mult, amp_per_vlt).await
         });
@@ -1296,13 +1481,18 @@ impl Session {
         fence_action: i32,
         fence_alt_max: i32,
     ) {
-        if !self.authorize(Permission::VehicleConfig, "Failsafe Parametreleri Kaydet") {
+        let action =
+            lunar_core::lang::pick("Failsafe Parametreleri Kaydet", "Save Failsafe Parameters");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let params = self.raw_param_client();
-        self.execute_command("Failsafe Parametreleri Kaydet", async move {
+        self.execute_command(action, async move {
             let Some(p) = params else {
-                return Err(UiError::new("Bağlı araç yok", "no vehicle"));
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                ));
             };
             crate::setup::write_failsafe_params(
                 &p,
@@ -1323,7 +1513,10 @@ impl Session {
 
     /// Triggers board detection.
     pub fn setup_detect_board(&self) {
-        if !self.authorize(Permission::VehicleConfig, "Kart algıla") {
+        if !self.authorize(
+            Permission::VehicleConfig,
+            lunar_core::lang::pick("Kart algıla", "Detect board"),
+        ) {
             return;
         }
         let shared = Arc::clone(&self.shared);
@@ -1359,7 +1552,10 @@ impl Session {
 
     /// Fetches firmware manifest for detected board.
     pub fn setup_fetch_manifest(&self, board_id: Option<u32>) {
-        if !self.authorize(Permission::VehicleConfig, "Firmware listesi") {
+        if !self.authorize(
+            Permission::VehicleConfig,
+            lunar_core::lang::pick("Firmware listesi", "Firmware list"),
+        ) {
             return;
         }
         let shared = Arc::clone(&self.shared);
@@ -1385,7 +1581,8 @@ impl Session {
         source: String,
         target_board_id: Option<u32>,
     ) {
-        if !self.authorize(Permission::VehicleConfig, "Firmware Yükle") {
+        let action = lunar_core::lang::pick("Firmware Yükle", "Flash Firmware");
+        if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
         let cmd = self.raw_command_client();
@@ -1398,7 +1595,7 @@ impl Session {
             lock.is_usb_link
         };
 
-        self.execute_command("Firmware Yükle", async move {
+        self.execute_command(action, async move {
             let shared_p = Arc::clone(&shared);
             let repaint_p = Arc::clone(&repaint);
             let on_progress = move |prog: lunar_firmware::FirmwareProgress| {
@@ -1481,7 +1678,10 @@ impl Session {
 
     /// Triggers reading the vehicle mission once.
     pub fn read_vehicle_mission(&self) {
-        if !self.authorize(Permission::ViewTelemetry, "Görev oku") {
+        if !self.authorize(
+            Permission::ViewTelemetry,
+            lunar_core::lang::pick("Görev oku", "Read mission"),
+        ) {
             return;
         }
         let client = self.raw_mission_client();
@@ -1512,8 +1712,13 @@ impl Session {
                             .write()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         lock.mission_is_reading = false;
-                        lock.mission_read_error =
-                            Some("Görev aktarımı meşgul, tekrar deneyin".to_string());
+                        lock.mission_read_error = Some(
+                            lunar_core::lang::pick(
+                                "Görev aktarımı meşgul, tekrar deneyin",
+                                "Mission transfer busy, try again",
+                            )
+                            .to_string(),
+                        );
                         drop(lock);
                         repaint();
                         return;
@@ -1543,7 +1748,10 @@ impl Session {
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     lock.mission_is_reading = false;
-                    lock.mission_read_error = Some("Bağlı araç yok".to_string());
+                    lock.mission_read_error = Some(
+                        lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected")
+                            .to_string(),
+                    );
                 }
                 drop(_guard);
                 repaint();
@@ -1553,7 +1761,8 @@ impl Session {
 
     /// Uploads draft to vehicle with validation.
     pub fn upload_mission(&self, confirm_far: bool) {
-        if !self.authorize(Permission::MissionEdit, "Görev Yükle") {
+        let action_label = lunar_core::lang::pick("Görev Yükle", "Upload Mission");
+        if !self.authorize(Permission::MissionEdit, action_label) {
             return;
         }
         let client = self.raw_mission_client();
@@ -1592,38 +1801,62 @@ impl Session {
                                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                                             lock.mission_on_vehicle = None;
                                             Err(crate::commands::UiError::new(
-                                                "Yükleme sonrası görev okunamadı",
+                                                lunar_core::lang::pick(
+                                                    "Yükleme sonrası görev okunamadı",
+                                                    "Could not read mission after upload",
+                                                ),
                                                 crate::mission::map_mission_error(&e),
                                             ))
                                         }
                                     }
                                 }
-                                Err(crate::mission::UploadError::Danger(d)) => Err(
-                                    crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
-                                ),
+                                Err(crate::mission::UploadError::Danger(d)) => {
+                                    Err(crate::commands::UiError::new(
+                                        lunar_core::lang::pick(
+                                            "Doğrulama hatası",
+                                            "Validation error",
+                                        ),
+                                        d.join("; "),
+                                    ))
+                                }
                                 Err(crate::mission::UploadError::NeedConfirmation(w)) => {
-                                    Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
+                                    Err(crate::commands::UiError::new(
+                                        lunar_core::lang::pick(
+                                            "Onay gerekli",
+                                            "Confirmation required",
+                                        ),
+                                        w.join("; "),
+                                    ))
                                 }
                                 Err(crate::mission::UploadError::Failed(f)) => {
-                                    Err(crate::commands::UiError::new("Yükleme başarısız", f))
+                                    Err(crate::commands::UiError::new(
+                                        lunar_core::lang::pick(
+                                            "Yükleme başarısız",
+                                            "Upload failed",
+                                        ),
+                                        f,
+                                    ))
                                 }
                             }
                         } else {
                             Err(crate::commands::UiError::new(
-                                "Bağlı araç yok",
+                                lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
                                 "no vehicle",
                             ))
                         };
                         drop(_guard);
                         upload_res
                     }
-                    Err(_) => Err(crate::commands::UiError::new(
-                        "Görev aktarımı meşgul, tekrar deneyin",
-                        "Görev aktarımı meşgul, tekrar deneyin",
-                    )),
+                    Err(_) => {
+                        let msg = lunar_core::lang::pick(
+                            "Görev aktarımı meşgul, tekrar deneyin",
+                            "Mission transfer busy, try again",
+                        );
+                        Err(crate::commands::UiError::new(msg, msg))
+                    }
                 };
                 let _ = outcome_tx.send(crate::commands::CommandOutcome {
-                    name: "Görev Yükle".to_string(),
+                    name: action_label.to_string(),
                     result: res,
                 });
                 repaint();
@@ -1633,7 +1866,8 @@ impl Session {
 
     /// Uploads draft, and upon successful MISSION_ACK, starts the mission.
     pub fn upload_and_start_mission(&self) {
-        if !self.authorize(Permission::MissionEdit, "Görev Başlat") {
+        let action_label = lunar_core::lang::pick("Görev Başlat", "Start Mission");
+        if !self.authorize(Permission::MissionEdit, action_label) {
             return;
         }
         let client = self.raw_mission_client();
@@ -1674,8 +1908,14 @@ impl Session {
                                                 crate::commands::start_mission(Some(&cc)).await
                                             } else {
                                                 Err(crate::commands::UiError::new(
-                                                    "Görev eşleşmiyor",
-                                                    "Araçtan okunan görev taslak ile uyuşmuyor",
+                                                    lunar_core::lang::pick(
+                                                        "Görev eşleşmiyor",
+                                                        "Mission mismatch",
+                                                    ),
+                                                    lunar_core::lang::pick(
+                                                        "Araçtan okunan görev taslak ile uyuşmuyor",
+                                                        "Mission read from vehicle does not match draft",
+                                                    ),
                                                 ))
                                             }
                                         }
@@ -1685,38 +1925,62 @@ impl Session {
                                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                                             lock.mission_on_vehicle = None;
                                             Err(crate::commands::UiError::new(
-                                                "Yükleme sonrası görev okunamadı",
+                                                lunar_core::lang::pick(
+                                                    "Yükleme sonrası görev okunamadı",
+                                                    "Could not read mission after upload",
+                                                ),
                                                 crate::mission::map_mission_error(&e),
                                             ))
                                         }
                                     }
                                 }
-                                Err(crate::mission::UploadError::Danger(d)) => Err(
-                                    crate::commands::UiError::new("Doğrulama hatası", d.join("; ")),
-                                ),
+                                Err(crate::mission::UploadError::Danger(d)) => {
+                                    Err(crate::commands::UiError::new(
+                                        lunar_core::lang::pick(
+                                            "Doğrulama hatası",
+                                            "Validation error",
+                                        ),
+                                        d.join("; "),
+                                    ))
+                                }
                                 Err(crate::mission::UploadError::NeedConfirmation(w)) => {
-                                    Err(crate::commands::UiError::new("Onay gerekli", w.join("; ")))
+                                    Err(crate::commands::UiError::new(
+                                        lunar_core::lang::pick(
+                                            "Onay gerekli",
+                                            "Confirmation required",
+                                        ),
+                                        w.join("; "),
+                                    ))
                                 }
                                 Err(crate::mission::UploadError::Failed(f)) => {
-                                    Err(crate::commands::UiError::new("Yükleme başarısız", f))
+                                    Err(crate::commands::UiError::new(
+                                        lunar_core::lang::pick(
+                                            "Yükleme başarısız",
+                                            "Upload failed",
+                                        ),
+                                        f,
+                                    ))
                                 }
                             }
                         } else {
                             Err(crate::commands::UiError::new(
-                                "Bağlı araç yok",
+                                lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
                                 "no vehicle",
                             ))
                         };
                         drop(_guard);
                         r
                     }
-                    Err(_) => Err(crate::commands::UiError::new(
-                        "Görev aktarımı meşgul, tekrar deneyin",
-                        "Görev aktarımı meşgul, tekrar deneyin",
-                    )),
+                    Err(_) => {
+                        let msg = lunar_core::lang::pick(
+                            "Görev aktarımı meşgul, tekrar deneyin",
+                            "Mission transfer busy, try again",
+                        );
+                        Err(crate::commands::UiError::new(msg, msg))
+                    }
                 };
                 let _ = outcome_tx.send(crate::commands::CommandOutcome {
-                    name: "Görev Başlat".to_string(),
+                    name: action_label.to_string(),
                     result: res,
                 });
                 repaint();
@@ -1726,7 +1990,8 @@ impl Session {
 
     /// Clears the vehicle mission.
     pub fn clear_mission(&self) {
-        if !self.authorize(Permission::MissionEdit, "Görev Temizle") {
+        let action_label = lunar_core::lang::pick("Görev Temizle", "Clear Mission");
+        if !self.authorize(Permission::MissionEdit, action_label) {
             return;
         }
         let client = self.raw_mission_client();
@@ -1751,26 +2016,32 @@ impl Session {
                                     Ok(())
                                 }
                                 Err(e) => Err(crate::commands::UiError::new(
-                                    "Görev silinemedi",
+                                    lunar_core::lang::pick(
+                                        "Görev silinemedi",
+                                        "Could not clear mission",
+                                    ),
                                     crate::mission::map_mission_error(&e),
                                 )),
                             }
                         } else {
                             Err(crate::commands::UiError::new(
-                                "Bağlı araç yok",
+                                lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
                                 "no vehicle",
                             ))
                         };
                         drop(_guard);
                         r
                     }
-                    Err(_) => Err(crate::commands::UiError::new(
-                        "Görev aktarımı meşgul, tekrar deneyin",
-                        "Görev aktarımı meşgul, tekrar deneyin",
-                    )),
+                    Err(_) => {
+                        let msg = lunar_core::lang::pick(
+                            "Görev aktarımı meşgul, tekrar deneyin",
+                            "Mission transfer busy, try again",
+                        );
+                        Err(crate::commands::UiError::new(msg, msg))
+                    }
                 };
                 let _ = outcome_tx.send(crate::commands::CommandOutcome {
-                    name: "Görev Temizle".to_string(),
+                    name: action_label.to_string(),
                     result: res,
                 });
                 repaint();
@@ -1789,19 +2060,31 @@ impl Session {
         ),
         String,
     > {
-        if !self.authorize(Permission::StartMission, "Görev başlat kontrolü") {
-            return Err("Bu işlem için yetkiniz yok".to_string());
+        if !self.authorize(
+            Permission::StartMission,
+            lunar_core::lang::pick("Görev başlat kontrolü", "Start mission check"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
         }
         let client = self.raw_mission_client();
         let Some(mc) = client else {
-            return Err("Bağlı araç yok".to_string());
+            return Err(
+                lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string(),
+            );
         };
         crate::mission::start_mission_guard(&mc, draft_items).await
     }
 
     /// Triggers pulling all parameters from the vehicle.
     pub fn pull_params(&self) {
-        if !self.authorize(Permission::ViewTelemetry, "Parametreleri çek") {
+        if !self.authorize(
+            Permission::ViewTelemetry,
+            lunar_core::lang::pick("Parametreleri çek", "Fetch parameters"),
+        ) {
             return;
         }
         let client = self.raw_param_client();
@@ -1869,7 +2152,10 @@ impl Session {
         } else {
             let _ = outcome_tx.send(CommandOutcome {
                 name,
-                result: Err(UiError::new("Bağlı araç yok", "runtime not available")),
+                result: Err(UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "runtime not available",
+                )),
             });
             repaint();
         }
@@ -1899,8 +2185,9 @@ impl Session {
 
     /// Dispatches a mode change command.
     pub fn send_set_mode(&self, mode: u32) {
-        let mode_name = lunar_core::vehicle::copter_mode_name(mode).unwrap_or("Mod");
-        let action_name = format!("Mod ({mode_name})");
+        let fallback = lunar_core::lang::pick("Mod", "Mode");
+        let mode_name = lunar_core::vehicle::copter_mode_name(mode).unwrap_or(fallback);
+        let action_name = format!("{fallback} ({mode_name})");
         if !self.authorize(Permission::FlightControl, &action_name) {
             return;
         }
@@ -1912,22 +2199,24 @@ impl Session {
 
     /// Dispatches a Takeoff command.
     pub fn send_takeoff(&self, alt_m: f32) {
-        if !self.authorize(Permission::FlightControl, "Kalkış") {
+        let action = lunar_core::lang::pick("Kalkış", "Takeoff");
+        if !self.authorize(Permission::FlightControl, action) {
             return;
         }
         let client = self.raw_command_client();
-        self.execute_command("Kalkış", async move {
+        self.execute_command(action, async move {
             crate::commands::takeoff(client.as_ref(), alt_m).await
         });
     }
 
     /// Dispatches a Land command.
     pub fn send_land(&self) {
-        if !self.authorize(Permission::SafetyCommand, "İniş") {
+        let action = lunar_core::lang::pick("İniş", "Land");
+        if !self.authorize(Permission::SafetyCommand, action) {
             return;
         }
         let client = self.raw_command_client();
-        self.execute_command("İniş", async move {
+        self.execute_command(action, async move {
             crate::commands::land(client.as_ref()).await
         });
     }
@@ -1946,33 +2235,36 @@ impl Session {
 
     /// Dispatches a start mission command.
     pub fn send_start_mission(&self) {
-        if !self.authorize(Permission::StartMission, "Görev başlat") {
+        let action = lunar_core::lang::pick("Görev başlat", "Start mission");
+        if !self.authorize(Permission::StartMission, action) {
             return;
         }
         let client = self.raw_command_client();
-        self.execute_command("Görev başlat", async move {
+        self.execute_command(action, async move {
             crate::commands::start_mission(client.as_ref()).await
         });
     }
 
     /// Dispatches a Pause command (sets BRAKE mode 17).
     pub fn send_pause(&self) {
-        if !self.authorize(Permission::SafetyCommand, "Duraklat") {
+        let action = lunar_core::lang::pick("Duraklat", "Pause");
+        if !self.authorize(Permission::SafetyCommand, action) {
             return;
         }
         let client = self.raw_command_client();
-        self.execute_command("Duraklat", async move {
+        self.execute_command(action, async move {
             crate::commands::set_mode(client.as_ref(), 17).await
         });
     }
 
     /// Dispatches a Goto command.
     pub fn send_goto(&self, lat: f64, lon: f64, alt: f32) {
-        if !self.authorize(Permission::FlightControl, "Buraya git") {
+        let action = lunar_core::lang::pick("Buraya git", "Fly to here");
+        if !self.authorize(Permission::FlightControl, action) {
             return;
         }
         let client = self.raw_command_client();
-        self.execute_command("Buraya git", async move {
+        self.execute_command(action, async move {
             crate::commands::goto(client.as_ref(), lat, lon, alt).await
         });
     }
@@ -1981,10 +2273,14 @@ impl Session {
     pub async fn remote_command(&self, actor: &User, cmd: RemoteCommand) -> Result<(), String> {
         let label = cmd.label();
         if !self.authorize_as(actor, cmd.permission(), &label) {
-            return Err(format!(
-                "Bu işlem için yetkiniz yok ({})",
-                actor.role.label()
-            ));
+            return Err(if lunar_core::lang::is_english() {
+                format!(
+                    "You do not have permission for this action ({})",
+                    actor.role.label()
+                )
+            } else {
+                format!("Bu işlem için yetkiniz yok ({})", actor.role.label())
+            });
         }
 
         let client = self.raw_command_client();
@@ -2013,7 +2309,10 @@ impl Session {
 
     /// Asynchronously initiates a connection to the specified link target with an optional signing key.
     pub fn connect(&self, link: &str, key_name: Option<&str>) {
-        if !self.authorize(Permission::AppAdmin, "Bağlan") {
+        if !self.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Bağlan", "Connect"),
+        ) {
             return;
         }
         let _ = self.cmd_tx.send(SessionCmd::Connect {
@@ -2030,7 +2329,10 @@ impl Session {
         options: ConnectionOptions,
         key_name: Option<&str>,
     ) {
-        if !self.authorize(Permission::AppAdmin, "Bağlan") {
+        if !self.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Bağlan", "Connect"),
+        ) {
             return;
         }
         let _ = self.cmd_tx.send(SessionCmd::Connect {
@@ -2115,7 +2417,10 @@ impl Session {
 
     /// Disconnects from the current vehicle.
     pub fn disconnect(&self) {
-        if !self.authorize(Permission::AppAdmin, "Bağlantıyı kes") {
+        if !self.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Bağlantıyı kes", "Disconnect"),
+        ) {
             return;
         }
         let _ = self.cmd_tx.send(SessionCmd::Disconnect);
@@ -2207,7 +2512,12 @@ async fn run_session_worker(
                             lock.mission_read_error = None;
                             lock.setup.reset_transient();
                             lock.is_usb_link = false;
-                            lock.push_event(EventSeverity::Info, "Bağlantı kesildi".to_string(), EventSource::Gcs);
+                            lock.push_event(
+                                EventSeverity::Info,
+                                lunar_core::lang::pick("Bağlantı kesildi", "Disconnected")
+                                    .to_string(),
+                                EventSource::Gcs,
+                            );
                             drop(lock);
                             repaint();
                         }
@@ -2249,7 +2559,11 @@ async fn run_session_worker(
                             lock.lost_silent_for_s = None;
                             lock.mission_is_reading = true;
                             lock.mission_read_error = None;
-                            let text = format!("Araç bağlandı (Sistem ID: {})", v.system_id);
+                            let text = if lunar_core::lang::is_english() {
+                                format!("Vehicle connected (System ID: {})", v.system_id)
+                            } else {
+                                format!("Araç bağlandı (Sistem ID: {})", v.system_id)
+                            };
                             lock.push_event(EventSeverity::Info, text, EventSource::Gcs);
                             dirty = true;
                             drop(lock);
@@ -2265,7 +2579,13 @@ async fn run_session_worker(
                                         let mut lock = shared_download.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                                         lock.mission_on_vehicle = None;
                                         lock.mission_is_reading = false;
-                                        lock.mission_read_error = Some("Görev aktarımı meşgul, tekrar deneyin".to_string());
+                                        lock.mission_read_error = Some(
+                                            lunar_core::lang::pick(
+                                                "Görev aktarımı meşgul, tekrar deneyin",
+                                                "Mission transfer busy, try again",
+                                            )
+                                            .to_string(),
+                                        );
                                         drop(lock);
                                         repaint_download();
                                         return;
@@ -2296,7 +2616,11 @@ async fn run_session_worker(
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
-                            let text = format!("Bağlantı koptu ({:.0} sn sessiz)", silent_for.as_secs_f32());
+                            let text = if lunar_core::lang::is_english() {
+                                format!("Connection lost ({:.0} s silent)", silent_for.as_secs_f32())
+                            } else {
+                                format!("Bağlantı koptu ({:.0} sn sessiz)", silent_for.as_secs_f32())
+                            };
                             lock.push_event(EventSeverity::Warning, text, EventSource::Vehicle);
                             dirty = true;
                         }
@@ -2322,7 +2646,12 @@ async fn run_session_worker(
                                     is_bootloader: false,
                                 });
                                 cur.board_id = bid;
-                                if cur.name.is_empty() || cur.name == "ArduPilot Kartı" || cur.name == "Otopilot" {
+                                if cur.name.is_empty()
+                                    || cur.name == "ArduPilot Kartı"
+                                    || cur.name == "ArduPilot Board"
+                                    || cur.name == "Otopilot"
+                                    || cur.name == "Autopilot"
+                                {
                                     cur.name = label;
                                 }
                                 lock.setup.detected_board = Some(cur);
@@ -2463,7 +2792,12 @@ async fn run_session_worker(
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
-                            lock.push_event(EventSeverity::Warning, "Bağlantı kapandı".to_string(), EventSource::Gcs);
+                            lock.push_event(
+                                EventSeverity::Warning,
+                                lunar_core::lang::pick("Bağlantı kapandı", "Connection closed")
+                                    .to_string(),
+                                EventSource::Gcs,
+                            );
                             dirty = true;
                         }
                     }
@@ -2682,7 +3016,11 @@ async fn handle_connect(
         lock.last_error = None;
         lock.push_event(
             EventSeverity::Info,
-            format!("Bağlanılıyor: {link_str}"),
+            if lunar_core::lang::is_english() {
+                format!("Connecting: {link_str}")
+            } else {
+                format!("Bağlanılıyor: {link_str}")
+            },
             EventSource::Gcs,
         );
     }
@@ -2716,7 +3054,11 @@ async fn handle_connect(
             match store.load(name) {
                 Ok(k) => Some(lunar_core::security::Signer::new(&k, 0)),
                 Err(e) => {
-                    let err_msg = format!("'{name}' imza anahtarı yüklenemedi: {e}");
+                    let err_msg = if lunar_core::lang::is_english() {
+                        format!("Could not load signing key '{name}': {e}")
+                    } else {
+                        format!("'{name}' imza anahtarı yüklenemedi: {e}")
+                    };
                     let mut lock = shared
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -2782,7 +3124,11 @@ async fn handle_connect(
             lock.last_error = None;
             lock.push_event(
                 EventSeverity::Info,
-                "Bağlantı açıldı, araç bekleniyor…".to_string(),
+                lunar_core::lang::pick(
+                    "Bağlantı açıldı, araç bekleniyor…",
+                    "Connection opened, waiting for vehicle…",
+                )
+                .to_string(),
                 EventSource::Gcs,
             );
             drop(lock);

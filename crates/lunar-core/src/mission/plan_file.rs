@@ -12,18 +12,70 @@ use crate::mission::{
     MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION, MAV_CMD_NAV_RALLY_POINT, MissionItem, MissionType,
 };
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum PlanError {
-    #[error("Geçersiz .plan JSON biçimi: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("Desteklenmeyen dosya türü: '{0}' (beklenen: 'Plan')")]
+    Json(serde_json::Error),
     InvalidFileType(String),
-    #[error("Desteklenmeyen sürüm: {0}")]
     UnsupportedVersion(u32),
-    #[error("Desteklenmeyen veya karmaşık görev öğesi: '{0}'")]
     UnsupportedItem(String),
-    #[error("Geçersiz görev verisi: {0}")]
     InvalidData(String),
+}
+
+impl std::fmt::Display for PlanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::lang::{is_english, pick};
+        match self {
+            Self::Json(e) => write!(
+                f,
+                "{}: {e}",
+                pick("Geçersiz .plan JSON biçimi", "Invalid .plan JSON format")
+            ),
+            Self::InvalidFileType(s) => {
+                if is_english() {
+                    write!(f, "Unsupported file type: '{s}' (expected: 'Plan')")
+                } else {
+                    write!(f, "Desteklenmeyen dosya türü: '{s}' (beklenen: 'Plan')")
+                }
+            }
+            Self::UnsupportedVersion(v) => {
+                write!(
+                    f,
+                    "{}: {v}",
+                    pick("Desteklenmeyen sürüm", "Unsupported version")
+                )
+            }
+            Self::UnsupportedItem(s) => write!(
+                f,
+                "{}: '{s}'",
+                pick(
+                    "Desteklenmeyen veya karmaşık görev öğesi",
+                    "Unsupported or complex mission item"
+                )
+            ),
+            Self::InvalidData(s) => {
+                write!(
+                    f,
+                    "{}: {s}",
+                    pick("Geçersiz görev verisi", "Invalid mission data")
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for PlanError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Json(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<serde_json::Error> for PlanError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::Json(err)
+    }
 }
 
 fn default_ground_station() -> String {
@@ -168,11 +220,11 @@ impl PlanFile {
                 .and_then(|v| v.as_str())
                 .unwrap_or("Unknown");
             if item_type != "SimpleItem" {
-                return Err(PlanError::UnsupportedItem(format!(
-                    "Öğe #{}: '{}' desteklenmiyor",
-                    idx + 1,
-                    item_type
-                )));
+                return Err(PlanError::UnsupportedItem(if crate::lang::is_english() {
+                    format!("Item #{}: '{}' is not supported", idx + 1, item_type)
+                } else {
+                    format!("Öğe #{}: '{}' desteklenmiyor", idx + 1, item_type)
+                }));
             }
         }
         Ok(plan)
@@ -212,8 +264,13 @@ impl PlanFile {
 
         // Parse items
         for (idx, item_val) in self.mission.items.iter().enumerate() {
-            let simple: PlanSimpleItem = serde_json::from_value(item_val.clone())
-                .map_err(|e| PlanError::InvalidData(format!("Öğe #{}: {e}", idx + 1)))?;
+            let simple: PlanSimpleItem = serde_json::from_value(item_val.clone()).map_err(|e| {
+                PlanError::InvalidData(if crate::lang::is_english() {
+                    format!("Item #{}: {e}", idx + 1)
+                } else {
+                    format!("Öğe #{}: {e}", idx + 1)
+                })
+            })?;
 
             let p =
                 |i: usize| -> f32 { simple.params.get(i).copied().flatten().unwrap_or(0.0) as f32 };

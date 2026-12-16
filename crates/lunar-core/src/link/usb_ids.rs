@@ -108,7 +108,7 @@ pub fn classify_port(
     PortClassification::Other
 }
 
-/// Generate a friendly Turkish label for the port dropdown.
+/// Generate a friendly label for the port dropdown.
 pub fn format_port_label(
     name: &str,
     kind: PortClassification,
@@ -117,11 +117,17 @@ pub fn format_port_label(
 ) -> String {
     match kind {
         PortClassification::Autopilot => {
-            let label = autopilot.unwrap_or("Otopilot");
+            let label = autopilot.unwrap_or(crate::lang::pick("Otopilot", "Autopilot"));
             format!("{name} — {label} (USB)")
         }
         PortClassification::Radio => {
-            format!("{name} — Telemetri radyosu (USB-seri)")
+            format!(
+                "{name} — {}",
+                crate::lang::pick(
+                    "Telemetri radyosu (USB-seri)",
+                    "Telemetry radio (USB-serial)"
+                )
+            )
         }
         PortClassification::Bluetooth => {
             format!("{name} — Bluetooth")
@@ -130,7 +136,7 @@ pub fn format_port_label(
             let prod = product
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .unwrap_or("Seri port");
+                .unwrap_or(crate::lang::pick("Seri port", "Serial port"));
             format!("{name} — {prod}")
         }
     }

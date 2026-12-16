@@ -23,7 +23,12 @@ pub enum FirmwareProgress {
 }
 
 /// Post-erase failure note appended to all errors after `CHIP_ERASE` finishes.
-const POST_ERASE_NOTE: &str = " Kart bootloader'da kaldı; tekrar yükleyebilirsiniz.";
+fn post_erase_note() -> &'static str {
+    lunar_core::lang::pick(
+        " Kart bootloader'da kaldı; tekrar yükleyebilirsiniz.",
+        " Board remained in bootloader; you can retry flashing.",
+    )
+}
 
 /// Flash the provided `.apj` file to the connected bootloader.
 ///
@@ -40,7 +45,13 @@ where
 {
     // 1. Sync
     client.sync().await.map_err(|e| {
-        let reason = format!("Bootloader senkronizasyon hatası: {e}");
+        let reason = format!(
+            "{}: {e}",
+            lunar_core::lang::pick(
+                "Bootloader senkronizasyon hatası",
+                "Bootloader synchronization error"
+            )
+        );
         progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
@@ -49,7 +60,13 @@ where
 
     // 2. Query bootloader device info
     let bl_rev = client.get_device(INFO_BL_REV).await.map_err(|e| {
-        let reason = format!("Bootloader sürümü alınamadı: {e}");
+        let reason = format!(
+            "{}: {e}",
+            lunar_core::lang::pick(
+                "Bootloader sürümü alınamadı",
+                "Could not read bootloader revision"
+            )
+        );
         progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
@@ -65,7 +82,10 @@ where
     }
 
     let board_id = client.get_device(INFO_BOARD_ID).await.map_err(|e| {
-        let reason = format!("Kart ID alınamadı: {e}");
+        let reason = format!(
+            "{}: {e}",
+            lunar_core::lang::pick("Kart ID alınamadı", "Could not read board ID")
+        );
         progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
@@ -73,7 +93,10 @@ where
     })?;
 
     let _board_rev = client.get_device(INFO_BOARD_REV).await.map_err(|e| {
-        let reason = format!("Kart revizyonu alınamadı: {e}");
+        let reason = format!(
+            "{}: {e}",
+            lunar_core::lang::pick("Kart revizyonu alınamadı", "Could not read board revision")
+        );
         progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
@@ -81,7 +104,10 @@ where
     })?;
 
     let flash_size = client.get_device(INFO_FLASH_SIZE).await.map_err(|e| {
-        let reason = format!("Flash boyutu alınamadı: {e}");
+        let reason = format!(
+            "{}: {e}",
+            lunar_core::lang::pick("Flash boyutu alınamadı", "Could not read flash size")
+        );
         progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
@@ -114,7 +140,10 @@ where
     // 4. Chip Erase (long timeout ~25s)
     progress(FirmwareProgress::Erasing);
     if let Err(e) = client.chip_erase().await {
-        let reason = format!("Kart silinemedi: {e}");
+        let reason = format!(
+            "{}: {e}",
+            lunar_core::lang::pick("Kart silinemedi", "Could not erase board")
+        );
         progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
@@ -134,11 +163,21 @@ where
     let total_chunks = padded.len().div_ceil(MAX_PROG_CHUNK_SIZE);
     for (i, chunk) in padded.chunks(MAX_PROG_CHUNK_SIZE).enumerate() {
         if let Err(e) = client.prog_multi(chunk).await {
-            let reason = format!(
-                "Programlama hatası (parça {}/{}): {e}.{POST_ERASE_NOTE}",
-                i + 1,
-                total_chunks
-            );
+            let reason = if lunar_core::lang::is_english() {
+                format!(
+                    "Programming error (chunk {}/{}): {e}.{}",
+                    i + 1,
+                    total_chunks,
+                    post_erase_note()
+                )
+            } else {
+                format!(
+                    "Programlama hatası (parça {}/{}): {e}.{}",
+                    i + 1,
+                    total_chunks,
+                    post_erase_note()
+                )
+            };
             progress(FirmwareProgress::Failed {
                 reason: reason.clone(),
             });
@@ -154,7 +193,14 @@ where
     let expected_crc = match calculate_padded_crc(&apj.image_bytes, flash_size) {
         Ok(c) => c,
         Err(e) => {
-            let reason = format!("Beklenen CRC hesaplanamadı: {e}.{POST_ERASE_NOTE}");
+            let reason = format!(
+                "{}: {e}.{}",
+                lunar_core::lang::pick(
+                    "Beklenen CRC hesaplanamadı",
+                    "Could not compute expected CRC"
+                ),
+                post_erase_note()
+            );
             progress(FirmwareProgress::Failed {
                 reason: reason.clone(),
             });
@@ -165,7 +211,11 @@ where
     let device_crc = match client.get_crc().await {
         Ok(c) => c,
         Err(e) => {
-            let reason = format!("CRC doğrulama okuma hatası: {e}.{POST_ERASE_NOTE}");
+            let reason = format!(
+                "{}: {e}.{}",
+                lunar_core::lang::pick("CRC doğrulama okuma hatası", "CRC verification read error"),
+                post_erase_note()
+            );
             progress(FirmwareProgress::Failed {
                 reason: reason.clone(),
             });
@@ -174,9 +224,17 @@ where
     };
 
     if device_crc != expected_crc {
-        let reason = format!(
-            "CRC doğrulaması başarısız: beklenen 0x{expected_crc:08X}, okunan 0x{device_crc:08X}.{POST_ERASE_NOTE}"
-        );
+        let reason = if lunar_core::lang::is_english() {
+            format!(
+                "CRC verification failed: expected 0x{expected_crc:08X}, got 0x{device_crc:08X}.{}",
+                post_erase_note()
+            )
+        } else {
+            format!(
+                "CRC doğrulaması başarısız: beklenen 0x{expected_crc:08X}, okunan 0x{device_crc:08X}.{}",
+                post_erase_note()
+            )
+        };
         progress(FirmwareProgress::Failed {
             reason: reason.clone(),
         });
@@ -203,34 +261,62 @@ pub async fn load_apj(source_type: &str, source: &str) -> Result<ApjFile, Firmwa
             // Only official ArduPilot firmware server over HTTPS.
             if !source.starts_with("https://firmware.ardupilot.org/") {
                 return Err(FirmwareError::InvalidApj(
-                    "firmware sadece https://firmware.ardupilot.org adresinden indirilebilir"
-                        .into(),
+                    lunar_core::lang::pick(
+                        "firmware sadece https://firmware.ardupilot.org adresinden indirilebilir",
+                        "firmware can only be downloaded from https://firmware.ardupilot.org",
+                    )
+                    .into(),
                 ));
             }
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(30))
                 .build()
                 .map_err(|e| {
-                    FirmwareError::ManifestError(format!("HTTP istemcisi oluşturulamadı: {e}"))
+                    FirmwareError::ManifestError(format!(
+                        "{}: {e}",
+                        lunar_core::lang::pick(
+                            "HTTP istemcisi oluşturulamadı",
+                            "Could not create HTTP client"
+                        )
+                    ))
                 })?;
             let resp = client.get(source).send().await.map_err(|e| {
-                FirmwareError::ManifestError(format!("Firmware dosyası indirilemedi: {e}"))
+                FirmwareError::ManifestError(format!(
+                    "{}: {e}",
+                    lunar_core::lang::pick(
+                        "Firmware dosyası indirilemedi",
+                        "Could not download firmware file"
+                    )
+                ))
             })?;
             if !resp.status().is_success() {
-                return Err(FirmwareError::ManifestError(format!(
-                    "Firmware indirme başarısız (HTTP {})",
-                    resp.status()
-                )));
+                return Err(FirmwareError::ManifestError(
+                    if lunar_core::lang::is_english() {
+                        format!("Firmware download failed (HTTP {})", resp.status())
+                    } else {
+                        format!("Firmware indirme başarısız (HTTP {})", resp.status())
+                    },
+                ));
             }
             let apj_text = resp.text().await.map_err(|e| {
-                FirmwareError::ManifestError(format!("Firmware içeriği okunamadı: {e}"))
+                FirmwareError::ManifestError(format!(
+                    "{}: {e}",
+                    lunar_core::lang::pick(
+                        "Firmware içeriği okunamadı",
+                        "Could not read firmware content"
+                    )
+                ))
             })?;
             ApjFile::parse(&apj_text)
         }
         "file" => ApjFile::from_file(source),
-        other => Err(FirmwareError::InvalidApj(format!(
-            "geçersiz kaynak türü: {other} (sadece 'url' veya 'file' desteklenir)"
-        ))),
+        other => Err(FirmwareError::InvalidApj(
+            if lunar_core::lang::is_english() {
+                format!("invalid source type: {other} (only 'url' or 'file' is supported)")
+            } else {
+                format!("geçersiz kaynak türü: {other} (sadece 'url' veya 'file' desteklenir)")
+            },
+        )),
     }
 }
 

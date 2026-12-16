@@ -49,8 +49,12 @@ pub struct ApjFile {
 impl ApjFile {
     /// Parse an `.apj` JSON string.
     pub fn parse(json_str: &str) -> Result<Self, FirmwareError> {
-        let raw: RawApj = serde_json::from_str(json_str)
-            .map_err(|e| FirmwareError::InvalidApj(format!("JSON ayrıştırma hatası: {e}")))?;
+        let raw: RawApj = serde_json::from_str(json_str).map_err(|e| {
+            FirmwareError::InvalidApj(format!(
+                "{}: {e}",
+                lunar_core::lang::pick("JSON ayrıştırma hatası", "JSON parse error")
+            ))
+        })?;
 
         // Refuse external flash images for now
         let declared_extf = raw.extf_image_size;
@@ -72,16 +76,22 @@ impl ApjFile {
 
         // Base64 decode
         let clean_b64: String = raw.image.chars().filter(|c| !c.is_whitespace()).collect();
-        let compressed = BASE64_STANDARD
-            .decode(&clean_b64)
-            .map_err(|e| FirmwareError::InvalidApj(format!("Base64 çözme hatası: {e}")))?;
+        let compressed = BASE64_STANDARD.decode(&clean_b64).map_err(|e| {
+            FirmwareError::InvalidApj(format!(
+                "{}: {e}",
+                lunar_core::lang::pick("Base64 çözme hatası", "Base64 decode error")
+            ))
+        })?;
 
         // Zlib decompress
         let mut decoder = flate2::read::ZlibDecoder::new(&compressed[..]);
         let mut image_bytes = Vec::new();
-        decoder
-            .read_to_end(&mut image_bytes)
-            .map_err(|e| FirmwareError::InvalidApj(format!("Zlib açma hatası: {e}")))?;
+        decoder.read_to_end(&mut image_bytes).map_err(|e| {
+            FirmwareError::InvalidApj(format!(
+                "{}: {e}",
+                lunar_core::lang::pick("Zlib açma hatası", "Zlib decompression error")
+            ))
+        })?;
 
         // Verify image size
         if image_bytes.len() as u32 != raw.image_size {

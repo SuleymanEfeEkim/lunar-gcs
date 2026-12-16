@@ -61,7 +61,15 @@ impl<P: BootloaderPort> BootloaderClient<P> {
         let mut buf = [0u8; 2];
         tokio::time::timeout(timeout, self.port.read_exact(&mut buf))
             .await
-            .map_err(|_| FirmwareError::Timeout("bootloader yanıtı zaman aşımına uğradı".into()))?
+            .map_err(|_| {
+                FirmwareError::Timeout(
+                    lunar_core::lang::pick(
+                        "bootloader yanıtı zaman aşımına uğradı",
+                        "bootloader response timed out",
+                    )
+                    .into(),
+                )
+            })?
             .map_err(FirmwareError::Io)?;
 
         if buf[0] != PROTO_INSYNC {
@@ -121,7 +129,13 @@ impl<P: BootloaderPort> BootloaderClient<P> {
         let mut val_bytes = [0u8; 4];
         tokio::time::timeout(CMD_TIMEOUT, self.port.read_exact(&mut val_bytes))
             .await
-            .map_err(|_| FirmwareError::Timeout(format!("GET_DEVICE({param}) zaman aşımı")))?
+            .map_err(|_| {
+                FirmwareError::Timeout(if lunar_core::lang::is_english() {
+                    format!("GET_DEVICE({param}) timed out")
+                } else {
+                    format!("GET_DEVICE({param}) zaman aşımı")
+                })
+            })?
             .map_err(FirmwareError::Io)?;
 
         self.read_sync(CMD_TIMEOUT).await?;
@@ -140,11 +154,21 @@ impl<P: BootloaderPort> BootloaderClient<P> {
     /// Program a multi-byte chunk (≤ 252 bytes, 4-byte aligned).
     pub async fn prog_multi(&mut self, chunk: &[u8]) -> Result<(), FirmwareError> {
         if chunk.len() > MAX_PROG_CHUNK_SIZE || chunk.is_empty() || !chunk.len().is_multiple_of(4) {
-            return Err(FirmwareError::DeviceFailed(format!(
-                "geçersiz PROG_MULTI parça boyutu: {} (en fazla {}, 4'ün katı olmalı)",
-                chunk.len(),
-                MAX_PROG_CHUNK_SIZE
-            )));
+            return Err(FirmwareError::DeviceFailed(
+                if lunar_core::lang::is_english() {
+                    format!(
+                        "invalid PROG_MULTI chunk size: {} (max {}, must be multiple of 4)",
+                        chunk.len(),
+                        MAX_PROG_CHUNK_SIZE
+                    )
+                } else {
+                    format!(
+                        "geçersiz PROG_MULTI parça boyutu: {} (en fazla {}, 4'ün katı olmalı)",
+                        chunk.len(),
+                        MAX_PROG_CHUNK_SIZE
+                    )
+                },
+            ));
         }
 
         let mut packet = Vec::with_capacity(chunk.len() + 3);
@@ -168,7 +192,11 @@ impl<P: BootloaderPort> BootloaderClient<P> {
         let mut val_bytes = [0u8; 4];
         tokio::time::timeout(CMD_TIMEOUT, self.port.read_exact(&mut val_bytes))
             .await
-            .map_err(|_| FirmwareError::Timeout("GET_CRC zaman aşımı".into()))?
+            .map_err(|_| {
+                FirmwareError::Timeout(
+                    lunar_core::lang::pick("GET_CRC zaman aşımı", "GET_CRC timed out").into(),
+                )
+            })?
             .map_err(FirmwareError::Io)?;
 
         self.read_sync(CMD_TIMEOUT).await?;

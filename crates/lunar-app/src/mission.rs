@@ -371,17 +371,42 @@ pub fn missions_equal(a: Option<&[MissionItem]>, b: Option<&[MissionItem]>) -> b
     }
 }
 
-/// Turkish error mapper for `MissionError`.
+/// User-facing error mapper for `MissionError`.
 pub fn map_mission_error(err: &MissionError) -> String {
     match err {
-        MissionError::AckError(reason) => format!("Araç işlemi reddetti: {reason}"),
-        MissionError::Timeout => "Araç yanıt vermedi (zaman aşımı)".to_string(),
-        MissionError::NoVehicle => "Bağlı araç yok".to_string(),
-        MissionError::LinkClosed => "Bağlantı koptu veya kapandı".to_string(),
-        MissionError::AlreadyInProgress(t) => {
-            format!("Görev aktarımı zaten devam ediyor ({t:?})")
+        MissionError::AckError(reason) => {
+            if lunar_core::lang::is_english() {
+                format!("Vehicle rejected operation: {reason}")
+            } else {
+                format!("Araç işlemi reddetti: {reason}")
+            }
         }
-        MissionError::InvalidItem(msg) => format!("Geçersiz görev öğesi: {msg}"),
+        MissionError::Timeout => lunar_core::lang::pick(
+            "Araç yanıt vermedi (zaman aşımı)",
+            "Vehicle did not respond (timeout)",
+        )
+        .to_string(),
+        MissionError::NoVehicle => {
+            lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string()
+        }
+        MissionError::LinkClosed => {
+            lunar_core::lang::pick("Bağlantı koptu veya kapandı", "Connection lost or closed")
+                .to_string()
+        }
+        MissionError::AlreadyInProgress(t) => {
+            if lunar_core::lang::is_english() {
+                format!("Mission transfer already in progress ({t:?})")
+            } else {
+                format!("Görev aktarımı zaten devam ediyor ({t:?})")
+            }
+        }
+        MissionError::InvalidItem(msg) => {
+            if lunar_core::lang::is_english() {
+                format!("Invalid mission item: {msg}")
+            } else {
+                format!("Geçersiz görev öğesi: {msg}")
+            }
+        }
         MissionError::Validation(msg) => msg.clone(),
         MissionError::Link(e) => crate::session::map_link_error(e),
     }
@@ -472,7 +497,13 @@ pub async fn download_vehicle_mission(client: &MissionClient) -> Result<Vec<Miss
     let lock = get_active_mission_lock();
     let _guard = tokio::time::timeout(std::time::Duration::from_secs(20), lock.lock())
         .await
-        .map_err(|_| "Görev aktarımı meşgul, tekrar deneyin".to_string())?;
+        .map_err(|_| {
+            lunar_core::lang::pick(
+                "Görev aktarımı meşgul, tekrar deneyin",
+                "Mission transfer busy, try again",
+            )
+            .to_string()
+        })?;
     client
         .download(MissionType::Mission)
         .await
@@ -484,7 +515,13 @@ pub async fn clear_vehicle_mission(client: &MissionClient) -> Result<(), String>
     let lock = get_active_mission_lock();
     let _guard = tokio::time::timeout(std::time::Duration::from_secs(20), lock.lock())
         .await
-        .map_err(|_| "Görev aktarımı meşgul, tekrar deneyin".to_string())?;
+        .map_err(|_| {
+            lunar_core::lang::pick(
+                "Görev aktarımı meşgul, tekrar deneyin",
+                "Mission transfer busy, try again",
+            )
+            .to_string()
+        })?;
     client
         .clear(MissionType::Mission)
         .await
@@ -512,18 +549,31 @@ pub async fn start_mission_guard(
     let lock = get_active_mission_lock();
     let _guard = tokio::time::timeout(std::time::Duration::from_secs(20), lock.lock())
         .await
-        .map_err(|_| "Görev aktarımı meşgul, tekrar deneyin".to_string())?;
-    let downloaded = client
-        .download(MissionType::Mission)
-        .await
-        .map_err(|_| "Araçtaki görev okunamadı, başlatılmadı".to_string())?;
+        .map_err(|_| {
+            lunar_core::lang::pick(
+                "Görev aktarımı meşgul, tekrar deneyin",
+                "Mission transfer busy, try again",
+            )
+            .to_string()
+        })?;
+    let downloaded = client.download(MissionType::Mission).await.map_err(|_| {
+        lunar_core::lang::pick(
+            "Araçtaki görev okunamadı, başlatılmadı",
+            "Could not read vehicle mission, not started",
+        )
+        .to_string()
+    })?;
     drop(_guard);
 
     let valid_vehicle_items: Vec<MissionItem> =
         downloaded.into_iter().filter(|it| it.seq != 0).collect();
 
     if valid_vehicle_items.is_empty() {
-        return Err("Araçta görev yok. Önce Plan sayfasından yükleyin.".to_string());
+        return Err(lunar_core::lang::pick(
+            "Araçta görev yok. Önce Plan sayfasından yükleyin.",
+            "No mission on vehicle. Upload one from the Plan page first.",
+        )
+        .to_string());
     }
 
     let valid_draft_count = draft_items.iter().filter(|it| it.seq != 0).count();

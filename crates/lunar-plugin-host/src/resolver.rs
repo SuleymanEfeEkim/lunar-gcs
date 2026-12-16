@@ -60,7 +60,10 @@ pub fn resolve_plugins(
         if Version::parse(&manifest.plugin.version).is_err() {
             states.insert(
                 id.clone(),
-                PluginState::Error("Geçersiz eklenti sürümü".to_string()),
+                PluginState::Error(
+                    lunar_core::lang::pick("Geçersiz eklenti sürümü", "Invalid plugin version")
+                        .to_string(),
+                ),
             );
         }
     }
@@ -88,7 +91,11 @@ pub fn resolve_plugins(
                 let target_enabled = enabled_map.get(dep_name).copied().unwrap_or(true);
                 if !target_enabled {
                     if !is_optional {
-                        missing.push(format!("{dep_name} (devre dışı)"));
+                        missing.push(if lunar_core::lang::is_english() {
+                            format!("{dep_name} (disabled)")
+                        } else {
+                            format!("{dep_name} (devre dışı)")
+                        });
                     }
                     continue;
                 }
@@ -102,16 +109,26 @@ pub fn resolve_plugins(
                         (Ok(req), Ok(ver)) => {
                             if !req.matches(&ver) {
                                 if !is_optional {
-                                    missing.push(format!(
-                                        "{dep_name} (sürüm uyumsuz: {ver} uymuyor {req_str})"
-                                    ));
+                                    missing.push(if lunar_core::lang::is_english() {
+                                        format!(
+                                            "{dep_name} (version mismatch: {ver} does not match {req_str})"
+                                        )
+                                    } else {
+                                        format!(
+                                            "{dep_name} (sürüm uyumsuz: {ver} uymuyor {req_str})"
+                                        )
+                                    });
                                 }
                                 continue;
                             }
                         }
                         _ => {
                             if !is_optional {
-                                missing.push(format!("{dep_name} (sürüm hatası)"));
+                                missing.push(if lunar_core::lang::is_english() {
+                                    format!("{dep_name} (version error)")
+                                } else {
+                                    format!("{dep_name} (sürüm hatası)")
+                                });
                             }
                             continue;
                         }
@@ -130,10 +147,18 @@ pub fn resolve_plugins(
                 if let Some(provider_id) = matching_provider {
                     resolved_deps.push(provider_id.clone());
                 } else if !is_optional {
-                    missing.push(format!("yetenek: {cap} (sağlayıcı yok)"));
+                    missing.push(if lunar_core::lang::is_english() {
+                        format!("capability: {cap} (no provider)")
+                    } else {
+                        format!("yetenek: {cap} (sağlayıcı yok)")
+                    });
                 }
             } else if !is_optional {
-                missing.push(format!("{dep_name} (kurulu değil)"));
+                missing.push(if lunar_core::lang::is_english() {
+                    format!("{dep_name} (not installed)")
+                } else {
+                    format!("{dep_name} (kurulu değil)")
+                });
             }
         }
 
@@ -150,7 +175,11 @@ pub fn resolve_plugins(
                     resolved_deps.push(provider_id.clone());
                 }
             } else {
-                missing.push(format!("yetenek: {cap} (sağlayıcı yok)"));
+                missing.push(if lunar_core::lang::is_english() {
+                    format!("capability: {cap} (no provider)")
+                } else {
+                    format!("yetenek: {cap} (sağlayıcı yok)")
+                });
             }
         }
 
@@ -215,7 +244,13 @@ pub fn resolve_plugins(
     for id in &cyclic_plugins {
         states.insert(
             id.clone(),
-            PluginState::Error("Döngüsel bağımlılık tespit edildi".to_string()),
+            PluginState::Error(
+                lunar_core::lang::pick(
+                    "Döngüsel bağımlılık tespit edildi",
+                    "Circular dependency detected",
+                )
+                .to_string(),
+            ),
         );
     }
 
@@ -237,19 +272,39 @@ pub fn resolve_plugins(
             for dep in deps {
                 match states.get(dep) {
                     Some(PluginState::Crashed(reason)) => {
-                        blocked_by.push(format!("{dep} (çöktü: {reason})"));
+                        blocked_by.push(if lunar_core::lang::is_english() {
+                            format!("{dep} (crashed: {reason})")
+                        } else {
+                            format!("{dep} (çöktü: {reason})")
+                        });
                     }
                     Some(PluginState::Waiting(_)) => {
-                        blocked_by.push(format!("{dep} (bağımlılık bekliyor)"));
+                        blocked_by.push(if lunar_core::lang::is_english() {
+                            format!("{dep} (waiting for dependency)")
+                        } else {
+                            format!("{dep} (bağımlılık bekliyor)")
+                        });
                     }
                     Some(PluginState::MissingDeps(_)) => {
-                        blocked_by.push(format!("{dep} (eksik bağımlılık)"));
+                        blocked_by.push(if lunar_core::lang::is_english() {
+                            format!("{dep} (missing dependency)")
+                        } else {
+                            format!("{dep} (eksik bağımlılık)")
+                        });
                     }
                     Some(PluginState::Error(err)) => {
-                        blocked_by.push(format!("{dep} (hata: {err})"));
+                        blocked_by.push(if lunar_core::lang::is_english() {
+                            format!("{dep} (error: {err})")
+                        } else {
+                            format!("{dep} (hata: {err})")
+                        });
                     }
                     Some(PluginState::Disabled) => {
-                        blocked_by.push(format!("{dep} (devre dışı)"));
+                        blocked_by.push(if lunar_core::lang::is_english() {
+                            format!("{dep} (disabled)")
+                        } else {
+                            format!("{dep} (devre dışı)")
+                        });
                     }
                     _ => {}
                 }

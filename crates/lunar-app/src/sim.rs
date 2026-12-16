@@ -46,24 +46,89 @@ const DEFAULT_TEKNOFEST_ALT_M: f32 = 50.0;
 const DEFAULT_TEKNOFEST_HEADING_DEG: f32 = 0.0;
 
 /// Errors returned by simulation management operations.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum SimError {
-    #[error("İndirme hatası: {0}")]
     Download(String),
-    #[error("Dosya sistemi hatası: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("SITL başlatılamadı: {0}")]
+    Io(std::io::Error),
     Spawn(String),
-    #[error("Ağ paylaşım soketi açılamadı ({port}): {reason}")]
     ForwarderBind { port: u16, reason: String },
-    #[error("SITL beklenmedik şekilde sonlandı (kod: {0})")]
     Exited(i32),
-    #[error("Geçersiz yapılandırma: {0}")]
     InvalidConfig(String),
-    #[error("Simülasyon zaten çalışıyor")]
     AlreadyRunning,
-    #[error("Çalışma zamanı kullanılamıyor")]
     RuntimeUnavailable,
+}
+
+impl std::fmt::Display for SimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Download(msg) => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "Download error: {msg}")
+                } else {
+                    write!(f, "İndirme hatası: {msg}")
+                }
+            }
+            Self::Io(e) => {
+                let msg = lunar_core::lang::describe_io_error(e);
+                if lunar_core::lang::is_english() {
+                    write!(f, "File system error: {msg}")
+                } else {
+                    write!(f, "Dosya sistemi hatası: {msg}")
+                }
+            }
+            Self::Spawn(msg) => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "Could not start SITL: {msg}")
+                } else {
+                    write!(f, "SITL başlatılamadı: {msg}")
+                }
+            }
+            Self::ForwarderBind { port, reason } => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "Could not open LAN share socket ({port}): {reason}")
+                } else {
+                    write!(f, "Ağ paylaşım soketi açılamadı ({port}): {reason}")
+                }
+            }
+            Self::Exited(code) => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "SITL exited unexpectedly (code: {code})")
+                } else {
+                    write!(f, "SITL beklenmedik şekilde sonlandı (kod: {code})")
+                }
+            }
+            Self::InvalidConfig(msg) => {
+                if lunar_core::lang::is_english() {
+                    write!(f, "Invalid configuration: {msg}")
+                } else {
+                    write!(f, "Geçersiz yapılandırma: {msg}")
+                }
+            }
+            Self::AlreadyRunning => f.write_str(lunar_core::lang::pick(
+                "Simülasyon zaten çalışıyor",
+                "Simulation is already running",
+            )),
+            Self::RuntimeUnavailable => f.write_str(lunar_core::lang::pick(
+                "Çalışma zamanı kullanılamıyor",
+                "Runtime is not available",
+            )),
+        }
+    }
+}
+
+impl std::error::Error for SimError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for SimError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
 }
 
 /// Target operating system for SITL binary selection and URL construction.
@@ -199,11 +264,11 @@ pub enum SimChannel {
 }
 
 impl SimChannel {
-    /// Turkish display label.
-    pub const fn label_tr(self) -> &'static str {
+    /// Localized display label.
+    pub fn label_tr(self) -> &'static str {
         match self {
-            Self::Stable => "Kararlı",
-            Self::Dev => "Geliştirici",
+            Self::Stable => lunar_core::lang::pick("Kararlı", "Stable"),
+            Self::Dev => lunar_core::lang::pick("Geliştirici", "Dev"),
         }
     }
 
@@ -273,42 +338,71 @@ impl Default for SimConfig {
 pub fn validate_config(cfg: &SimConfig) -> Result<(), SimError> {
     if !cfg.vehicle_type.is_supported() {
         return Err(SimError::InvalidConfig(
-            "Şimdilik yalnızca Copter simülasyonu destekleniyor".to_string(),
+            lunar_core::lang::pick(
+                "Şimdilik yalnızca Copter simülasyonu destekleniyor",
+                "Only Copter simulation is supported for now",
+            )
+            .to_string(),
         ));
     }
     if !cfg.frame.is_supported() {
         return Err(SimError::InvalidConfig(
-            "Heli simülasyonu ayrı bir firmware gerektiriyor; şimdilik desteklenmiyor".to_string(),
+            lunar_core::lang::pick(
+                "Heli simülasyonu ayrı bir firmware gerektiriyor; şimdilik desteklenmiyor",
+                "Heli simulation requires a separate firmware; not supported for now",
+            )
+            .to_string(),
         ));
     }
     if !cfg.home.lat.is_finite() || !(-90.0..=90.0).contains(&cfg.home.lat) {
         return Err(SimError::InvalidConfig(
-            "Enlem -90 ile 90 arasında olmalı".to_string(),
+            lunar_core::lang::pick(
+                "Enlem -90 ile 90 arasında olmalı",
+                "Latitude must be between -90 and 90",
+            )
+            .to_string(),
         ));
     }
     if !cfg.home.lon.is_finite() || !(-180.0..=180.0).contains(&cfg.home.lon) {
         return Err(SimError::InvalidConfig(
-            "Boylam -180 ile 180 arasında olmalı".to_string(),
+            lunar_core::lang::pick(
+                "Boylam -180 ile 180 arasında olmalı",
+                "Longitude must be between -180 and 180",
+            )
+            .to_string(),
         ));
     }
     if !cfg.home.alt_m.is_finite() || !(-500.0..=10_000.0).contains(&cfg.home.alt_m) {
         return Err(SimError::InvalidConfig(
-            "İrtifa -500 ile 10000 m arasında olmalı".to_string(),
+            lunar_core::lang::pick(
+                "İrtifa -500 ile 10000 m arasında olmalı",
+                "Altitude must be between -500 and 10000 m",
+            )
+            .to_string(),
         ));
     }
     if !cfg.home.heading_deg.is_finite() {
         return Err(SimError::InvalidConfig(
-            "Yön açısı geçerli bir sayı olmalı".to_string(),
+            lunar_core::lang::pick(
+                "Yön açısı geçerli bir sayı olmalı",
+                "Heading must be a valid number",
+            )
+            .to_string(),
         ));
     }
     if cfg.speedup == 0 {
         return Err(SimError::InvalidConfig(
-            "Hız çarpanı en az 1 olmalı".to_string(),
+            lunar_core::lang::pick("Hız çarpanı en az 1 olmalı", "Speedup must be at least 1")
+                .to_string(),
         ));
     }
     if cfg.lan_share && cfg.udp_port == 0 {
         return Err(SimError::InvalidConfig(
-            "UDP paylaşım portu 1 ile 65535 arasında olmalı".to_string(),
+            lunar_core::lang::pick(
+                "UDP paylaşım portu 1 ile 65535 arasında olmalı",
+                "UDP share port must be between 1 and 65535",
+            )
+            .to_string(),
         ));
     }
     Ok(())
@@ -920,7 +1014,11 @@ impl SimManager {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !matches!(guard.status, SimStatus::Idle) {
                 return Err(SimError::InvalidConfig(
-                    "Sıfırlamak için önce simülasyonu durdurun".to_string(),
+                    lunar_core::lang::pick(
+                        "Sıfırlamak için önce simülasyonu durdurun",
+                        "Stop the simulation first to reset",
+                    )
+                    .to_string(),
                 ));
             }
         }
@@ -998,9 +1096,13 @@ async fn run_sim_lifecycle(
             .map_err(|e| SimError::ForwarderBind {
                 port: config.udp_port,
                 reason: if e.kind() == std::io::ErrorKind::AddrInUse {
-                    "Port başka bir program tarafından kullanılıyor".to_string()
+                    lunar_core::lang::pick(
+                        "Port başka bir program tarafından kullanılıyor",
+                        "Port is in use by another program",
+                    )
+                    .to_string()
                 } else {
-                    e.to_string()
+                    lunar_core::lang::describe_io_error(&e)
                 },
             })?;
         Some(Arc::new(sock))
@@ -1046,7 +1148,9 @@ async fn run_sim_lifecycle(
         cmd.creation_flags(0x0800_0000);
     }
 
-    let mut child = cmd.spawn().map_err(|e| SimError::Spawn(e.to_string()))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| SimError::Spawn(lunar_core::lang::describe_io_error(&e)))?;
 
     let stdout_task = child.stdout.take().map(|stdout| {
         let inner_c = Arc::clone(&inner);
@@ -1223,9 +1327,11 @@ async fn wait_for_sitl_tcp(
                 if Instant::now() >= deadline {
                     let _ = child.kill().await;
                     let _ = child.wait().await;
-                    return Err(SimError::Spawn(format!(
-                        "SITL TCP portu ({tcp_addr}) zamanında açılmadı"
-                    )));
+                    return Err(SimError::Spawn(if lunar_core::lang::is_english() {
+                        format!("SITL TCP port ({tcp_addr}) did not open in time")
+                    } else {
+                        format!("SITL TCP portu ({tcp_addr}) zamanında açılmadı")
+                    }));
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_millis(120)) => {}
