@@ -1118,7 +1118,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupUnknownMode => "Unknown",
         Key::SetupSecondsUnit => "s",
         Key::SetupFwExperimentalNotice => {
-            "Firmware flashing has not been tested on physical hardware yet."
+            "Verified on real hardware: Cube Orange+ (ArduCopter 4.7.3). Other boards not tested yet."
         }
         Key::SetupFwInstr1 => "Remove propellers and disconnect the battery.",
         Key::SetupFwInstr2 => "Connect the flight controller to the computer via USB cable.",

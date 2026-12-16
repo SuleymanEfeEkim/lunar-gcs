@@ -1137,7 +1137,9 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupCustom => "Özel",
         Key::SetupUnknownMode => "Bilinmeyen",
         Key::SetupSecondsUnit => "sn",
-        Key::SetupFwExperimentalNotice => "Firmware yükleme gerçek kartta henüz denenmedi.",
+        Key::SetupFwExperimentalNotice => {
+            "Gerçek kartta doğrulandı: Cube Orange+ (ArduCopter 4.7.3). Diğer kartlar henüz denenmedi."
+        }
         Key::SetupFwInstr1 => "Pervaneleri sökün ve bataryayı çıkarın.",
         Key::SetupFwInstr2 => "Otopilot kartını USB kablosuyla bilgisayara bağlayın.",
         Key::SetupFwInstr3 => "Kart algılandığında sürümü veya özel .apj dosyasını seçin.",
