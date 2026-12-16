@@ -1100,8 +1100,8 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupFlashProgramming => "Programming...",
         Key::SetupFlashVerifying => "Verifying...",
         Key::SetupFlashRebooting => "Rebooting...",
-        Key::SetupFlashDone => "Done",
-        Key::SetupFlashFailed => "Failed",
+        Key::SetupFlashDone => "Firmware flashed",
+        Key::SetupFlashFailed => "Firmware flash failed",
         Key::SetupDisconnectedNotice => {
             "Vehicle not connected — connect to the vehicle to view settings and calibrate."
         }

@@ -273,6 +273,46 @@ pub fn board_id_name(id: u32) -> &'static str {
     }
 }
 
+/// Picks the ArduCopter `.apj` URL for `board_id` and release channel
+/// (`official` / `beta` / `dev`) from the ArduPilot manifest (cached 24 h).
+async fn resolve_manifest_url(channel: &str, board_id: u32) -> Result<String, String> {
+    let gz = lunar_firmware::manifest::fetch_manifest_gz(
+        &lunar_firmware::manifest::default_manifest_cache_path(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let items = lunar_firmware::manifest::parse_and_filter_manifest(&gz, Some(board_id))
+        .map_err(|e| e.to_string())?;
+    let wanted = match channel.to_ascii_lowercase().as_str() {
+        "beta" => lunar_firmware::manifest::FirmwareReleaseType::Beta,
+        "dev" => lunar_firmware::manifest::FirmwareReleaseType::Dev,
+        _ => lunar_firmware::manifest::FirmwareReleaseType::Official,
+    };
+    pick_manifest_firmware(&items, wanted, board_id_name(board_id))
+        .map(|f| f.url.clone())
+        .ok_or_else(|| {
+            if lunar_core::lang::is_english() {
+                format!("No {channel} ArduCopter firmware for board {board_id} in the ArduPilot manifest")
+            } else {
+                format!("ArduPilot listesinde {board_id} numaralı kart için {channel} ArduCopter firmware'i yok")
+            }
+        })
+}
+
+/// Newest build of the wanted channel. Several platforms share one board ID (e.g.
+/// `CubeOrangePlus` and `CubeOrangePlus-bdshot`): prefer the plain platform name.
+fn pick_manifest_firmware<'a>(
+    items: &'a [lunar_firmware::manifest::ManifestFirmware],
+    wanted: lunar_firmware::manifest::FirmwareReleaseType,
+    board_name: &str,
+) -> Option<&'a lunar_firmware::manifest::ManifestFirmware> {
+    let of_channel = || items.iter().filter(move |f| f.release_type == wanted);
+    of_channel()
+        .find(|f| f.platform.as_deref() == Some(board_name))
+        .or_else(|| of_channel().find(|f| f.platform.as_deref().is_none_or(|p| !p.contains('-'))))
+        .or_else(|| of_channel().next())
+}
+
 /// ArduPilot puts `APJ_BOARD_ID << 16` (+ subtype in the low bits) into
 /// `AUTOPILOT_VERSION.board_version` (GCS_Common.cpp). Returns the board ID.
 pub fn board_id_from_autopilot_version(board_version: u32) -> u32 {
@@ -294,6 +334,31 @@ mod board_id_tests {
         assert_eq!(board_id_name(1063), "CubeOrangePlus");
         assert_eq!(board_id_name(140), "CubeOrange");
         assert_eq!(board_id_from_autopilot_version(140), 140);
+    }
+
+    #[test]
+    fn manifest_pick_prefers_plain_platform_newest_first() {
+        use lunar_firmware::manifest::{FirmwareReleaseType as R, ManifestFirmware};
+        let item = |platform: &str, rt: R, ver: &str| ManifestFirmware {
+            version: ver.to_string(),
+            release_type: rt,
+            url: format!("https://x/{platform}/{ver}.apj"),
+            git_sha: None,
+            board_id: 1063,
+            platform: Some(platform.to_string()),
+        };
+        // Order as parse_and_filter_json returns it: official first, newest first.
+        let items = vec![
+            item("CubeOrangePlus-bdshot", R::Official, "4.7.3"),
+            item("CubeOrangePlus", R::Official, "4.7.3"),
+            item("CubeOrangePlus", R::Official, "4.6.2"),
+            item("CubeOrangePlus", R::Beta, "4.8.0"),
+        ];
+        let got = pick_manifest_firmware(&items, R::Official, "CubeOrangePlus").unwrap();
+        assert_eq!(got.url, "https://x/CubeOrangePlus/4.7.3.apj");
+        let beta = pick_manifest_firmware(&items, R::Beta, "CubeOrangePlus").unwrap();
+        assert_eq!(beta.version, "4.8.0");
+        assert!(pick_manifest_firmware(&items, R::Dev, "CubeOrangePlus").is_none());
     }
 }
 
@@ -1632,12 +1697,27 @@ pub async fn flash_firmware(
         ));
     };
 
-    // 3. Load and parse .apj before rebooting vehicle
-    let st = if source_type == "custom" {
-        "file"
+    // 3. Load and parse .apj before rebooting vehicle. "manifest" sources (official / beta /
+    // dev) are resolved to a download URL from firmware.ardupilot.org for this board first.
+    let (st, resolved_source) = if source_type == "manifest" {
+        match resolve_manifest_url(source, target_id).await {
+            Ok(url) => ("url", url),
+            Err(reason) => {
+                on_progress(FirmwareProgress::Failed {
+                    reason: reason.clone(),
+                });
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Firmware bulunamadı", "Firmware not found"),
+                    reason,
+                ));
+            }
+        }
+    } else if source_type == "custom" {
+        ("file", source.to_string())
     } else {
-        source_type
+        (source_type, source.to_string())
     };
+    let source = resolved_source.as_str();
     let apj = match lunar_firmware::load_apj(st, source).await {
         Ok(a) => a,
         Err(e) => {

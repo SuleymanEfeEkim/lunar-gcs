@@ -2319,14 +2319,6 @@ pub fn setup_step_counter(step: usize) -> String {
     }
 }
 
-/// Flashing stage prefix label in Setup Firmware step.
-pub fn setup_fw_stage(stage_label: &str) -> String {
-    match current_lang() {
-        Lang::Tr => format!("Aşama: {stage_label}"),
-        Lang::En => format!("Stage: {stage_label}"),
-    }
-}
-
 /// Quiet summary notice in Setup Frame step.
 pub fn setup_frame_notice(class_name: &str, type_name: &str) -> String {
     match current_lang() {

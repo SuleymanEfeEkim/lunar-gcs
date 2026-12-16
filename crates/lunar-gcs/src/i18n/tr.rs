@@ -1120,8 +1120,8 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupFlashProgramming => "Yazılıyor...",
         Key::SetupFlashVerifying => "Doğrulanıyor...",
         Key::SetupFlashRebooting => "Yeniden başlatılıyor...",
-        Key::SetupFlashDone => "Tamamlandı",
-        Key::SetupFlashFailed => "Başarısız",
+        Key::SetupFlashDone => "Firmware yüklendi",
+        Key::SetupFlashFailed => "Firmware yüklenemedi",
         Key::SetupDisconnectedNotice => {
             "Araç bağlı değil — ayarları görüntülemek ve kalibrasyon yapmak için araca bağlanın."
         }

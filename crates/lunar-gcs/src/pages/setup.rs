@@ -1107,10 +1107,16 @@ fn render_firmware_step(
                         state.confirm_dialog.propeller_warning = true;
                     }
 
-                    if let Some(err) = state
+                    // A failed flash already shows its reason in the progress card above.
+                    let flash_failed_shown =
+                        snapshot.setup.flash_progress.as_ref().is_some_and(|p| {
+                            p.stage == lunar_app::setup::FlashStage::Failed && p.message.is_some()
+                        });
+                    if let Some(err) = state.firmware_error.as_deref().or(snapshot
+                        .setup
                         .firmware_error
                         .as_deref()
-                        .or(snapshot.setup.firmware_error.as_deref())
+                        .filter(|_| !flash_failed_shown))
                     {
                         ui.label(RichText::new(err).size(12.0).color(colors.danger));
                     }
@@ -1125,25 +1131,94 @@ fn render_flash_progress(
     prog: &lunar_app::setup::FlashProgressUi,
     colors: &ThemeColors,
 ) {
+    use lunar_app::setup::FlashStage;
+    let failed = prog.stage == FlashStage::Failed;
+    let done = prog.stage == FlashStage::Done;
+    let (tone, tone_bg) = if failed {
+        (colors.danger, colors.danger_bg)
+    } else if done {
+        (colors.ok, colors.ok_bg)
+    } else {
+        (colors.accent, colors.surface2)
+    };
+    // Only programming has a real percentage; the other stages have no measurable progress.
+    let determinate = matches!(prog.stage, FlashStage::Programming | FlashStage::Done);
+
     Frame::NONE
-        .fill(colors.info_bg)
-        .stroke(Stroke::NONE)
+        .fill(tone_bg)
+        .stroke(Stroke::new(1.0_f32, tone.gamma_multiply(0.35)))
         .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(12, 10))
+        .inner_margin(Margin::symmetric(14, 12))
         .show(ui, |ui| {
             ui.set_width(non_neg(ui.available_width()));
-            ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            ui.horizontal(|ui| {
+                let icon = if failed {
+                    crate::icons::WARNING
+                } else if done {
+                    crate::icons::CHECK
+                } else {
+                    crate::icons::CPU
+                };
+                ui.label(RichText::new(icon).size(15.0).color(tone));
                 ui.label(
-                    RichText::new(i18n::setup_fw_stage(i18n::flash_stage_label(prog.stage)))
-                        .size(12.0)
+                    RichText::new(i18n::flash_stage_label(prog.stage))
+                        .font(theme::font_body())
                         .strong()
-                        .color(colors.info),
+                        .color(colors.fg),
                 );
-                ui.add(egui::ProgressBar::new(prog.fraction).show_percentage());
-                if let Some(msg) = &prog.message {
-                    ui.label(RichText::new(msg).size(11.0).color(colors.fg_muted));
+                if determinate && !failed {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{:.0}%", prog.fraction.clamp(0.0, 1.0) * 100.0))
+                                .font(FontId::new(13.0, theme::mono()))
+                                .color(colors.fg_muted),
+                        );
+                    });
                 }
             });
+
+            if !failed {
+                let w = non_neg(ui.available_width());
+                let (rect, _) = ui.allocate_exact_size(vec2(w, 6.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::same(3), colors.border);
+                if determinate {
+                    let frac = prog.fraction.clamp(0.0, 1.0);
+                    if frac > 0.0 {
+                        let mut fill = rect;
+                        fill.set_width((rect.width() * frac).max(6.0));
+                        p.rect_filled(fill, CornerRadius::same(3), tone);
+                    }
+                } else {
+                    // Indeterminate: a short segment sliding back and forth.
+                    let t = ui.input(|i| i.time) as f32;
+                    let seg = rect.width() * 0.25;
+                    let phase = (t * 0.8).fract();
+                    let x = rect.left() + (rect.width() + seg) * phase - seg;
+                    let seg_rect = egui::Rect::from_min_max(
+                        egui::pos2(x.max(rect.left()), rect.top()),
+                        egui::pos2((x + seg).min(rect.right()), rect.bottom()),
+                    );
+                    if seg_rect.width() > 0.0 {
+                        p.rect_filled(seg_rect, CornerRadius::same(3), tone);
+                    }
+                    ui.ctx().request_repaint();
+                }
+            }
+
+            if let Some(msg) = &prog.message {
+                ui.add(
+                    egui::Label::new(RichText::new(msg).font(theme::font_meta()).color(
+                        if failed {
+                            colors.danger
+                        } else {
+                            colors.fg_muted
+                        },
+                    ))
+                    .wrap(),
+                );
+            }
         });
 }
 
@@ -4200,10 +4275,11 @@ fn handle_confirm_dialog(
                     } else {
                         "manifest".to_string()
                     };
-                    let source = if state.firmware_option == 3 {
-                        state.custom_firmware_path.clone()
-                    } else {
-                        "official".to_string()
+                    let source = match state.firmware_option {
+                        3 => state.custom_firmware_path.clone(),
+                        1 => "beta".to_string(),
+                        2 => "dev".to_string(),
+                        _ => "official".to_string(),
                     };
                     session.setup_flash_firmware(source_type, source, Some(board_id));
                 } else {

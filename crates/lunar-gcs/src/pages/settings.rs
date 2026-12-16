@@ -53,7 +53,9 @@ pub struct SettingsPageState {
     pub key_error: Option<String>,
 
     // Map Cache
-    pub cache_size_bytes: u64,
+    /// Map tile cache size, computed on a background thread (walking ~10k tiles on the UI
+    /// thread froze the first open of Settings). `None` while computing.
+    pub cache_size_bytes: std::sync::Arc<std::sync::Mutex<Option<u64>>>,
     pub cache_cleared_toast: Option<Instant>,
 
     // Common
@@ -97,7 +99,7 @@ impl Default for SettingsPageState {
             new_key_passphrase: String::new(),
             key_form_open: false,
             key_error: None,
-            cache_size_bytes: 0,
+            cache_size_bytes: std::sync::Arc::new(std::sync::Mutex::new(None)),
             cache_cleared_toast: None,
             confirm_dialog: ConfirmDialogState::default(),
             pending_delete_profile: None,
@@ -127,9 +129,17 @@ impl SettingsPageState {
         self.keys = list_signing_keys().unwrap_or_default();
     }
 
-    pub fn refresh_cache_size(&mut self) {
-        let cache_dir = get_map_cache_dir();
-        self.cache_size_bytes = dir_size(&cache_dir);
+    pub fn refresh_cache_size(&mut self, ctx: &egui::Context) {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        self.cache_size_bytes = slot.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let size = dir_size(&get_map_cache_dir());
+            if let Ok(mut s) = slot.lock() {
+                *s = Some(size);
+            }
+            ctx.request_repaint();
+        });
     }
 }
 
@@ -144,7 +154,7 @@ pub fn render_settings_page(
 ) {
     if !state.initialized {
         state.refresh_keys();
-        state.refresh_cache_size();
+        state.refresh_cache_size(ui.ctx());
         state.initialized = true;
     }
 
@@ -1282,7 +1292,7 @@ fn render_map_tab(
                 let cache_dir = get_map_cache_dir();
                 let _ = std::fs::remove_dir_all(&cache_dir);
                 let _ = std::fs::create_dir_all(&cache_dir);
-                state.refresh_cache_size();
+                state.refresh_cache_size(ui.ctx());
                 state.cache_cleared_toast = Some(Instant::now());
             }
 
@@ -1299,9 +1309,12 @@ fn render_map_tab(
                 }
             }
 
-            let size_mb = state.cache_size_bytes as f64 / (1024.0 * 1024.0);
+            let size_text = match state.cache_size_bytes.lock().ok().and_then(|s| *s) {
+                Some(bytes) => format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0)),
+                None => "…".to_string(),
+            };
             ui.label(
-                RichText::new(format!("{size_mb:.2} MB"))
+                RichText::new(size_text)
                     .font(FontId::new(13.0, theme::mono()))
                     .color(colors.fg_muted),
             );
