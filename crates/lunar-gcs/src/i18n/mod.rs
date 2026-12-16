@@ -597,6 +597,7 @@ define_keys!(
     AnalysisSubtitle,
     AnalysisTabInspector,
     AnalysisTabPlot,
+    AnalysisTabLogCharts,
     AnalysisTabLogs,
     AnalysisSearchPlaceholder,
     AnalysisClearSearch,
@@ -648,6 +649,34 @@ define_keys!(
     AnalysisLogsColAction,
     AnalysisLogsDownloading,
     AnalysisLogsDownload,
+    AnalysisBinOpenBtn,
+    AnalysisBinFileFilter,
+    AnalysisBinRecentPlaceholder,
+    AnalysisBinNoSavedFiles,
+    AnalysisBinRefreshTooltip,
+    AnalysisBinOpenInCharts,
+    AnalysisBinEmptyTitle,
+    AnalysisBinEmptyDesc,
+    AnalysisBinSearchPlaceholder,
+    AnalysisBinPresetVibration,
+    AnalysisBinPresetBattery,
+    AnalysisBinPresetGps,
+    AnalysisBinPresetEkf,
+    AnalysisBinPresetAltitude,
+    AnalysisBinPresetAttitude,
+    AnalysisBinClearSeries,
+    AnalysisBinMaxSeriesTooltip,
+    AnalysisBinSummaryDuration,
+    AnalysisBinSummaryMessages,
+    AnalysisBinSummaryMaxVibe,
+    AnalysisBinSummaryMinVolt,
+    AnalysisBinSummaryErrs,
+    AnalysisBinMessagesToggle,
+    AnalysisBinNoMessagesText,
+    AnalysisBinSelectSeriesHint,
+    AnalysisBinXAxis,
+    AnalysisBinNoMatchingMsgs,
+    AnalysisBinInstanceLabel,
     // Simulation
     SimErrLatNan,
     SimErrLonNan,
@@ -1586,6 +1615,46 @@ pub fn analysis_download_error(err: &str, lang: Lang) -> String {
     match lang {
         Lang::Tr => format!("İndirme hatası: {err}"),
         Lang::En => format!("Download error: {err}"),
+    }
+}
+
+/// Parsing status message while reading a DataFlash `.bin` log.
+pub fn analysis_bin_parsing(file_name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Ayrıştırılıyor: {file_name}…"),
+        Lang::En => format!("Parsing: {file_name}…"),
+    }
+}
+
+/// Selected series count label in `.bin` log charts sidebar.
+pub fn analysis_bin_selected_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} / 6 seri"),
+        Lang::En => format!("{count} / 6 series"),
+    }
+}
+
+/// File read error in `.bin` log loader thread.
+pub fn analysis_bin_file_read_err(err: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Tr => format!("Dosya okunamadı: {err}"),
+        Lang::En => format!("Failed to read file: {err}"),
+    }
+}
+
+/// Vehicle messages header in `.bin` log charts drawer.
+pub fn analysis_bin_messages_header(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Araç mesajları ({count})"),
+        Lang::En => format!("Vehicle messages ({count})"),
+    }
+}
+
+/// Vibration threshold guide line label in `.bin` log charts.
+pub fn analysis_bin_vibe_limit(limit: f64) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Titreşim sınırı ({limit:.0} m/s²)"),
+        Lang::En => format!("Vibration limit ({limit:.0} m/s²)"),
     }
 }
 

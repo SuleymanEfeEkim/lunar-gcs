@@ -1,6 +1,7 @@
 //! DataFlash log downloading over MAVLink (SPEC 2.8 / Stage 12).
 
 pub mod assembler;
+pub mod dataflash;
 
 pub use assembler::ChunkAssembler;
 

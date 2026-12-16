@@ -1,20 +1,23 @@
 //! Analiz (Analysis) page: MAVLink master/detail inspector with rate sparklines,
 //! real-time live plot, and DataFlash log download.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use egui::{
-    Align, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, RichText, Sense,
-    Stroke, Ui, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, RichText,
+    Sense, Stroke, Ui, vec2,
 };
 use egui_extras::{Column, TableBuilder};
-use egui_plot::{Legend, Line, Plot, PlotPoints};
+use egui_plot::{
+    HLine, Legend, Line, LineStyle, Plot, PlotPoint, PlotPoints, Text as PlotText, VLine,
+};
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::AppSettings;
 use lunar_core::connection::MessageRateStat;
 use lunar_core::logs::LogEntry;
+use lunar_core::logs::dataflash::DfLog;
 
 use crate::i18n::{self, Key};
 use crate::icons;
@@ -31,6 +34,7 @@ pub enum AnalysisTab {
     #[default]
     Inspector,
     Plot,
+    LogCharts,
     Logs,
 }
 
@@ -125,8 +129,67 @@ pub struct PlotSample {
     pub loss: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BinSeriesSelection {
+    pub msg: String,
+    pub field: String,
+    pub instance: Option<u8>,
+    pub color_slot: usize,
+}
+
+#[derive(Debug, Clone)]
+struct CachedBinSeries {
+    label: String,
+    color_slot: usize,
+    points: Vec<[f64; 2]>,
+    is_vibe: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct DfLogSummary {
+    duration_s: f64,
+    total_messages: usize,
+    max_vibe: Option<f64>,
+    min_batt_volt: Option<f64>,
+    err_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BinPreset {
+    Vibration,
+    Battery,
+    Gps,
+    Ekf,
+    Altitude,
+    Attitude,
+}
+
+impl BinPreset {
+    const ALL: [BinPreset; 6] = [
+        BinPreset::Vibration,
+        BinPreset::Battery,
+        BinPreset::Gps,
+        BinPreset::Ekf,
+        BinPreset::Altitude,
+        BinPreset::Attitude,
+    ];
+
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Vibration => i18n::t(Key::AnalysisBinPresetVibration),
+            Self::Battery => i18n::t(Key::AnalysisBinPresetBattery),
+            Self::Gps => i18n::t(Key::AnalysisBinPresetGps),
+            Self::Ekf => i18n::t(Key::AnalysisBinPresetEkf),
+            Self::Altitude => i18n::t(Key::AnalysisBinPresetAltitude),
+            Self::Attitude => i18n::t(Key::AnalysisBinPresetAttitude),
+        }
+    }
+}
+
 pub struct AnalysisPageState {
     pub active_tab: AnalysisTab,
+    /// A `.bin` log to open in the Log charts tab on the next frame (`--log FILE`).
+    pub pending_open: Option<PathBuf>,
 
     // Inspector
     pub inspector_filter: String,
@@ -142,6 +205,27 @@ pub struct AnalysisPageState {
     pub plot_paused: bool,
     pub plot_samples: VecDeque<PlotSample>,
     pub last_plot_sample: Instant,
+
+    // DataFlash (.bin) Log Charts
+    pub bin_files: Vec<(String, PathBuf)>,
+    pub bin_files_scanned: bool,
+    pub bin_loaded_path: Option<PathBuf>,
+    pub bin_loading_name: Option<String>,
+    pub bin_error: Option<String>,
+    bin_rx: Option<std::sync::mpsc::Receiver<Result<(PathBuf, DfLog), String>>>,
+    pub bin_log: Option<DfLog>,
+    bin_summary: DfLogSummary,
+    bin_msg_names: Vec<String>,
+    pub bin_search: String,
+    pub bin_expanded: HashSet<String>,
+    pub bin_msg_instance: HashMap<String, u8>,
+    pub bin_selected: Vec<BinSeriesSelection>,
+    bin_cached_series: Vec<CachedBinSeries>,
+    bin_cached_modes: Vec<(f64, String)>,
+    bin_cached_texts: Vec<(f64, String)>,
+    pub bin_show_messages: bool,
+    bin_reset_bounds: bool,
+    pub bin_hover_x: Option<f64>,
 
     // Logs
     pub logs: Vec<LogEntry>,
@@ -162,6 +246,7 @@ impl Default for AnalysisPageState {
 
         Self {
             active_tab: AnalysisTab::Inspector,
+            pending_open: None,
             inspector_filter: String::new(),
             inspector_sort: InspectorSort::Hz,
             inspector_sort_asc: false,
@@ -173,6 +258,25 @@ impl Default for AnalysisPageState {
             plot_paused: false,
             plot_samples: VecDeque::new(),
             last_plot_sample: Instant::now(),
+            bin_files: Vec::new(),
+            bin_files_scanned: false,
+            bin_loaded_path: None,
+            bin_loading_name: None,
+            bin_error: None,
+            bin_rx: None,
+            bin_log: None,
+            bin_summary: DfLogSummary::default(),
+            bin_msg_names: Vec::new(),
+            bin_search: String::new(),
+            bin_expanded: HashSet::new(),
+            bin_msg_instance: HashMap::new(),
+            bin_selected: Vec::new(),
+            bin_cached_series: Vec::new(),
+            bin_cached_modes: Vec::new(),
+            bin_cached_texts: Vec::new(),
+            bin_show_messages: false,
+            bin_reset_bounds: false,
+            bin_hover_x: None,
             logs: Vec::new(),
             logs_fetching: false,
             logs_error: None,
@@ -372,6 +476,10 @@ pub fn render_analysis_page(
     settings: &AppSettings,
     colors: &ThemeColors,
 ) {
+    if let Some(path) = state.pending_open.take() {
+        start_loading_bin_file(state, ui.ctx(), path);
+        state.active_tab = AnalysisTab::LogCharts;
+    }
     // Process background log responses
     if let Some(rx) = &mut state.logs_rx {
         while let Ok(res) = rx.try_recv() {
@@ -395,6 +503,32 @@ pub fn render_analysis_page(
                 state.download_error = Some(err);
             } else {
                 state.download_error = None;
+                state.bin_files_scanned = false;
+            }
+        }
+    }
+
+    // Process background DataFlash (.bin) parse responses
+    let bin_done = if let Some(rx) = &state.bin_rx {
+        match rx.try_recv() {
+            Ok(res) => Some(res),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
+                i18n::analysis_bin_file_read_err("thread closed", i18n::current_lang()),
+            )),
+        }
+    } else {
+        None
+    };
+    if let Some(res) = bin_done {
+        state.bin_loading_name = None;
+        state.bin_rx = None;
+        match res {
+            Ok((path, log)) => {
+                apply_parsed_df_log(state, path, log);
+            }
+            Err(err) => {
+                state.bin_error = Some(err);
             }
         }
     }
@@ -463,6 +597,7 @@ pub fn render_analysis_page(
         let tabs = [
             (AnalysisTab::Inspector, i18n::t(Key::AnalysisTabInspector)),
             (AnalysisTab::Plot, i18n::t(Key::AnalysisTabPlot)),
+            (AnalysisTab::LogCharts, i18n::t(Key::AnalysisTabLogCharts)),
             (AnalysisTab::Logs, i18n::t(Key::AnalysisTabLogs)),
         ];
         shared::tab_bar(ui, colors, &mut state.active_tab, &tabs);
@@ -476,6 +611,9 @@ pub fn render_analysis_page(
             }
             AnalysisTab::Plot => {
                 render_plot_tab(ui, state, snapshot, settings, colors);
+            }
+            AnalysisTab::LogCharts => {
+                render_log_charts_tab(ui, state, colors);
             }
             AnalysisTab::Logs => {
                 render_logs_tab(ui, state, session, snapshot, colors);
@@ -1292,7 +1430,1309 @@ fn render_plot_tab(
 }
 
 // ---------------------------------------------------------------------------
-// Tab 3: DataFlash Log Download
+// Tab 3: DataFlash (.bin) Log Charts
+// ---------------------------------------------------------------------------
+
+fn refresh_bin_files(state: &mut AnalysisPageState) {
+    state.bin_files_scanned = true;
+    state.bin_files.clear();
+
+    let Ok(entries) = std::fs::read_dir(&state.dest_folder) else {
+        return;
+    };
+
+    let mut found: Vec<(String, PathBuf, SystemTime)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_bin = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("bin"));
+        if !is_bin {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if name.is_empty() {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        found.push((name, path, modified));
+    }
+
+    found.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.0.cmp(&a.0)));
+    state.bin_files = found.into_iter().map(|(n, p, _)| (n, p)).collect();
+}
+
+fn start_loading_bin_file(state: &mut AnalysisPageState, ctx: &egui::Context, path: PathBuf) {
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+
+    state.bin_loading_name = Some(file_name);
+    state.bin_error = None;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    state.bin_rx = Some(rx);
+
+    let ctx_clone = ctx.clone();
+    let is_en = i18n::current_lang() == i18n::Lang::En;
+    let lang = i18n::current_lang();
+
+    std::thread::spawn(move || {
+        let res = lunar_core::lang::with_language(is_en, || {
+            let bytes = std::fs::read(&path).map_err(|e| {
+                let desc = lunar_core::lang::describe_io_error(&e);
+                i18n::analysis_bin_file_read_err(&desc, lang)
+            })?;
+            let log = DfLog::parse(&bytes).map_err(|e| e.to_string())?;
+            Ok((path, log))
+        });
+        let _ = tx.send(res);
+        ctx_clone.request_repaint();
+    });
+}
+
+fn compute_df_summary(log: &DfLog) -> DfLogSummary {
+    let mut max_vibe: Option<f64> = None;
+    for field in ["VibeX", "VibeY", "VibeZ"] {
+        if let Some(s) = log.series("VIBE", field, None) {
+            for v in s.v {
+                if v.is_finite() {
+                    max_vibe = Some(match max_vibe {
+                        Some(cur) => cur.max(v),
+                        None => v,
+                    });
+                }
+            }
+        }
+    }
+
+    let mut min_batt_volt: Option<f64> = None;
+    if let Some(s) = log.series("BAT", "Volt", None) {
+        for v in s.v {
+            if v.is_finite() {
+                min_batt_volt = Some(match min_batt_volt {
+                    Some(cur) => cur.min(v),
+                    None => v,
+                });
+            }
+        }
+    }
+
+    DfLogSummary {
+        duration_s: log.duration_s(),
+        total_messages: log.total_messages(),
+        max_vibe,
+        min_batt_volt,
+        err_count: log.message_count("ERR"),
+    }
+}
+
+fn apply_parsed_df_log(state: &mut AnalysisPageState, path: PathBuf, log: DfLog) {
+    state.bin_summary = compute_df_summary(&log);
+    state.bin_msg_names = log
+        .message_names()
+        .into_iter()
+        .filter(|name| log.has_time(name) && !log.fields(name).is_empty())
+        .collect();
+    state.bin_cached_modes = log
+        .mode_changes()
+        .into_iter()
+        .map(|(t, num, name)| {
+            let label = if name.is_empty() {
+                format!("#{num}")
+            } else {
+                name
+            };
+            (t, label)
+        })
+        .collect();
+    state.bin_cached_texts = log.messages_text();
+
+    state.bin_selected.clear();
+    state.bin_cached_series.clear();
+    state.bin_expanded.clear();
+    state.bin_msg_instance.clear();
+    state.bin_loaded_path = Some(path);
+    state.bin_log = Some(log);
+    state.bin_error = None;
+    state.bin_reset_bounds = true;
+    state.bin_files_scanned = false;
+
+    // Start with a useful chart instead of an empty plot: the first preset the log supports.
+    if let Some(log) = &state.bin_log {
+        let first = [
+            BinPreset::Altitude,
+            BinPreset::Vibration,
+            BinPreset::Battery,
+            BinPreset::Attitude,
+        ]
+        .into_iter()
+        .map(|p| resolve_preset_selections(log, &state.bin_msg_instance, p))
+        .find(|sel| !sel.is_empty());
+        if let Some(sel) = first {
+            state.bin_selected = sel;
+            rebuild_bin_series_cache(state);
+        }
+    }
+}
+
+fn plot_slot_color(colors: &ThemeColors, slot: usize) -> Color32 {
+    match slot % 6 {
+        0 => colors.plot_alt,
+        1 => colors.plot_speed,
+        2 => colors.plot_climb,
+        3 => colors.plot_pitch,
+        4 => colors.plot_battery,
+        _ => colors.plot_loss,
+    }
+}
+
+fn next_free_color_slot(selected: &[BinSeriesSelection]) -> usize {
+    for slot in 0..6 {
+        if !selected.iter().any(|s| s.color_slot == slot) {
+            return slot;
+        }
+    }
+    selected.len() % 6
+}
+
+fn rebuild_bin_series_cache(state: &mut AnalysisPageState) {
+    state.bin_cached_series.clear();
+    let Some(log) = &state.bin_log else {
+        return;
+    };
+
+    for sel in &state.bin_selected {
+        let Some(series) = log.series(&sel.msg, &sel.field, sel.instance) else {
+            continue;
+        };
+        let multi_inst = log.instances(&sel.msg).len() > 1;
+        let label = match sel.instance {
+            Some(i) if multi_inst => format!("{}[{}].{}", sel.msg, i, sel.field),
+            _ => format!("{}.{}", sel.msg, sel.field),
+        };
+        let points: Vec<[f64; 2]> = series
+            .t_s
+            .into_iter()
+            .zip(series.v)
+            .filter(|(t, v)| t.is_finite() && v.is_finite())
+            .map(|(t, v)| [t, v])
+            .collect();
+        let is_vibe =
+            sel.msg == "VIBE" && matches!(sel.field.as_str(), "VibeX" | "VibeY" | "VibeZ");
+        state.bin_cached_series.push(CachedBinSeries {
+            label,
+            color_slot: sel.color_slot,
+            points,
+            is_vibe,
+        });
+    }
+}
+
+fn preset_pairs(log: &DfLog, preset: BinPreset) -> Vec<(&'static str, &'static str)> {
+    match preset {
+        BinPreset::Vibration => vec![("VIBE", "VibeX"), ("VIBE", "VibeY"), ("VIBE", "VibeZ")],
+        BinPreset::Battery => vec![("BAT", "Volt"), ("BAT", "Curr")],
+        BinPreset::Gps => vec![("GPS", "NSats"), ("GPS", "HDop")],
+        BinPreset::Ekf => {
+            let msg = if log.message_count("XKF4") > 0 {
+                "XKF4"
+            } else {
+                "NKF4"
+            };
+            vec![(msg, "SV"), (msg, "SP"), (msg, "SH"), (msg, "SM")]
+        }
+        BinPreset::Altitude => vec![("CTUN", "Alt"), ("CTUN", "DAlt"), ("BARO", "Alt")],
+        BinPreset::Attitude => vec![
+            ("ATT", "Roll"),
+            ("ATT", "DesRoll"),
+            ("ATT", "Pitch"),
+            ("ATT", "DesPitch"),
+        ],
+    }
+}
+
+fn resolve_preset_selections(
+    log: &DfLog,
+    msg_instances: &HashMap<String, u8>,
+    preset: BinPreset,
+) -> Vec<BinSeriesSelection> {
+    let mut out = Vec::new();
+    for (msg, field) in preset_pairs(log, preset) {
+        if out.len() >= 6 {
+            break;
+        }
+        if !log.has_time(msg) || !log.fields(msg).iter().any(|f| f == field) {
+            continue;
+        }
+        let insts = log.instances(msg);
+        let instance = if insts.is_empty() {
+            None
+        } else {
+            Some(
+                msg_instances
+                    .get(msg)
+                    .copied()
+                    .filter(|i| insts.contains(i))
+                    .unwrap_or(insts[0]),
+            )
+        };
+        let color_slot = out.len();
+        out.push(BinSeriesSelection {
+            msg: msg.to_string(),
+            field: field.to_string(),
+            instance,
+            color_slot,
+        });
+    }
+    out
+}
+
+fn is_preset_active(state: &AnalysisPageState, preset: BinPreset) -> bool {
+    let Some(log) = &state.bin_log else {
+        return false;
+    };
+    let resolved = resolve_preset_selections(log, &state.bin_msg_instance, preset);
+    if resolved.is_empty() || resolved.len() != state.bin_selected.len() {
+        return false;
+    }
+    resolved.iter().all(|r| {
+        state
+            .bin_selected
+            .iter()
+            .any(|s| s.msg == r.msg && s.field == r.field && s.instance == r.instance)
+    })
+}
+
+fn format_duration_mm_ss(secs: f64) -> String {
+    let total = if secs.is_finite() && secs >= 0.0 {
+        secs.round() as u64
+    } else {
+        0
+    };
+    let m = total / 60;
+    let s = total % 60;
+    format!("{m:02}:{s:02}")
+}
+
+fn format_msg_time(secs: f64) -> String {
+    if !secs.is_finite() || secs < 0.0 {
+        return "00:00.0".to_string();
+    }
+    let m = (secs / 60.0).floor() as u64;
+    let s = secs - (m as f64) * 60.0;
+    format!("{m:02}:{s:04.1}")
+}
+
+fn nearest_point_y(points: &[[f64; 2]], target_x: f64) -> Option<f64> {
+    if points.is_empty() {
+        return None;
+    }
+    let idx = points.partition_point(|p| p[0] < target_x);
+    let best = match (
+        idx.checked_sub(1).and_then(|i| points.get(i)),
+        points.get(idx),
+    ) {
+        (Some(a), Some(b)) => {
+            if (target_x - a[0]).abs() <= (b[0] - target_x).abs() {
+                a
+            } else {
+                b
+            }
+        }
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => return None,
+    };
+    Some(best[1])
+}
+
+fn active_mode_at(modes: &[(f64, String)], t: f64) -> Option<&str> {
+    let idx = modes.partition_point(|(mt, _)| *mt <= t);
+    idx.checked_sub(1)
+        .and_then(|i| modes.get(i))
+        .map(|(_, name)| name.as_str())
+}
+
+fn render_log_charts_tab(ui: &mut Ui, state: &mut AnalysisPageState, colors: &ThemeColors) {
+    if !state.bin_files_scanned {
+        refresh_bin_files(state);
+    }
+
+    if state.bin_loading_name.is_some() {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
+
+    // 1. Top Toolbar
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+
+        if shared::primary_button(
+            ui,
+            colors,
+            format!(
+                "{} {}",
+                icons::FOLDER_OPEN,
+                i18n::t(Key::AnalysisBinOpenBtn)
+            ),
+        )
+        .clicked()
+        {
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter(i18n::t(Key::AnalysisBinFileFilter), &["bin", "BIN"]);
+            if state.dest_folder.is_dir() {
+                dialog = dialog.set_directory(&state.dest_folder);
+            }
+            if let Some(path) = dialog.pick_file() {
+                start_loading_bin_file(state, ui.ctx(), path);
+            }
+        }
+
+        let current_name = state
+            .bin_loaded_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| i18n::t(Key::AnalysisBinRecentPlaceholder).to_string());
+
+        let combo_w = 210.0_f32.min((ui.available_width() * 0.30).max(140.0));
+        let mut pick_from_dropdown: Option<PathBuf> = None;
+        ui.scope(|ui| {
+            let style = ui.style_mut();
+            style.visuals.widgets.inactive.bg_fill = colors.surface2;
+            style.visuals.widgets.inactive.weak_bg_fill = colors.surface2;
+            style.visuals.widgets.hovered.bg_fill = colors.surface_hover;
+            style.visuals.widgets.hovered.weak_bg_fill = colors.surface_hover;
+            style.spacing.button_padding = vec2(10.0, 6.0);
+
+            egui::ComboBox::from_id_salt("df_bin_recent_combo")
+                .width(combo_w)
+                .selected_text(RichText::new(&current_name).font(theme::font_body()).color(
+                    if state.bin_loaded_path.is_some() {
+                        colors.fg
+                    } else {
+                        colors.fg_muted
+                    },
+                ))
+                .show_ui(ui, |ui| {
+                    ui.set_min_width(220.0);
+                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                    if state.bin_files.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(i18n::t(Key::AnalysisBinNoSavedFiles))
+                                .font(theme::font_meta())
+                                .color(colors.fg_muted),
+                        );
+                        ui.add_space(4.0);
+                    } else {
+                        for (name, path) in &state.bin_files {
+                            let is_cur = state.bin_loaded_path.as_ref() == Some(path);
+                            if shared::popup_menu_item(ui, colors, name, is_cur).clicked() {
+                                pick_from_dropdown = Some(path.clone());
+                                ui.close();
+                            }
+                        }
+                    }
+                });
+        });
+        if let Some(path) = pick_from_dropdown {
+            start_loading_bin_file(state, ui.ctx(), path);
+        }
+
+        if shared::icon_button(ui, colors, icons::REFRESH)
+            .on_hover_text(i18n::t(Key::AnalysisBinRefreshTooltip))
+            .clicked()
+        {
+            refresh_bin_files(state);
+        }
+
+        if let Some(loading_name) = &state.bin_loading_name {
+            ui.add_space(4.0);
+            ui.add(egui::Spinner::new().size(16.0).color(colors.moon));
+            ui.label(
+                RichText::new(i18n::analysis_bin_parsing(loading_name))
+                    .font(theme::font_meta())
+                    .color(colors.moon),
+            );
+        } else if let Some(path) = &state.bin_loaded_path {
+            let fname = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.to_string_lossy().to_string());
+            ui.label(
+                RichText::new(fname)
+                    .font(FontId::new(11.5, theme::mono()))
+                    .color(colors.fg_muted),
+            );
+        }
+    });
+
+    if let Some(err) = &state.bin_error {
+        ui.add_space(6.0);
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+    }
+
+    ui.add_space(6.0);
+
+    if state.bin_log.is_none() {
+        shared::card_frame(colors).show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.set_height(non_neg(ui.available_height()));
+
+            if let Some(loading_name) = &state.bin_loading_name {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(48.0);
+                    ui.add(egui::Spinner::new().size(28.0).color(colors.moon));
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(i18n::analysis_bin_parsing(loading_name))
+                            .font(theme::font_body_semibold())
+                            .color(colors.fg),
+                    );
+                });
+            } else if let Some(resp) = shared::empty_state(
+                ui,
+                colors,
+                Some(icons::ANALYSIS),
+                i18n::t(Key::AnalysisBinEmptyTitle),
+                Some(i18n::t(Key::AnalysisBinEmptyDesc)),
+                Some(i18n::t(Key::AnalysisBinOpenBtn)),
+            ) && resp.clicked()
+            {
+                let mut dialog = rfd::FileDialog::new()
+                    .add_filter(i18n::t(Key::AnalysisBinFileFilter), &["bin", "BIN"]);
+                if state.dest_folder.is_dir() {
+                    dialog = dialog.set_directory(&state.dest_folder);
+                }
+                if let Some(path) = dialog.pick_file() {
+                    start_loading_bin_file(state, ui.ctx(), path);
+                }
+            }
+        });
+        return;
+    }
+
+    // 2. Main Split: Left sidebar (~260 px) + Right Plot & Summary
+    let avail_h = non_neg(ui.available_height());
+    let avail_w = non_neg(ui.available_width());
+    let left_w = 260.0_f32.min((avail_w - 320.0).max(210.0));
+
+    ui.horizontal(|ui| {
+        ui.set_height(avail_h);
+        ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+
+        // Left column: Presets + Search + Expandable Message/Field List
+        ui.allocate_ui_with_layout(vec2(left_w, avail_h), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(left_w);
+            ui.set_height(avail_h);
+            render_bin_sidebar(ui, state, colors);
+        });
+
+        // Right column: Summary Strip + Plot + optional Messages panel
+        let right_w = non_neg(ui.available_width());
+        ui.allocate_ui_with_layout(vec2(right_w, avail_h), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(right_w);
+            ui.set_height(avail_h);
+            render_bin_chart_area(ui, state, colors);
+        });
+    });
+}
+
+fn render_bin_sidebar(ui: &mut Ui, state: &mut AnalysisPageState, colors: &ThemeColors) {
+    shared::card_frame(colors).show(ui, |ui| {
+        ui.set_width(non_neg(ui.available_width()));
+        ui.set_height(non_neg(ui.available_height()));
+
+        // Presets (chips above the list)
+        let mut clicked_preset: Option<BinPreset> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for preset in BinPreset::ALL {
+                let active = is_preset_active(state, preset);
+                let fg = if active { colors.moon } else { colors.fg };
+                let fill = if active {
+                    colors.moon_soft
+                } else {
+                    colors.surface2
+                };
+                let stroke = if active {
+                    Stroke::new(1.0_f32, colors.moon)
+                } else {
+                    Stroke::NONE
+                };
+                let chip = egui::Button::new(
+                    RichText::new(preset.label())
+                        .font(if active {
+                            theme::font_body_semibold()
+                        } else {
+                            theme::font_meta()
+                        })
+                        .color(fg),
+                )
+                .fill(fill)
+                .stroke(stroke)
+                .corner_radius(CornerRadius::same(4))
+                .min_size(vec2(0.0, 24.0));
+
+                if ui
+                    .add(chip)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    clicked_preset = Some(preset);
+                }
+            }
+        });
+
+        if let Some(preset) = clicked_preset
+            && let Some(log) = &state.bin_log
+        {
+            state.bin_selected = resolve_preset_selections(log, &state.bin_msg_instance, preset);
+            for sel in &state.bin_selected {
+                state.bin_expanded.insert(sel.msg.clone());
+            }
+            rebuild_bin_series_cache(state);
+            state.bin_reset_bounds = true;
+        }
+
+        ui.add_space(6.0);
+
+        // Search box
+        Frame::NONE
+            .fill(colors.surface2)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(Margin::symmetric(8, 0))
+            .show(ui, |ui| {
+                ui.set_width(non_neg(ui.available_width()));
+                ui.set_height(28.0);
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                    ui.label(
+                        RichText::new(icons::SEARCH)
+                            .size(13.0)
+                            .color(colors.fg_muted),
+                    );
+                    let sw = non_neg(ui.available_width() - 22.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.bin_search)
+                            .frame(false)
+                            .desired_width(sw)
+                            .hint_text(
+                                RichText::new(i18n::t(Key::AnalysisBinSearchPlaceholder))
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
+                            )
+                            .vertical_align(Align::Center),
+                    );
+                    if !state.bin_search.is_empty() {
+                        let clear_btn = egui::Button::new(
+                            RichText::new(icons::CLOSE)
+                                .size(11.0)
+                                .color(colors.fg_muted),
+                        )
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE)
+                        .min_size(vec2(18.0, 18.0));
+                        if ui
+                            .add(clear_btn)
+                            .on_hover_text(i18n::t(Key::AnalysisClearSearch))
+                            .clicked()
+                        {
+                            state.bin_search.clear();
+                        }
+                    }
+                });
+            });
+
+        ui.add_space(4.0);
+
+        // Active series count + clear
+        let mut clear_all = false;
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(i18n::analysis_bin_selected_count(state.bin_selected.len()))
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            );
+            if !state.bin_selected.is_empty() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let clr = egui::Button::new(
+                        RichText::new(i18n::t(Key::AnalysisBinClearSeries))
+                            .font(theme::font_meta())
+                            .color(colors.info),
+                    )
+                    .fill(Color32::TRANSPARENT)
+                    .stroke(Stroke::NONE)
+                    .min_size(vec2(0.0, 20.0));
+                    if ui
+                        .add(clr)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        clear_all = true;
+                    }
+                });
+            }
+        });
+        if clear_all {
+            state.bin_selected.clear();
+            rebuild_bin_series_cache(state);
+        }
+
+        ui.add_space(2.0);
+        ui.separator();
+
+        // Scrollable message + field tree
+        let q = state.bin_search.trim().to_ascii_lowercase();
+        let Some(log) = &state.bin_log else {
+            return;
+        };
+
+        let matching_msgs: Vec<String> = state
+            .bin_msg_names
+            .iter()
+            .filter(|name| {
+                if q.is_empty() {
+                    return true;
+                }
+                if name.to_ascii_lowercase().contains(&q) {
+                    return true;
+                }
+                log.fields(name)
+                    .iter()
+                    .any(|f| f.to_ascii_lowercase().contains(&q))
+            })
+            .cloned()
+            .collect();
+
+        if matching_msgs.is_empty() {
+            shared::empty_state(
+                ui,
+                colors,
+                Some(icons::SEARCH),
+                i18n::t(Key::AnalysisBinNoMatchingMsgs),
+                None,
+                None,
+            );
+            return;
+        }
+
+        let mut selection_dirty = false;
+        let mut pending_toggle: Option<(String, String, Option<u8>, bool)> = None;
+        let mut pending_instance_change: Option<(String, u8)> = None;
+
+        egui::ScrollArea::vertical()
+            .id_salt("df_bin_msg_list_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+
+                for msg_name in &matching_msgs {
+                    let is_expanded = state.bin_expanded.contains(msg_name) || !q.is_empty();
+                    let selected_in_msg = state
+                        .bin_selected
+                        .iter()
+                        .filter(|s| &s.msg == msg_name)
+                        .count();
+
+                    let row_w = non_neg(ui.available_width());
+                    let (row_rect, row_resp) =
+                        ui.allocate_exact_size(vec2(row_w, 26.0), Sense::click());
+                    let row_resp = row_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+
+                    if ui.is_rect_visible(row_rect) {
+                        if row_resp.hovered() || selected_in_msg > 0 {
+                            ui.painter().rect_filled(
+                                row_rect,
+                                CornerRadius::same(4),
+                                if row_resp.hovered() {
+                                    colors.surface_hover
+                                } else {
+                                    colors.surface2.gamma_multiply(0.5)
+                                },
+                            );
+                        }
+                        let caret = if is_expanded {
+                            icons::CARET_DOWN
+                        } else {
+                            icons::CARET_RIGHT
+                        };
+                        ui.painter().text(
+                            Pos2::new(row_rect.min.x + 8.0, row_rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            caret,
+                            FontId::new(11.0, egui::FontFamily::Proportional),
+                            colors.fg_muted,
+                        );
+                        ui.painter().text(
+                            Pos2::new(row_rect.min.x + 24.0, row_rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            msg_name,
+                            theme::font_body_semibold(),
+                            colors.fg,
+                        );
+                        let count_txt = if selected_in_msg > 0 {
+                            format!("{selected_in_msg} · {}", log.message_count(msg_name))
+                        } else {
+                            format!("{}", log.message_count(msg_name))
+                        };
+                        ui.painter().text(
+                            Pos2::new(row_rect.max.x - 8.0, row_rect.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            count_txt,
+                            FontId::new(11.0, theme::mono()),
+                            if selected_in_msg > 0 {
+                                colors.moon
+                            } else {
+                                colors.fg_muted
+                            },
+                        );
+                    }
+
+                    if row_resp.clicked() {
+                        if state.bin_expanded.contains(msg_name) {
+                            state.bin_expanded.remove(msg_name);
+                        } else {
+                            state.bin_expanded.insert(msg_name.clone());
+                        }
+                    }
+
+                    if is_expanded {
+                        let instances = log.instances(msg_name);
+                        let active_inst = if instances.is_empty() {
+                            None
+                        } else {
+                            Some(
+                                state
+                                    .bin_msg_instance
+                                    .get(msg_name)
+                                    .copied()
+                                    .filter(|i| instances.contains(i))
+                                    .unwrap_or(instances[0]),
+                            )
+                        };
+
+                        ui.indent(format!("df_msg_indent_{msg_name}"), |ui| {
+                            if instances.len() > 1 {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+                                    ui.label(
+                                        RichText::new(i18n::t(Key::AnalysisBinInstanceLabel))
+                                            .font(theme::font_meta())
+                                            .color(colors.fg_muted),
+                                    );
+                                    for &inst in &instances {
+                                        let is_cur = active_inst == Some(inst);
+                                        let chip = egui::Button::new(
+                                            RichText::new(format!("{inst}"))
+                                                .font(FontId::new(11.0, theme::mono()))
+                                                .color(if is_cur {
+                                                    colors.moon
+                                                } else {
+                                                    colors.fg_muted
+                                                }),
+                                        )
+                                        .fill(if is_cur {
+                                            colors.moon_soft
+                                        } else {
+                                            colors.surface2
+                                        })
+                                        .stroke(if is_cur {
+                                            Stroke::new(1.0_f32, colors.moon)
+                                        } else {
+                                            Stroke::NONE
+                                        })
+                                        .corner_radius(CornerRadius::same(4))
+                                        .min_size(vec2(24.0, 20.0));
+                                        if ui
+                                            .add(chip)
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked()
+                                        {
+                                            pending_instance_change =
+                                                Some((msg_name.clone(), inst));
+                                        }
+                                    }
+                                });
+                            }
+
+                            let fields = log.fields(msg_name);
+                            let name_matches =
+                                q.is_empty() || msg_name.to_ascii_lowercase().contains(&q);
+                            for field in fields {
+                                if !name_matches && !field.to_ascii_lowercase().contains(&q) {
+                                    continue;
+                                }
+                                let existing_slot = state
+                                    .bin_selected
+                                    .iter()
+                                    .find(|s| {
+                                        &s.msg == msg_name
+                                            && s.field == field
+                                            && s.instance == active_inst
+                                    })
+                                    .map(|s| s.color_slot);
+
+                                let mut checked = existing_slot.is_some();
+                                let can_add = checked || state.bin_selected.len() < 6;
+
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                    let cb_resp = ui.add_enabled(
+                                        can_add,
+                                        egui::Checkbox::new(
+                                            &mut checked,
+                                            RichText::new(&field).font(theme::font_body()).color(
+                                                if can_add { colors.fg } else { colors.fg_muted },
+                                            ),
+                                        ),
+                                    );
+                                    if !can_add {
+                                        cb_resp.on_disabled_hover_text(i18n::t(
+                                            Key::AnalysisBinMaxSeriesTooltip,
+                                        ));
+                                    } else if cb_resp.changed() {
+                                        pending_toggle = Some((
+                                            msg_name.clone(),
+                                            field.clone(),
+                                            active_inst,
+                                            checked,
+                                        ));
+                                    }
+                                    if let Some(slot) = existing_slot {
+                                        let (dot_rect, _) =
+                                            ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                                        if ui.is_rect_visible(dot_rect) {
+                                            ui.painter().circle_filled(
+                                                dot_rect.center(),
+                                                4.0,
+                                                plot_slot_color(colors, slot),
+                                            );
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    }
+                }
+            });
+
+        if let Some((msg, inst)) = pending_instance_change {
+            state.bin_msg_instance.insert(msg.clone(), inst);
+            for sel in &mut state.bin_selected {
+                if sel.msg == msg {
+                    sel.instance = Some(inst);
+                    selection_dirty = true;
+                }
+            }
+        }
+
+        if let Some((msg, field, inst, add)) = pending_toggle {
+            if add {
+                if state.bin_selected.len() < 6
+                    && !state
+                        .bin_selected
+                        .iter()
+                        .any(|s| s.msg == msg && s.field == field && s.instance == inst)
+                {
+                    let slot = next_free_color_slot(&state.bin_selected);
+                    state.bin_selected.push(BinSeriesSelection {
+                        msg,
+                        field,
+                        instance: inst,
+                        color_slot: slot,
+                    });
+                    selection_dirty = true;
+                }
+            } else {
+                let before = state.bin_selected.len();
+                state
+                    .bin_selected
+                    .retain(|s| !(s.msg == msg && s.field == field && s.instance == inst));
+                if state.bin_selected.len() != before {
+                    selection_dirty = true;
+                }
+            }
+        }
+
+        if selection_dirty {
+            rebuild_bin_series_cache(state);
+        }
+    });
+}
+
+fn summary_item(ui: &mut Ui, colors: &ThemeColors, label: &str, value: &str, val_col: Color32) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+        ui.label(
+            RichText::new(format!("{label}:"))
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        );
+        ui.label(
+            RichText::new(value)
+                .font(FontId::new(12.5, theme::mono()))
+                .color(val_col),
+        );
+    });
+}
+
+fn render_bin_chart_area(ui: &mut Ui, state: &mut AnalysisPageState, colors: &ThemeColors) {
+    // 1. Summary Strip + Messages Toggle
+    Frame::NONE
+        .fill(colors.surface)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.horizontal(|ui| {
+                let right_toggle_w = 135.0_f32;
+                let left_max_w = non_neg(ui.available_width() - right_toggle_w);
+
+                ui.allocate_ui_with_layout(
+                    vec2(left_max_w, 24.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(12.0, 2.0);
+
+                            summary_item(
+                                ui,
+                                colors,
+                                i18n::t(Key::AnalysisBinSummaryDuration),
+                                &format_duration_mm_ss(state.bin_summary.duration_s),
+                                colors.fg,
+                            );
+                            summary_item(
+                                ui,
+                                colors,
+                                i18n::t(Key::AnalysisBinSummaryMessages),
+                                &state.bin_summary.total_messages.to_string(),
+                                colors.fg,
+                            );
+                            if let Some(mv) = state.bin_summary.max_vibe {
+                                let col = if mv >= 60.0 {
+                                    colors.danger
+                                } else if mv >= 30.0 {
+                                    colors.warn
+                                } else {
+                                    colors.ok
+                                };
+                                summary_item(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::AnalysisBinSummaryMaxVibe),
+                                    &format!("{mv:.1} m/s²"),
+                                    col,
+                                );
+                            }
+                            if let Some(vb) = state.bin_summary.min_batt_volt {
+                                summary_item(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::AnalysisBinSummaryMinVolt),
+                                    &format!("{vb:.2} V"),
+                                    colors.fg,
+                                );
+                            }
+                            summary_item(
+                                ui,
+                                colors,
+                                i18n::t(Key::AnalysisBinSummaryErrs),
+                                &state.bin_summary.err_count.to_string(),
+                                if state.bin_summary.err_count > 0 {
+                                    colors.danger
+                                } else {
+                                    colors.fg
+                                },
+                            );
+                        });
+                    },
+                );
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let msg_count = state.bin_cached_texts.len();
+                    let active = state.bin_show_messages;
+                    let toggle_label = format!(
+                        "{} {} ({msg_count})",
+                        icons::FILE_TEXT,
+                        i18n::t(Key::AnalysisBinMessagesToggle)
+                    );
+                    let btn = egui::Button::new(
+                        RichText::new(toggle_label)
+                            .font(if active {
+                                theme::font_body_semibold()
+                            } else {
+                                theme::font_meta()
+                            })
+                            .color(if active { colors.moon } else { colors.fg }),
+                    )
+                    .fill(if active {
+                        colors.moon_soft
+                    } else {
+                        colors.surface2
+                    })
+                    .stroke(if active {
+                        Stroke::new(1.0_f32, colors.moon)
+                    } else {
+                        Stroke::NONE
+                    })
+                    .corner_radius(CornerRadius::same(6))
+                    .min_size(vec2(0.0, 24.0));
+
+                    if ui
+                        .add(btn)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        state.bin_show_messages = !state.bin_show_messages;
+                    }
+                });
+            });
+        });
+
+    ui.add_space(6.0);
+
+    let total_rem_h = non_neg(ui.available_height());
+    let messages_h = if state.bin_show_messages {
+        (total_rem_h * 0.34).clamp(110.0, 180.0)
+    } else {
+        0.0
+    };
+    let plot_h = if state.bin_show_messages {
+        non_neg(total_rem_h - messages_h - 6.0)
+    } else {
+        total_rem_h
+    };
+
+    // 2. Plot Card
+    ui.allocate_ui_with_layout(
+        vec2(non_neg(ui.available_width()), plot_h),
+        Layout::top_down(Align::Min),
+        |ui| {
+            ui.set_height(plot_h);
+            shared::card_frame(colors).show(ui, |ui| {
+                ui.set_width(non_neg(ui.available_width()));
+                ui.set_height(non_neg(ui.available_height()));
+
+                if state.bin_cached_series.is_empty() {
+                    shared::empty_state(
+                        ui,
+                        colors,
+                        Some(icons::ANALYSIS),
+                        i18n::t(Key::AnalysisBinSelectSeriesHint),
+                        None,
+                        None,
+                    );
+                    return;
+                }
+
+                // Fixed-height hover readout strip above the plot (never shifts plot height)
+                if let Some(tx) = state.bin_hover_x
+                    && tx.is_finite()
+                {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(10.0, 2.0);
+                        let time_txt = format_msg_time(tx);
+                        let mode_suffix = active_mode_at(&state.bin_cached_modes, tx)
+                            .map(|m| format!(" · {m}"))
+                            .unwrap_or_default();
+                        ui.label(
+                            RichText::new(format!("t = {time_txt} ({tx:.2} s){mode_suffix}"))
+                                .font(FontId::new(11.5, theme::mono()))
+                                .color(colors.moon),
+                        );
+
+                        for series in &state.bin_cached_series {
+                            if let Some(y) = nearest_point_y(&series.points, tx) {
+                                ui.label(
+                                    RichText::new(format!("{}: {y:.3}", series.label))
+                                        .font(FontId::new(11.5, theme::mono()))
+                                        .color(plot_slot_color(colors, series.color_slot)),
+                                );
+                            }
+                        }
+                    });
+                    ui.add_space(2.0);
+                }
+
+                let mut plot = Plot::new("analysis_bin_plot")
+                    .legend(Legend::default())
+                    .x_axis_label(i18n::t(Key::AnalysisBinXAxis))
+                    .show_x(true)
+                    .show_y(true)
+                    .auto_bounds([true, true]);
+
+                if state.bin_reset_bounds {
+                    plot = plot.reset();
+                    state.bin_reset_bounds = false;
+                }
+
+                let show_vibe_guides = state.bin_cached_series.iter().any(|s| s.is_vibe);
+                let mut next_hover_x: Option<f64> = None;
+
+                plot.show(ui, |plot_ui| {
+                    if plot_ui.response().hovered() {
+                        next_hover_x = plot_ui.pointer_coordinate().map(|p| p.x);
+                    }
+
+                    for series in &state.bin_cached_series {
+                        let line = Line::new(&series.label, PlotPoints::new(series.points.clone()))
+                            .color(plot_slot_color(colors, series.color_slot))
+                            .width(1.8_f32);
+                        plot_ui.line(line);
+                    }
+
+                    if show_vibe_guides {
+                        plot_ui.hline(
+                            HLine::new(i18n::analysis_bin_vibe_limit(30.0), 30.0)
+                                .color(colors.warn)
+                                .style(LineStyle::dashed_dense())
+                                .width(1.2_f32),
+                        );
+                        plot_ui.hline(
+                            HLine::new(i18n::analysis_bin_vibe_limit(60.0), 60.0)
+                                .color(colors.danger)
+                                .style(LineStyle::dashed_dense())
+                                .width(1.2_f32),
+                        );
+                    }
+
+                    // Label height comes from the data, not from `plot_bounds()`: auto-bounds
+                    // include the text items, so placing them relative to the current bounds
+                    // made the y-range grow every frame (it ran away to ~1e11).
+                    let (data_min, data_max) = state
+                        .bin_cached_series
+                        .iter()
+                        .flat_map(|s| s.points.iter().map(|p| p[1]))
+                        .filter(|y| y.is_finite())
+                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), y| {
+                            (lo.min(y), hi.max(y))
+                        });
+                    let data_max = if show_vibe_guides {
+                        data_max.max(60.0)
+                    } else {
+                        data_max
+                    };
+                    let span_y = (data_max - data_min).abs().max(1.0);
+                    let label_y = data_max + span_y * 0.06;
+
+                    // Skip labels that would overlap the previous one (or repeat its mode).
+                    let x_max = state
+                        .bin_cached_series
+                        .iter()
+                        .filter_map(|s| s.points.last().map(|p| p[0]))
+                        .fold(0.0_f64, f64::max);
+                    let min_gap = (x_max * 0.025).max(1.0);
+                    let mut last_label: Option<(f64, &str)> = None;
+
+                    for (t, mode_name) in &state.bin_cached_modes {
+                        plot_ui.vline(
+                            VLine::new("", *t)
+                                .color(colors.moon.gamma_multiply(0.55))
+                                .style(LineStyle::dashed_dense())
+                                .width(1.1_f32),
+                        );
+                        let crowded = last_label
+                            .is_some_and(|(lt, ln)| *t - lt < min_gap || ln == mode_name.as_str());
+                        if label_y.is_finite() && !crowded {
+                            last_label = Some((*t, mode_name.as_str()));
+                            plot_ui.text(
+                                PlotText::new(
+                                    "",
+                                    PlotPoint::new(*t, label_y),
+                                    RichText::new(mode_name)
+                                        .font(FontId::new(11.0, theme::semibold()))
+                                        .color(colors.moon),
+                                )
+                                .anchor(Align2::LEFT_TOP),
+                            );
+                        }
+                    }
+                });
+
+                state.bin_hover_x = next_hover_x;
+            });
+        },
+    );
+
+    // 3. Messages panel under the plot
+    if state.bin_show_messages {
+        ui.add_space(6.0);
+        ui.allocate_ui_with_layout(
+            vec2(non_neg(ui.available_width()), messages_h),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_height(messages_h);
+                shared::card_frame(colors).show(ui, |ui| {
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.set_height(non_neg(ui.available_height()));
+
+                    ui.label(
+                        RichText::new(i18n::analysis_bin_messages_header(
+                            state.bin_cached_texts.len(),
+                        ))
+                        .font(theme::font_card_title())
+                        .color(colors.fg_muted),
+                    );
+                    ui.add_space(4.0);
+
+                    if state.bin_cached_texts.is_empty() {
+                        ui.label(
+                            RichText::new(i18n::t(Key::AnalysisBinNoMessagesText))
+                                .font(theme::font_body())
+                                .color(colors.fg_muted),
+                        );
+                        return;
+                    }
+
+                    egui::ScrollArea::vertical()
+                        .id_salt("df_bin_messages_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+                            for (t_s, text) in &state.bin_cached_texts {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                                    ui.label(
+                                        RichText::new(format_msg_time(*t_s))
+                                            .font(FontId::new(11.5, theme::mono()))
+                                            .color(colors.fg_muted),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(text)
+                                                .font(theme::font_body())
+                                                .color(colors.fg),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                            }
+                        });
+                });
+            },
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tab 4: DataFlash Log Download
 // ---------------------------------------------------------------------------
 
 fn trigger_logs_fetch(state: &mut AnalysisPageState, session: &Session) {
@@ -1391,6 +2831,7 @@ fn render_logs_tab(
                 .pick_folder()
         {
             state.dest_folder = folder;
+            state.bin_files_scanned = false;
         }
     });
 
@@ -1495,7 +2936,7 @@ fn render_logs_tab(
             .column(Column::exact(90.0))
             .column(Column::exact(120.0))
             .column(Column::remainder().at_least(140.0))
-            .column(Column::exact(110.0))
+            .column(Column::exact(220.0))
             .header(30.0, |mut header| {
                 let draw_border = |ui: &mut Ui| {
                     let rect = ui.max_rect();
@@ -1607,6 +3048,7 @@ fn render_logs_tab(
                     row.col(|ui| {
                         paint_hover(ui);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                             let btn_text = if is_downloading {
                                 i18n::t(Key::AnalysisLogsDownloading)
                             } else {
@@ -1660,6 +3102,25 @@ fn render_logs_tab(
                                         let _ = tx.send(res);
                                     });
                                 }
+                            }
+
+                            let downloaded_file =
+                                state.dest_folder.join(format!("log_{}.bin", log.id));
+                            if !is_downloading
+                                && downloaded_file.is_file()
+                                && shared::primary_button(
+                                    ui,
+                                    colors,
+                                    format!(
+                                        "{} {}",
+                                        icons::ANALYSIS,
+                                        i18n::t(Key::AnalysisBinOpenInCharts)
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                start_loading_bin_file(state, ui.ctx(), downloaded_file);
+                                state.active_tab = AnalysisTab::LogCharts;
                             }
                         });
                     });
@@ -1760,5 +3221,67 @@ mod tests {
         let filtered = sort_and_filter_inspector(&stats, "74", InspectorSort::Hz, false);
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].name, "VFR_HUD");
+    }
+
+    #[test]
+    fn test_bin_preset_and_summary_helpers() {
+        let mut buf = Vec::new();
+        let mut fmt = |t: u8, len: u8, name: &str, fstr: &str, cols: &str| {
+            let mut m = vec![0u8; 89];
+            m[0] = 0xA3;
+            m[1] = 0x95;
+            m[2] = 128;
+            m[3] = t;
+            m[4] = len;
+            let nb = name.as_bytes();
+            m[5..5 + nb.len().min(4)].copy_from_slice(&nb[..nb.len().min(4)]);
+            let fb = fstr.as_bytes();
+            m[9..9 + fb.len().min(16)].copy_from_slice(&fb[..fb.len().min(16)]);
+            let cb = cols.as_bytes();
+            m[25..25 + cb.len().min(64)].copy_from_slice(&cb[..cb.len().min(64)]);
+            buf.extend_from_slice(&m);
+        };
+        fmt(129, 24, "VIBE", "QBfff", "TimeUS,IMU,VibeX,VibeY,VibeZ");
+        fmt(130, 20, "BAT", "QBff", "TimeUS,Instance,Volt,Curr");
+        fmt(131, 20, "NKF4", "QBff", "TimeUS,C,SV,SP");
+
+        // VIBE sample: VibeX=35.0
+        buf.extend_from_slice(&[0xA3, 0x95, 129]);
+        buf.extend_from_slice(&1_000_000u64.to_le_bytes());
+        buf.push(0);
+        buf.extend_from_slice(&35.0f32.to_le_bytes());
+        buf.extend_from_slice(&5.0f32.to_le_bytes());
+        buf.extend_from_slice(&10.0f32.to_le_bytes());
+
+        // BAT sample: Volt=14.5
+        buf.extend_from_slice(&[0xA3, 0x95, 130]);
+        buf.extend_from_slice(&2_000_000u64.to_le_bytes());
+        buf.push(0);
+        buf.extend_from_slice(&14.5f32.to_le_bytes());
+        buf.extend_from_slice(&12.0f32.to_le_bytes());
+
+        // NKF4 sample (fallback when XKF4 is absent)
+        buf.extend_from_slice(&[0xA3, 0x95, 131]);
+        buf.extend_from_slice(&3_000_000u64.to_le_bytes());
+        buf.push(0);
+        buf.extend_from_slice(&0.2f32.to_le_bytes());
+        buf.extend_from_slice(&0.1f32.to_le_bytes());
+
+        let log = DfLog::parse(&buf).expect("parse synthetic bin");
+        let summary = compute_df_summary(&log);
+        assert!((summary.duration_s - 2.0).abs() < 1e-6);
+        assert_eq!(summary.total_messages, 3);
+        assert_eq!(summary.max_vibe, Some(35.0));
+        assert_eq!(summary.min_batt_volt, Some(14.5));
+        assert_eq!(summary.err_count, 0);
+
+        let ekf = resolve_preset_selections(&log, &HashMap::new(), BinPreset::Ekf);
+        assert_eq!(ekf.len(), 2);
+        assert_eq!(ekf[0].msg, "NKF4");
+        assert_eq!(ekf[0].field, "SV");
+        assert_eq!(ekf[1].field, "SP");
+
+        let att = resolve_preset_selections(&log, &HashMap::new(), BinPreset::Attitude);
+        assert!(att.is_empty());
     }
 }

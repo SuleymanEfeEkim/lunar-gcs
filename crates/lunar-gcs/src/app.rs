@@ -96,6 +96,8 @@ pub struct CliArgs {
     pub plan_file: Option<std::path::PathBuf>,
     /// `--edit-layout`: open the Fly page screen editor at startup, e.g. for screenshots.
     pub edit_layout: bool,
+    /// `--log FILE`: open an ArduPilot `.bin` log in Analysis → Log charts at startup.
+    pub log_file: Option<std::path::PathBuf>,
 }
 
 impl Default for CliArgs {
@@ -112,6 +114,7 @@ impl Default for CliArgs {
             lang: None,
             setup_step: None,
             edit_layout: false,
+            log_file: None,
             plan_file: None,
         }
     }
@@ -175,6 +178,11 @@ where
         } else if arg_str == "--plan" {
             if let Some(next) = iter.next() {
                 result.plan_file = Some(std::path::PathBuf::from(next.as_ref()));
+            }
+        } else if arg_str == "--log" {
+            if let Some(next) = iter.next() {
+                result.log_file = Some(std::path::PathBuf::from(next.as_ref()));
+                result.page.get_or_insert(Page::Analysis);
             }
         } else if arg_str == "--edit-layout" {
             result.edit_layout = true;
@@ -455,7 +463,11 @@ impl LunarGcsApp {
                 s
             },
             params_page_state: ParametersPageState::default(),
-            analysis_page_state: AnalysisPageState::default(),
+            analysis_page_state: {
+                let mut s = AnalysisPageState::default();
+                s.pending_open = cli.log_file.clone();
+                s
+            },
             simulation_page_state: SimulationPageState::default(),
             plugins_page_state: PluginsPageState::default(),
             settings_page_state: SettingsPageState::default(),

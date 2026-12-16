@@ -592,6 +592,7 @@ pub fn text(key: Key) -> &'static str {
         }
         Key::AnalysisTabInspector => "MAVLink denetleyici",
         Key::AnalysisTabPlot => "Canlı grafik",
+        Key::AnalysisTabLogCharts => "Log grafikleri",
         Key::AnalysisTabLogs => "Uçuş kayıtları",
         Key::AnalysisSearchPlaceholder => "Mesaj adı veya ID ara…",
         Key::AnalysisClearSearch => "Aramayı temizle",
@@ -651,6 +652,38 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisLogsColAction => "İşlem",
         Key::AnalysisLogsDownloading => "İndiriliyor…",
         Key::AnalysisLogsDownload => "İndir",
+        Key::AnalysisBinOpenBtn => "Log aç (.bin)",
+        Key::AnalysisBinFileFilter => "DataFlash Kaydı",
+        Key::AnalysisBinRecentPlaceholder => "Kayıtlı .bin seçin…",
+        Key::AnalysisBinNoSavedFiles => "Kayıtlı .bin dosyası yok",
+        Key::AnalysisBinRefreshTooltip => "Kayıt klasörünü yenile",
+        Key::AnalysisBinOpenInCharts => "Grafikte aç",
+        Key::AnalysisBinEmptyTitle => "Henüz bir DataFlash log dosyası açılmadı.",
+        Key::AnalysisBinEmptyDesc => {
+            "Üstten bir .bin dosyası açın veya indirilen kayıtlardan seçin."
+        }
+        Key::AnalysisBinSearchPlaceholder => "Mesaj veya alan ara…",
+        Key::AnalysisBinPresetVibration => "Titreşim",
+        Key::AnalysisBinPresetBattery => "Batarya",
+        Key::AnalysisBinPresetGps => "GPS",
+        Key::AnalysisBinPresetEkf => "EKF",
+        Key::AnalysisBinPresetAltitude => "Yükseklik",
+        Key::AnalysisBinPresetAttitude => "Tutum",
+        Key::AnalysisBinClearSeries => "Seçimi temizle",
+        Key::AnalysisBinMaxSeriesTooltip => "Aynı anda en fazla 6 seri seçilebilir",
+        Key::AnalysisBinSummaryDuration => "Süre",
+        Key::AnalysisBinSummaryMessages => "Mesaj",
+        Key::AnalysisBinSummaryMaxVibe => "Maks titreşim",
+        Key::AnalysisBinSummaryMinVolt => "Min batarya",
+        Key::AnalysisBinSummaryErrs => "ERR",
+        Key::AnalysisBinMessagesToggle => "Mesajlar",
+        Key::AnalysisBinNoMessagesText => "Bu kayıtta MSG / STATUSTEXT mesajı yok.",
+        Key::AnalysisBinSelectSeriesHint => {
+            "Grafik çizmek için soldan alan seçin veya bir ön ayar tıklayın."
+        }
+        Key::AnalysisBinXAxis => "Zaman (s)",
+        Key::AnalysisBinNoMatchingMsgs => "Eşleşen mesaj bulunamadı.",
+        Key::AnalysisBinInstanceLabel => "Örnek:",
 
         // Simulation
         Key::SimErrLatNan => "Enlem geçerli bir sayı olmalı",
