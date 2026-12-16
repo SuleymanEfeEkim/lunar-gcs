@@ -1340,30 +1340,79 @@ pub fn draw_adsb_traffic(
 /// zoom (egui smooths one notch over several frames).
 const MOUSE_WHEEL_HOLD_S: f64 = 0.35;
 
-/// Applies input preferences to a map. Left-drag always pans. A notched mouse wheel
-/// (`MouseWheelUnit::Line`) zooms directly; touchpad scrolling (`Point` units) keeps the
-/// touchpad behaviour: two-finger scroll pans, pinch or Ctrl+scroll zooms.
+/// Kind of scroll input seen in this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WheelKind {
+    None,
+    /// Notched mouse wheel: whole-line vertical steps.
+    Mouse,
+    /// Touchpad / precise scrolling: pixel units, fractional lines or horizontal motion.
+    Touchpad,
+}
+
+/// Classifies one wheel event. Windows precision touchpads also report `Line` units, but
+/// with fractional and often horizontal deltas; a mouse notch is a whole vertical step.
+fn classify_wheel(unit: egui::MouseWheelUnit, delta: egui::Vec2) -> WheelKind {
+    let whole_vertical =
+        delta.x == 0.0 && delta.y != 0.0 && (delta.y - delta.y.round()).abs() < 1e-3;
+    match unit {
+        egui::MouseWheelUnit::Page => WheelKind::Mouse,
+        egui::MouseWheelUnit::Line if whole_vertical => WheelKind::Mouse,
+        _ => WheelKind::Touchpad,
+    }
+}
+
+/// Applies input preferences to a map. Left-drag always pans. A notched mouse wheel zooms
+/// directly; touchpad scrolling keeps the touchpad behaviour (two-finger scroll pans,
+/// pinch or Ctrl+scroll zooms).
 pub fn with_input_prefs<'a, 'b, 'c>(
     ui: &egui::Ui,
     map: walkers::Map<'a, 'b, 'c>,
 ) -> walkers::Map<'a, 'b, 'c> {
     let id = egui::Id::new("lunar_map_last_mouse_wheel");
-    let (now, notched) = ui.input(|i| {
-        let notched = i.raw.events.iter().any(|e| {
-            matches!(
-                e,
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page,
-                    ..
-                }
-            )
-        });
-        (i.time, notched)
+    let (now, kind) = ui.input(|i| {
+        let mut kind = WheelKind::None;
+        for e in &i.raw.events {
+            if let egui::Event::MouseWheel { unit, delta, .. } = e {
+                kind = match (kind, classify_wheel(*unit, *delta)) {
+                    (WheelKind::Touchpad, _) | (_, WheelKind::Touchpad) => WheelKind::Touchpad,
+                    _ => WheelKind::Mouse,
+                };
+            }
+        }
+        (i.time, kind)
     });
-    if notched {
-        ui.ctx().data_mut(|d| d.insert_temp(id, now));
+    match kind {
+        WheelKind::Mouse => ui.ctx().data_mut(|d| d.insert_temp(id, now)),
+        WheelKind::Touchpad => ui.ctx().data_mut(|d| d.remove::<f64>(id)),
+        WheelKind::None => {}
     }
     let last = ui.ctx().data(|d| d.get_temp::<f64>(id));
     let mouse_wheel = last.is_some_and(|t| now - t < MOUSE_WHEEL_HOLD_S);
     map.zoom_with_ctrl(!mouse_wheel)
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::*;
+    use egui::{MouseWheelUnit as U, vec2};
+
+    #[test]
+    fn mouse_notch_is_mouse() {
+        assert_eq!(classify_wheel(U::Line, vec2(0.0, 1.0)), WheelKind::Mouse);
+        assert_eq!(classify_wheel(U::Line, vec2(0.0, -3.0)), WheelKind::Mouse);
+    }
+
+    #[test]
+    fn touchpad_deltas_are_touchpad() {
+        assert_eq!(
+            classify_wheel(U::Line, vec2(0.0, 0.35)),
+            WheelKind::Touchpad
+        );
+        assert_eq!(classify_wheel(U::Line, vec2(1.0, 0.0)), WheelKind::Touchpad);
+        assert_eq!(
+            classify_wheel(U::Point, vec2(0.0, 12.0)),
+            WheelKind::Touchpad
+        );
+    }
 }
