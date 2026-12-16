@@ -1602,6 +1602,18 @@ pub async fn detect_board(
 
     // 3. Check if an autopilot port is detected on USB
     if let Some(ap_port) = usb_ids::find_autopilot_port() {
+        // Cube boards keep their own USB ID in the bootloader (e.g. 2DAE:1058), so a board
+        // waiting in the bootloader looks like a normal autopilot port: ask it with GET_SYNC.
+        if let Ok(bid) = lunar_firmware::detection::probe_bootloader_board_id(&ap_port.name).await
+            && bid != 0
+        {
+            return Ok(Some(DetectedBoardInfo {
+                board_id: bid,
+                name: format!("{} (Board {bid}, bootloader)", board_id_name(bid)),
+                port: Some(ap_port.name),
+                is_bootloader: true,
+            }));
+        }
         let label = ap_port
             .autopilot
             .unwrap_or(lunar_core::lang::pick("Otopilot", "Autopilot"));

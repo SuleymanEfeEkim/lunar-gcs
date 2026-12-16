@@ -53,7 +53,7 @@ pub async fn probe_bootloader_board_id(port_name: &str) -> Result<u32, FirmwareE
         .open_native_async()
         .map_err(|e| FirmwareError::Serial(e.to_string()))?;
 
-    let mut client = BootloaderClient::new(stream);
+    let mut client = BootloaderClient::new(lunar_core::link::ZeroReadRetry::serial(stream));
     client.sync().await?;
     client.get_device(INFO_BOARD_ID).await
 }
