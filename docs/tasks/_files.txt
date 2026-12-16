@@ -348,6 +348,7 @@ docs/tasks/058-brand-login-setup-illustrations.md
 docs/tasks/059-backend-i18n.md
 docs/tasks/060-motion-glass-editor.md
 docs/tasks/061-bin-log-charts.md
+docs/tasks/062-motion-feedback.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
