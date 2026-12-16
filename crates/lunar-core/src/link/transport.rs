@@ -161,14 +161,17 @@ impl Link {
                     .map_err(|_| LinkError::ConnectTimeout(remote.to_string()))??;
                 stream.set_nodelay(true)?;
                 let local = stream.local_addr()?;
-                (Some(local), spawn_stream(stream, rx, out_rx, stats.clone()))
+                (
+                    Some(local),
+                    spawn_stream(stream, rx, out_rx, stats.clone(), false),
+                )
             }
             LinkConfig::Serial { port, baud } => {
                 use tokio_serial::SerialPortBuilderExt;
                 let stream = tokio_serial::new(port, *baud)
                     .open_native_async()
                     .map_err(|e| LinkError::Serial(format!("{port}: {e}")))?;
-                (None, spawn_stream(stream, rx, out_rx, stats.clone()))
+                (None, spawn_stream(stream, rx, out_rx, stats.clone(), true))
             }
         };
 
@@ -292,11 +295,50 @@ fn spawn_udp(
 }
 
 /// Byte-stream transports (TCP, serial): one reader task, one writer task.
+/// On Windows a USB serial (CDC) read can complete with 0 bytes when nothing is waiting
+/// (mio-serial's COMMTIMEOUTS). For a serial port that is not end-of-file: wait briefly and
+/// read again. A real unplug surfaces as an I/O error, which still closes the link.
+struct ZeroReadRetry<R> {
+    inner: R,
+    enabled: bool,
+    backoff: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for ZeroReadRetry<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        use std::future::Future;
+        use std::task::Poll;
+        loop {
+            if let Some(sleep) = self.backoff.as_mut() {
+                match sleep.as_mut().poll(cx) {
+                    Poll::Ready(()) => self.backoff = None,
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+            let before = buf.filled().len();
+            match std::pin::Pin::new(&mut self.inner).poll_read(cx, buf) {
+                Poll::Ready(Ok(())) => {
+                    if !self.enabled || buf.filled().len() > before || buf.remaining() == 0 {
+                        return Poll::Ready(Ok(()));
+                    }
+                    self.backoff = Some(Box::pin(tokio::time::sleep(Duration::from_millis(2))));
+                }
+                other => return other,
+            }
+        }
+    }
+}
+
 fn spawn_stream<S>(
     stream: S,
     rx: RxContext,
     mut out_rx: mpsc::Receiver<Vec<u8>>,
     stats: SharedStats,
+    retry_zero_reads: bool,
 ) -> Vec<JoinHandle<()>>
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
@@ -304,7 +346,11 @@ where
     let (read_half, mut write_half) = tokio::io::split(stream);
 
     let reader = tokio::spawn(async move {
-        let mut reader = AsyncMavlinkReader::new(read_half);
+        let mut reader = AsyncMavlinkReader::new(ZeroReadRetry {
+            inner: read_half,
+            enabled: retry_zero_reads,
+            backoff: None,
+        });
         loop {
             match reader.read_any_raw_message::<MavMessage>().await {
                 Ok(raw) => {

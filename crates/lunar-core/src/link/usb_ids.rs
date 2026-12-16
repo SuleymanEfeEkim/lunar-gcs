@@ -196,10 +196,46 @@ pub fn list_serial_ports() -> Vec<SerialPortDescriptor> {
                 PortClassification::Bluetooth => 2,
                 PortClassification::Other => 3,
             },
-            p.name.clone(),
+            // Composite autopilots (e.g. Cube Orange+) expose a second "SLCAN" (CAN bridge)
+            // port on the same VID:PID; the MAVLink port must win auto-detection.
+            is_slcan_interface(p.product.as_deref()),
+            port_sort_name(&p.name),
         )
     });
     out
+}
+
+/// Whether a USB interface description names an SLCAN (CAN bridge) port, not MAVLink.
+pub fn is_slcan_interface(product: Option<&str>) -> bool {
+    product.is_some_and(|d| d.to_ascii_uppercase().contains("SLCAN"))
+}
+
+/// Natural sort key so COM9 sorts before COM10.
+fn port_sort_name(name: &str) -> (String, u32) {
+    let digits = name.len() - name.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let (prefix, num) = name.split_at(name.len() - digits);
+    (prefix.to_string(), num.parse().unwrap_or(0))
+}
+
+#[cfg(test)]
+mod port_order_tests {
+    use super::*;
+
+    #[test]
+    fn slcan_interface_detected() {
+        assert!(is_slcan_interface(Some("Cube Orange+ SLCAN (COM10)")));
+        assert!(!is_slcan_interface(Some("Cube Orange+ Mavlink (COM9)")));
+        assert!(!is_slcan_interface(None));
+    }
+
+    #[test]
+    fn com_ports_sort_naturally() {
+        assert!(port_sort_name("COM9") < port_sort_name("COM10"));
+        assert_eq!(
+            port_sort_name("/dev/ttyACM0"),
+            ("/dev/ttyACM".to_string(), 0)
+        );
+    }
 }
 
 /// ArduPilot bootloader USB VID (pid.codes open source vendor ID).
