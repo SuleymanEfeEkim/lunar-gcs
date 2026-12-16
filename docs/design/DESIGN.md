@@ -2,7 +2,7 @@
 
 > **Karakter:** Ay ışığıyla aydınlanan havaalanı gece gökyüzü — koyu mavi-arduvaz (veya ay tozu açık) zemin üzerinde net hiyerarşi, tek sıcak turuncu eylem vurgusu, ikincil ay ışığı (`moon`) odak/bilgi vurgusu, sabit genişlikli (mono) sayılar, tek çubuklu telemetri şeridi.
 > Referans: **QGroundControl uçuş ekranı** (yerleşim ve iş akışı), glass cockpit (gösterge okunabilirliği). SaaS panelleri, kalabalık dekoratif grafikler referans **değil**.
-> Revizyon 6 (Moonlight teması): soğuk mavi-arduvaz koyu yüzeyler ve ay tozu açık yüzeyler, `moon` / `moon_soft` ikinci vurgu token'ları (odak, seçim, aktif sekme, KPI vurgu, bilgi tonu), kartlarda üst ay ışığı parlaması ve hilal + quad marka işareti (`draw_lunar_mark`).
+> Revizyon 7 (Marka ve mühendislik çizimleri): gerçek LUNAR UAV simgesi (`lunar-uav-ikon-beyaz.svg`, `draw_lunar_mark` ile tek renk `fg`, arka plan kutusu olmadan; pencere/exe ikonu `#1A2236 → #0B0F1A` yuvarlatılmış kare üzerinde), kompakt giriş kartı (`360 px` genişlik, `24 px` iç boşluk, `12 px` köşe, `36 px` giriş/butonlar), kurulum adım listesinde kutusuz `2 px` turuncu alt çizgi + yumuşak parıltı ve teknik çizim / gösterge paneli kurulum şemaları.
 
 Bu belge bağlayıcıdır: arayüz kodu yalnızca buradaki token'ları ve bileşen kurallarını kullanır. agy görev dosyaları bu belgeye ve `.claude/skills/human-made-design` kurallarına atıf yapar.
 
@@ -51,7 +51,7 @@ Renk yalnızca anlam taşır. Süs rengi, gradyan, renkli dekoratif ikon yok.
 - Tüm metin/zemin çiftleri WCAG AA (≥ 4.5:1; büyük değerler ve grafik çizgileri ≥ 3:1). Amber açık temada koyu (`#B45309`) — açık sarı metin güneşte okunmaz.
 - `danger` (kırmızı) **yalnızca** tehlike ve bağlantı yok için. Yıkıcı ama güvenli eylemler (ör. "Temizle") kırmızı değildir.
 - **Vurgu kuralı — turuncu = eylem, ay ışığı (`moon`) = odak / bilgi:**
-  - Ana vurgu rengi (`accent`, sıcak turuncu) **yalnızca** eylem ve aktif araç için kullanılır: ekranın birincil eylemi (Arm / Yükle / İleri / Bağlan), haritada araç işareti ve rota çizgisi, marka işaretindeki quad silüeti.
+  - Ana vurgu rengi (`accent`, sıcak turuncu) **yalnızca** eylem ve aktif araç için kullanılır: ekranın birincil eylemi (Arm / Yükle / İleri / Bağlan), haritada araç işareti ve rota çizgisi, aktif kurulum adımı alt çizgisi ve şemalardaki tek vurgu öğesi.
   - İkinci vurgu (`moon` / `moon_soft`) **yalnızca** şu beş yerde kullanılır: seçim halkaları, klavye odak çerçeveleri, etkin gezinme sekmesinin (`pill_nav_item`) metin ve alt çizgi parıltısı, üst KPI çubuğu ayraçlarının tepe vurgusu ve `info` tonu (artı koyu temada kartların 1 px üst iç parlaması ve pencere arka planının sağ-üst köşeden yayılan çok yumuşak radyal parıltısı).
   - Segmente anahtarlar, harita kontrolleri ve ikincil butonlar nötrdür.
 

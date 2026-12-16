@@ -1025,7 +1025,6 @@ define_keys!(
     SetupBattCalcBtn,
     SetupBattSaveBtn,
     SetupBattSavedFeedback,
-    SetupFsActionDisabled,
     SetupFsActionRtlLand,
     SetupFsInstr1,
     SetupFsInstr2,
@@ -1080,21 +1079,25 @@ define_keys!(
     SetupIllPoseFallbackTitle,
     SetupIllCalibDone,
     SetupIllThrottleYaw,
-    SetupIllWaitingLiveChannel,
     SetupIllLevel,
     SetupIllPowerModule,
-    SetupIllMonitoringOn,
-    SetupIllMonitoringOff,
     SetupIllFsRcLoss,
     SetupIllFsGcsLoss,
     SetupIllFsGeofence,
-    SetupIllFsWait,
+    SetupIllFsOff,
+    SetupIllFsActionLand,
+    SetupIllBattPack,
+    SetupIllRoll,
+    SetupIllPitch,
     SetupIllBootloaderConnected,
     SetupIllUsbReady,
     SetupIllConnectUsb,
     SetupIllWaitingSwitch,
     SetupIllEscHigh,
     SetupIllEscLow,
+    SetupIllEscStageMax,
+    SetupIllEscStagePower,
+    SetupIllEscStageMin,
     SetupIllNoProps,
 );
 
@@ -2128,19 +2131,21 @@ pub fn setup_motor_confirm_desc(motor: u8, throttle: f32, dur: f32) -> String {
     }
 }
 
-/// Failsafe diagram summary with geofence enabled in illustrations.
-pub fn setup_ill_fs_summary_fence(thr: i32, alt_max: i32) -> String {
+/// Failsafe diagram throttle threshold summary in illustrations.
+#[allow(dead_code)]
+pub fn setup_ill_fs_summary_thr(thr: i32) -> String {
     match current_lang() {
-        Lang::Tr => format!("Gaz <= {thr}  |  Maks {alt_max} m"),
-        Lang::En => format!("Thr <= {thr}  |  Max {alt_max} m"),
+        Lang::Tr => format!("Gaz eşiği: {thr} µs"),
+        Lang::En => format!("Throttle threshold: {thr} µs"),
     }
 }
 
-/// Failsafe diagram throttle threshold summary in illustrations.
-pub fn setup_ill_fs_summary_thr(thr: i32) -> String {
+/// Failsafe diagram summary with geofence enabled in illustrations.
+#[allow(dead_code)]
+pub fn setup_ill_fs_summary_fence(thr: i32, alt_max: i32) -> String {
     match current_lang() {
-        Lang::Tr => format!("Gaz esigi: {thr} µs"),
-        Lang::En => format!("Thr threshold: {thr} µs"),
+        Lang::Tr => format!("Gaz eşiği <= {thr}  |  Maks {alt_max} m"),
+        Lang::En => format!("Throttle <= {thr}  |  Max {alt_max} m"),
     }
 }
 

@@ -76,34 +76,6 @@ fn draw_arc(
     painter.add(Shape::line(pts, stroke));
 }
 
-fn draw_curved_rotation_arrow(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    is_ccw: bool,
-    stroke: Stroke,
-) {
-    // Arc spans ~220 deg on the upper-side of the motor circle.
-    let (start_a, end_a) = if is_ccw {
-        (-0.20 * PI, -1.38 * PI)
-    } else {
-        (-0.80 * PI, 0.38 * PI)
-    };
-    draw_arc(painter, center, radius, start_a, end_a, 16, stroke);
-
-    let tip = Pos2::new(
-        center.x + end_a.cos() * radius,
-        center.y + end_a.sin() * radius,
-    );
-    // Tangent along angle increment: (-sin, cos); negate for CCW (decreasing angle).
-    let tangent = if is_ccw {
-        vec2(end_a.sin(), -end_a.cos())
-    } else {
-        vec2(-end_a.sin(), end_a.cos())
-    };
-    draw_arrow_head(painter, tip, tangent, 4.5, stroke.color);
-}
-
 fn draw_dashed_line(
     painter: &egui::Painter,
     from: Pos2,
@@ -124,6 +96,74 @@ fn draw_dashed_line(
         let end = (d + dash_len).min(total);
         painter.line_segment([from + dir * d, from + dir * end], stroke);
         d += step;
+    }
+}
+
+fn draw_dashed_polyline(
+    painter: &egui::Painter,
+    pts: &[Pos2],
+    closed: bool,
+    dash_len: f32,
+    gap_len: f32,
+    stroke: Stroke,
+) {
+    if pts.len() < 2 {
+        return;
+    }
+    for win in pts.windows(2) {
+        draw_dashed_line(painter, win[0], win[1], dash_len, gap_len, stroke);
+    }
+    if closed && let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
+        draw_dashed_line(painter, last, first, dash_len, gap_len, stroke);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_leader_callout(
+    painter: &egui::Painter,
+    anchor: Pos2,
+    elbow: Pos2,
+    text_end: Pos2,
+    align: Align2,
+    text: &str,
+    font: FontId,
+    text_col: Color32,
+    line_col: Color32,
+) {
+    painter.circle_filled(anchor, 2.0, line_col);
+    painter.add(Shape::line(
+        vec![anchor, elbow, text_end],
+        stroke(1.0, line_col),
+    ));
+    let pad = match align {
+        Align2::LEFT_CENTER | Align2::LEFT_TOP | Align2::LEFT_BOTTOM => 3.0,
+        Align2::RIGHT_CENTER | Align2::RIGHT_TOP | Align2::RIGHT_BOTTOM => -3.0,
+        _ => 0.0,
+    };
+    painter.text(
+        Pos2::new(text_end.x + pad, text_end.y),
+        align,
+        text,
+        font,
+        text_col,
+    );
+}
+
+fn draw_dimension_line(
+    painter: &egui::Painter,
+    from: Pos2,
+    to: Pos2,
+    tick_dir: Vec2,
+    stroke: Stroke,
+) {
+    let tick_half = tick_dir * 4.5;
+    painter.line_segment([from - tick_half, from + tick_half], stroke);
+    painter.line_segment([to - tick_half, to + tick_half], stroke);
+    painter.line_segment([from, to], stroke);
+    let delta = to - from;
+    if delta.length() > 14.0 {
+        draw_arrow_head(painter, to, delta, 4.0, stroke.color);
+        draw_arrow_head(painter, from, -delta, 4.0, stroke.color);
     }
 }
 
@@ -615,8 +655,8 @@ pub fn motor_num_for_test_seq(frame_class: i32, frame_type: i32, seq: u8) -> Opt
     })
 }
 
-/// Top-down airframe diagram showing arms, numbered ArduPilot motors, rotation arcs (CW/CCW),
-/// and nose direction arrow.
+/// Top-down airframe diagram showing arms, prop discs, numbered ArduPilot motors,
+/// outward CW/CCW rotation captions, and a nose notch arrow above the hub.
 pub fn draw_frame_diagram(
     ui: &mut Ui,
     size: Vec2,
@@ -629,9 +669,9 @@ pub fn draw_frame_diagram(
     }
 
     let painter = ui.painter_at(rect);
-    let center = Pos2::new(rect.center().x, rect.center().y + 4.0);
-    let min_dim = rect.width().min(rect.height() - 20.0).max(60.0);
-    let arm_r = min_dim * 0.36;
+    let center = Pos2::new(rect.center().x, rect.center().y + 8.0);
+    let min_dim = rect.width().min(rect.height() - 32.0).max(60.0);
+    let arm_r = min_dim * 0.30;
     let motors = frame_motors(state.frame_class, state.frame_type);
     if motors.is_empty() {
         // Never draw a guessed layout: a wrong diagram leads to wrong motor wiring.
@@ -654,21 +694,21 @@ pub fn draw_frame_diagram(
         );
         return response;
     }
+
     let is_octo = motors.iter().filter(|m| m.coaxial_layer != -1).count() >= 8;
-    let motor_r = if is_octo { 11.0 } else { 13.0 };
+    let motor_r = if is_octo { 9.5 } else { 11.0 };
+    let prop_r = (arm_r * 0.37).clamp(motor_r + 3.5, 22.0);
+    let frame_col = colors.fg_muted;
 
-    let frame_stroke_col = if state.highlight_frame {
-        colors.accent
-    } else {
-        colors.fg_muted
-    };
+    // Faint outer geometric reference circle
+    painter.circle_stroke(
+        center,
+        arm_r + prop_r + 2.0,
+        stroke(0.75, colors.border.gamma_multiply(0.75)),
+    );
 
-    // Subtle outer reference ring
-    painter.circle_stroke(center, arm_r + motor_r + 10.0, stroke(1.0, colors.border));
-
-    // Draw arms first (deduplicate coaxial arm endpoints)
+    // Draw arms first (hairline construction; selected motor arm emphasized in accent)
     if state.frame_class == 1 && state.frame_type == 3 {
-        // Quad H crossbar + vertical rails
         let rail_x = std::f32::consts::FRAC_1_SQRT_2 * arm_r;
         let rail_y = std::f32::consts::FRAC_1_SQRT_2 * arm_r;
         painter.line_segment(
@@ -676,21 +716,21 @@ pub fn draw_frame_diagram(
                 Pos2::new(center.x - rail_x, center.y),
                 Pos2::new(center.x + rail_x, center.y),
             ],
-            stroke(2.0, frame_stroke_col),
+            stroke(1.5, frame_col),
         );
         painter.line_segment(
             [
                 Pos2::new(center.x - rail_x, center.y - rail_y),
                 Pos2::new(center.x - rail_x, center.y + rail_y),
             ],
-            stroke(2.0, frame_stroke_col),
+            stroke(1.5, frame_col),
         );
         painter.line_segment(
             [
                 Pos2::new(center.x + rail_x, center.y - rail_y),
                 Pos2::new(center.x + rail_x, center.y + rail_y),
             ],
-            stroke(2.0, frame_stroke_col),
+            stroke(1.5, frame_col),
         );
     } else {
         for m in &motors {
@@ -699,85 +739,118 @@ pub fn draw_frame_diagram(
             }
             let pos = Pos2::new(center.x + m.x * arm_r, center.y + m.y * arm_r);
             let is_hl = state.highlight_motor == Some(m.num);
-            let arm_col = if is_hl {
-                colors.accent
-            } else {
-                frame_stroke_col
-            };
-            painter.line_segment([center, pos], stroke(2.0, arm_col));
+            let arm_col = if is_hl { colors.accent } else { frame_col };
+            painter.line_segment([center, pos], stroke(1.5, arm_col));
         }
     }
 
-    // Center hub / fuselage
-    let hub_rect = Rect::from_center_size(center, vec2(26.0, 30.0));
-    painter.rect(
-        hub_rect,
-        CornerRadius::same(7),
-        colors.surface,
-        stroke(1.75, frame_stroke_col),
-        egui::StrokeKind::Inside,
-    );
-
-    // Nose forward arrow
-    let nose_col = if state.highlight_frame {
+    // Center hub plate (clean hairline engineering rectangle)
+    let hub_col = if state.highlight_frame {
         colors.accent
     } else {
-        colors.info
+        frame_col
     };
-    draw_vector_arrow(
-        &painter,
-        Pos2::new(center.x, center.y + 5.0),
-        Pos2::new(center.x, center.y - 22.0),
-        stroke(2.0, nose_col),
-        6.0,
+    let hub_rect = Rect::from_center_size(center, vec2(22.0, 26.0));
+    painter.rect(
+        hub_rect,
+        CornerRadius::same(6),
+        colors.surface,
+        stroke(1.25, hub_col),
+        egui::StrokeKind::Inside,
     );
-    painter.text(
-        Pos2::new(center.x, center.y - 26.0),
-        Align2::CENTER_BOTTOM,
-        i18n::t(Key::SetupIllFront),
-        FontId::new(10.5, theme::semibold()),
-        nose_col,
+    painter.line_segment(
+        [
+            Pos2::new(center.x - 4.0, center.y),
+            Pos2::new(center.x + 4.0, center.y),
+        ],
+        stroke(1.0, colors.border),
+    );
+    painter.line_segment(
+        [
+            Pos2::new(center.x, center.y - 4.0),
+            Pos2::new(center.x, center.y + 4.0),
+        ],
+        stroke(1.0, colors.border),
     );
 
-    // Draw motors
+    // Nose "Ön / Front" label sitting directly above the hub inside a small notch arrow,
+    // positioned outside the prop-disc envelope so it never overlaps any arm or motor.
+    let front_label = i18n::t(Key::SetupIllFront);
+    let front_font = FontId::new(9.5, theme::semibold());
+    let front_galley =
+        painter.layout_no_wrap(front_label.to_string(), front_font.clone(), colors.fg);
+    let notch_w = (front_galley.size().x + 12.0).max(28.0);
+    let notch_body_h = 13.0_f32;
+    let notch_tip_h = 5.0_f32;
+    let notch_bottom =
+        (center.y - arm_r - prop_r - 3.0).max(rect.min.y + notch_body_h + notch_tip_h + 2.0);
+    let notch_top = notch_bottom - notch_body_h - notch_tip_h;
+    let notch_shoulder = notch_top + notch_tip_h;
+    let notch_col = if state.highlight_frame {
+        colors.accent
+    } else {
+        colors.fg_muted
+    };
+    let notch_pts = vec![
+        Pos2::new(center.x, notch_top),
+        Pos2::new(center.x + notch_w * 0.5, notch_shoulder),
+        Pos2::new(center.x + notch_w * 0.5, notch_bottom),
+        Pos2::new(center.x - notch_w * 0.5, notch_bottom),
+        Pos2::new(center.x - notch_w * 0.5, notch_shoulder),
+    ];
+    painter.add(Shape::convex_polygon(
+        notch_pts,
+        colors.surface,
+        stroke(1.25, notch_col),
+    ));
+    painter.text(
+        Pos2::new(center.x, (notch_shoulder + notch_bottom) * 0.5),
+        Align2::CENTER_CENTER,
+        front_label,
+        front_font,
+        notch_col,
+    );
+
+    // Draw motors, prop discs, and outward CW/CCW rotation indicators
     for m in &motors {
         let coaxial_shift = match m.coaxial_layer {
             1 => vec2(-5.5, -5.5),
             -1 => vec2(6.5, 6.5),
             _ => Vec2::ZERO,
         };
-        let pos = Pos2::new(center.x + m.x * arm_r, center.y + m.y * arm_r) + coaxial_shift;
+        let base_pos = Pos2::new(center.x + m.x * arm_r, center.y + m.y * arm_r);
+        let pos = base_pos + coaxial_shift;
         let is_selected = state.highlight_motor == Some(m.num);
 
-        let ring_col = if is_selected {
-            colors.accent
-        } else if state.highlight_frame {
-            if m.is_ccw { colors.info } else { colors.ok }
+        // Translucent prop disc
+        let disc_r = if m.coaxial_layer == -1 {
+            prop_r * 0.88
         } else {
-            colors.fg_muted
+            prop_r
         };
-
-        let fill_col = if is_selected {
-            colors.accent.gamma_multiply(0.18)
+        let disc_fill = if is_selected {
+            colors.accent.gamma_multiply(0.08)
         } else {
-            colors.surface
+            colors.fg_muted.gamma_multiply(0.05)
         };
+        let disc_stroke = if is_selected {
+            colors.accent.gamma_multiply(0.45)
+        } else {
+            colors.fg_muted.gamma_multiply(0.28)
+        };
+        painter.circle_filled(pos, disc_r, disc_fill);
+        painter.circle_stroke(pos, disc_r, stroke(0.75, disc_stroke));
 
-        // Curved rotation arrow around the motor
-        if m.coaxial_layer != -1 || is_selected {
-            let arc_r = motor_r + 5.0;
-            draw_curved_rotation_arrow(&painter, pos, arc_r, m.is_ccw, stroke(1.5, ring_col));
+        // Motor circle: selected = filled accent + accent_fg; others = surface + hairline fg_muted
+        if is_selected {
+            painter.circle_filled(pos, motor_r, colors.accent);
+        } else {
+            painter.circle_filled(pos, motor_r, colors.surface);
+            painter.circle_stroke(pos, motor_r, stroke(1.25, colors.fg_muted));
         }
 
-        painter.circle_filled(pos, motor_r, fill_col);
-        painter.circle_stroke(
-            pos,
-            motor_r,
-            stroke(if is_selected { 2.0 } else { 1.5 }, ring_col),
-        );
-
         let num_col = if is_selected {
-            colors.accent
+            colors.accent_fg
         } else {
             colors.fg
         };
@@ -785,31 +858,81 @@ pub fn draw_frame_diagram(
             pos,
             Align2::CENTER_CENTER,
             format!("{}", m.num),
-            FontId::new(11.0, theme::mono()),
+            FontId::new(10.5, theme::mono()),
             num_col,
         );
 
-        // CW / CCW label only for non-coaxial or highlighted motor to keep diagram crisp
-        if m.coaxial_layer == 0 && !is_octo {
-            let dir_txt = if m.is_ccw { "CCW" } else { "CW" };
-            let label_y = if m.y < 0.0 {
-                pos.y - motor_r - 9.0
-            } else {
-                pos.y + motor_r + 9.0
-            };
-            painter.text(
-                Pos2::new(pos.x, label_y),
-                Align2::CENTER_CENTER,
-                dir_txt,
-                FontId::new(9.5, FontFamily::Proportional),
-                ring_col,
-            );
-        }
+        // Outward curved rotation arrow + tiny CW/CCW caption
+        let raw_dir = vec2(m.x, m.y);
+        let dir = if raw_dir.length_sq() > 1e-4 {
+            raw_dir.normalized()
+        } else {
+            vec2(0.0, -1.0)
+        };
+        let perp = vec2(-dir.y, dir.x);
+        let out_angle = dir.y.atan2(dir.x);
+
+        let arc_r = motor_r + 3.5;
+        let half_span = 0.92_f32;
+        // Screen coords (+x right, +y down): increasing angle is CW, decreasing angle is CCW.
+        let (a_start, a_end) = if m.is_ccw {
+            (out_angle + half_span, out_angle - half_span)
+        } else {
+            (out_angle - half_span, out_angle + half_span)
+        };
+        let arrow_col = if is_selected {
+            colors.accent
+        } else {
+            colors.fg_muted
+        };
+        draw_arc(
+            &painter,
+            pos,
+            arc_r,
+            a_start,
+            a_end,
+            12,
+            stroke(1.25, arrow_col),
+        );
+        let tip = Pos2::new(pos.x + a_end.cos() * arc_r, pos.y + a_end.sin() * arc_r);
+        let tangent = if m.is_ccw {
+            vec2(a_end.sin(), -a_end.cos())
+        } else {
+            vec2(-a_end.sin(), a_end.cos())
+        };
+        draw_arrow_head(&painter, tip, tangent, 3.8, arrow_col);
+
+        let dir_txt = if m.is_ccw { "CCW" } else { "CW" };
+        let raw_cap_pos = match m.coaxial_layer {
+            1 => base_pos + dir * (motor_r + 13.0) - perp * 13.0,
+            -1 => base_pos + dir * (motor_r + 13.0) + perp * 13.0,
+            _ => {
+                // Keep 12 o'clock motor caption clear of the nose notch arrow.
+                if m.x.abs() < 0.25 && m.y < -0.5 {
+                    pos + dir * (motor_r + 10.5) + vec2(22.0, 2.0)
+                } else {
+                    // Push the caption out by its own half extent along the arm so a
+                    // sideways "CCW" never touches the rotation arc.
+                    pos + dir * (motor_r + 9.0 + 10.0 * dir.x.abs() + 4.0 * dir.y.abs())
+                }
+            }
+        };
+        let cap_pos = Pos2::new(
+            raw_cap_pos.x.clamp(rect.min.x + 14.0, rect.max.x - 14.0),
+            raw_cap_pos.y.clamp(rect.min.y + 8.0, rect.max.y - 8.0),
+        );
+        painter.text(
+            cap_pos,
+            Align2::CENTER_CENTER,
+            dir_txt,
+            FontId::new(8.5, theme::mono()),
+            arrow_col,
+        );
     }
 
     // Top-left frame label
     painter.text(
-        Pos2::new(rect.min.x + 6.0, rect.min.y + 6.0),
+        Pos2::new(rect.min.x + 6.0, rect.min.y + 4.0),
         Align2::LEFT_TOP,
         frame_short_label(state.frame_class, state.frame_type),
         FontId::new(11.5, theme::semibold()),
@@ -860,13 +983,14 @@ fn draw_drone_pose_glyph(
     stroke_col: Color32,
     nose_col: Color32,
     ground_col: Color32,
+    surface_col: Color32,
 ) {
     let c = rect.center();
-    let s = (rect.width().min(rect.height()) * 0.36).max(10.0);
-    let sw = if s > 22.0 { 2.0 } else { 1.5 };
+    let s = (rect.width().min(rect.height()) * 0.34).max(9.0);
+    let sw = if s > 18.0 { 1.35 } else { 1.15 };
 
     // Ground reference line near bottom
-    let ground_y = rect.max.y - 4.0;
+    let ground_y = rect.max.y - 3.0;
     painter.line_segment(
         [
             Pos2::new(rect.min.x + 6.0, ground_y),
@@ -875,178 +999,174 @@ fn draw_drone_pose_glyph(
         stroke(1.0, ground_col),
     );
 
+    let draw_fuselage = |center_pt: Pos2, sz: Vec2| {
+        painter.rect(
+            Rect::from_center_size(center_pt, sz),
+            CornerRadius::same(2),
+            surface_col,
+            stroke(sw, stroke_col),
+            egui::StrokeKind::Inside,
+        );
+    };
+
     match pose {
-        // 1: Level (3D-ish side-oblique resting on skids)
+        // 1: Level (side view resting on skids)
         1 => {
             let cy = c.y - 1.0;
-            // Landing skids
             painter.line_segment(
                 [
-                    Pos2::new(c.x - s * 0.45, cy + s * 0.42),
-                    Pos2::new(c.x + s * 0.45, cy + s * 0.42),
+                    Pos2::new(c.x - s * 0.48, cy + s * 0.44),
+                    Pos2::new(c.x + s * 0.48, cy + s * 0.44),
+                ],
+                stroke(sw, stroke_col),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(c.x - s * 0.28, cy + s * 0.12),
+                    Pos2::new(c.x - s * 0.36, cy + s * 0.44),
                 ],
                 stroke(sw * 0.85, stroke_col),
             );
             painter.line_segment(
                 [
-                    Pos2::new(c.x - s * 0.28, cy + s * 0.12),
-                    Pos2::new(c.x - s * 0.36, cy + s * 0.42),
-                ],
-                stroke(sw * 0.8, stroke_col),
-            );
-            painter.line_segment(
-                [
                     Pos2::new(c.x + s * 0.28, cy + s * 0.12),
-                    Pos2::new(c.x + s * 0.36, cy + s * 0.42),
+                    Pos2::new(c.x + s * 0.36, cy + s * 0.44),
                 ],
-                stroke(sw * 0.8, stroke_col),
+                stroke(sw * 0.85, stroke_col),
             );
-            // Main arms
             painter.line_segment(
                 [Pos2::new(c.x - s, cy), Pos2::new(c.x + s, cy)],
                 stroke(sw, stroke_col),
             );
-            // Rotor discs
             for rx in [-s, s] {
                 painter.line_segment(
                     [
-                        Pos2::new(c.x + rx - s * 0.28, cy - s * 0.22),
-                        Pos2::new(c.x + rx + s * 0.28, cy - s * 0.22),
+                        Pos2::new(c.x + rx - s * 0.28, cy - s * 0.20),
+                        Pos2::new(c.x + rx + s * 0.28, cy - s * 0.20),
                     ],
                     stroke(sw, stroke_col),
                 );
                 painter.line_segment(
-                    [Pos2::new(c.x + rx, cy), Pos2::new(c.x + rx, cy - s * 0.22)],
+                    [Pos2::new(c.x + rx, cy), Pos2::new(c.x + rx, cy - s * 0.20)],
                     stroke(sw * 0.85, stroke_col),
                 );
             }
-            // Body + nose pointer on right
-            painter.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x, cy), vec2(s * 0.65, s * 0.26)),
-                CornerRadius::same(3),
-                stroke_col,
-            );
+            draw_fuselage(Pos2::new(c.x, cy), vec2(s * 0.66, s * 0.24));
             draw_arrow_head(
                 painter,
                 Pos2::new(c.x + s * 0.56, cy),
                 vec2(1.0, 0.0),
-                4.5,
+                4.0,
                 nose_col,
             );
         }
         // 2: Left side (rolled 90 deg onto left arms)
         2 => {
             painter.line_segment(
-                [Pos2::new(c.x, c.y - s * 0.9), Pos2::new(c.x, c.y + s * 0.9)],
+                [
+                    Pos2::new(c.x, c.y - s * 0.88),
+                    Pos2::new(c.x, c.y + s * 0.88),
+                ],
                 stroke(sw, stroke_col),
             );
-            // Skids sticking out to the right
             painter.line_segment(
                 [
-                    Pos2::new(c.x + s * 0.14, c.y - s * 0.3),
-                    Pos2::new(c.x + s * 0.42, c.y - s * 0.38),
-                ],
-                stroke(sw * 0.8, stroke_col),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.14, c.y + s * 0.3),
-                    Pos2::new(c.x + s * 0.42, c.y + s * 0.38),
-                ],
-                stroke(sw * 0.8, stroke_col),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + s * 0.42, c.y - s * 0.42),
-                    Pos2::new(c.x + s * 0.42, c.y + s * 0.42),
+                    Pos2::new(c.x + s * 0.12, c.y - s * 0.28),
+                    Pos2::new(c.x + s * 0.44, c.y - s * 0.36),
                 ],
                 stroke(sw * 0.85, stroke_col),
             );
-            // Rotors on the left
-            for ry in [-s * 0.88, s * 0.88] {
+            painter.line_segment(
+                [
+                    Pos2::new(c.x + s * 0.12, c.y + s * 0.28),
+                    Pos2::new(c.x + s * 0.44, c.y + s * 0.36),
+                ],
+                stroke(sw * 0.85, stroke_col),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(c.x + s * 0.44, c.y - s * 0.44),
+                    Pos2::new(c.x + s * 0.44, c.y + s * 0.44),
+                ],
+                stroke(sw, stroke_col),
+            );
+            for ry in [-s * 0.86, s * 0.86] {
                 painter.line_segment(
                     [
-                        Pos2::new(c.x - s * 0.22, c.y + ry - s * 0.22),
-                        Pos2::new(c.x - s * 0.22, c.y + ry + s * 0.22),
+                        Pos2::new(c.x - s * 0.20, c.y + ry - s * 0.22),
+                        Pos2::new(c.x - s * 0.20, c.y + ry + s * 0.22),
                     ],
                     stroke(sw, stroke_col),
                 );
                 painter.line_segment(
                     [
                         Pos2::new(c.x, c.y + ry),
-                        Pos2::new(c.x - s * 0.22, c.y + ry),
+                        Pos2::new(c.x - s * 0.20, c.y + ry),
                     ],
                     stroke(sw * 0.85, stroke_col),
                 );
             }
-            painter.rect_filled(
-                Rect::from_center_size(c, vec2(s * 0.26, s * 0.62)),
-                CornerRadius::same(3),
-                stroke_col,
-            );
+            draw_fuselage(c, vec2(s * 0.24, s * 0.62));
             draw_arrow_head(
                 painter,
-                Pos2::new(c.x - s * 0.52, c.y),
+                Pos2::new(c.x - s * 0.48, c.y),
                 vec2(-1.0, 0.0),
-                4.5,
+                4.0,
                 nose_col,
             );
         }
         // 3: Right side (rolled 90 deg onto right arms)
         3 => {
             painter.line_segment(
-                [Pos2::new(c.x, c.y - s * 0.9), Pos2::new(c.x, c.y + s * 0.9)],
+                [
+                    Pos2::new(c.x, c.y - s * 0.88),
+                    Pos2::new(c.x, c.y + s * 0.88),
+                ],
                 stroke(sw, stroke_col),
             );
-            // Skids sticking out to the left
             painter.line_segment(
                 [
-                    Pos2::new(c.x - s * 0.14, c.y - s * 0.3),
-                    Pos2::new(c.x - s * 0.42, c.y - s * 0.38),
-                ],
-                stroke(sw * 0.8, stroke_col),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.14, c.y + s * 0.3),
-                    Pos2::new(c.x - s * 0.42, c.y + s * 0.38),
-                ],
-                stroke(sw * 0.8, stroke_col),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - s * 0.42, c.y - s * 0.42),
-                    Pos2::new(c.x - s * 0.42, c.y + s * 0.42),
+                    Pos2::new(c.x - s * 0.12, c.y - s * 0.28),
+                    Pos2::new(c.x - s * 0.44, c.y - s * 0.36),
                 ],
                 stroke(sw * 0.85, stroke_col),
             );
-            // Rotors on the right
-            for ry in [-s * 0.88, s * 0.88] {
+            painter.line_segment(
+                [
+                    Pos2::new(c.x - s * 0.12, c.y + s * 0.28),
+                    Pos2::new(c.x - s * 0.44, c.y + s * 0.36),
+                ],
+                stroke(sw * 0.85, stroke_col),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(c.x - s * 0.44, c.y - s * 0.44),
+                    Pos2::new(c.x - s * 0.44, c.y + s * 0.44),
+                ],
+                stroke(sw, stroke_col),
+            );
+            for ry in [-s * 0.86, s * 0.86] {
                 painter.line_segment(
                     [
-                        Pos2::new(c.x + s * 0.22, c.y + ry - s * 0.22),
-                        Pos2::new(c.x + s * 0.22, c.y + ry + s * 0.22),
+                        Pos2::new(c.x + s * 0.20, c.y + ry - s * 0.22),
+                        Pos2::new(c.x + s * 0.20, c.y + ry + s * 0.22),
                     ],
                     stroke(sw, stroke_col),
                 );
                 painter.line_segment(
                     [
                         Pos2::new(c.x, c.y + ry),
-                        Pos2::new(c.x + s * 0.22, c.y + ry),
+                        Pos2::new(c.x + s * 0.20, c.y + ry),
                     ],
                     stroke(sw * 0.85, stroke_col),
                 );
             }
-            painter.rect_filled(
-                Rect::from_center_size(c, vec2(s * 0.26, s * 0.62)),
-                CornerRadius::same(3),
-                stroke_col,
-            );
+            draw_fuselage(c, vec2(s * 0.24, s * 0.62));
             draw_arrow_head(
                 painter,
-                Pos2::new(c.x + s * 0.52, c.y),
+                Pos2::new(c.x + s * 0.48, c.y),
                 vec2(1.0, 0.0),
-                4.5,
+                4.0,
                 nose_col,
             );
         }
@@ -1054,39 +1174,34 @@ fn draw_drone_pose_glyph(
         4 => {
             painter.line_segment(
                 [
-                    Pos2::new(c.x, c.y - s * 0.85),
+                    Pos2::new(c.x, c.y - s * 0.82),
                     Pos2::new(c.x, c.y + s * 0.65),
                 ],
                 stroke(sw, stroke_col),
             );
-            for ry in [-s * 0.78, s * 0.55] {
+            for ry in [-s * 0.76, s * 0.56] {
                 painter.line_segment(
                     [
-                        Pos2::new(c.x + s * 0.22, c.y + ry - s * 0.2),
-                        Pos2::new(c.x + s * 0.22, c.y + ry + s * 0.2),
+                        Pos2::new(c.x + s * 0.20, c.y + ry - s * 0.20),
+                        Pos2::new(c.x + s * 0.20, c.y + ry + s * 0.20),
                     ],
                     stroke(sw, stroke_col),
                 );
                 painter.line_segment(
                     [
                         Pos2::new(c.x, c.y + ry),
-                        Pos2::new(c.x + s * 0.22, c.y + ry),
+                        Pos2::new(c.x + s * 0.20, c.y + ry),
                     ],
                     stroke(sw * 0.85, stroke_col),
                 );
             }
-            painter.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x, c.y - s * 0.1), vec2(s * 0.26, s * 0.58)),
-                CornerRadius::same(3),
-                stroke_col,
-            );
-            // Downward nose arrow
+            draw_fuselage(Pos2::new(c.x, c.y - s * 0.08), vec2(s * 0.24, s * 0.56));
             draw_vector_arrow(
                 painter,
-                Pos2::new(c.x - s * 0.45, c.y - s * 0.45),
-                Pos2::new(c.x - s * 0.45, c.y + s * 0.55),
+                Pos2::new(c.x - s * 0.42, c.y - s * 0.42),
+                Pos2::new(c.x - s * 0.42, c.y + s * 0.52),
                 stroke(sw, nose_col),
-                5.0,
+                4.2,
             );
         }
         // 5: Nose up
@@ -1094,64 +1209,58 @@ fn draw_drone_pose_glyph(
             painter.line_segment(
                 [
                     Pos2::new(c.x, c.y - s * 0.65),
-                    Pos2::new(c.x, c.y + s * 0.85),
+                    Pos2::new(c.x, c.y + s * 0.82),
                 ],
                 stroke(sw, stroke_col),
             );
-            for ry in [-s * 0.55, s * 0.78] {
+            for ry in [-s * 0.56, s * 0.76] {
                 painter.line_segment(
                     [
-                        Pos2::new(c.x + s * 0.22, c.y + ry - s * 0.2),
-                        Pos2::new(c.x + s * 0.22, c.y + ry + s * 0.2),
+                        Pos2::new(c.x + s * 0.20, c.y + ry - s * 0.20),
+                        Pos2::new(c.x + s * 0.20, c.y + ry + s * 0.20),
                     ],
                     stroke(sw, stroke_col),
                 );
                 painter.line_segment(
                     [
                         Pos2::new(c.x, c.y + ry),
-                        Pos2::new(c.x + s * 0.22, c.y + ry),
+                        Pos2::new(c.x + s * 0.20, c.y + ry),
                     ],
                     stroke(sw * 0.85, stroke_col),
                 );
             }
-            painter.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x, c.y + s * 0.1), vec2(s * 0.26, s * 0.58)),
-                CornerRadius::same(3),
-                stroke_col,
-            );
-            // Upward nose arrow
+            draw_fuselage(Pos2::new(c.x, c.y + s * 0.08), vec2(s * 0.24, s * 0.56));
             draw_vector_arrow(
                 painter,
-                Pos2::new(c.x - s * 0.45, c.y + s * 0.55),
-                Pos2::new(c.x - s * 0.45, c.y - s * 0.45),
+                Pos2::new(c.x - s * 0.42, c.y + s * 0.52),
+                Pos2::new(c.x - s * 0.42, c.y - s * 0.42),
                 stroke(sw, nose_col),
-                5.0,
+                4.2,
             );
         }
         // 6: On its back (inverted)
         _ => {
-            let cy = c.y + 2.0;
-            // Skids pointing UP
+            let cy = c.y + 1.0;
             painter.line_segment(
                 [
-                    Pos2::new(c.x - s * 0.45, cy - s * 0.42),
-                    Pos2::new(c.x + s * 0.45, cy - s * 0.42),
+                    Pos2::new(c.x - s * 0.48, cy - s * 0.44),
+                    Pos2::new(c.x + s * 0.48, cy - s * 0.44),
+                ],
+                stroke(sw, stroke_col),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(c.x - s * 0.28, cy - s * 0.12),
+                    Pos2::new(c.x - s * 0.36, cy - s * 0.44),
                 ],
                 stroke(sw * 0.85, stroke_col),
             );
             painter.line_segment(
                 [
-                    Pos2::new(c.x - s * 0.28, cy - s * 0.12),
-                    Pos2::new(c.x - s * 0.36, cy - s * 0.42),
-                ],
-                stroke(sw * 0.8, stroke_col),
-            );
-            painter.line_segment(
-                [
                     Pos2::new(c.x + s * 0.28, cy - s * 0.12),
-                    Pos2::new(c.x + s * 0.36, cy - s * 0.42),
+                    Pos2::new(c.x + s * 0.36, cy - s * 0.44),
                 ],
-                stroke(sw * 0.8, stroke_col),
+                stroke(sw * 0.85, stroke_col),
             );
             painter.line_segment(
                 [Pos2::new(c.x - s, cy), Pos2::new(c.x + s, cy)],
@@ -1160,26 +1269,22 @@ fn draw_drone_pose_glyph(
             for rx in [-s, s] {
                 painter.line_segment(
                     [
-                        Pos2::new(c.x + rx - s * 0.28, cy + s * 0.22),
-                        Pos2::new(c.x + rx + s * 0.28, cy + s * 0.22),
+                        Pos2::new(c.x + rx - s * 0.28, cy + s * 0.20),
+                        Pos2::new(c.x + rx + s * 0.28, cy + s * 0.20),
                     ],
                     stroke(sw, stroke_col),
                 );
                 painter.line_segment(
-                    [Pos2::new(c.x + rx, cy), Pos2::new(c.x + rx, cy + s * 0.22)],
+                    [Pos2::new(c.x + rx, cy), Pos2::new(c.x + rx, cy + s * 0.20)],
                     stroke(sw * 0.85, stroke_col),
                 );
             }
-            painter.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x, cy), vec2(s * 0.65, s * 0.26)),
-                CornerRadius::same(3),
-                stroke_col,
-            );
+            draw_fuselage(Pos2::new(c.x, cy), vec2(s * 0.66, s * 0.24));
         }
     }
 }
 
-/// Draws one small accel pose tile (drone drawing + pose number + done check).
+/// Draws one small accel pose tile (hairline side-view vehicle + pose number + done check).
 pub fn draw_accel_pose(
     ui: &mut Ui,
     size: Vec2,
@@ -1196,30 +1301,29 @@ pub fn draw_accel_pose(
 
     let (fill, border_stroke, stroke_col) = if active {
         (
-            colors.accent.gamma_multiply(0.14),
-            stroke(1.5, colors.accent),
+            colors.accent.gamma_multiply(0.08),
+            stroke(1.25, colors.accent),
             colors.accent,
         )
     } else if done {
-        (colors.ok_bg, stroke(1.0, colors.ok), colors.ok)
+        (colors.surface, stroke(1.0, colors.ok), colors.ok)
     } else {
         (colors.surface, stroke(1.0, colors.border), colors.fg_muted)
     };
 
     painter.rect(
         rect,
-        CornerRadius::same(8),
+        CornerRadius::same(6),
         fill,
         border_stroke,
         egui::StrokeKind::Inside,
     );
 
-    // Top row inside tile: pose number left, check icon right if done
     painter.text(
-        Pos2::new(rect.min.x + 5.0, rect.min.y + 4.0),
+        Pos2::new(rect.min.x + 5.0, rect.min.y + 3.0),
         Align2::LEFT_TOP,
         format!("{pose}"),
-        FontId::new(10.0, theme::mono()),
+        FontId::new(9.5, theme::mono()),
         if active {
             colors.accent
         } else if done {
@@ -1230,17 +1334,17 @@ pub fn draw_accel_pose(
     );
     if done {
         painter.text(
-            Pos2::new(rect.max.x - 5.0, rect.min.y + 4.0),
+            Pos2::new(rect.max.x - 5.0, rect.min.y + 3.0),
             Align2::RIGHT_TOP,
             icons::CHECK,
-            FontId::proportional(10.5),
+            FontId::proportional(10.0),
             colors.ok,
         );
     }
 
     let glyph_rect = Rect::from_min_max(
-        Pos2::new(rect.min.x + 2.0, rect.min.y + 16.0),
-        Pos2::new(rect.max.x - 2.0, rect.max.y - 4.0),
+        Pos2::new(rect.min.x + 2.0, rect.min.y + 13.0),
+        Pos2::new(rect.max.x - 2.0, rect.max.y - 2.0),
     );
     let nose_col = if active { colors.accent } else { stroke_col };
     draw_drone_pose_glyph(
@@ -1250,12 +1354,14 @@ pub fn draw_accel_pose(
         stroke_col,
         nose_col,
         colors.border,
+        colors.surface,
     );
 
     response
 }
 
-/// Renders the accel illustration panel: large preview of the active pose on top + 6-tile row below.
+/// Renders the accel illustration panel: side-view vehicle preview with gravity vector "g"
+/// on top + a 3x2 strip of the six calibration poses below.
 pub fn draw_accel_poses_overview(
     ui: &mut Ui,
     size: Vec2,
@@ -1277,11 +1383,11 @@ pub fn draw_accel_poses_overview(
     };
 
     let painter = ui.painter_at(rect);
-    let top_h = (rect.height() - 72.0).max(56.0);
+    let strip_h = (rect.height() * 0.44).clamp(64.0, 86.0);
+    let top_h = (rect.height() - strip_h - 6.0).max(52.0);
     let preview_rect = Rect::from_min_size(rect.min, vec2(rect.width(), top_h));
     let (pose_title, pose_hint) = accel_pose_info(active_pose);
 
-    // Top preview title + hint
     let title_col = if is_running {
         colors.accent
     } else if all_done {
@@ -1295,25 +1401,30 @@ pub fn draw_accel_poses_overview(
         format!("{active_pose}. {pose_title}")
     };
     painter.text(
-        Pos2::new(preview_rect.center().x, preview_rect.min.y + 4.0),
+        Pos2::new(preview_rect.center().x, preview_rect.min.y + 2.0),
         Align2::CENTER_TOP,
         header_txt,
-        FontId::new(13.0, theme::semibold()),
+        FontId::new(12.5, theme::semibold()),
         title_col,
     );
-    if !all_done {
+    if !all_done && preview_rect.height() >= 80.0 {
         painter.text(
-            Pos2::new(preview_rect.center().x, preview_rect.min.y + 22.0),
+            Pos2::new(preview_rect.center().x, preview_rect.min.y + 18.0),
             Align2::CENTER_TOP,
             pose_hint,
-            FontId::new(11.5, FontFamily::Proportional),
+            FontId::new(11.0, FontFamily::Proportional),
             colors.fg_muted,
         );
     }
 
+    let glyph_top = if !all_done && preview_rect.height() >= 80.0 {
+        preview_rect.min.y + 33.0
+    } else {
+        preview_rect.min.y + 20.0
+    };
     let big_glyph_rect = Rect::from_min_max(
-        Pos2::new(preview_rect.min.x + 12.0, preview_rect.min.y + 38.0),
-        Pos2::new(preview_rect.max.x - 12.0, preview_rect.max.y - 6.0),
+        Pos2::new(preview_rect.min.x + 12.0, glyph_top),
+        Pos2::new(preview_rect.max.x - 42.0, preview_rect.max.y - 2.0),
     );
     let big_col = if is_running {
         colors.accent
@@ -1327,25 +1438,47 @@ pub fn draw_accel_poses_overview(
         big_glyph_rect,
         active_pose,
         big_col,
-        if is_running {
-            colors.accent
-        } else {
-            colors.info
-        },
+        if is_running { colors.accent } else { colors.fg },
         colors.border,
+        colors.surface,
     );
 
-    // Bottom 6-tile row
-    let row_y = rect.max.y - 62.0;
+    // Downward gravity vector "g" on the right side of the preview
+    let gx = preview_rect.max.x - 22.0;
+    let gy0 = (glyph_top + 6.0).min(preview_rect.max.y - 26.0);
+    let gy1 = (preview_rect.max.y - 8.0).max(gy0 + 18.0);
+    draw_vector_arrow(
+        &painter,
+        Pos2::new(gx, gy0),
+        Pos2::new(gx, gy1),
+        stroke(1.25, colors.fg_muted),
+        4.5,
+    );
+    painter.text(
+        Pos2::new(gx + 8.0, (gy0 + gy1) * 0.5),
+        Align2::LEFT_CENTER,
+        "g",
+        FontId::new(11.0, theme::mono()),
+        colors.fg_muted,
+    );
+
+    // Bottom 3x2 strip of the six poses
+    let cols = 3_usize;
+    let rows = 2_usize;
     let gap = 4.0_f32;
-    let tile_w = ((rect.width() - gap * 5.0) / 6.0).max(28.0);
-    let tile_h = 60.0;
+    let tile_w = ((rect.width() - gap * (cols as f32 - 1.0)) / cols as f32).max(36.0);
+    let tile_h = ((strip_h - gap) / rows as f32).max(28.0);
+    let strip_y = rect.max.y - (tile_h * 2.0 + gap);
 
     for pos in 1..=6_u32 {
+        let i = (pos - 1) as usize;
+        let col = i % cols;
+        let row = i / cols;
         let is_active = is_running && accel_pos == Some(pos);
         let is_done = all_done || (is_running && accel_pos.is_some_and(|p| p > pos));
-        let tx = rect.min.x + (pos - 1) as f32 * (tile_w + gap);
-        let tile_rect = Rect::from_min_size(Pos2::new(tx, row_y), vec2(tile_w, tile_h));
+        let tx = rect.min.x + col as f32 * (tile_w + gap);
+        let ty = strip_y + row as f32 * (tile_h + gap);
+        let tile_rect = Rect::from_min_size(Pos2::new(tx, ty), vec2(tile_w, tile_h));
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(tile_rect), |ui| {
             draw_accel_pose(ui, tile_rect.size(), colors, pos, is_active, is_done);
@@ -1359,13 +1492,13 @@ pub fn draw_accel_poses_overview(
 // 3. Compass Dance Illustration
 // ---------------------------------------------------------------------------
 
-/// Draws the compass calibration "dance" diagram: drone with 3-axis rotation arrows
-/// and an optional real progress ring (`None` -> no ring drawn).
+/// Draws the compass calibration diagram: top-view vehicle at centre, three rotation
+/// axes as dashed ellipses, and a live progress arc per compass from real vehicle data.
 pub fn draw_compass_dance(
     ui: &mut Ui,
     size: Vec2,
     colors: &ThemeColors,
-    progress: Option<f32>,
+    compasses: &[(u8, u8)],
     status: CompassCalUiStatus,
 ) -> Response {
     let (rect, response) = allocate_canvas(ui, size);
@@ -1374,8 +1507,17 @@ pub fn draw_compass_dance(
     }
 
     let painter = ui.painter_at(rect);
-    let center = rect.center();
-    let r = (rect.width().min(rect.height()) * 0.40).max(28.0);
+    let has_legend = !compasses.is_empty();
+    let dial_cx = if has_legend {
+        rect.min.x + rect.width() * 0.42
+    } else {
+        rect.center().x
+    };
+    let center = Pos2::new(dial_cx, rect.center().y);
+    let max_r = (rect.width() * if has_legend { 0.36 } else { 0.42 })
+        .min(rect.height() * 0.44)
+        .max(28.0);
+    let axis_r = max_r * 0.72;
 
     let is_running = status == CompassCalUiStatus::Running;
     let is_done = matches!(
@@ -1384,47 +1526,7 @@ pub fn draw_compass_dance(
     );
     let is_failed = status == CompassCalUiStatus::Failed;
 
-    // Progress ring ONLY when real progress exists (None -> no ring).
-    if let Some(frac) = progress {
-        let clamped = if frac.is_finite() {
-            frac.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let ring_r = r + 6.0;
-        painter.circle_stroke(center, ring_r, stroke(3.5, colors.border));
-        if clamped > 0.0 {
-            let ring_col = if is_done || clamped >= 0.999 {
-                colors.ok
-            } else if is_failed {
-                colors.danger
-            } else {
-                colors.accent
-            };
-            let start = -PI * 0.5;
-            let end = start + clamped * 2.0 * PI;
-            draw_arc(
-                &painter,
-                center,
-                ring_r,
-                start,
-                end,
-                48,
-                stroke(4.0, ring_col),
-            );
-        }
-
-        let pct = (clamped * 100.0).round() as u8;
-        painter.text(
-            Pos2::new(rect.max.x - 6.0, rect.min.y + 6.0),
-            Align2::RIGHT_TOP,
-            format!("%{pct}"),
-            FontId::new(12.0, theme::mono()),
-            if is_done { colors.ok } else { colors.accent },
-        );
-    }
-
-    let arrow_col = if is_done {
+    let axis_col = if is_done {
         colors.ok
     } else if is_running {
         colors.accent
@@ -1432,39 +1534,37 @@ pub fn draw_compass_dance(
         colors.fg_muted
     };
 
-    // Tilted yaw / roll / pitch rotation ellipses around drone
-    let mut yaw_pts = Vec::with_capacity(28);
-    for i in 0..=26 {
-        let a = -0.15 * PI + (i as f32 / 26.0) * 1.55 * PI;
-        yaw_pts.push(Pos2::new(
-            center.x + a.cos() * r * 0.85,
-            center.y + a.sin() * r * 0.30,
-        ));
-    }
-    painter.add(Shape::line(yaw_pts.clone(), stroke(1.5, arrow_col)));
-    if let (Some(&p_prev), Some(&p_last)) =
-        (yaw_pts.get(yaw_pts.len().saturating_sub(2)), yaw_pts.last())
-    {
-        draw_arrow_head(&painter, p_last, p_last - p_prev, 5.0, arrow_col);
-    }
+    // Three rotation axes as dashed ellipses (Yaw horizontal, Roll vertical, Pitch diagonal 45 deg)
+    let draw_tilted_dashed_ellipse = |rx: f32, ry: f32, tilt: f32, start_a: f32, span: f32| {
+        let steps = 28_usize;
+        let mut pts = Vec::with_capacity(steps + 1);
+        let (ct, st) = (tilt.cos(), tilt.sin());
+        for i in 0..=steps {
+            let a = start_a + (i as f32 / steps as f32) * span;
+            let lx = a.cos() * rx;
+            let ly = a.sin() * ry;
+            pts.push(Pos2::new(
+                center.x + lx * ct - ly * st,
+                center.y + lx * st + ly * ct,
+            ));
+        }
+        draw_dashed_polyline(&painter, &pts, false, 4.0, 3.0, stroke(1.15, axis_col));
+        if let (Some(&p_prev), Some(&p_last)) = (pts.get(pts.len().saturating_sub(2)), pts.last()) {
+            draw_arrow_head(&painter, p_last, p_last - p_prev, 4.0, axis_col);
+        }
+    };
 
-    let mut roll_pts = Vec::with_capacity(28);
-    for i in 0..=26 {
-        let a = 0.25 * PI + (i as f32 / 26.0) * 1.45 * PI;
-        roll_pts.push(Pos2::new(
-            center.x + a.cos() * r * 0.34,
-            center.y + a.sin() * r * 0.82,
-        ));
-    }
-    painter.add(Shape::line(roll_pts.clone(), stroke(1.5, arrow_col)));
-    if let (Some(&p_prev), Some(&p_last)) = (
-        roll_pts.get(roll_pts.len().saturating_sub(2)),
-        roll_pts.last(),
-    ) {
-        draw_arrow_head(&painter, p_last, p_last - p_prev, 5.0, arrow_col);
-    }
+    draw_tilted_dashed_ellipse(axis_r * 0.95, axis_r * 0.34, 0.0, -0.15 * PI, 1.82 * PI);
+    draw_tilted_dashed_ellipse(axis_r * 0.34, axis_r * 0.95, 0.0, 0.25 * PI, 1.82 * PI);
+    draw_tilted_dashed_ellipse(
+        axis_r * 0.90,
+        axis_r * 0.32,
+        -0.25 * PI,
+        0.10 * PI,
+        1.82 * PI,
+    );
 
-    // Center drone silhouette
+    // Center top-view quadrotor silhouette (hairline construction)
     let drone_col = if is_done {
         colors.ok
     } else if is_running {
@@ -1472,17 +1572,87 @@ pub fn draw_compass_dance(
     } else {
         colors.fg_muted
     };
-    let arm = r * 0.42;
-    for (dx, dy) in [(-1.0, -0.7), (1.0, -0.7), (-1.0, 0.7), (1.0, 0.7)] {
+    let arm = axis_r * 0.44;
+    for (dx, dy) in [(-0.71, -0.71), (0.71, -0.71), (-0.71, 0.71), (0.71, 0.71)] {
         let tip = Pos2::new(center.x + dx * arm, center.y + dy * arm);
-        painter.line_segment([center, tip], stroke(2.0, drone_col));
-        painter.circle_stroke(tip, 6.0, stroke(1.5, drone_col));
+        painter.line_segment([center, tip], stroke(1.5, drone_col));
+        painter.circle_stroke(tip, 5.5, stroke(1.0, drone_col));
     }
-    painter.rect_filled(
-        Rect::from_center_size(center, vec2(14.0, 18.0)),
-        CornerRadius::same(4),
-        drone_col,
+    painter.rect(
+        Rect::from_center_size(center, vec2(12.0, 16.0)),
+        CornerRadius::same(3),
+        colors.surface,
+        stroke(1.25, drone_col),
+        egui::StrokeKind::Inside,
     );
+    draw_arrow_head(
+        &painter,
+        Pos2::new(center.x, center.y - 12.0),
+        vec2(0.0, -1.0),
+        4.0,
+        if is_running { colors.accent } else { drone_col },
+    );
+
+    // Live progress arc per compass (only when real compass data exists)
+    for (idx, &(_, pct)) in compasses.iter().take(4).enumerate() {
+        let ring_r = axis_r + 6.0 + idx as f32 * 5.5;
+        let frac = (pct as f32 / 100.0).clamp(0.0, 1.0);
+        painter.circle_stroke(center, ring_r, stroke(2.0, colors.border));
+        if frac > 0.0 {
+            let ring_col = if is_done || pct >= 100 {
+                colors.ok
+            } else if is_failed {
+                colors.danger
+            } else {
+                colors.accent
+            };
+            let start = -PI * 0.5;
+            let end = start + frac * 2.0 * PI;
+            draw_arc(
+                &painter,
+                center,
+                ring_r,
+                start,
+                end,
+                44,
+                stroke(2.5, ring_col),
+            );
+        }
+    }
+
+    // Per-compass mono readout on the right when live data is present; "—" when idle with no data
+    if has_legend {
+        let rx = rect.max.x - 8.0;
+        let count = compasses.len().min(4);
+        let row_h = 16.0_f32;
+        let start_y = rect.center().y - (count as f32 - 1.0) * row_h * 0.5;
+        for (idx, &(id, pct)) in compasses.iter().take(4).enumerate() {
+            let ry = start_y + idx as f32 * row_h;
+            let col = if is_done || pct >= 100 {
+                colors.ok
+            } else if is_failed {
+                colors.danger
+            } else {
+                colors.accent
+            };
+            painter.circle_filled(Pos2::new(rx - 52.0, ry), 3.0, col);
+            painter.text(
+                Pos2::new(rx, ry),
+                Align2::RIGHT_CENTER,
+                format!("#{id} {pct:>3}%"),
+                FontId::new(11.0, theme::mono()),
+                colors.fg,
+            );
+        }
+    } else {
+        painter.text(
+            Pos2::new(rect.max.x - 8.0, rect.min.y + 6.0),
+            Align2::RIGHT_TOP,
+            "—",
+            FontId::new(11.0, theme::mono()),
+            colors.fg_muted,
+        );
+    }
 
     response
 }
@@ -1502,6 +1672,10 @@ pub struct RcSticksState {
     pub yaw_range: Option<(u16, u16)>,
     pub pitch_range: Option<(u16, u16)>,
     pub roll_range: Option<(u16, u16)>,
+    pub throttle_trim: Option<u16>,
+    pub yaw_trim: Option<u16>,
+    pub pitch_trim: Option<u16>,
+    pub roll_trim: Option<u16>,
 }
 
 /// Normalizes a PWM value (`1000..=2000`) to `0.0..=1.0`.
@@ -1519,20 +1693,22 @@ fn draw_single_gimbal(
     y_pwm: u16,
     x_range: Option<(u16, u16)>,
     y_range: Option<(u16, u16)>,
+    x_trim: Option<u16>,
+    y_trim: Option<u16>,
 ) {
     painter.rect(
         box_rect,
-        CornerRadius::same(8),
+        CornerRadius::same(4),
         colors.surface,
-        stroke(1.5, colors.border),
+        stroke(1.25, colors.fg_muted),
         egui::StrokeKind::Inside,
     );
 
-    let pad = 10.0;
+    let pad = 8.0;
     let inner = box_rect.shrink(pad);
     let c = inner.center();
 
-    // Center crosshairs
+    // Precision crosshair
     painter.line_segment(
         [Pos2::new(inner.min.x, c.y), Pos2::new(inner.max.x, c.y)],
         stroke(1.0, colors.border),
@@ -1542,7 +1718,49 @@ fn draw_single_gimbal(
         stroke(1.0, colors.border),
     );
 
-    // Min/max envelope seen so far
+    // Min / Trim / Max edge ticks in mono (horizontal bottom edge & vertical left edge)
+    let draw_h_tick = |pwm: u16, col: Color32, len: f32| {
+        let tx = inner.min.x + pwm_to_unit(pwm) * inner.width();
+        painter.line_segment(
+            [
+                Pos2::new(tx, box_rect.max.y - len),
+                Pos2::new(tx, box_rect.max.y),
+            ],
+            stroke(1.25, col),
+        );
+    };
+    let draw_v_tick = |pwm: u16, col: Color32, len: f32| {
+        let ty = inner.max.y - pwm_to_unit(pwm) * inner.height();
+        painter.line_segment(
+            [
+                Pos2::new(box_rect.min.x, ty),
+                Pos2::new(box_rect.min.x + len, ty),
+            ],
+            stroke(1.25, col),
+        );
+    };
+
+    // Reference 1000 / 1500 / 2000 ticks
+    for ref_pwm in [1000_u16, 1500, 2000] {
+        draw_h_tick(ref_pwm, colors.border, 3.0);
+        draw_v_tick(ref_pwm, colors.border, 3.0);
+    }
+    if let Some((xmin, xmax)) = x_range {
+        draw_h_tick(xmin, colors.info, 5.0);
+        draw_h_tick(xmax, colors.info, 5.0);
+    }
+    if let Some((ymin, ymax)) = y_range {
+        draw_v_tick(ymin, colors.info, 5.0);
+        draw_v_tick(ymax, colors.info, 5.0);
+    }
+    if let Some(xt) = x_trim {
+        draw_h_tick(xt, colors.accent, 5.5);
+    }
+    if let Some(yt) = y_trim {
+        draw_v_tick(yt, colors.accent, 5.5);
+    }
+
+    // Min/max calibrated envelope outline
     if let (Some((xmin, xmax)), Some((ymin, ymax))) = (x_range, y_range)
         && xmax > xmin
         && ymax > ymin
@@ -1554,8 +1772,8 @@ fn draw_single_gimbal(
         let range_rect = Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
         painter.rect(
             range_rect,
-            CornerRadius::same(3),
-            colors.info.gamma_multiply(0.14),
+            CornerRadius::same(2),
+            Color32::TRANSPARENT,
             stroke(1.0, colors.info),
             egui::StrokeKind::Inside,
         );
@@ -1572,12 +1790,27 @@ fn draw_single_gimbal(
     );
 
     let dot_col = if live { colors.accent } else { colors.fg_muted };
-    painter.line_segment([c, stick_pos], stroke(1.5, dot_col));
-    painter.circle_filled(stick_pos, 6.0, dot_col);
-    painter.circle_stroke(stick_pos, 6.0, stroke(1.5, colors.surface));
+    draw_dashed_line(
+        painter,
+        Pos2::new(stick_pos.x, inner.min.y),
+        Pos2::new(stick_pos.x, inner.max.y),
+        2.5,
+        2.5,
+        stroke(0.85, dot_col.gamma_multiply(0.45)),
+    );
+    draw_dashed_line(
+        painter,
+        Pos2::new(inner.min.x, stick_pos.y),
+        Pos2::new(inner.max.x, stick_pos.y),
+        2.5,
+        2.5,
+        stroke(0.85, dot_col.gamma_multiply(0.45)),
+    );
+    painter.circle_filled(stick_pos, 5.0, dot_col);
+    painter.circle_stroke(stick_pos, 5.0, stroke(1.25, colors.surface));
 }
 
-/// Two RC gimbal boxes (Left: Throttle/Yaw, Right: Pitch/Roll) with live stick dots and min/max envelopes.
+/// Two RC gimbal squares with crosshair, live stick dot, and min/trim/max edge ticks in mono.
 pub fn draw_rc_sticks(
     ui: &mut Ui,
     size: Vec2,
@@ -1590,15 +1823,17 @@ pub fn draw_rc_sticks(
     }
 
     let painter = ui.painter_at(rect);
-    let gap = 16.0_f32;
+    let gap = 28.0_f32;
     let label_h = 34.0_f32;
-    let max_box_w = ((rect.width() - gap) * 0.5).max(40.0);
-    let max_box_h = (rect.height() - label_h).max(40.0);
+    let top_pad = 12.0_f32;
+    let max_box_w = ((rect.width() - gap - 28.0) * 0.5).max(40.0);
+    let max_box_h = (rect.height() - label_h - top_pad).max(40.0);
     let box_side = max_box_w.min(max_box_h);
 
     let total_w = box_side * 2.0 + gap;
-    let start_x = rect.center().x - total_w * 0.5;
-    let start_y = rect.min.y + ((rect.height() - label_h - box_side) * 0.5).max(0.0);
+    let start_x = rect.center().x - total_w * 0.5 + 6.0;
+    let start_y =
+        rect.min.y + top_pad + ((rect.height() - top_pad - label_h - box_side) * 0.5).max(0.0);
 
     let left_rect = Rect::from_min_size(Pos2::new(start_x, start_y), vec2(box_side, box_side));
     let right_rect = Rect::from_min_size(
@@ -1615,6 +1850,8 @@ pub fn draw_rc_sticks(
         state.throttle,
         state.yaw_range,
         state.throttle_range,
+        state.yaw_trim,
+        state.throttle_trim,
     );
     draw_single_gimbal(
         &painter,
@@ -1625,44 +1862,89 @@ pub fn draw_rc_sticks(
         state.pitch,
         state.roll_range,
         state.pitch_range,
+        state.roll_trim,
+        state.pitch_trim,
     );
 
+    // Edge mono ticks legend (min / trim / max on left vertical edge of left gimbal)
+    let (y_min_txt, y_max_txt) = match state.throttle_range {
+        Some((mi, ma)) => (format!("{mi}"), format!("{ma}")),
+        None => ("—".to_string(), "—".to_string()),
+    };
+    let y_trim_txt = state
+        .throttle_trim
+        .map(|t| format!("{t}"))
+        .unwrap_or_else(|| "—".to_string());
     painter.text(
-        Pos2::new(left_rect.center().x, left_rect.max.y + 6.0),
+        Pos2::new(left_rect.min.x - 3.0, left_rect.min.y + 4.0),
+        Align2::RIGHT_TOP,
+        y_max_txt,
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
+    );
+    painter.text(
+        Pos2::new(left_rect.min.x - 3.0, left_rect.center().y),
+        Align2::RIGHT_CENTER,
+        y_trim_txt,
+        FontId::new(8.5, theme::mono()),
+        if state.throttle_trim.is_some() {
+            colors.accent
+        } else {
+            colors.fg_muted
+        },
+    );
+    painter.text(
+        Pos2::new(left_rect.min.x - 3.0, left_rect.max.y - 4.0),
+        Align2::RIGHT_BOTTOM,
+        y_min_txt,
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
+    );
+
+    // Gimbal titles + mono live values ("—" when not live)
+    painter.text(
+        Pos2::new(left_rect.center().x, left_rect.max.y + 5.0),
         Align2::CENTER_TOP,
         i18n::t(Key::SetupIllThrottleYaw),
-        FontId::new(11.5, theme::semibold()),
+        FontId::new(11.0, theme::semibold()),
         colors.fg,
     );
     painter.text(
-        Pos2::new(right_rect.center().x, right_rect.max.y + 6.0),
+        Pos2::new(right_rect.center().x, right_rect.max.y + 5.0),
         Align2::CENTER_TOP,
         "Pitch / Roll",
-        FontId::new(11.5, theme::semibold()),
+        FontId::new(11.0, theme::semibold()),
         colors.fg,
     );
 
     if state.live {
         painter.text(
-            Pos2::new(left_rect.center().x, left_rect.max.y + 21.0),
+            Pos2::new(left_rect.center().x, left_rect.max.y + 19.0),
             Align2::CENTER_TOP,
             format!("{} / {}", state.throttle, state.yaw),
             FontId::new(10.5, theme::mono()),
-            colors.fg_muted,
+            colors.accent,
         );
         painter.text(
-            Pos2::new(right_rect.center().x, right_rect.max.y + 21.0),
+            Pos2::new(right_rect.center().x, right_rect.max.y + 19.0),
             Align2::CENTER_TOP,
             format!("{} / {}", state.pitch, state.roll),
             FontId::new(10.5, theme::mono()),
-            colors.fg_muted,
+            colors.accent,
         );
     } else {
         painter.text(
-            Pos2::new(rect.center().x, left_rect.max.y + 21.0),
+            Pos2::new(left_rect.center().x, left_rect.max.y + 19.0),
             Align2::CENTER_TOP,
-            i18n::t(Key::SetupIllWaitingLiveChannel),
-            FontId::new(11.0, FontFamily::Proportional),
+            "— / —",
+            FontId::new(10.5, theme::mono()),
+            colors.fg_muted,
+        );
+        painter.text(
+            Pos2::new(right_rect.center().x, right_rect.max.y + 19.0),
+            Align2::CENTER_TOP,
+            "— / —",
+            FontId::new(10.5, theme::mono()),
             colors.fg_muted,
         );
     }
@@ -1671,12 +1953,13 @@ pub fn draw_rc_sticks(
 }
 
 // ---------------------------------------------------------------------------
-// 5. Level Board & Spirit Level Illustration
+// 5. Level Board & Spirit Level Instrument
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelBoardState {
     pub roll_deg: Option<f32>,
+    pub pitch_deg: Option<f32>,
     pub level_status: CalibStatus,
     pub gyro_status: CalibStatus,
     pub baro_status: CalibStatus,
@@ -1691,7 +1974,8 @@ fn calib_status_color(status: CalibStatus, colors: &ThemeColors) -> Color32 {
     }
 }
 
-/// Drone sitting on a level surface with a spirit level bubble and sensor status dots.
+/// Bullseye bubble level (spirit level) instrument with live roll/pitch callouts
+/// and sensor calibration status indicators.
 pub fn draw_level_board(
     ui: &mut Ui,
     size: Vec2,
@@ -1704,144 +1988,168 @@ pub fn draw_level_board(
     }
 
     let painter = ui.painter_at(rect);
-    let cx = rect.center().x;
-    let surface_y = rect.min.y + rect.height() * 0.46;
+    let dial_r = (rect.height() * 0.34)
+        .min(rect.width() * 0.24)
+        .clamp(32.0, 56.0);
+    let dial_center = Pos2::new(rect.min.x + rect.width() * 0.34, rect.min.y + dial_r + 12.0);
 
-    // Level table surface
-    let half_table = (rect.width() * 0.42).min(115.0);
+    // Outer instrument bezel
+    painter.circle_filled(dial_center, dial_r, colors.surface);
+    painter.circle_stroke(dial_center, dial_r, stroke(1.35, colors.fg_muted));
+
+    // Degree bezel ticks every 45 deg
+    for step in 0..8 {
+        let a = step as f32 * (PI * 0.25);
+        let tick_len = if step % 2 == 0 { 6.0 } else { 3.5 };
+        let p0 = Pos2::new(
+            dial_center.x + a.cos() * (dial_r - tick_len),
+            dial_center.y + a.sin() * (dial_r - tick_len),
+        );
+        let p1 = Pos2::new(
+            dial_center.x + a.cos() * dial_r,
+            dial_center.y + a.sin() * dial_r,
+        );
+        painter.line_segment([p0, p1], stroke(1.0, colors.border));
+    }
+
+    // Inner crosshair & +/- 2 deg level tolerance circle
     painter.line_segment(
         [
-            Pos2::new(cx - half_table, surface_y),
-            Pos2::new(cx + half_table, surface_y),
+            Pos2::new(dial_center.x - dial_r + 6.0, dial_center.y),
+            Pos2::new(dial_center.x + dial_r - 6.0, dial_center.y),
         ],
-        stroke(2.0, colors.fg_muted),
+        stroke(1.0, colors.border),
     );
-    // Subtle surface ticks
-    for i in -3..=3 {
-        let tx = cx + i as f32 * (half_table * 0.28);
-        painter.line_segment(
-            [
-                Pos2::new(tx, surface_y),
-                Pos2::new(tx - 4.0, surface_y + 5.0),
-            ],
-            stroke(1.0, colors.border),
-        );
-    }
-
-    // Drone resting on surface (rotate slightly by real roll_deg if available & not yet levelled)
-    let roll_rad = if state.level_status == CalibStatus::Success {
-        0.0
-    } else {
-        state
-            .roll_deg
-            .filter(|v| v.is_finite())
-            .map(|d| d.clamp(-18.0, 18.0).to_radians())
-            .unwrap_or(0.0)
+    painter.line_segment(
+        [
+            Pos2::new(dial_center.x, dial_center.y - dial_r + 6.0),
+            Pos2::new(dial_center.x, dial_center.y + dial_r - 6.0),
+        ],
+        stroke(1.0, colors.border),
+    );
+    let tol_r = (dial_r * 0.28).max(9.0);
+    let within_tol = match (state.roll_deg, state.pitch_deg) {
+        (Some(r), Some(p)) if r.is_finite() && p.is_finite() => r.abs() < 2.0 && p.abs() < 2.0,
+        (Some(r), None) if r.is_finite() => r.abs() < 2.0,
+        _ => false,
     };
-    let rot = |dx: f32, dy: f32, pivot: Pos2| -> Pos2 {
-        let c = roll_rad.cos();
-        let s = roll_rad.sin();
-        Pos2::new(pivot.x + dx * c - dy * s, pivot.y + dx * s + dy * c)
-    };
-    let pivot = Pos2::new(cx, surface_y - 24.0);
-    let drone_col = if state.level_status == CalibStatus::Success {
-        colors.ok
-    } else {
-        colors.fg
-    };
-
-    // Landing skids + arms
-    painter.line_segment(
-        [rot(-30.0, 22.0, pivot), rot(30.0, 22.0, pivot)],
-        stroke(1.5, drone_col),
-    );
-    painter.line_segment(
-        [rot(-18.0, 6.0, pivot), rot(-24.0, 22.0, pivot)],
-        stroke(1.5, drone_col),
-    );
-    painter.line_segment(
-        [rot(18.0, 6.0, pivot), rot(24.0, 22.0, pivot)],
-        stroke(1.5, drone_col),
-    );
-    painter.line_segment(
-        [rot(-58.0, 0.0, pivot), rot(58.0, 0.0, pivot)],
-        stroke(2.0, drone_col),
-    );
-    for sx in [-58.0_f32, 58.0] {
-        painter.line_segment(
-            [rot(sx, 0.0, pivot), rot(sx, -12.0, pivot)],
-            stroke(1.5, drone_col),
-        );
-        painter.line_segment(
-            [rot(sx - 16.0, -12.0, pivot), rot(sx + 16.0, -12.0, pivot)],
-            stroke(2.0, drone_col),
-        );
-    }
-    painter.rect_filled(
-        Rect::from_center_size(pivot, vec2(34.0, 14.0)),
-        CornerRadius::same(4),
-        drone_col,
-    );
-
-    // Spirit level tube
-    let tube_w = (rect.width() * 0.58).min(168.0);
-    let tube_h = 22.0_f32;
-    let tube_rect = Rect::from_center_size(Pos2::new(cx, surface_y + 28.0), vec2(tube_w, tube_h));
-    painter.rect(
-        tube_rect,
-        CornerRadius::same(11),
-        colors.surface,
-        stroke(1.5, colors.border),
-        egui::StrokeKind::Inside,
-    );
-    // Center tick lines
-    for dx in [-11.0_f32, 11.0] {
-        painter.line_segment(
-            [
-                Pos2::new(cx + dx, tube_rect.min.y + 2.0),
-                Pos2::new(cx + dx, tube_rect.max.y - 2.0),
-            ],
-            stroke(1.25, colors.fg_muted),
-        );
-    }
-    let bubble_offset = state
-        .roll_deg
-        .filter(|v| v.is_finite())
-        .map(|d| (d.clamp(-25.0, 25.0) / 25.0) * (tube_w * 0.36))
-        .unwrap_or(0.0);
-    let bubble_col = if state.level_status == CalibStatus::Success {
-        colors.ok
-    } else if state.roll_deg.is_some_and(|d| d.abs() >= 2.0) {
-        colors.accent
-    } else if state.roll_deg.is_some() {
+    let tol_col = if state.level_status == CalibStatus::Success || within_tol {
         colors.ok
     } else {
         colors.fg_muted
     };
-    let bubble_rect = Rect::from_center_size(
-        Pos2::new(cx + bubble_offset, tube_rect.center().y),
-        vec2(18.0, 12.0),
-    );
-    painter.rect_filled(bubble_rect, CornerRadius::same(6), bubble_col);
+    painter.circle_stroke(dial_center, tol_r, stroke(1.1, tol_col));
 
-    // Sensor status pills row at bottom
+    // Spirit bubble driven by live roll & pitch
+    let max_tilt = 20.0_f32;
+    let max_offset = dial_r - 10.0;
+    let dx = state
+        .roll_deg
+        .filter(|v| v.is_finite())
+        .map(|d| (d.clamp(-max_tilt, max_tilt) / max_tilt) * max_offset)
+        .unwrap_or(0.0);
+    let dy = state
+        .pitch_deg
+        .filter(|v| v.is_finite())
+        .map(|d| (-d.clamp(-max_tilt, max_tilt) / max_tilt) * max_offset)
+        .unwrap_or(0.0);
+    let offset = vec2(dx, dy);
+    let clamped_offset = if offset.length() > max_offset && offset.length() > 1e-4 {
+        offset.normalized() * max_offset
+    } else {
+        offset
+    };
+    let bubble_pos = dial_center + clamped_offset;
+    let has_attitude = state.roll_deg.is_some() || state.pitch_deg.is_some();
+    let bubble_col = if state.level_status == CalibStatus::Success {
+        colors.ok
+    } else if !has_attitude {
+        colors.fg_muted
+    } else if within_tol {
+        colors.ok
+    } else {
+        colors.accent
+    };
+    let bubble_r = (dial_r * 0.18).clamp(5.5, 8.5);
+    painter.circle_filled(bubble_pos, bubble_r, bubble_col.gamma_multiply(0.28));
+    painter.circle_stroke(bubble_pos, bubble_r, stroke(1.5, bubble_col));
+    painter.circle_filled(bubble_pos, 2.0, bubble_col);
+
+    // Roll & Pitch callouts on right with hairline ticks
+    let readout_x = dial_center.x + dial_r + 18.0;
+    let roll_y = dial_center.y - 16.0;
+    let pitch_y = dial_center.y + 16.0;
+
+    let roll_val = state
+        .roll_deg
+        .filter(|v| v.is_finite())
+        .map(|v| format!("{v:+.1}°"))
+        .unwrap_or_else(|| "—".to_string());
+    let pitch_val = state
+        .pitch_deg
+        .filter(|v| v.is_finite())
+        .map(|v| format!("{v:+.1}°"))
+        .unwrap_or_else(|| "—".to_string());
+
+    for (ry, lbl, val, live) in [
+        (
+            roll_y,
+            i18n::t(Key::SetupIllRoll),
+            roll_val,
+            state.roll_deg.is_some(),
+        ),
+        (
+            pitch_y,
+            i18n::t(Key::SetupIllPitch),
+            pitch_val,
+            state.pitch_deg.is_some(),
+        ),
+    ] {
+        painter.text(
+            Pos2::new(readout_x, ry - 7.0),
+            Align2::LEFT_CENTER,
+            lbl,
+            FontId::new(10.5, FontFamily::Proportional),
+            colors.fg_muted,
+        );
+        painter.text(
+            Pos2::new(readout_x, ry + 7.0),
+            Align2::LEFT_CENTER,
+            val,
+            FontId::new(13.0, theme::mono()),
+            if live { colors.fg } else { colors.fg_muted },
+        );
+    }
+
+    // Divider line + 3 sensor status indicators at bottom
+    let chip_y = rect.max.y - 13.0;
+    painter.line_segment(
+        [
+            Pos2::new(rect.min.x + 12.0, chip_y - 14.0),
+            Pos2::new(rect.max.x - 12.0, chip_y - 14.0),
+        ],
+        stroke(1.0, colors.border),
+    );
     let chips = [
         (i18n::t(Key::SetupIllLevel), state.level_status),
         ("Gyro", state.gyro_status),
         ("Baro", state.baro_status),
     ];
-    let chip_y = rect.max.y - 14.0;
-    let spacing = (rect.width() / 3.0).min(86.0);
+    let spacing = (rect.width() / 3.0).min(88.0);
     for (idx, (lbl, st)) in chips.into_iter().enumerate() {
-        let chip_x = cx + (idx as f32 - 1.0) * spacing;
+        let chip_x = rect.center().x + (idx as f32 - 1.0) * spacing;
         let col = calib_status_color(st, colors);
-        painter.circle_filled(Pos2::new(chip_x - 22.0, chip_y), 4.0, col);
+        painter.circle_filled(Pos2::new(chip_x - 20.0, chip_y), 3.5, col);
         painter.text(
-            Pos2::new(chip_x - 14.0, chip_y),
+            Pos2::new(chip_x - 12.0, chip_y),
             Align2::LEFT_CENTER,
             lbl,
-            FontId::new(11.5, FontFamily::Proportional),
-            colors.fg_muted,
+            FontId::new(11.0, FontFamily::Proportional),
+            if st == CalibStatus::Idle {
+                colors.fg_muted
+            } else {
+                colors.fg
+            },
         );
     }
 
@@ -1849,7 +2157,7 @@ pub fn draw_level_board(
 }
 
 // ---------------------------------------------------------------------------
-// 6. Battery -> Power Module -> Flight Controller Diagram
+// 6. Battery -> XT60 -> Power Module -> 6-pin Cable -> Flight Controller
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1859,7 +2167,8 @@ pub struct BatteryMonitorState {
     pub current_a: Option<f32>,
 }
 
-/// Line diagram: Battery -> Power Module -> Flight Controller.
+/// Engineering side-view diagram: LiPo pack with balance lead -> XT60 -> power-module PCB
+/// -> 6-pin cable -> FC, with measured V and A callouts and leader lines on the power module.
 pub fn draw_battery_monitor(
     ui: &mut Ui,
     size: Vec2,
@@ -1872,177 +2181,248 @@ pub fn draw_battery_monitor(
     }
 
     let painter = ui.painter_at(rect);
-    let cy = rect.center().y;
+    let cy = rect.center().y + 12.0;
     let active = state.monitor_type != 0;
-    let line_col = if active {
+    let emph_col = if active {
         colors.accent
     } else {
         colors.fg_muted
     };
 
-    let margin_x = 14.0;
-    let usable_w = (rect.width() - margin_x * 2.0).max(160.0);
-    let node_w = (usable_w * 0.24).clamp(52.0, 68.0);
-    let node_h = 46.0_f32;
+    let margin_x = 12.0;
+    let usable_w = (rect.width() - margin_x * 2.0).max(180.0);
 
-    let x1 = rect.min.x + margin_x + node_w * 0.5;
-    let x2 = rect.center().x;
-    let x3 = rect.max.x - margin_x - node_w * 0.5;
-
-    let r1 = Rect::from_center_size(Pos2::new(x1, cy), vec2(node_w, node_h));
-    let r2 = Rect::from_center_size(Pos2::new(x2, cy), vec2(node_w, node_h));
-    let r3 = Rect::from_center_size(Pos2::new(x3, cy), vec2(node_w, node_h));
-
-    // Connections (power + sense)
-    draw_vector_arrow(
-        &painter,
-        Pos2::new(r1.max.x + 2.0, cy),
-        Pos2::new(r2.min.x - 3.0, cy),
-        stroke(2.0, line_col),
-        5.5,
+    // 1. LiPo Pack (side view, hairline outline + cell wrap seams, NO green blocks)
+    let batt_w = (usable_w * 0.24).clamp(48.0, 66.0);
+    let batt_h = 40.0_f32;
+    let batt_rect = Rect::from_min_size(
+        Pos2::new(rect.min.x + margin_x, cy - batt_h * 0.5),
+        vec2(batt_w, batt_h),
     );
-    draw_vector_arrow(
-        &painter,
-        Pos2::new(r2.max.x + 2.0, cy - 8.0),
-        Pos2::new(r3.min.x - 3.0, cy - 8.0),
-        stroke(2.0, line_col),
-        5.5,
-    );
-    // Sense line (V/A)
-    let sense_col = if state.monitor_type >= 3 {
-        colors.info
-    } else {
-        colors.border
-    };
-    draw_dashed_line(
-        &painter,
-        Pos2::new(r2.max.x + 2.0, cy + 10.0),
-        Pos2::new(r3.min.x - 3.0, cy + 10.0),
-        4.0,
-        3.0,
-        stroke(1.5, sense_col),
-    );
-    draw_arrow_head(
-        &painter,
-        Pos2::new(r3.min.x - 3.0, cy + 10.0),
-        vec2(1.0, 0.0),
-        4.5,
-        sense_col,
-    );
-
-    // 1. Battery node
     painter.rect(
-        r1,
-        CornerRadius::same(8),
+        batt_rect,
+        CornerRadius::same(3),
         colors.surface,
-        stroke(1.5, colors.fg_muted),
+        stroke(1.25, colors.fg_muted),
         egui::StrokeKind::Inside,
     );
-    // Battery terminals on top
-    painter.rect_filled(
-        Rect::from_min_size(Pos2::new(r1.min.x + 10.0, r1.min.y - 4.0), vec2(8.0, 4.0)),
-        CornerRadius::same(1),
-        colors.danger,
-    );
-    painter.rect_filled(
-        Rect::from_min_size(Pos2::new(r1.max.x - 18.0, r1.min.y - 4.0), vec2(8.0, 4.0)),
-        CornerRadius::same(1),
-        colors.fg_muted,
-    );
-    // Cell bars inside battery
-    for i in 0..3 {
-        let bx = r1.min.x + 10.0 + i as f32 * 12.0;
-        painter.rect_filled(
-            Rect::from_min_size(Pos2::new(bx, r1.center().y - 8.0), vec2(8.0, 16.0)),
-            CornerRadius::same(2),
-            if active { colors.ok } else { colors.fg_muted },
+    // Subtle cell-stack seam lines (horizontal pack layers)
+    for row in 1..=2 {
+        let sy = batt_rect.min.y + batt_h * (row as f32 / 3.0);
+        painter.line_segment(
+            [
+                Pos2::new(batt_rect.min.x + 4.0, sy),
+                Pos2::new(batt_rect.max.x - 4.0, sy),
+            ],
+            stroke(0.75, colors.border),
         );
     }
 
-    // 2. Power Module node
+    // Balance lead emerging from the top-left of the LiPo pack + JST-XH plug (kept clear of the
+    // voltage callout, which sits above the right side of the pack)
+    let bal_start = Pos2::new(batt_rect.min.x + 8.0, batt_rect.min.y);
+    let bal_elbow = Pos2::new(batt_rect.min.x + 20.0, batt_rect.min.y - 14.0);
+    let bal_plug = Rect::from_min_size(Pos2::new(bal_elbow.x, bal_elbow.y - 5.0), vec2(12.0, 10.0));
+    painter.add(Shape::line(
+        vec![bal_start, Pos2::new(bal_start.x, bal_elbow.y), bal_elbow],
+        stroke(1.0, colors.fg_muted),
+    ));
     painter.rect(
-        r2,
-        CornerRadius::same(8),
-        if active {
-            colors.accent.gamma_multiply(0.14)
-        } else {
-            colors.surface
-        },
-        stroke(1.5, line_col),
+        bal_plug,
+        CornerRadius::same(2),
+        colors.surface,
+        stroke(1.0, colors.fg_muted),
         egui::StrokeKind::Inside,
-    );
-    painter.text(
-        r2.center(),
-        Align2::CENTER_CENTER,
-        "V / A",
-        FontId::new(11.5, theme::mono()),
-        line_col,
     );
 
-    // 3. Flight Controller node
+    // 2. XT60 connector between LiPo and Power Module
+    let xt60_x = batt_rect.max.x + (usable_w * 0.10).clamp(14.0, 26.0);
+    let xt60_rect = Rect::from_center_size(Pos2::new(xt60_x, cy), vec2(16.0, 16.0));
+    // Twin power leads LiPo -> XT60
+    for dy in [-4.0_f32, 4.0] {
+        let wire_col = if dy < 0.0 && active {
+            colors.accent
+        } else {
+            colors.fg_muted
+        };
+        painter.line_segment(
+            [
+                Pos2::new(batt_rect.max.x, cy + dy),
+                Pos2::new(xt60_rect.min.x, cy + dy),
+            ],
+            stroke(1.5, wire_col),
+        );
+    }
     painter.rect(
-        r3,
-        CornerRadius::same(8),
+        xt60_rect,
+        CornerRadius::same(2),
         colors.surface,
-        stroke(1.5, colors.fg_muted),
+        stroke(1.25, emph_col),
+        egui::StrokeKind::Inside,
+    );
+    painter.vline(
+        xt60_rect.center().x,
+        xt60_rect.y_range(),
+        stroke(1.0, emph_col),
+    );
+    painter.text(
+        Pos2::new(xt60_rect.center().x, xt60_rect.max.y + 6.0),
+        Align2::CENTER_TOP,
+        "XT60",
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
+    );
+
+    // 3. Power-Module PCB
+    let pm_w = (usable_w * 0.22).clamp(44.0, 62.0);
+    let pm_h = 28.0_f32;
+    let pm_x = xt60_rect.max.x + (usable_w * 0.08).clamp(12.0, 22.0);
+    let pm_rect = Rect::from_min_size(Pos2::new(pm_x, cy - pm_h * 0.5), vec2(pm_w, pm_h));
+    // Power leads XT60 -> Power Module
+    for dy in [-4.0_f32, 4.0] {
+        let wire_col = if dy < 0.0 && active {
+            colors.accent
+        } else {
+            colors.fg_muted
+        };
+        painter.line_segment(
+            [
+                Pos2::new(xt60_rect.max.x, cy + dy),
+                Pos2::new(pm_rect.min.x, cy + dy),
+            ],
+            stroke(1.5, wire_col),
+        );
+    }
+    painter.rect(
+        pm_rect,
+        CornerRadius::same(3),
+        colors.surface,
+        stroke(1.35, emph_col),
+        egui::StrokeKind::Inside,
+    );
+    // Shunt resistor + sense IC details on Power Module PCB
+    let shunt_rect = Rect::from_center_size(
+        Pos2::new(pm_rect.center().x - pm_w * 0.16, cy),
+        vec2(12.0, 8.0),
+    );
+    let ic_rect = Rect::from_center_size(
+        Pos2::new(pm_rect.center().x + pm_w * 0.18, cy),
+        vec2(9.0, 9.0),
+    );
+    painter.rect(
+        shunt_rect,
+        CornerRadius::same(1),
+        colors.surface2,
+        stroke(1.0, colors.fg_muted),
         egui::StrokeKind::Inside,
     );
     painter.rect(
-        Rect::from_center_size(r3.center(), vec2(20.0, 20.0)),
-        CornerRadius::same(3),
+        ic_rect,
+        CornerRadius::same(1),
         colors.surface2,
+        stroke(1.0, emph_col),
+        egui::StrokeKind::Inside,
+    );
+
+    // 4. Flight Controller (FC) on right + 6-pin cable
+    let fc_w = (usable_w * 0.20).clamp(42.0, 58.0);
+    let fc_h = 40.0_f32;
+    let fc_rect = Rect::from_min_size(
+        Pos2::new(rect.max.x - margin_x - fc_w, cy - fc_h * 0.5),
+        vec2(fc_w, fc_h),
+    );
+    // 6-pin cable (parallel fine conductors + header plugs)
+    let cable_col = if active {
+        colors.accent
+    } else {
+        colors.fg_muted
+    };
+    for i in 0..6 {
+        let wy = cy - 7.5 + i as f32 * 3.0;
+        painter.line_segment(
+            [Pos2::new(pm_rect.max.x, wy), Pos2::new(fc_rect.min.x, wy)],
+            stroke(0.9, cable_col),
+        );
+    }
+    painter.text(
+        Pos2::new((pm_rect.max.x + fc_rect.min.x) * 0.5, cy - 13.0),
+        Align2::CENTER_BOTTOM,
+        "6-pin",
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
+    );
+
+    painter.rect(
+        fc_rect,
+        CornerRadius::same(4),
+        colors.surface,
         stroke(1.25, colors.fg_muted),
         egui::StrokeKind::Inside,
     );
     painter.text(
-        r3.center(),
+        fc_rect.center(),
         Align2::CENTER_CENTER,
         "FC",
-        FontId::new(10.0, theme::semibold()),
+        FontId::new(11.0, theme::semibold()),
         colors.fg,
     );
 
+    // Measured V and A callouts on the Power Module with thin leader lines
+    let v_str = state
+        .voltage_v
+        .filter(|v| v.is_finite())
+        .map(|v| format!("{v:.2} V"))
+        .unwrap_or_else(|| "— V".to_string());
+    let a_str = state
+        .current_a
+        .filter(|a| a.is_finite())
+        .map(|a| format!("{a:.2} A"))
+        .unwrap_or_else(|| "— A".to_string());
+    let v_col = if state.voltage_v.is_some() {
+        colors.ok
+    } else {
+        colors.fg_muted
+    };
+    let a_col = if state.current_a.is_some() {
+        colors.ok
+    } else {
+        colors.fg_muted
+    };
+    let callout_y = (pm_rect.min.y - 26.0).max(rect.min.y + 12.0);
+    draw_leader_callout(
+        &painter,
+        Pos2::new(shunt_rect.center().x, pm_rect.min.y + 3.0),
+        Pos2::new(pm_rect.min.x - 2.0, callout_y),
+        Pos2::new(pm_rect.min.x - 10.0, callout_y),
+        Align2::RIGHT_CENTER,
+        &v_str,
+        FontId::new(11.5, theme::mono()),
+        v_col,
+        colors.fg_muted,
+    );
+    draw_leader_callout(
+        &painter,
+        Pos2::new(ic_rect.center().x, pm_rect.min.y + 3.0),
+        Pos2::new(pm_rect.max.x + 2.0, callout_y),
+        Pos2::new(pm_rect.max.x + 10.0, callout_y),
+        Align2::LEFT_CENTER,
+        &a_str,
+        FontId::new(11.5, theme::mono()),
+        a_col,
+        colors.fg_muted,
+    );
+
     // Bottom labels
-    for (r, lbl) in [
-        (r1, i18n::t(Key::KpiLabelBattery)),
-        (r2, i18n::t(Key::SetupIllPowerModule)),
-        (r3, i18n::t(Key::ConnPortAutopilot)),
+    for (cx, lbl) in [
+        (batt_rect.center().x, i18n::t(Key::SetupIllBattPack)),
+        (pm_rect.center().x, i18n::t(Key::SetupIllPowerModule)),
+        (fc_rect.center().x, i18n::t(Key::ConnPortAutopilot)),
     ] {
         painter.text(
-            Pos2::new(r.center().x, r.max.y + 8.0),
-            Align2::CENTER_TOP,
+            Pos2::new(cx, rect.max.y - 6.0),
+            Align2::CENTER_BOTTOM,
             lbl,
-            FontId::new(11.0, FontFamily::Proportional),
-            colors.fg_muted,
-        );
-    }
-
-    // Top live telemetry readout if present (no fake values when None)
-    let live_text = match (state.voltage_v, state.current_a) {
-        (Some(v), Some(a)) => Some(format!("{v:.2} V   {a:.2} A")),
-        (Some(v), None) => Some(format!("{v:.2} V")),
-        (None, Some(a)) => Some(format!("{a:.2} A")),
-        (None, None) => None,
-    };
-    if let Some(txt) = live_text {
-        painter.text(
-            Pos2::new(rect.center().x, r2.min.y - 16.0),
-            Align2::CENTER_BOTTOM,
-            txt,
-            FontId::new(12.5, theme::mono()),
-            colors.ok,
-        );
-    } else {
-        let status_txt = if active {
-            i18n::t(Key::SetupIllMonitoringOn)
-        } else {
-            i18n::t(Key::SetupIllMonitoringOff)
-        };
-        painter.text(
-            Pos2::new(rect.center().x, r2.min.y - 16.0),
-            Align2::CENTER_BOTTOM,
-            status_txt,
-            FontId::new(11.5, FontFamily::Proportional),
+            FontId::new(10.5, FontFamily::Proportional),
             colors.fg_muted,
         );
     }
@@ -2051,52 +2431,29 @@ pub fn draw_battery_monitor(
 }
 
 // ---------------------------------------------------------------------------
-// 7. Failsafe Flow Diagram
+// 7. Failsafe Trigger Rail
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FailsafeFlowState {
+    pub params_loaded: bool,
     pub thr_enabled: bool,
     pub gcs_enabled: bool,
     pub batt_enabled: bool,
     pub fence_enabled: bool,
     pub thr_value: i32,
+    pub gcs_enable: i32,
+    pub batt_low_volt: f32,
+    pub batt_crt_volt: f32,
     pub fence_alt_max: i32,
-    pub action_label: &'static str,
+    pub thr_action_label: &'static str,
+    pub gcs_action_label: &'static str,
+    pub batt_action_label: &'static str,
+    pub fence_action_label: &'static str,
 }
 
-fn draw_flow_chip(
-    painter: &egui::Painter,
-    rect: Rect,
-    text: &str,
-    active: bool,
-    tone_color: Color32,
-    colors: &ThemeColors,
-    mono_text: bool,
-) {
-    let fill = if active {
-        tone_color.gamma_multiply(0.14)
-    } else {
-        colors.surface
-    };
-    let border = if active { tone_color } else { colors.border };
-    let fg = if active { colors.fg } else { colors.fg_muted };
-    painter.rect(
-        rect,
-        CornerRadius::same(8),
-        fill,
-        stroke(if active { 1.5 } else { 1.0 }, border),
-        egui::StrokeKind::Inside,
-    );
-    let font = if mono_text {
-        FontId::new(11.0, theme::mono())
-    } else {
-        FontId::new(11.0, theme::semibold())
-    };
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, font, fg);
-}
-
-/// Flow diagram: triggers (Sinyal kaybı / Batarya / Çit) -> bekle/eşik -> RTL/İniş.
+/// Trigger-rail view: one row per failsafe trigger (RC loss, GCS loss, battery, geofence),
+/// thin rail with real threshold parameter in mono, and configured action as plain text + icon.
 pub fn draw_failsafe_flow(
     ui: &mut Ui,
     size: Vec2,
@@ -2109,127 +2466,161 @@ pub fn draw_failsafe_flow(
     }
 
     let painter = ui.painter_at(rect);
-    let any_active =
-        state.thr_enabled || state.gcs_enabled || state.batt_enabled || state.fence_enabled;
 
-    let col1_x = rect.min.x + 4.0;
-    let col1_w = (rect.width() * 0.34).clamp(76.0, 102.0);
-    let col2_w = (rect.width() * 0.24).clamp(56.0, 74.0);
-    let col3_w = (rect.width() * 0.26).clamp(64.0, 86.0);
-    let col2_x = rect.center().x - col2_w * 0.5 + 8.0;
-    let col3_x = rect.max.x - col3_w - 4.0;
+    let thr_txt = if state.params_loaded {
+        format!("FS_THR_VALUE {} µs", state.thr_value)
+    } else {
+        "FS_THR_VALUE —".to_string()
+    };
+    let gcs_txt = if state.params_loaded {
+        format!("FS_GCS_ENABLE {}", state.gcs_enable)
+    } else {
+        "FS_GCS_ENABLE —".to_string()
+    };
+    let batt_txt = if state.params_loaded {
+        format!(
+            "{:.1} V / {:.1} V",
+            state.batt_low_volt, state.batt_crt_volt
+        )
+    } else {
+        "— V / — V".to_string()
+    };
+    let fence_txt = if state.params_loaded {
+        format!("FENCE_ALT_MAX {} m", state.fence_alt_max)
+    } else {
+        "FENCE_ALT_MAX —".to_string()
+    };
 
-    let triggers = [
-        (i18n::t(Key::SetupIllFsRcLoss), state.thr_enabled),
-        (i18n::t(Key::SetupIllFsGcsLoss), state.gcs_enabled),
-        (i18n::t(Key::KpiLabelBattery), state.batt_enabled),
-        (i18n::t(Key::SetupIllFsGeofence), state.fence_enabled),
+    let rows = [
+        (
+            i18n::t(Key::SetupIllFsRcLoss),
+            state.thr_enabled,
+            thr_txt,
+            state.thr_action_label,
+            icons::HOME,
+        ),
+        (
+            i18n::t(Key::SetupIllFsGcsLoss),
+            state.gcs_enabled,
+            gcs_txt,
+            state.gcs_action_label,
+            icons::HOME,
+        ),
+        (
+            i18n::t(Key::KpiLabelBattery),
+            state.batt_enabled,
+            batt_txt,
+            state.batt_action_label,
+            icons::ARROW_DOWN,
+        ),
+        (
+            i18n::t(Key::SetupIllFsGeofence),
+            state.fence_enabled,
+            fence_txt,
+            state.fence_action_label,
+            icons::SHIELD_CHECK,
+        ),
     ];
 
-    let chip_h = 26.0_f32;
-    let row_gap = 8.0_f32;
-    let total_h = triggers.len() as f32 * chip_h + (triggers.len() as f32 - 1.0) * row_gap;
-    let start_y = rect.center().y - total_h * 0.5;
+    let row_count = rows.len() as f32;
+    let row_step = ((rect.height() - 16.0) / row_count).clamp(32.0, 48.0);
+    let total_h = (row_count - 1.0) * row_step;
+    let first_y = rect.center().y - total_h * 0.5;
 
-    let wait_rect = Rect::from_center_size(
-        Pos2::new(col2_x + col2_w * 0.5, rect.center().y),
-        vec2(col2_w, 34.0),
-    );
-    let action_rect = Rect::from_center_size(
-        Pos2::new(col3_x + col3_w * 0.5, rect.center().y),
-        vec2(col3_w, 38.0),
-    );
+    let left_x = rect.min.x + 8.0;
+    let right_x = rect.max.x - 8.0;
+    let name_w = (rect.width() * 0.28).clamp(68.0, 88.0);
+    let action_w = (rect.width() * 0.25).clamp(62.0, 84.0);
+    let rail_x0 = left_x + name_w + 6.0;
+    let rail_x1 = (right_x - action_w - 6.0).max(rail_x0 + 40.0);
 
-    for (i, (label, active)) in triggers.into_iter().enumerate() {
-        let ry = start_y + i as f32 * (chip_h + row_gap);
-        let chip_rect = Rect::from_min_size(Pos2::new(col1_x, ry), vec2(col1_w, chip_h));
-        draw_flow_chip(
-            &painter,
-            chip_rect,
-            label,
-            active,
-            colors.warn,
-            colors,
-            false,
+    for (idx, (name, enabled, param_txt, action_txt, icon)) in rows.into_iter().enumerate() {
+        let ry = first_y + idx as f32 * row_step;
+        let dot_col = if enabled {
+            colors.accent
+        } else {
+            colors.border
+        };
+        let label_col = if enabled { colors.fg } else { colors.fg_muted };
+        let rail_col = if enabled {
+            colors.fg_muted
+        } else {
+            colors.border
+        };
+
+        // Left: status dot + trigger name
+        painter.circle_filled(Pos2::new(left_x + 3.0, ry), 3.0, dot_col);
+        painter.text(
+            Pos2::new(left_x + 11.0, ry),
+            Align2::LEFT_CENTER,
+            name,
+            FontId::new(11.5, FontFamily::Proportional),
+            label_col,
         );
-        let arrow_col = if active { colors.accent } else { colors.border };
-        draw_vector_arrow(
+
+        // Middle: thin trigger rail + mono threshold value
+        let rail_y = ry + 6.0;
+        painter.line_segment(
+            [Pos2::new(rail_x0, rail_y), Pos2::new(rail_x1, rail_y)],
+            stroke(1.0, rail_col),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(rail_x0, rail_y - 3.0),
+                Pos2::new(rail_x0, rail_y + 3.0),
+            ],
+            stroke(1.0, rail_col),
+        );
+        draw_arrow_head(
             &painter,
-            Pos2::new(chip_rect.max.x + 2.0, chip_rect.center().y),
-            Pos2::new(wait_rect.min.x - 4.0, wait_rect.center().y),
-            stroke(1.5, arrow_col),
-            4.5,
+            Pos2::new(rail_x1, rail_y),
+            vec2(1.0, 0.0),
+            3.5,
+            rail_col,
+        );
+        painter.text(
+            Pos2::new((rail_x0 + rail_x1) * 0.5, rail_y - 3.0),
+            Align2::CENTER_BOTTOM,
+            param_txt,
+            FontId::new(9.5, theme::mono()),
+            if enabled { colors.fg } else { colors.fg_muted },
+        );
+
+        // Right: small icon + plain text action (muted with "kapalı/off" when disabled)
+        let action_col = if enabled { colors.ok } else { colors.fg_muted };
+        let action_icon = if enabled { icon } else { icons::MINUS };
+        painter.text(
+            Pos2::new(right_x, ry),
+            Align2::RIGHT_CENTER,
+            format!("{action_icon} {action_txt}"),
+            FontId::new(11.0, FontFamily::Proportional),
+            action_col,
         );
     }
-
-    draw_flow_chip(
-        &painter,
-        wait_rect,
-        i18n::t(Key::SetupIllFsWait),
-        any_active,
-        colors.info,
-        colors,
-        false,
-    );
-
-    let out_col = if any_active {
-        colors.accent
-    } else {
-        colors.danger
-    };
-    draw_vector_arrow(
-        &painter,
-        Pos2::new(wait_rect.max.x + 2.0, wait_rect.center().y),
-        Pos2::new(action_rect.min.x - 4.0, action_rect.center().y),
-        stroke(1.75, out_col),
-        5.0,
-    );
-
-    draw_flow_chip(
-        &painter,
-        action_rect,
-        state.action_label,
-        true,
-        if any_active { colors.ok } else { colors.danger },
-        colors,
-        false,
-    );
-
-    // Subtle threshold summary below wait/action
-    let summary = if state.fence_enabled {
-        i18n::setup_ill_fs_summary_fence(state.thr_value, state.fence_alt_max)
-    } else {
-        i18n::setup_ill_fs_summary_thr(state.thr_value)
-    };
-    painter.text(
-        Pos2::new(rect.center().x + 20.0, rect.max.y - 6.0),
-        Align2::CENTER_BOTTOM,
-        summary,
-        FontId::new(10.5, theme::mono()),
-        colors.fg_muted,
-    );
 
     response
 }
 
 // ---------------------------------------------------------------------------
-// 8. Firmware Board + USB Cable Illustration
+// 8. Firmware Board + USB Cable + Laptop Illustration
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FirmwareBoardState {
+pub struct FirmwareBoardState<'a> {
     pub board_detected: bool,
     pub is_bootloader: bool,
     pub is_flashing: bool,
     pub flash_fraction: Option<f32>,
+    pub board_name: Option<&'a str>,
 }
 
-/// Flight controller PCB with USB cable plug.
+/// Top view of a Cube-style flight controller carrier board (mounting holes, TELEM1/2,
+/// GPS, USB connectors) connected by USB leader to a small laptop glyph.
 pub fn draw_firmware_board(
     ui: &mut Ui,
     size: Vec2,
     colors: &ThemeColors,
-    state: &FirmwareBoardState,
+    state: &FirmwareBoardState<'_>,
 ) -> Response {
     let (rect, response) = allocate_canvas(ui, size);
     if !ui.is_rect_visible(rect) {
@@ -2237,12 +2628,12 @@ pub fn draw_firmware_board(
     }
 
     let painter = ui.painter_at(rect);
-    let cy = rect.center().y - 4.0;
+    let cy = rect.center().y + 2.0;
 
-    let board_w = (rect.width() * 0.42).clamp(92.0, 128.0);
-    let board_h = (rect.height() * 0.56).clamp(74.0, 108.0);
+    let board_w = (rect.width() * 0.36).clamp(84.0, 114.0);
+    let board_h = (rect.height() * 0.52).clamp(68.0, 96.0);
     let board_rect = Rect::from_center_size(
-        Pos2::new(rect.center().x + 32.0, cy),
+        Pos2::new(rect.max.x - board_w * 0.5 - 46.0, cy),
         vec2(board_w, board_h),
     );
 
@@ -2254,120 +2645,204 @@ pub fn draw_firmware_board(
         colors.fg_muted
     };
 
-    // PCB outline
+    // Cube carrier board outline
     painter.rect(
         board_rect,
-        CornerRadius::same(10),
+        CornerRadius::same(7),
         colors.surface,
-        stroke(1.75, board_col),
+        stroke(1.35, board_col),
         egui::StrokeKind::Inside,
     );
 
-    // 4 mounting holes
+    // 4 mounting holes with outer pad rings
     for (hx, hy) in [
-        (board_rect.min.x + 8.0, board_rect.min.y + 8.0),
-        (board_rect.max.x - 8.0, board_rect.min.y + 8.0),
-        (board_rect.min.x + 8.0, board_rect.max.y - 8.0),
-        (board_rect.max.x - 8.0, board_rect.max.y - 8.0),
+        (board_rect.min.x + 7.0, board_rect.min.y + 7.0),
+        (board_rect.max.x - 7.0, board_rect.min.y + 7.0),
+        (board_rect.min.x + 7.0, board_rect.max.y - 7.0),
+        (board_rect.max.x - 7.0, board_rect.max.y - 7.0),
     ] {
-        painter.circle_stroke(Pos2::new(hx, hy), 3.0, stroke(1.25, colors.border));
+        let p = Pos2::new(hx, hy);
+        painter.circle_stroke(p, 3.2, stroke(1.0, colors.fg_muted));
+        painter.circle_stroke(p, 1.5, stroke(1.0, colors.border));
     }
 
-    // Center MCU chip + pins
-    let mcu_size = 34.0;
-    let mcu_rect = Rect::from_center_size(board_rect.center(), vec2(mcu_size, mcu_size));
-    for i in -1..=1 {
-        let offset = i as f32 * 8.0;
-        painter.line_segment(
-            [
-                Pos2::new(mcu_rect.center().x + offset, mcu_rect.min.y - 4.0),
-                Pos2::new(mcu_rect.center().x + offset, mcu_rect.max.y + 4.0),
-            ],
-            stroke(1.25, colors.fg_muted),
-        );
-        painter.line_segment(
-            [
-                Pos2::new(mcu_rect.min.x - 4.0, mcu_rect.center().y + offset),
-                Pos2::new(mcu_rect.max.x + 4.0, mcu_rect.center().y + offset),
-            ],
-            stroke(1.25, colors.fg_muted),
-        );
-    }
+    // Central Cube core module footprint
+    let cube_side = (board_h * 0.44).clamp(28.0, 40.0);
+    let cube_rect = Rect::from_center_size(board_rect.center(), vec2(cube_side, cube_side));
     painter.rect(
-        mcu_rect,
-        CornerRadius::same(4),
+        cube_rect,
+        CornerRadius::same(3),
         colors.surface2,
-        stroke(1.5, board_col),
+        stroke(1.15, board_col),
         egui::StrokeKind::Inside,
     );
     painter.text(
-        mcu_rect.center(),
+        cube_rect.center(),
         Align2::CENTER_CENTER,
         if state.is_bootloader { "BOOT" } else { "MCU" },
-        FontId::new(10.0, theme::semibold()),
+        FontId::new(9.5, theme::mono()),
         board_col,
     );
 
-    // Status LED
-    let led_pos = Pos2::new(board_rect.max.x - 16.0, board_rect.min.y + 16.0);
-    painter.circle_filled(led_pos, 4.0, board_col);
+    // Connector rows (TELEM1, TELEM2 on right edge; GPS on bottom edge)
+    let draw_conn_header = |r: Rect| {
+        painter.rect(
+            r,
+            CornerRadius::same(1),
+            colors.surface2,
+            stroke(1.0, colors.fg_muted),
+            egui::StrokeKind::Inside,
+        );
+    };
+    let telem1_rect = Rect::from_center_size(
+        Pos2::new(board_rect.max.x - 4.0, cy - board_h * 0.20),
+        vec2(8.0, 14.0),
+    );
+    let telem2_rect = Rect::from_center_size(
+        Pos2::new(board_rect.max.x - 4.0, cy + board_h * 0.14),
+        vec2(8.0, 14.0),
+    );
+    let gps_rect = Rect::from_center_size(
+        Pos2::new(board_rect.center().x + 6.0, board_rect.max.y - 4.0),
+        vec2(16.0, 8.0),
+    );
+    draw_conn_header(telem1_rect);
+    draw_conn_header(telem2_rect);
+    draw_conn_header(gps_rect);
 
-    // USB port socket on left edge of PCB
-    let port_rect = Rect::from_center_size(Pos2::new(board_rect.min.x + 2.0, cy), vec2(12.0, 22.0));
+    let label_x = board_rect.max.x + 8.0;
+    draw_leader_callout(
+        &painter,
+        telem1_rect.center(),
+        Pos2::new(label_x, telem1_rect.center().y),
+        Pos2::new(label_x + 2.0, telem1_rect.center().y),
+        Align2::LEFT_CENTER,
+        "TELEM1",
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
+        colors.border,
+    );
+    draw_leader_callout(
+        &painter,
+        telem2_rect.center(),
+        Pos2::new(label_x, telem2_rect.center().y),
+        Pos2::new(label_x + 2.0, telem2_rect.center().y),
+        Align2::LEFT_CENTER,
+        "TELEM2",
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
+        colors.border,
+    );
+    draw_leader_callout(
+        &painter,
+        gps_rect.center(),
+        Pos2::new(label_x, gps_rect.center().y + 4.0),
+        Pos2::new(label_x + 2.0, gps_rect.center().y + 4.0),
+        Align2::LEFT_CENTER,
+        "GPS",
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
+        colors.border,
+    );
+
+    // USB port on left edge of carrier + "USB" callout
+    let usb_port = Rect::from_center_size(Pos2::new(board_rect.min.x + 3.0, cy), vec2(8.0, 16.0));
     painter.rect(
-        port_rect,
-        CornerRadius::same(2),
+        usb_port,
+        CornerRadius::same(1),
         colors.surface2,
-        stroke(1.5, board_col),
+        stroke(1.25, board_col),
         egui::StrokeKind::Inside,
     );
-
-    // USB cable plug (attached if detected, gap + arrow if waiting)
-    let gap = if state.board_detected { 0.0 } else { 18.0 };
-    let plug_right = port_rect.min.x - gap;
-    let tip_rect = Rect::from_min_size(Pos2::new(plug_right - 10.0, cy - 7.0), vec2(10.0, 14.0));
-    let shell_rect = Rect::from_min_size(
-        Pos2::new(tip_rect.min.x - 28.0, cy - 11.0),
-        vec2(28.0, 22.0),
+    painter.text(
+        Pos2::new(usb_port.max.x + 4.0, cy),
+        Align2::LEFT_CENTER,
+        "USB",
+        FontId::new(8.5, theme::mono()),
+        colors.fg_muted,
     );
 
+    // Small laptop glyph on the far left
+    let laptop_x = rect.min.x + 10.0;
+    let laptop_w = 34.0_f32;
+    let screen_rect = Rect::from_min_size(
+        Pos2::new(laptop_x + 4.0, cy - 16.0),
+        vec2(laptop_w - 8.0, 18.0),
+    );
+    painter.rect(
+        screen_rect,
+        CornerRadius::same(2),
+        colors.surface,
+        stroke(1.2, colors.fg_muted),
+        egui::StrokeKind::Inside,
+    );
+    let base_pts = vec![
+        Pos2::new(laptop_x + 4.0, cy + 2.0),
+        Pos2::new(laptop_x + laptop_w - 4.0, cy + 2.0),
+        Pos2::new(laptop_x + laptop_w, cy + 8.0),
+        Pos2::new(laptop_x, cy + 8.0),
+    ];
+    painter.add(Shape::convex_polygon(
+        base_pts,
+        colors.surface,
+        stroke(1.2, colors.fg_muted),
+    ));
+
+    // USB cable leader from laptop to board USB socket
+    let cable_start = Pos2::new(laptop_x + laptop_w, cy + 5.0);
+    let cable_mid_x = (cable_start.x + usb_port.min.x) * 0.45;
+    let plug_gap = if state.board_detected { 0.0 } else { 10.0 };
+    let plug_right = usb_port.min.x - plug_gap;
+    let plug_rect = Rect::from_min_size(Pos2::new(plug_right - 12.0, cy - 5.0), vec2(12.0, 10.0));
     let cable_col = if state.board_detected {
         board_col
     } else {
         colors.accent
     };
-    painter.rect(
-        tip_rect,
-        CornerRadius::same(2),
-        colors.surface2,
-        stroke(1.5, cable_col),
-        egui::StrokeKind::Inside,
-    );
-    painter.rect(
-        shell_rect,
-        CornerRadius::same(4),
-        colors.surface,
-        stroke(1.5, cable_col),
-        egui::StrokeKind::Inside,
-    );
-    // Cable line extending left
-    painter.line_segment(
-        [
-            Pos2::new(rect.min.x + 8.0, cy),
-            Pos2::new(shell_rect.min.x, cy),
+    painter.add(Shape::line(
+        vec![
+            cable_start,
+            Pos2::new(cable_mid_x, cy + 5.0),
+            Pos2::new(cable_mid_x, cy),
+            Pos2::new(plug_rect.min.x, cy),
         ],
-        stroke(2.5, cable_col),
+        stroke(1.35, cable_col),
+    ));
+    painter.rect(
+        plug_rect,
+        CornerRadius::same(2),
+        colors.surface,
+        stroke(1.25, cable_col),
+        egui::StrokeKind::Inside,
     );
-
     if !state.board_detected {
         draw_vector_arrow(
             &painter,
-            Pos2::new(tip_rect.max.x + 2.0, cy),
-            Pos2::new(port_rect.min.x - 2.0, cy),
-            stroke(1.75, colors.accent),
-            4.5,
+            Pos2::new(plug_rect.max.x + 2.0, cy),
+            Pos2::new(usb_port.min.x - 1.0, cy),
+            stroke(1.35, colors.accent),
+            3.8,
         );
     }
+
+    // Top board name callout from real data ("—" when undetected)
+    let board_label = state.board_name.unwrap_or("—");
+    let top_y = (board_rect.min.y - 16.0).max(rect.min.y + 10.0);
+    draw_leader_callout(
+        &painter,
+        Pos2::new(board_rect.center().x, board_rect.min.y + 2.0),
+        Pos2::new(board_rect.center().x - 10.0, top_y),
+        Pos2::new(board_rect.center().x - 20.0, top_y),
+        Align2::RIGHT_CENTER,
+        board_label,
+        FontId::new(11.0, theme::mono()),
+        if state.board_detected {
+            colors.fg
+        } else {
+            colors.fg_muted
+        },
+        colors.fg_muted,
+    );
 
     // Bottom status caption
     let caption = if let Some(frac) = state.flash_fraction.filter(|_| state.is_flashing) {
@@ -2383,10 +2858,10 @@ pub fn draw_firmware_board(
         i18n::t(Key::SetupIllConnectUsb).to_string()
     };
     painter.text(
-        Pos2::new(rect.center().x, rect.max.y - 6.0),
+        Pos2::new(rect.center().x, rect.max.y - 5.0),
         Align2::CENTER_BOTTOM,
         caption,
-        FontId::new(11.5, FontFamily::Proportional),
+        FontId::new(11.0, FontFamily::Proportional),
         if state.board_detected {
             board_col
         } else {
@@ -2398,7 +2873,7 @@ pub fn draw_firmware_board(
 }
 
 // ---------------------------------------------------------------------------
-// 9. Flight Modes PWM Bar Illustration (Step 7)
+// 9. Flight Modes PWM Ruler Illustration (Step 7)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2408,9 +2883,21 @@ pub struct FlightModesState<'a> {
     pub active_slot: Option<u8>,
     pub live: bool,
     pub active_mode_name: Option<&'a str>,
+    pub slot_modes: [&'a str; 6],
 }
 
-/// 6-slot PWM mode bar showing active slot and real live channel PWM.
+/// ArduPilot's six PWM bands on the 1000..=2000 µs range.
+const FLIGHT_MODE_BANDS: [(u16, u16, u8); 6] = [
+    (1000, 1230, 1),
+    (1231, 1360, 2),
+    (1361, 1490, 3),
+    (1491, 1620, 4),
+    (1621, 1749, 5),
+    (1750, 2000, 6),
+];
+
+/// Horizontal 1000–2000 µs PWM ruler with 100 µs ticks, the 6 ArduPilot bands labelled
+/// with each slot's configured mode name, and a live needle at the current channel PWM.
 pub fn draw_flight_modes(
     ui: &mut Ui,
     size: Vec2,
@@ -2423,104 +2910,198 @@ pub fn draw_flight_modes(
     }
 
     let painter = ui.painter_at(rect);
-    let cy = rect.center().y;
-    let bar_w = (rect.width() - 20.0).max(120.0);
-    let bar_h = 36.0;
-    let bar_x = rect.center().x - bar_w * 0.5;
-    let bar_y = cy - bar_h * 0.5 + 8.0;
+    let ruler_x = rect.min.x + 14.0;
+    let ruler_w = (rect.width() - 28.0).max(140.0);
+    let ruler_y = rect.center().y - 12.0;
+    let ruler_h = 22.0_f32;
 
-    // Channel header
+    // Channel header top-left + live PWM top-right
     painter.text(
-        Pos2::new(rect.center().x, bar_y - 34.0),
-        Align2::CENTER_BOTTOM,
+        Pos2::new(ruler_x, rect.min.y + 6.0),
+        Align2::LEFT_TOP,
         i18n::setup_ill_ch_switch_range(state.channel),
-        FontId::new(12.0, theme::semibold()),
+        FontId::new(11.5, theme::semibold()),
         colors.fg,
     );
+    let pwm_readout = if state.live && state.current_pwm > 0 {
+        format!("{} µs", state.current_pwm)
+    } else {
+        "— µs".to_string()
+    };
+    painter.text(
+        Pos2::new(ruler_x + ruler_w, rect.min.y + 6.0),
+        Align2::RIGHT_TOP,
+        pwm_readout,
+        FontId::new(11.5, theme::mono()),
+        if state.live && state.current_pwm > 0 {
+            colors.accent
+        } else {
+            colors.fg_muted
+        },
+    );
 
-    // 6 slot segments
-    let gap = 3.0_f32;
-    let seg_w = (bar_w - gap * 5.0) / 6.0;
-    for slot in 1..=6_u8 {
-        let sx = bar_x + (slot - 1) as f32 * (seg_w + gap);
-        let seg_rect = Rect::from_min_size(Pos2::new(sx, bar_y), vec2(seg_w, bar_h));
+    // Contiguous ruler strip with 6 ArduPilot PWM bands
+    let ruler_rect = Rect::from_min_size(Pos2::new(ruler_x, ruler_y), vec2(ruler_w, ruler_h));
+    painter.rect(
+        ruler_rect,
+        CornerRadius::same(2),
+        colors.surface,
+        stroke(1.1, colors.fg_muted),
+        egui::StrokeKind::Inside,
+    );
+
+    for (idx, &(b_min, b_max, slot)) in FLIGHT_MODE_BANDS.iter().enumerate() {
+        let u0 = pwm_to_unit(b_min);
+        let u1 = pwm_to_unit(if idx == 5 { 2000 } else { b_max + 1 });
+        let x0 = ruler_x + u0 * ruler_w;
+        let x1 = ruler_x + u1 * ruler_w;
+        let seg_rect = Rect::from_min_max(Pos2::new(x0, ruler_y), Pos2::new(x1, ruler_y + ruler_h));
         let is_active = state.live && state.active_slot == Some(slot);
 
-        let (fill, stroke, num_col) = if is_active {
-            (
-                colors.accent.gamma_multiply(0.18),
-                stroke(1.75, colors.accent),
-                colors.accent,
-            )
-        } else {
-            (colors.surface, stroke(1.0, colors.border), colors.fg_muted)
-        };
-        painter.rect(
-            seg_rect,
-            CornerRadius::same(6),
-            fill,
-            stroke,
-            egui::StrokeKind::Inside,
-        );
+        if is_active {
+            painter.rect_filled(
+                seg_rect,
+                CornerRadius::ZERO,
+                colors.accent.gamma_multiply(0.20),
+            );
+            painter.line_segment(
+                [Pos2::new(x0, ruler_y), Pos2::new(x1, ruler_y)],
+                stroke(2.0, colors.accent),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(x0, ruler_y + ruler_h),
+                    Pos2::new(x1, ruler_y + ruler_h),
+                ],
+                stroke(2.0, colors.accent),
+            );
+        }
+
+        if idx > 0 {
+            painter.vline(x0, seg_rect.y_range(), stroke(1.0, colors.border));
+        }
+
         painter.text(
             seg_rect.center(),
             Align2::CENTER_CENTER,
             format!("{slot}"),
-            FontId::new(12.0, theme::mono()),
-            num_col,
+            FontId::new(10.0, theme::mono()),
+            if is_active {
+                colors.accent
+            } else {
+                colors.fg_muted
+            },
+        );
+
+        // Staggered two-row mode name callouts below ruler with leader tick
+        let cx = (x0 + x1) * 0.5;
+        let label_y = if idx % 2 == 0 {
+            ruler_y + ruler_h + 22.0
+        } else {
+            ruler_y + ruler_h + 38.0
+        };
+        painter.line_segment(
+            [
+                Pos2::new(cx, ruler_y + ruler_h),
+                Pos2::new(cx, label_y - 6.0),
+            ],
+            stroke(
+                1.0,
+                if is_active {
+                    colors.accent
+                } else {
+                    colors.border
+                },
+            ),
+        );
+        let mode_name = state.slot_modes[idx];
+        painter.text(
+            Pos2::new(cx, label_y),
+            Align2::CENTER_CENTER,
+            mode_name,
+            FontId::new(
+                9.5,
+                if is_active {
+                    theme::semibold()
+                } else {
+                    FontFamily::Proportional
+                },
+            ),
+            if is_active {
+                colors.accent
+            } else {
+                colors.fg_muted
+            },
         );
     }
 
-    // PWM range labels
-    painter.text(
-        Pos2::new(bar_x, bar_y + bar_h + 6.0),
-        Align2::LEFT_TOP,
-        "1000",
-        FontId::new(10.0, theme::mono()),
-        colors.fg_muted,
-    );
-    painter.text(
-        Pos2::new(bar_x + bar_w, bar_y + bar_h + 6.0),
-        Align2::RIGHT_TOP,
-        "2000 µs",
-        FontId::new(10.0, theme::mono()),
-        colors.fg_muted,
-    );
-
-    // Live needle
-    if state.live && state.current_pwm > 0 {
-        let unit = pwm_to_unit(state.current_pwm);
-        let nx = bar_x + unit * bar_w;
-        draw_vector_arrow(
-            &painter,
-            Pos2::new(nx, bar_y - 16.0),
-            Pos2::new(nx, bar_y - 2.0),
-            stroke(2.0, colors.accent),
-            5.0,
+    // 100 µs tick marks along the top edge of the ruler (labels every 200 µs for crispness)
+    for step in 0..=10 {
+        let pwm = 1000 + step * 100;
+        let tx = ruler_x + (step as f32 / 10.0) * ruler_w;
+        let major = step % 2 == 0;
+        let tick_h = if major { 6.0 } else { 3.5 };
+        painter.line_segment(
+            [Pos2::new(tx, ruler_y - tick_h), Pos2::new(tx, ruler_y)],
+            stroke(
+                1.0,
+                if major {
+                    colors.fg_muted
+                } else {
+                    colors.border
+                },
+            ),
         );
-        painter.text(
-            Pos2::new(nx, bar_y - 19.0),
-            Align2::CENTER_BOTTOM,
-            format!("{} µs", state.current_pwm),
-            FontId::new(11.0, theme::mono()),
+        if major {
+            let align = if step == 0 {
+                Align2::LEFT_BOTTOM
+            } else if step == 10 {
+                Align2::RIGHT_BOTTOM
+            } else {
+                Align2::CENTER_BOTTOM
+            };
+            painter.text(
+                Pos2::new(tx, ruler_y - 7.0),
+                align,
+                format!("{pwm}"),
+                FontId::new(8.5, theme::mono()),
+                colors.fg_muted,
+            );
+        }
+    }
+
+    // Live needle at current channel PWM
+    if state.live && state.current_pwm > 0 {
+        let nx = ruler_x + pwm_to_unit(state.current_pwm) * ruler_w;
+        painter.line_segment(
+            [
+                Pos2::new(nx, ruler_y - 11.0),
+                Pos2::new(nx, ruler_y + ruler_h + 2.0),
+            ],
+            stroke(1.75, colors.accent),
+        );
+        draw_arrow_head(
+            &painter,
+            Pos2::new(nx, ruler_y + 1.0),
+            vec2(0.0, 1.0),
+            4.5,
             colors.accent,
         );
-
         if let Some(name) = state.active_mode_name {
             painter.text(
-                Pos2::new(rect.center().x, bar_y + bar_h + 26.0),
-                Align2::CENTER_TOP,
+                Pos2::new(rect.center().x, rect.max.y - 4.0),
+                Align2::CENTER_BOTTOM,
                 i18n::setup_ill_active_mode(name),
-                FontId::new(12.0, theme::semibold()),
+                FontId::new(11.0, theme::semibold()),
                 colors.ok,
             );
         }
     } else {
         painter.text(
-            Pos2::new(rect.center().x, bar_y + bar_h + 26.0),
-            Align2::CENTER_TOP,
+            Pos2::new(rect.center().x, rect.max.y - 4.0),
+            Align2::CENTER_BOTTOM,
             i18n::t(Key::SetupIllWaitingSwitch),
-            FontId::new(11.5, FontFamily::Proportional),
+            FontId::new(10.5, FontFamily::Proportional),
             colors.fg_muted,
         );
     }
@@ -2529,10 +3110,11 @@ pub fn draw_flight_modes(
 }
 
 // ---------------------------------------------------------------------------
-// 10. ESC Calibration Schematic (Step 11)
+// 10. ESC Calibration 3-Stage Sequence (Step 11)
 // ---------------------------------------------------------------------------
 
-/// Schematic showing Battery -> ESC -> Motor (propeller removed) and High->Low throttle signal.
+/// Engineering schematic: throttle-stick + ESC + motor chain shown as a 3-stage sequence
+/// with circled stage numbers and a PWM (max -> min) dimension line.
 pub fn draw_esc_calibration(ui: &mut Ui, size: Vec2, colors: &ThemeColors) -> Response {
     let (rect, response) = allocate_canvas(ui, size);
     if !ui.is_rect_visible(rect) {
@@ -2540,116 +3122,151 @@ pub fn draw_esc_calibration(ui: &mut Ui, size: Vec2, colors: &ThemeColors) -> Re
     }
 
     let painter = ui.painter_at(rect);
-    let cy = rect.center().y + 10.0;
-    let margin_x = 14.0;
-    let usable_w = (rect.width() - margin_x * 2.0).max(150.0);
-    let node_w = (usable_w * 0.24).clamp(50.0, 66.0);
-    let node_h = 42.0_f32;
+    let pad_x = 12.0_f32;
+    let usable_w = (rect.width() - pad_x * 2.0).max(160.0);
+    let cy = rect.center().y - 4.0;
 
-    let x1 = rect.min.x + margin_x + node_w * 0.5;
+    let col_w = usable_w / 3.0;
+    let x1 = rect.min.x + pad_x + col_w * 0.5;
     let x2 = rect.center().x;
-    let x3 = rect.max.x - margin_x - node_w * 0.5;
+    let x3 = rect.max.x - pad_x - col_w * 0.5;
 
-    let r1 = Rect::from_center_size(Pos2::new(x1, cy), vec2(node_w, node_h));
-    let r2 = Rect::from_center_size(Pos2::new(x2, cy), vec2(node_w, node_h));
-    let r3 = Rect::from_center_size(Pos2::new(x3, cy), vec2(node_w, node_h));
-
-    // Throttle signal step waveform above ESC: High -> Low
-    let wave_y = r2.min.y - 26.0;
-    let wave_pts = vec![
-        Pos2::new(x2 - 42.0, wave_y),
-        Pos2::new(x2 - 42.0, wave_y - 16.0),
-        Pos2::new(x2 + 2.0, wave_y - 16.0),
-        Pos2::new(x2 + 2.0, wave_y),
-        Pos2::new(x2 + 42.0, wave_y),
-    ];
-    painter.add(Shape::line(wave_pts, stroke(1.75, colors.accent)));
-    painter.text(
-        Pos2::new(x2 - 20.0, wave_y - 20.0),
-        Align2::CENTER_BOTTOM,
-        i18n::t(Key::SetupIllEscHigh),
-        FontId::new(10.0, FontFamily::Proportional),
-        colors.accent,
-    );
-    painter.text(
-        Pos2::new(x2 + 24.0, wave_y - 4.0),
-        Align2::CENTER_BOTTOM,
-        i18n::t(Key::SetupIllEscLow),
-        FontId::new(10.0, FontFamily::Proportional),
-        colors.fg_muted,
-    );
-
+    // Connecting signal chain lines between stage 1 -> 2 -> 3
     draw_vector_arrow(
         &painter,
-        Pos2::new(r1.max.x + 2.0, cy),
-        Pos2::new(r2.min.x - 3.0, cy),
-        stroke(1.75, colors.fg_muted),
-        5.0,
+        Pos2::new(x1 + 22.0, cy),
+        Pos2::new(x2 - 26.0, cy),
+        stroke(1.25, colors.fg_muted),
+        4.0,
     );
     draw_vector_arrow(
         &painter,
-        Pos2::new(r2.max.x + 2.0, cy),
-        Pos2::new(r3.min.x - 3.0, cy),
-        stroke(1.75, colors.accent),
-        5.0,
+        Pos2::new(x2 + 26.0, cy),
+        Pos2::new(x3 - 22.0, cy),
+        stroke(1.25, colors.accent),
+        4.0,
     );
 
-    // Battery
+    // Stage number badges in small hairline circles at top of each stage
+    let badge_y = (cy - 44.0).max(rect.min.y + 12.0);
+    for (sx, num, lbl, emph) in [
+        (x1, "1", i18n::t(Key::SetupIllEscStageMax), true),
+        (x2, "2", i18n::t(Key::SetupIllEscStagePower), false),
+        (x3, "3", i18n::t(Key::SetupIllEscStageMin), true),
+    ] {
+        let col = if emph { colors.accent } else { colors.fg_muted };
+        painter.circle_stroke(Pos2::new(sx, badge_y), 8.5, stroke(1.25, col));
+        painter.text(
+            Pos2::new(sx, badge_y),
+            Align2::CENTER_CENTER,
+            num,
+            FontId::new(9.5, theme::mono()),
+            col,
+        );
+        painter.text(
+            Pos2::new(sx, badge_y + 13.0),
+            Align2::CENTER_TOP,
+            lbl,
+            FontId::new(10.0, FontFamily::Proportional),
+            if emph { colors.fg } else { colors.fg_muted },
+        );
+    }
+
+    // Helper: mini throttle gimbal stick (stick_up = true for max, false for min)
+    let draw_throttle_glyph = |cx: f32, stick_up: bool| {
+        let g = Rect::from_center_size(Pos2::new(cx, cy + 4.0), vec2(28.0, 28.0));
+        painter.rect(
+            g,
+            CornerRadius::same(3),
+            colors.surface,
+            stroke(1.2, colors.fg_muted),
+            egui::StrokeKind::Inside,
+        );
+        painter.vline(cx, g.y_range(), stroke(1.0, colors.border));
+        let sy = if stick_up {
+            g.min.y + 6.0
+        } else {
+            g.max.y - 6.0
+        };
+        painter.line_segment(
+            [Pos2::new(cx, g.center().y), Pos2::new(cx, sy)],
+            stroke(1.5, colors.accent),
+        );
+        painter.circle_filled(Pos2::new(cx, sy), 3.5, colors.accent);
+    };
+
+    // Stage 1: Throttle stick at MAX
+    draw_throttle_glyph(x1, true);
+
+    // Stage 2: ESC PCB with 3 motor phase leads + power leads
+    let esc_rect = Rect::from_center_size(Pos2::new(x2, cy + 4.0), vec2(34.0, 22.0));
     painter.rect(
-        r1,
-        CornerRadius::same(8),
+        esc_rect,
+        CornerRadius::same(3),
         colors.surface,
-        stroke(1.5, colors.fg_muted),
+        stroke(1.25, colors.fg_muted),
         egui::StrokeKind::Inside,
     );
     painter.text(
-        r1.center(),
-        Align2::CENTER_CENTER,
-        i18n::t(Key::KpiLabelBattery),
-        FontId::new(11.0, FontFamily::Proportional),
-        colors.fg_muted,
-    );
-
-    // ESC
-    painter.rect(
-        r2,
-        CornerRadius::same(8),
-        colors.accent.gamma_multiply(0.14),
-        stroke(1.5, colors.accent),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        r2.center(),
+        esc_rect.center(),
         Align2::CENTER_CENTER,
         "ESC",
-        FontId::new(11.5, theme::semibold()),
-        colors.accent,
+        FontId::new(10.0, theme::mono()),
+        colors.fg,
     );
+    for dy in [-5.0_f32, 0.0, 5.0] {
+        painter.line_segment(
+            [
+                Pos2::new(esc_rect.max.x, esc_rect.center().y + dy),
+                Pos2::new(esc_rect.max.x + 6.0, esc_rect.center().y + dy),
+            ],
+            stroke(1.0, colors.fg_muted),
+        );
+    }
 
-    // Motor with propeller-off danger slash
-    painter.circle_filled(r3.center(), 20.0, colors.surface);
-    painter.circle_stroke(r3.center(), 20.0, stroke(1.5, colors.danger));
-    // Propeller blades + slash
+    // Stage 3: Throttle stick at MIN + brushless motor glyph (propeller-off slash)
+    draw_throttle_glyph(x3 - 15.0, false);
+    let m_center = Pos2::new(x3 + 17.0, cy + 4.0);
+    painter.circle_filled(m_center, 11.0, colors.surface);
+    painter.circle_stroke(m_center, 11.0, stroke(1.25, colors.danger));
+    painter.circle_stroke(m_center, 3.5, stroke(1.0, colors.fg_muted));
     painter.line_segment(
         [
-            Pos2::new(r3.center().x - 13.0, r3.center().y),
-            Pos2::new(r3.center().x + 13.0, r3.center().y),
+            Pos2::new(m_center.x - 8.0, m_center.y - 8.0),
+            Pos2::new(m_center.x + 8.0, m_center.y + 8.0),
         ],
-        stroke(2.0, colors.fg_muted),
-    );
-    painter.line_segment(
-        [
-            Pos2::new(r3.center().x - 12.0, r3.center().y - 12.0),
-            Pos2::new(r3.center().x + 12.0, r3.center().y + 12.0),
-        ],
-        stroke(2.0, colors.danger),
+        stroke(1.5, colors.danger),
     );
     painter.text(
-        Pos2::new(r3.center().x, r3.max.y + 8.0),
+        Pos2::new(m_center.x, m_center.y + 15.0),
         Align2::CENTER_TOP,
         i18n::t(Key::SetupIllNoProps),
-        FontId::new(11.0, theme::semibold()),
+        FontId::new(9.5, theme::semibold()),
         colors.danger,
+    );
+
+    // Bottom PWM dimension line: 2000 µs (MAX) -> 1000 µs (MIN)
+    let dim_y = rect.max.y - 20.0;
+    draw_dimension_line(
+        &painter,
+        Pos2::new(x1, dim_y),
+        Pos2::new(x3, dim_y),
+        vec2(0.0, 1.0),
+        stroke(1.0, colors.fg_muted),
+    );
+    painter.text(
+        Pos2::new(x1, dim_y + 6.0),
+        Align2::CENTER_TOP,
+        format!("2000 µs ({})", i18n::t(Key::SetupIllEscHigh)),
+        FontId::new(9.5, theme::mono()),
+        colors.accent,
+    );
+    painter.text(
+        Pos2::new(x3, dim_y + 6.0),
+        Align2::CENTER_TOP,
+        format!("1000 µs ({})", i18n::t(Key::SetupIllEscLow)),
+        FontId::new(9.5, theme::mono()),
+        colors.fg_muted,
     );
 
     response
@@ -2659,122 +3276,32 @@ pub fn draw_esc_calibration(ui: &mut Ui, size: Vec2, colors: &ThemeColors) -> Re
 // 11. Lunar GCS Brand Mark
 // ---------------------------------------------------------------------------
 
-/// Computes the outer and inner arc points of the crescent moon inside `rect`
-/// (`(outer_points, inner_points)` from upper cusp to lower cusp).
-fn lunar_crescent_arcs(rect: Rect) -> (Vec<Pos2>, Vec<Pos2>) {
-    const SEGMENTS: usize = 24;
-    let s = rect.width().min(rect.height());
-    let c = rect.center();
-    let r = s * 0.44;
-    let moon_center = Pos2::new(c.x - r * 0.08, c.y + r * 0.06);
-    let offset = vec2(r * 0.42, -r * 0.26);
-    let cut_center = moon_center + offset;
-    let r_cut = r * 0.82;
+const LUNAR_MARK_ASPECT: f32 = 1012.0 / 1043.0;
 
-    let d = offset.length();
-    let cos_alpha = ((r * r + d * d - r_cut * r_cut) / (2.0 * r * d)).clamp(-1.0, 1.0);
-    let alpha = cos_alpha.acos();
-    let phi = offset.y.atan2(offset.x);
-
-    let a1_start = phi - alpha;
-    let a1_end = phi + alpha - 2.0 * PI;
-
-    let cusp_a = Pos2::new(
-        moon_center.x + r * a1_start.cos(),
-        moon_center.y + r * a1_start.sin(),
-    );
-    let cusp_b = Pos2::new(
-        moon_center.x + r * a1_end.cos(),
-        moon_center.y + r * a1_end.sin(),
-    );
-
-    let a2_start = (cusp_a.y - cut_center.y).atan2(cusp_a.x - cut_center.x);
-    let mut a2_end = (cusp_b.y - cut_center.y).atan2(cusp_b.x - cut_center.x);
-    if a2_end > a2_start {
-        a2_end -= 2.0 * PI;
-    }
-
-    let mut outer = Vec::with_capacity(SEGMENTS + 1);
-    let mut inner = Vec::with_capacity(SEGMENTS + 1);
-    for i in 0..=SEGMENTS {
-        let t = i as f32 / SEGMENTS as f32;
-        let a1 = a1_start + (a1_end - a1_start) * t;
-        let a2 = a2_start + (a2_end - a2_start) * t;
-        outer.push(Pos2::new(
-            moon_center.x + r * a1.cos(),
-            moon_center.y + r * a1.sin(),
-        ));
-        inner.push(Pos2::new(
-            cut_center.x + r_cut * a2.cos(),
-            cut_center.y + r_cut * a2.sin(),
-        ));
-    }
-    (outer, inner)
+fn fit_aspect_rect(bounds: Rect, aspect: f32) -> Rect {
+    let bw = bounds.width().max(1.0);
+    let bh = bounds.height().max(1.0);
+    let (w, h) = if bw / bh > aspect {
+        (bh * aspect, bh)
+    } else {
+        (bw, bw / aspect)
+    };
+    Rect::from_center_size(bounds.center(), vec2(w, h))
 }
 
-/// Draws the Lunar GCS vector brand mark inside `rect`:
-/// a crescent moon (`colors.moon`) cradling a small quadrotor silhouette (`colors.accent`).
-pub fn draw_lunar_mark(painter: &egui::Painter, rect: Rect, colors: &ThemeColors) {
-    let s = rect.width().min(rect.height());
-    if s <= 2.0 {
+/// Renders the LUNAR UAV icon SVG inside `rect` tinted with `colors.fg`
+/// (single colour, preserving the 1012x1043 aspect ratio, no background tile).
+pub fn draw_lunar_mark(ui: &mut Ui, rect: Rect, colors: &ThemeColors) {
+    if rect.width() <= 2.0 || rect.height() <= 2.0 {
         return;
     }
-
-    let (outer, inner) = lunar_crescent_arcs(rect);
-    let n = outer.len().saturating_sub(1);
-    if n >= 2 {
-        let mut mesh = egui::Mesh::default();
-        for (p_out, p_in) in outer.iter().zip(inner.iter()) {
-            mesh.colored_vertex(*p_out, colors.moon);
-            mesh.colored_vertex(*p_in, colors.moon);
-        }
-        for i in 0..n as u32 {
-            let o0 = 2 * i;
-            let i0 = 2 * i + 1;
-            let o1 = 2 * (i + 1);
-            let i1 = 2 * (i + 1) + 1;
-            if i > 0 {
-                mesh.add_triangle(o0, o1, i0);
-            }
-            if (i + 1) < n as u32 {
-                mesh.add_triangle(o1, i1, i0);
-            }
-        }
-        painter.add(Shape::mesh(std::sync::Arc::new(mesh)));
-
-        // Subtle contour stroke for crisp anti-aliased cusps at 32 px and 64 px
-        let mut outline = Vec::with_capacity(outer.len() + inner.len());
-        outline.extend_from_slice(&outer);
-        outline.extend(inner.iter().rev().copied());
-        painter.add(Shape::closed_line(outline, stroke(0.75, colors.moon)));
-    }
-
-    // Small quadrotor silhouette nestled in the crescent's upper-right bay
-    let c = rect.center();
-    let r = s * 0.44;
-    let quad_c = Pos2::new(c.x + r * 0.42, c.y - r * 0.32);
-    let arm_reach = r * 0.28;
-    let arm_w = (s * 0.055).max(1.3);
-    let rotor_r = (s * 0.068).max(1.6);
-    let arm_stroke = stroke(arm_w, colors.accent);
-
-    for &(dx, dy) in &[(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-        let tip = Pos2::new(quad_c.x + dx * arm_reach, quad_c.y + dy * arm_reach);
-        painter.line_segment([quad_c, tip], arm_stroke);
-        painter.circle_filled(tip, rotor_r, colors.accent);
-    }
-
-    let hub_r = (s * 0.075).max(1.8);
-    painter.add(Shape::convex_polygon(
-        vec![
-            Pos2::new(quad_c.x, quad_c.y - hub_r * 1.15),
-            Pos2::new(quad_c.x + hub_r * 0.85, quad_c.y),
-            Pos2::new(quad_c.x, quad_c.y + hub_r * 1.15),
-            Pos2::new(quad_c.x - hub_r * 0.85, quad_c.y),
-        ],
-        colors.accent,
-        Stroke::NONE,
-    ));
+    let draw_rect = fit_aspect_rect(rect, LUNAR_MARK_ASPECT);
+    egui::Image::new(egui::include_image!(
+        "../../assets/brand/lunar-uav-ikon-beyaz.svg"
+    ))
+    .tint(colors.fg)
+    .fit_to_exact_size(draw_rect.size())
+    .paint_at(ui, draw_rect);
 }
 
 // ---------------------------------------------------------------------------
@@ -2914,15 +3441,22 @@ mod tests {
     }
 
     #[test]
-    fn lunar_crescent_arcs_stay_inside_rect_and_meet_at_cusps() {
-        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), vec2(64.0, 64.0));
-        let (outer, inner) = lunar_crescent_arcs(rect);
-        assert_eq!(outer.len(), 25);
-        assert_eq!(inner.len(), 25);
-        assert!((outer[0] - inner[0]).length() < 0.05);
-        assert!((outer[24] - inner[24]).length() < 0.05);
-        for p in outer.iter().chain(inner.iter()) {
-            assert!(rect.contains(*p), "crescent point {p:?} outside {rect:?}");
+    fn lunar_mark_fit_rect_preserves_aspect_ratio() {
+        let bounds = Rect::from_min_size(Pos2::new(10.0, 20.0), vec2(40.0, 40.0));
+        let fitted = fit_aspect_rect(bounds, LUNAR_MARK_ASPECT);
+        assert!((fitted.center() - bounds.center()).length() < 1e-4);
+        assert!((fitted.width() / fitted.height() - LUNAR_MARK_ASPECT).abs() < 1e-4);
+        assert!(fitted.width() <= bounds.width() + 1e-4);
+        assert!(fitted.height() <= bounds.height() + 1e-4);
+    }
+
+    #[test]
+    fn flight_mode_bands_cover_six_contiguous_slots() {
+        assert_eq!(FLIGHT_MODE_BANDS.len(), 6);
+        assert_eq!(FLIGHT_MODE_BANDS[0].0, 1000);
+        assert_eq!(FLIGHT_MODE_BANDS[5].1, 2000);
+        for pair in FLIGHT_MODE_BANDS.windows(2) {
+            assert_eq!(pair[0].1 + 1, pair[1].0);
         }
     }
 }

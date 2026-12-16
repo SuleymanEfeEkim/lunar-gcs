@@ -24,7 +24,7 @@ pub struct LoginScreenState {
     pub show_password: bool,
 }
 
-/// Helper to render an input field inside a 40 px box with border, focus ring, and optional eye toggle.
+/// Helper to render an input field inside a 36 px box with border, focus ring, and optional eye toggle.
 #[allow(clippy::too_many_arguments)]
 fn render_text_field(
     ui: &mut Ui,
@@ -44,20 +44,20 @@ fn render_text_field(
     ui.add_space(4.0_f32);
 
     let (box_rect, box_res) =
-        ui.allocate_exact_size(vec2(form_width, 40.0_f32), egui::Sense::click());
+        ui.allocate_exact_size(vec2(form_width, 36.0_f32), egui::Sense::click());
     ui.painter()
         .rect_filled(box_rect, CornerRadius::same(6), colors.surface2);
 
     let has_eye = show_password.is_some();
     let edit_rect = if has_eye {
         Rect::from_min_max(
-            pos2(box_rect.min.x + 12.0_f32, box_rect.min.y + 8.0_f32),
-            pos2(box_rect.max.x - 38.0_f32, box_rect.max.y - 8.0_f32),
+            pos2(box_rect.min.x + 10.0_f32, box_rect.min.y + 6.0_f32),
+            pos2(box_rect.max.x - 36.0_f32, box_rect.max.y - 6.0_f32),
         )
     } else {
         Rect::from_min_max(
-            pos2(box_rect.min.x + 12.0_f32, box_rect.min.y + 8.0_f32),
-            pos2(box_rect.max.x - 12.0_f32, box_rect.max.y - 8.0_f32),
+            pos2(box_rect.min.x + 10.0_f32, box_rect.min.y + 6.0_f32),
+            pos2(box_rect.max.x - 10.0_f32, box_rect.max.y - 6.0_f32),
         )
     };
 
@@ -75,8 +75,8 @@ fn render_text_field(
     let mut eye_hovered = false;
     if let Some(show_pw) = show_password {
         let eye_rect = Rect::from_min_max(
-            pos2(box_rect.max.x - 36.0_f32, box_rect.min.y + 4.0_f32),
-            pos2(box_rect.max.x - 4.0_f32, box_rect.max.y - 4.0_f32),
+            pos2(box_rect.max.x - 34.0_f32, box_rect.min.y + 3.0_f32),
+            pos2(box_rect.max.x - 3.0_f32, box_rect.max.y - 3.0_f32),
         );
         let eye_icon = if *show_pw {
             crate::icons::EYE_SLASH
@@ -214,7 +214,7 @@ pub fn render_login_screen(
     paint_login_starfield(ui.painter(), full_rect, colors);
     ui.allocate_rect(full_rect, egui::Sense::hover());
 
-    let card_width = 380.0_f32.min((total_width - 32.0_f32).max(260.0_f32));
+    let card_width = 360.0_f32.min((total_width - 32.0_f32).max(260.0_f32));
     let form_width = (card_width - 48.0_f32).max(200.0_f32);
     let max_inner_h = (total_height - 72.0_f32).max(240.0_f32);
 
@@ -228,7 +228,7 @@ pub fn render_login_screen(
             let card_resp = Frame::NONE
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(CornerRadius::same(14))
+                .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(24))
                 .shadow(egui::Shadow {
                     offset: [0, 4],
@@ -248,25 +248,16 @@ pub fn render_login_screen(
                             ui.set_width(form_width);
                             ui.spacing_mut().item_spacing.y = 0.0;
 
-                            // 64 px Lunar GCS brand mark + app name
+                            // 40 px Lunar GCS brand mark + app name
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(12.0_f32, 0.0);
-                                let (tile_rect, _) = ui.allocate_exact_size(
-                                    vec2(64.0_f32, 64.0_f32),
+                                let (logo_rect, _) = ui.allocate_exact_size(
+                                    vec2(40.0_f32, 40.0_f32),
                                     egui::Sense::hover(),
                                 );
-                                if ui.is_rect_visible(tile_rect) {
-                                    ui.painter().rect(
-                                        tile_rect,
-                                        CornerRadius::same(12),
-                                        colors.bg,
-                                        Stroke::new(1.0_f32, colors.border),
-                                        StrokeKind::Inside,
-                                    );
+                                if ui.is_rect_visible(logo_rect) {
                                     crate::widgets::illustrations::draw_lunar_mark(
-                                        ui.painter(),
-                                        tile_rect.shrink(6.0_f32),
-                                        colors,
+                                        ui, logo_rect, colors,
                                     );
                                 }
                                 ui.vertical(|ui| {
@@ -278,13 +269,16 @@ pub fn render_login_screen(
                                     );
                                     ui.label(
                                         RichText::new(i18n::t(Key::LoginBrandSubtitle))
-                                            .font(theme::font_meta())
+                                            .font(FontId::new(
+                                                12.0_f32,
+                                                egui::FontFamily::Proportional,
+                                            ))
                                             .color(colors.fg_muted),
                                     );
                                 });
                             });
 
-                            ui.add_space(12.0_f32);
+                            ui.add_space(20.0_f32);
 
                             let title_text = if !has_admin {
                                 i18n::t(Key::LoginCreateAdminTitle)
@@ -293,11 +287,11 @@ pub fn render_login_screen(
                             };
                             ui.label(
                                 RichText::new(title_text)
-                                    .font(FontId::new(18.0_f32, theme::semibold()))
+                                    .font(FontId::new(16.0_f32, theme::semibold()))
                                     .color(colors.fg),
                             );
 
-                            ui.add_space(6.0_f32);
+                            ui.add_space(4.0_f32);
                             let subtitle_text = if !has_admin {
                                 i18n::t(Key::LoginCreateAdminSubtitle)
                             } else {
@@ -306,7 +300,7 @@ pub fn render_login_screen(
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(subtitle_text)
-                                        .font(theme::font_body())
+                                        .font(FontId::new(12.0_f32, egui::FontFamily::Proportional))
                                         .color(colors.fg_muted),
                                 )
                                 .wrap(),
@@ -326,7 +320,7 @@ pub fn render_login_screen(
                                 colors,
                             );
 
-                            ui.add_space(12.0_f32);
+                            ui.add_space(10.0_f32);
                             let pw_res = render_text_field(
                                 ui,
                                 i18n::t(Key::LoginPassword),
@@ -340,7 +334,7 @@ pub fn render_login_screen(
 
                             let mut pw2_res = None;
                             if !has_admin {
-                                ui.add_space(12.0_f32);
+                                ui.add_space(10.0_f32);
                                 let res = render_text_field(
                                     ui,
                                     i18n::t(Key::LoginPasswordConfirm),
@@ -419,10 +413,7 @@ pub fn render_login_screen(
                             let (btn_fill, btn_text_color) = if button_enabled {
                                 (colors.accent, colors.accent_fg)
                             } else {
-                                (
-                                    colors.accent.gamma_multiply(0.35),
-                                    colors.accent_fg.gamma_multiply(0.55),
-                                )
+                                (colors.surface2, colors.fg_muted)
                             };
 
                             let btn = egui::Button::new(
@@ -433,7 +424,7 @@ pub fn render_login_screen(
                             .fill(btn_fill)
                             .stroke(Stroke::NONE)
                             .corner_radius(CornerRadius::same(6))
-                            .min_size(vec2(form_width, 40.0_f32));
+                            .min_size(vec2(form_width, 36.0_f32));
 
                             let btn_res = ui.add_enabled(button_enabled, btn);
 
@@ -443,7 +434,10 @@ pub fn render_login_screen(
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(i18n::t(Key::LoginForgotPassword))
-                                            .font(theme::font_meta())
+                                            .font(FontId::new(
+                                                11.0_f32,
+                                                egui::FontFamily::Proportional,
+                                            ))
                                             .color(colors.fg_muted),
                                     )
                                     .wrap(),
@@ -453,7 +447,7 @@ pub fn render_login_screen(
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(i18n::login_footer(env!("CARGO_PKG_VERSION")))
-                                        .font(theme::font_meta())
+                                        .font(FontId::new(11.0_f32, egui::FontFamily::Proportional))
                                         .color(colors.fg_muted),
                                 )
                                 .wrap(),
@@ -501,7 +495,7 @@ pub fn render_login_screen(
             shared::paint_overlay_top_highlight(
                 ui.painter(),
                 card_resp.response.rect,
-                14.0,
+                12.0,
                 colors,
             );
         });

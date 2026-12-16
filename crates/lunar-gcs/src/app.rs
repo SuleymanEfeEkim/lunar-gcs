@@ -264,6 +264,15 @@ pub struct LunarGcsApp {
 
 impl LunarGcsApp {
     pub fn new(cc: &CreationContext<'_>, cli: CliArgs) -> Self {
+        egui_extras::install_image_loaders(&cc.egui_ctx);
+        #[cfg(lunar_has_icon)]
+        if let Ok(icon) =
+            eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png"))
+        {
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(icon))));
+        }
+
         let settings = {
             let mut s = AppSettings::load();
             if let Some(t) = cli.theme {

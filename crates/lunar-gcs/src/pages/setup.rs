@@ -15,7 +15,7 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, RichText, Sense,
-    Stroke, Ui, Vec2, vec2,
+    Shape, Stroke, Ui, Vec2, vec2,
 };
 use lunar_app::{
     CalibStatus, CompassCalUiStatus, MotorTestUiStatus, Session, SessionSnapshot, SessionStatus,
@@ -336,6 +336,29 @@ pub fn render_setup_page(
 // Wizard Navigation Components
 // ---------------------------------------------------------------------------
 
+fn paint_active_step_underline(painter: &egui::Painter, rect: egui::Rect, colors: &ThemeColors) {
+    let inset = 12.0_f32.min(rect.width() * 0.2);
+    let x0 = rect.min.x + inset;
+    let x1 = rect.max.x - inset;
+    if x1 <= x0 {
+        return;
+    }
+    let y = rect.max.y - 2.0;
+    for (h, alpha) in [(14.0_f32, 0.05_f32), (10.0, 0.10), (6.0, 0.18)] {
+        let glow_rect = egui::Rect::from_min_max(
+            Pos2::new(x0, y - h * 0.5 + 0.5),
+            Pos2::new(x1, y + h * 0.5 + 0.5),
+        );
+        painter.rect_filled(
+            glow_rect,
+            CornerRadius::same(255),
+            colors.accent.gamma_multiply(alpha),
+        );
+    }
+    let line_rect = egui::Rect::from_min_max(Pos2::new(x0, y - 1.0), Pos2::new(x1, y + 1.0));
+    painter.rect_filled(line_rect, CornerRadius::same(1), colors.accent);
+}
+
 fn render_wizard_sidebar(
     ui: &mut Ui,
     state: &mut SetupPageState,
@@ -362,20 +385,10 @@ fn render_wizard_sidebar(
                     let is_active = state.active_step == step;
                     let is_completed = snapshot.setup.is_step_completed(step);
 
-                    let bg_color = if is_active {
-                        colors.surface2
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    let stroke = if is_active {
-                        Stroke::new(1.0_f32, colors.accent)
-                    } else {
-                        Stroke::NONE
-                    };
-
+                    let bg_idx = ui.painter().add(Shape::Noop);
                     let row = Frame::NONE
-                        .fill(bg_color)
-                        .stroke(stroke)
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE)
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::symmetric(8, 6))
                         .show(ui, |ui| {
@@ -383,14 +396,14 @@ fn render_wizard_sidebar(
                             ui.horizontal(|ui| {
                                 // Step number badge
                                 let badge_bg = if is_active {
-                                    colors.accent
+                                    colors.accent.gamma_multiply(0.16)
                                 } else if is_completed {
                                     colors.ok
                                 } else {
                                     colors.surface2
                                 };
                                 let badge_fg = if is_active {
-                                    colors.accent_fg
+                                    colors.accent
                                 } else if is_completed {
                                     colors.fg_on_solid
                                 } else {
@@ -435,16 +448,29 @@ fn render_wizard_sidebar(
                             });
                         });
                     // The whole row is clickable, not only the title text.
-                    if row
+                    let row_rect = row.response.rect;
+                    let row_resp = row
                         .response
                         .interact(Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if row_resp.hovered() && ui.is_rect_visible(row_rect) {
+                        ui.painter().set(
+                            bg_idx,
+                            Shape::rect_filled(
+                                row_rect,
+                                CornerRadius::same(8),
+                                colors.surface_hover,
+                            ),
+                        );
+                    }
+                    if is_active && ui.is_rect_visible(row_rect) {
+                        paint_active_step_underline(ui.painter(), row_rect, colors);
+                    }
+                    if row_resp.clicked() {
                         state.active_step = step;
                     }
 
-                    ui.add_space(2.0);
+                    ui.add_space(4.0);
                 }
             });
     });
@@ -506,30 +532,18 @@ fn render_horizontal_stepper(
 
                             if ui.is_rect_visible(pill_rect) {
                                 let hovered = resp.hovered();
-                                let pill_bg = if is_active {
-                                    colors.accent.gamma_multiply(0.14)
-                                } else if hovered {
-                                    colors.surface_hover
-                                } else {
-                                    Color32::TRANSPARENT
-                                };
-                                let pill_stroke = if is_active {
-                                    Stroke::new(1.0_f32, colors.accent.gamma_multiply(0.5))
-                                } else {
-                                    Stroke::NONE
-                                };
-                                ui.painter().rect(
-                                    pill_rect,
-                                    CornerRadius::same(255),
-                                    pill_bg,
-                                    pill_stroke,
-                                    egui::StrokeKind::Inside,
-                                );
+                                if hovered {
+                                    ui.painter().rect_filled(
+                                        pill_rect,
+                                        CornerRadius::same(8),
+                                        colors.surface_hover,
+                                    );
+                                }
 
                                 let dot_center =
                                     Pos2::new(pill_rect.min.x + 18.0, pill_rect.center().y);
                                 let (dot_bg, dot_fg) = if is_active {
-                                    (colors.accent, colors.accent_fg)
+                                    (colors.accent.gamma_multiply(0.16), colors.accent)
                                 } else if is_completed {
                                     (colors.ok, colors.fg_on_solid)
                                 } else {
@@ -562,6 +576,10 @@ fn render_horizontal_stepper(
                                     pill_rect.center().y - galley.size().y * 0.5,
                                 );
                                 ui.painter().galley(text_pos, galley, text_col);
+
+                                if is_active {
+                                    paint_active_step_underline(ui.painter(), pill_rect, colors);
+                                }
                             }
 
                             if resp.clicked() {
@@ -848,6 +866,11 @@ fn render_firmware_step(
         is_bootloader,
         is_flashing: snapshot.setup.is_flashing,
         flash_fraction: snapshot.setup.flash_progress.as_ref().map(|p| p.fraction),
+        board_name: snapshot
+            .setup
+            .detected_board
+            .as_ref()
+            .map(|b| b.name.as_str()),
     };
 
     ui.vertical(|ui| {
@@ -1321,8 +1344,14 @@ fn render_level_step(
     } else {
         None
     };
+    let pitch_deg = if connected {
+        snapshot.telemetry.pitch_deg
+    } else {
+        None
+    };
     let level_state = LevelBoardState {
         roll_deg,
+        pitch_deg,
         level_status: snapshot.setup.level_status,
         gyro_status: snapshot.setup.gyro_status,
         baro_status: snapshot.setup.baro_status,
@@ -1464,17 +1493,13 @@ fn render_compass_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    let real_progress = if snapshot.setup.compass_progress.is_empty() {
-        None
-    } else {
-        let sum: f32 = snapshot
-            .setup
-            .compass_progress
-            .values()
-            .map(|p| (p.pct as f32) / 100.0)
-            .sum();
-        Some((sum / snapshot.setup.compass_progress.len() as f32).clamp(0.0, 1.0))
-    };
+    let mut compasses: Vec<(u8, u8)> = snapshot
+        .setup
+        .compass_progress
+        .iter()
+        .map(|(&id, prog)| (id, prog.pct))
+        .collect();
+    compasses.sort_by_key(|&(id, _)| id);
 
     let instructions = [
         i18n::t(Key::SetupCompassInstr1),
@@ -1492,7 +1517,7 @@ fn render_compass_step(
                 ui,
                 size,
                 colors,
-                real_progress,
+                &compasses,
                 snapshot.setup.compass_status,
             );
         },
@@ -1668,6 +1693,12 @@ fn render_rc_step(
         (mi > 0 && ma > mi).then_some((mi, ma))
     };
 
+    let ch_trim = |ch: i32| -> Option<u16> {
+        let idx = (ch - 1).clamp(0, 15) as usize;
+        let t = snapshot.setup.rc_trim.get(idx).copied().unwrap_or(0);
+        (live && (800..=2200).contains(&t)).then_some(t)
+    };
+
     let sticks_state = RcSticksState {
         live,
         throttle: ch_val(state.rc_map_throttle),
@@ -1678,6 +1709,10 @@ fn render_rc_step(
         yaw_range: ch_range(state.rc_map_yaw),
         pitch_range: ch_range(state.rc_map_pitch),
         roll_range: ch_range(state.rc_map_roll),
+        throttle_trim: ch_trim(state.rc_map_throttle),
+        yaw_trim: ch_trim(state.rc_map_yaw),
+        pitch_trim: ch_trim(state.rc_map_pitch),
+        roll_trim: ch_trim(state.rc_map_roll),
     };
 
     let instructions = [
@@ -1902,12 +1937,22 @@ fn render_flight_modes_step(
         i18n::t(Key::SetupFmInstr3),
     ];
 
+    let slot_modes = [
+        copter_mode_name(state.fltmodes[0]),
+        copter_mode_name(state.fltmodes[1]),
+        copter_mode_name(state.fltmodes[2]),
+        copter_mode_name(state.fltmodes[3]),
+        copter_mode_name(state.fltmodes[4]),
+        copter_mode_name(state.fltmodes[5]),
+    ];
+
     let modes_state = FlightModesState {
         channel: fltmode_ch,
         current_pwm,
         active_slot,
         live,
         active_mode_name,
+        slot_modes,
     };
 
     render_step_two_columns(
@@ -2302,26 +2347,53 @@ fn render_failsafe_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
-    let any_active = state.fs_thr_enable != 0
-        || state.fs_gcs_enable != 0
-        || state.fence_enable != 0
-        || state.batt_fs_low_act != 0
-        || state.batt_fs_crt_act != 0;
-    let action_label = if !any_active {
-        i18n::t(Key::SetupFsActionDisabled)
-    } else if state.batt_fs_crt_act == 1 || state.fence_action == 2 {
-        i18n::t(Key::SetupFsActionRtlLand)
+    let thr_action_label = if state.fs_thr_enable == 0 {
+        i18n::t(Key::SetupIllFsOff)
     } else {
         "RTL"
     };
+    let gcs_action_label = if state.fs_gcs_enable == 0 {
+        i18n::t(Key::SetupIllFsOff)
+    } else {
+        "RTL"
+    };
+    let batt_enabled = state.batt_fs_low_act != 0 || state.batt_fs_crt_act != 0;
+    let batt_action_label = if !batt_enabled {
+        i18n::t(Key::SetupIllFsOff)
+    } else if state.batt_fs_low_act == 1 && state.batt_fs_crt_act == 1 {
+        i18n::t(Key::SetupIllFsActionLand)
+    } else if state.batt_fs_low_act == 2
+        && (state.batt_fs_crt_act == 0 || state.batt_fs_crt_act == 2)
+        || (state.batt_fs_low_act == 0 && state.batt_fs_crt_act == 2)
+    {
+        "RTL"
+    } else {
+        i18n::t(Key::SetupFsActionRtlLand)
+    };
+    let fence_action_label = if state.fence_enable == 0 {
+        i18n::t(Key::SetupIllFsOff)
+    } else if state.fence_action == 2 || state.fence_action == 4 {
+        i18n::t(Key::SetupIllFsActionLand)
+    } else if state.fence_action == 3 {
+        "RTL"
+    } else {
+        i18n::t(Key::SetupFsActionRtlLand)
+    };
     let fs_state = FailsafeFlowState {
+        params_loaded: state.fs_initialized,
         thr_enabled: state.fs_thr_enable != 0,
         gcs_enabled: state.fs_gcs_enable != 0,
-        batt_enabled: state.batt_fs_low_act != 0 || state.batt_fs_crt_act != 0,
+        batt_enabled,
         fence_enabled: state.fence_enable != 0,
         thr_value: state.fs_thr_value,
+        gcs_enable: state.fs_gcs_enable,
+        batt_low_volt: state.batt_low_volt,
+        batt_crt_volt: state.batt_crt_volt,
         fence_alt_max: state.fence_alt_max,
-        action_label,
+        thr_action_label,
+        gcs_action_label,
+        batt_action_label,
+        fence_action_label,
     };
     let instructions = [
         i18n::t(Key::SetupFsInstr1),

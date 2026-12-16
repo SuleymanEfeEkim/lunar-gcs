@@ -331,7 +331,7 @@ pub fn render_top_bar(
         0.0
     };
 
-    // 2. Left brand block: 32x32 accent tile + "Lunar GCS" + real link string
+    // 2. Left brand block: 28x28 brand mark + "Lunar GCS" + real link string
     let role = session.actor().map(|(_, r)| r);
     let min_nav_w = pill_nav_width(ui, role, true, colors);
     let left_max_w = (full.width() - right_w - min_nav_w - 24.0).clamp(32.0, 240.0);
@@ -348,40 +348,37 @@ pub fn render_top_bar(
             ui.set_clip_rect(left_max_rect);
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-            let (tile_rect, tile_resp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+            let (tile_rect, tile_resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
             if ui.is_rect_visible(tile_rect) {
-                ui.painter().rect(
-                    tile_rect,
-                    CornerRadius::same(6),
-                    colors.surface,
-                    Stroke::new(1.0_f32, colors.border),
-                    egui::StrokeKind::Inside,
-                );
-                crate::widgets::illustrations::draw_lunar_mark(
-                    ui.painter(),
-                    tile_rect.shrink(3.0),
-                    colors,
-                );
+                crate::widgets::illustrations::draw_lunar_mark(ui, tile_rect, colors);
             }
 
             if show_brand_text {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
-                    ui.label(
-                        RichText::new("Lunar GCS")
-                            .font(FontId::new(14.0, theme::semibold()))
-                            .color(colors.fg),
-                    );
-                    let link_resp = ui.add(
-                        egui::Label::new(
-                            RichText::new(&link_text)
-                                .font(FontId::new(11.5, theme::mono()))
-                                .color(colors.fg_muted),
-                        )
-                        .truncate(),
-                    );
-                    link_resp.on_hover_text(&link_text);
-                });
+                // `ui.vertical` would take the full row height and start at the top, leaving the
+                // text above the centered mark; allocate exactly the two text rows instead so the
+                // centered row layout aligns the block with the mark.
+                let title_font = FontId::new(14.0, theme::semibold());
+                let link_font = FontId::new(11.5, theme::mono());
+                let text_h =
+                    ui.fonts_mut(|f| f.row_height(&title_font) + f.row_height(&link_font)) + 1.0;
+                let text_w = (ui.available_width()).max(0.0);
+                ui.allocate_ui_with_layout(
+                    vec2(text_w, text_h),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+                        ui.label(RichText::new("Lunar GCS").font(title_font).color(colors.fg));
+                        let link_resp = ui.add(
+                            egui::Label::new(
+                                RichText::new(&link_text)
+                                    .font(link_font)
+                                    .color(colors.fg_muted),
+                            )
+                            .truncate(),
+                        );
+                        link_resp.on_hover_text(&link_text);
+                    },
+                );
             } else {
                 tile_resp.on_hover_text(format!("Lunar GCS\n{link_text}"));
             }
