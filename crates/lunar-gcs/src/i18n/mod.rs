@@ -474,7 +474,6 @@ define_keys!(
     FlyToolsN2Tooltip,
     FlyArmedLayoutSaved,
     FlyStartMissionTitle,
-    FlyAccepted,
     FlyArmVehicleTitle,
     FlyArmVehicleConsequence,
     FlyLayoutSaved,
@@ -1267,6 +1266,11 @@ define_keys!(
     SetupIllEscStagePower,
     SetupIllEscStageMin,
     SetupIllNoProps,
+    // Startup splash
+    SplashSettingsLoaded,
+    SplashPreparingMap,
+    SplashConnectingVehicle,
+    SplashReady,
 );
 
 /// Localized label for a user role.
@@ -1397,6 +1401,22 @@ pub fn messages_save_error(err: &str) -> String {
     match current_lang() {
         Lang::Tr => format!("Kaydedilemedi: {err}"),
         Lang::En => format!("Failed to save: {err}"),
+    }
+}
+
+/// Startup splash version caption.
+pub fn splash_version(ver: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Sürüm {ver}"),
+        Lang::En => format!("Version {ver}"),
+    }
+}
+
+/// Toast text when a vehicle or mission command is accepted.
+pub fn command_accepted(name: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{name} · kabul edildi"),
+        Lang::En => format!("{name} · accepted"),
     }
 }
 
@@ -1949,14 +1969,6 @@ pub fn plan_flight_time(time_s: f64) -> String {
                 format!("{mins} min {secs} s")
             }
         }
-    }
-}
-
-/// Toast for a successful mission command outcome on the Plan page.
-pub fn plan_outcome_success(name: &str) -> String {
-    match current_lang() {
-        Lang::Tr => format!("{name} başarılı"),
-        Lang::En => format!("{name} succeeded"),
     }
 }
 

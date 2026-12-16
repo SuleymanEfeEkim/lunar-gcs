@@ -31,6 +31,7 @@ use crate::widgets::login_screen::{LoginScreenState, render_login_screen};
 use crate::widgets::map_view::MapState;
 use crate::widgets::messages_window::{MessagesWindowState, render_messages_window};
 use crate::widgets::remote_access::RemoteAccess;
+use crate::widgets::splash::SplashState;
 use crate::widgets::top_bar::{
     TopBarPopup, render_kpi_strip, render_top_bar, render_window_controls,
 };
@@ -100,6 +101,8 @@ pub struct CliArgs {
     pub tuning: bool,
     /// `--log FILE`: open a `.bin` log (Log charts) or a `.tlog` (Replay) in Analysis at startup.
     pub log_file: Option<std::path::PathBuf>,
+    /// `--no-splash`: skip the startup splash overlay.
+    pub no_splash: bool,
 }
 
 impl Default for CliArgs {
@@ -119,6 +122,7 @@ impl Default for CliArgs {
             tuning: false,
             log_file: None,
             plan_file: None,
+            no_splash: false,
         }
     }
 }
@@ -251,6 +255,8 @@ where
                 Some("dark") => Some(ThemeSetting::Dark),
                 _ => None,
             };
+        } else if arg_str == "--no-splash" {
+            result.no_splash = true;
         } else if arg_str == "--lang" {
             result.lang = match iter
                 .next()
@@ -306,6 +312,7 @@ pub struct LunarGcsApp {
     armed_since: Option<Instant>,
     first_frame: bool,
     cli: CliArgs,
+    splash: SplashState,
     screenshot_start: Option<Instant>,
     screenshot_requested: bool,
     window_corners_applied: bool,
@@ -452,6 +459,8 @@ impl LunarGcsApp {
             video_view.start(&video_url, &rt, &cc.egui_ctx);
         }
 
+        let skip_splash = cli.screenshot.is_some() || cli.no_splash;
+
         Self {
             session,
             plugin_manager,
@@ -515,6 +524,7 @@ impl LunarGcsApp {
             armed_since: None,
             first_frame: true,
             cli,
+            splash: SplashState::new(skip_splash),
             screenshot_start: None,
             screenshot_requested: false,
             window_corners_applied: false,
@@ -829,6 +839,16 @@ impl App for LunarGcsApp {
                 }
                 ctx.request_repaint();
             }
+
+            self.splash.render(
+                ctx,
+                &self.current_colors,
+                motion_disabled,
+                matches!(
+                    snapshot.status,
+                    SessionStatus::Connecting | SessionStatus::Waiting
+                ),
+            );
 
             return;
         }
@@ -1237,6 +1257,10 @@ impl App for LunarGcsApp {
             }
         });
 
+        if matches!(self.current_page, Page::Fly | Page::Plan) {
+            self.splash.mark_map_frame_drawn();
+        }
+
         if self.current_page != self.prev_page {
             ctx.request_repaint();
         }
@@ -1276,6 +1300,16 @@ impl App for LunarGcsApp {
         {
             self.session.setup_reboot_autopilot();
         }
+
+        self.splash.render(
+            ctx,
+            &self.current_colors,
+            motion_disabled,
+            matches!(
+                snapshot.status,
+                SessionStatus::Connecting | SessionStatus::Waiting
+            ),
+        );
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1700,6 +1734,10 @@ mod tests {
 
         let args_none = parse_cli_args(["--page", "fly"]);
         assert_eq!(args_none.video, None);
+        assert!(!args_none.no_splash);
+
+        let args_no_splash = parse_cli_args(["--no-splash"]);
+        assert!(args_no_splash.no_splash);
     }
 
     #[test]

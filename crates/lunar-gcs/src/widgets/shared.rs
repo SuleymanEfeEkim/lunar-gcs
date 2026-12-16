@@ -7,11 +7,13 @@
 //! - Corner radius: 10 px for cards/modals, 8 px for map overlays, 6 px for controls, 4 px for chips, full for nav/status pills
 //! - Borders: 1 px token borders
 
+use std::time::Instant;
+
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use egui::{
-    Align, Align2, Area, Color32, CornerRadius, FontId, Id, Key, Layout, Margin, Mesh, Order, Pos2,
-    Rect, Response, RichText, Sense, Shape, Stroke, Ui, emath::TSTransform, vec2,
+    Align, Align2, Area, Color32, CornerRadius, FontId, Frame, Id, Key, Layout, Margin, Mesh,
+    Order, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, Ui, emath::TSTransform, vec2,
 };
 
 /// Clamps a scalar dimension to be non-negative (>= 0.0). Returns 0.0 for negative numbers or non-finite floats.
@@ -1183,90 +1185,281 @@ pub fn callout(ui: &mut Ui, colors: &ThemeColors, tone: BadgeTone, icon: &str, t
     });
 }
 
-/// Toast banner: surface fill, 1 px border, 4 px corner, left 3 px colored accent line, close button.
-/// Animates in from the right + fades over 220 ms.
-pub fn toast_banner(
-    ui: &mut Ui,
-    colors: &ThemeColors,
-    tone: BadgeTone,
-    message: &str,
-    on_close: impl FnOnce(),
-) {
-    toast_banner_with_expiry(ui, colors, tone, message, None, on_close);
+pub const TOAST_SUCCESS_DURATION_S: f32 = 4.0;
+pub const TOAST_ERROR_DURATION_S: f32 = 8.0;
+pub const TOAST_MAX_VISIBLE: usize = 3;
+
+/// Single toast notification entry stored in [`ToastQueue`].
+#[derive(Debug, Clone)]
+pub struct ToastItem {
+    pub id: u64,
+    pub is_error: bool,
+    pub message: String,
+    pub count: u32,
+    pub created_at: Instant,
+    pub duration_s: f32,
 }
 
-/// Toast banner with optional remaining lifetime in seconds so it can fade out over the final 220 ms.
-pub fn toast_banner_with_expiry(
-    ui: &mut Ui,
-    colors: &ThemeColors,
-    tone: BadgeTone,
-    message: &str,
-    remaining_secs: Option<f32>,
-    on_close: impl FnOnce(),
-) {
-    const TOAST_ANIM_SECS: f64 = 0.220;
-    let entry_t = open_anim_progress(
-        ui.ctx(),
-        ui.id().with(("toast_banner", message)),
-        TOAST_ANIM_SECS,
-    );
-    let exit_t = if theme::reduce_motion() {
-        1.0
-    } else if let Some(rem) = remaining_secs {
-        if rem < TOAST_ANIM_SECS as f32 {
-            ui.ctx().request_repaint();
-            (rem / TOAST_ANIM_SECS as f32).clamp(0.0, 1.0)
+/// Deduplicated, bounded queue of toast notifications (newest at the end, max 3).
+#[derive(Debug, Clone)]
+pub struct ToastQueue {
+    items: Vec<ToastItem>,
+    next_id: u64,
+}
+
+impl Default for ToastQueue {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            next_id: 1,
+        }
+    }
+}
+
+impl ToastQueue {
+    /// Adds a toast at the current instant, deduplicating matching `(is_error, message)` items
+    /// and capping the queue to [`TOAST_MAX_VISIBLE`].
+    pub fn push(&mut self, is_error: bool, message: impl Into<String>) {
+        self.push_at(is_error, message, Instant::now());
+    }
+
+    /// Deterministic variant of [`ToastQueue::push`] for testing.
+    pub fn push_at(&mut self, is_error: bool, message: impl Into<String>, now: Instant) {
+        self.prune_at(now);
+        let message = message.into();
+        let duration_s = if is_error {
+            TOAST_ERROR_DURATION_S
         } else {
-            1.0
-        }
-    } else {
-        1.0
-    };
-    let opacity = (entry_t * exit_t).clamp(0.0, 1.0);
-    let slide_x = if theme::reduce_motion() {
-        0.0
-    } else {
-        28.0 * (1.0 - entry_t)
-    };
+            TOAST_SUCCESS_DURATION_S
+        };
 
-    let (accent_color, _) = tone.colors(colors);
-    let render_inner = |ui: &mut Ui| {
-        if opacity < 0.999 {
-            ui.multiply_opacity(opacity);
+        if let Some(existing) = self
+            .items
+            .iter_mut()
+            .find(|t| t.is_error == is_error && t.message == message)
+        {
+            existing.count = existing.count.saturating_add(1);
+            existing.created_at = now;
+            existing.duration_s = duration_s;
+            return;
         }
-        let frame = egui::Frame::NONE
-            .fill(colors.surface)
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(egui::Margin::symmetric(12, 8));
 
-        frame.show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(3.0, 20.0), Sense::hover());
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(2), accent_color);
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(message)
-                        .color(colors.fg)
-                        .font(theme::font_body()),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if close_x_button(ui, colors.fg_muted, colors.surface2, 20.0, 12.0).clicked() {
-                        on_close();
-                    }
-                });
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        self.items.push(ToastItem {
+            id,
+            is_error,
+            message,
+            count: 1,
+            created_at: now,
+            duration_s,
+        });
+
+        while self.items.len() > TOAST_MAX_VISIBLE {
+            self.items.remove(0);
+        }
+    }
+
+    /// Removes expired toasts relative to [`Instant::now`].
+    pub fn prune(&mut self) {
+        self.prune_at(Instant::now());
+    }
+
+    /// Deterministic variant of [`ToastQueue::prune`] for testing.
+    pub fn prune_at(&mut self, now: Instant) {
+        self.items
+            .retain(|t| now.saturating_duration_since(t.created_at).as_secs_f32() < t.duration_s);
+    }
+
+    /// Dismisses a single toast by id.
+    pub fn dismiss(&mut self, id: u64) {
+        self.items.retain(|t| t.id != id);
+    }
+
+    pub fn items(&self) -> &[ToastItem] {
+        &self.items
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
+/// Renders active toasts bottom-centre over `map_rect` (above the bottom map toolbar),
+/// newest at the bottom, with compact surface cards, left accent stripe, dedupe counter,
+/// hover-only close button, and smooth fade in/out.
+pub fn render_toasts(
+    ctx: &egui::Context,
+    layer_id: Id,
+    queue: &mut ToastQueue,
+    map_rect: Rect,
+    colors: &ThemeColors,
+) {
+    queue.prune();
+    if queue.is_empty() {
+        return;
+    }
+
+    let anchor_rect = if map_rect.width() > 1.0 && map_rect.height() > 1.0 {
+        map_rect
+    } else {
+        ctx.content_rect()
+    };
+    let max_card_w = (anchor_rect.width() - 24.0).clamp(160.0, 360.0);
+    let bottom_y = (anchor_rect.max.y - 56.0).max(anchor_rect.min.y + 40.0);
+    let anchor_pos = Pos2::new(anchor_rect.center().x, bottom_y);
+    let shadow_alpha = if colors.bg.r() < 128 { 36 } else { 16 };
+    let reduce_motion = theme::reduce_motion();
+
+    let mut dismiss_id: Option<u64> = None;
+
+    Area::new(layer_id)
+        .order(Order::Foreground)
+        .pivot(Align2::CENTER_BOTTOM)
+        .fixed_pos(anchor_pos)
+        .show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+
+                for toast in queue.items() {
+                    let remaining =
+                        (toast.duration_s - toast.created_at.elapsed().as_secs_f32()).max(0.0);
+                    let opacity = if reduce_motion {
+                        if remaining > 0.0 {
+                            ctx.request_repaint_after(std::time::Duration::from_secs_f32(
+                                remaining.max(0.016),
+                            ));
+                        }
+                        1.0
+                    } else {
+                        const FADE_IN_SECS: f32 = 0.16;
+                        const FADE_OUT_SECS: f32 = 0.22;
+                        let anim_id = Id::new(("toast_fade_anim", toast.id));
+                        let seed_id = Id::new(("toast_fade_seed", toast.id));
+                        let seeded = ctx.data(|d| d.get_temp::<bool>(seed_id)).unwrap_or(false);
+                        if !seeded {
+                            ctx.data_mut(|d| d.insert_temp(seed_id, true));
+                            ctx.animate_value_with_time(anim_id, 0.0, 0.0);
+                        }
+                        let target = if remaining <= FADE_OUT_SECS { 0.0 } else { 1.0 };
+                        let dur = if target < 0.5 {
+                            FADE_OUT_SECS
+                        } else {
+                            FADE_IN_SECS
+                        };
+                        let val = ctx
+                            .animate_value_with_time(anim_id, target, dur)
+                            .clamp(0.0, 1.0);
+                        if (val - target).abs() > 0.005 || remaining <= FADE_OUT_SECS {
+                            ctx.request_repaint();
+                        } else {
+                            let wake = (remaining - FADE_OUT_SECS).max(0.016);
+                            ctx.request_repaint_after(std::time::Duration::from_secs_f32(wake));
+                        }
+                        val
+                    };
+
+                    let rect_id = Id::new(("toast_card_rect", toast.id));
+                    let prev_rect = ctx.data(|d| d.get_temp::<Rect>(rect_id));
+                    let is_hovered = prev_rect.is_some_and(|r| ui.rect_contains_pointer(r));
+
+                    let (accent_color, icon) = if toast.is_error {
+                        (colors.danger, icons::WARNING)
+                    } else {
+                        (colors.ok, icons::CHECK)
+                    };
+
+                    let count_str = (toast.count > 1).then(|| format!("×{}", toast.count));
+                    let count_w = count_str.as_ref().map_or(0.0, |s| {
+                        ui.painter()
+                            .layout_no_wrap(s.clone(), theme::font_meta(), colors.fg_muted)
+                            .size()
+                            .x
+                            + 6.0
+                    });
+                    let max_text_w = (max_card_w - 20.0 - 22.0 - count_w - 26.0).max(80.0);
+
+                    ui.scope(|ui| {
+                        if opacity < 0.999 {
+                            ui.multiply_opacity(opacity);
+                        }
+
+                        let frame_resp = Frame::NONE
+                            .fill(colors.surface)
+                            .stroke(Stroke::new(1.0_f32, colors.border))
+                            .corner_radius(CornerRadius::same(4))
+                            .inner_margin(Margin {
+                                left: 12,
+                                right: 8,
+                                top: 8,
+                                bottom: 8,
+                            })
+                            .shadow(egui::Shadow {
+                                offset: [0, 2],
+                                blur: 10,
+                                spread: 0,
+                                color: Color32::from_black_alpha(shadow_alpha),
+                            })
+                            .show(ui, |ui| {
+                                ui.set_max_width(max_card_w - 20.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                    ui.label(RichText::new(icon).size(14.0).color(accent_color));
+                                    ui.scope(|ui| {
+                                        ui.set_max_width(max_text_w);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&toast.message)
+                                                    .font(theme::font_body())
+                                                    .color(colors.fg),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                    if let Some(ref c_str) = count_str {
+                                        ui.label(
+                                            RichText::new(c_str)
+                                                .font(theme::font_meta())
+                                                .color(colors.fg_muted),
+                                        );
+                                    }
+                                    if is_hovered {
+                                        if close_x_button(
+                                            ui,
+                                            colors.fg_muted,
+                                            colors.surface2,
+                                            20.0,
+                                            12.0,
+                                        )
+                                        .clicked()
+                                        {
+                                            dismiss_id = Some(toast.id);
+                                        }
+                                    } else {
+                                        ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                                    }
+                                });
+                            });
+
+                        let card_rect = frame_resp.response.rect;
+                        let stripe_rect = Rect::from_min_max(
+                            Pos2::new(card_rect.min.x + 1.0, card_rect.min.y + 4.0),
+                            Pos2::new(card_rect.min.x + 4.0, card_rect.max.y - 4.0),
+                        );
+                        ui.painter()
+                            .rect_filled(stripe_rect, CornerRadius::same(1), accent_color);
+                        ctx.data_mut(|d| d.insert_temp(rect_id, card_rect));
+                    });
+                }
             });
         });
-    };
 
-    if slide_x.abs() > 0.05 {
-        ui.with_visual_transform(
-            TSTransform::from_translation(vec2(slide_x, 0.0)),
-            render_inner,
-        );
-    } else {
-        render_inner(ui);
+    if let Some(did) = dismiss_id {
+        queue.dismiss(did);
     }
 }
 
@@ -2204,12 +2397,6 @@ pub fn round_icon_button(
     response
 }
 
-/// Borderless close "×" for solid-colored toasts: transparent at rest, a soft
-/// translucent circle on hover, so no gray default-button box appears on the toast.
-pub fn toast_close_button(ui: &mut Ui, fg: Color32) -> Response {
-    close_x_button(ui, fg, Color32::from_white_alpha(46), 20.0, 12.0)
-}
-
 /// Borderless close "×" for dialog headers: transparent at rest, `surface_hover` circle on hover.
 pub fn dialog_close_button(ui: &mut Ui, colors: &ThemeColors) -> Response {
     close_x_button(ui, colors.fg_muted, colors.surface_hover, 28.0, 14.0)
@@ -2372,5 +2559,77 @@ mod tests {
         let circle_rect = Rect::from_min_size(Pos2::new(0.0, 0.0), vec2(32.0, 32.0));
         let clamped_c = clamp_point_to_rounded_rect(Pos2::new(32.0, 32.0), circle_rect, 16.0);
         assert!(clamped_c.distance(circle_rect.center()) <= 16.001);
+    }
+
+    #[test]
+    fn test_toast_queue_dedupe_bumps_count_and_restarts_timer() {
+        use std::time::Duration;
+
+        let t0 = Instant::now();
+        let mut q = ToastQueue::default();
+
+        q.push_at(false, "Arm · kabul edildi", t0);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.items()[0].count, 1);
+
+        let t1 = t0 + Duration::from_secs(3);
+        q.push_at(false, "Arm · kabul edildi", t1);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.items()[0].count, 2);
+
+        // Would have expired at t0 + 4s, but timer restarted at t1 (t1 + 4s = t0 + 7s)
+        q.prune_at(t0 + Duration::from_secs(5));
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.items()[0].count, 2);
+
+        // Different error flag does not dedupe with success
+        q.push_at(true, "Arm · kabul edildi", t0 + Duration::from_secs(5));
+        assert_eq!(q.len(), 2);
+
+        // First toast expires at t1 + 4s = t0 + 7s
+        q.prune_at(t0 + Duration::from_secs(7));
+        assert_eq!(q.len(), 1);
+        assert!(q.items()[0].is_error);
+    }
+
+    #[test]
+    fn test_toast_queue_expiry_4s_ok_8s_error() {
+        use std::time::Duration;
+
+        let t0 = Instant::now();
+        let mut q = ToastQueue::default();
+
+        q.push_at(false, "RTL · kabul edildi", t0);
+        q.push_at(true, "Bağlantı koptu", t0);
+
+        q.prune_at(t0 + Duration::from_millis(3900));
+        assert_eq!(q.len(), 2);
+
+        // Success expires at 4.0s
+        q.prune_at(t0 + Duration::from_secs(4));
+        assert_eq!(q.len(), 1);
+        assert!(q.items()[0].is_error);
+
+        q.prune_at(t0 + Duration::from_millis(7900));
+        assert_eq!(q.len(), 1);
+
+        // Error expires at 8.0s
+        q.prune_at(t0 + Duration::from_secs(8));
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn test_toast_queue_max_3_visible_newest_at_bottom() {
+        let t0 = Instant::now();
+        let mut q = ToastQueue::default();
+
+        q.push_at(false, "one", t0);
+        q.push_at(false, "two", t0);
+        q.push_at(false, "three", t0);
+        q.push_at(true, "four", t0);
+
+        assert_eq!(q.len(), 3);
+        let msgs: Vec<&str> = q.items().iter().map(|t| t.message.as_str()).collect();
+        assert_eq!(msgs, vec!["two", "three", "four"]);
     }
 }

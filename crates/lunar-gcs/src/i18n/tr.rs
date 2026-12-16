@@ -454,7 +454,6 @@ pub fn text(key: Key) -> &'static str {
         Key::FlyToolsN2Tooltip => "Komutlar bir sonraki aşamada (N2)",
         Key::FlyArmedLayoutSaved => "Araç arm edildi; düzen kaydedildi",
         Key::FlyStartMissionTitle => "Görevi Başlat",
-        Key::FlyAccepted => "Kabul edildi",
         Key::FlyArmVehicleTitle => "Aracı Arm Et",
         Key::FlyArmVehicleConsequence => {
             "Motorlar dönmeye başlayacak ve araç uçuşa hazır hale gelecek."
@@ -1402,5 +1401,9 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupIllEscStagePower => "Güç / Bip",
         Key::SetupIllEscStageMin => "Alt gaz",
         Key::SetupIllNoProps => "Pervanesiz",
+        Key::SplashSettingsLoaded => "Ayarlar yüklendi",
+        Key::SplashPreparingMap => "Harita hazırlanıyor",
+        Key::SplashConnectingVehicle => "Araç bağlantısı başlatılıyor",
+        Key::SplashReady => "Hazır",
     }
 }

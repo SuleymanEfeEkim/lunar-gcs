@@ -34,15 +34,6 @@ pub enum EventLogFilter {
     Info,
 }
 
-#[derive(Debug, Clone)]
-pub struct ToastItem {
-    pub id: u64,
-    pub is_error: bool,
-    pub message: String,
-    pub created_at: Instant,
-    pub duration_s: f32,
-}
-
 #[derive(Debug)]
 pub enum MissionGuardOutcome {
     Refused(String),
@@ -64,8 +55,7 @@ pub struct FlyPageState {
     pub goto_menu: Option<(Pos2, f64, f64, f32)>,
     pub pending_goto_target: Option<(f64, f64)>,
     pub active_command: Option<String>,
-    pub toasts: Vec<ToastItem>,
-    pub next_toast_id: u64,
+    pub toasts: shared::ToastQueue,
     pub dismissed_lost: bool,
     pub guard_rx: Option<tokio::sync::mpsc::UnboundedReceiver<MissionGuardOutcome>>,
     pub diff_dialog_open: bool,
@@ -88,8 +78,7 @@ impl Default for FlyPageState {
             goto_menu: None,
             pending_goto_target: None,
             active_command: None,
-            toasts: Vec::new(),
-            next_toast_id: 1,
+            toasts: shared::ToastQueue::default(),
             dismissed_lost: false,
             guard_rx: None,
             diff_dialog_open: false,
@@ -107,26 +96,11 @@ impl Default for FlyPageState {
 
 impl FlyPageState {
     pub fn add_toast(&mut self, is_error: bool, message: impl Into<String>) {
-        let id = self.next_toast_id;
-        self.next_toast_id += 1;
-        let duration_s = if is_error { 10.0 } else { 6.0 };
-
-        self.toasts.push(ToastItem {
-            id,
-            is_error,
-            message: message.into(),
-            created_at: Instant::now(),
-            duration_s,
-        });
-
-        if self.toasts.len() > 3 {
-            self.toasts.remove(0);
-        }
+        self.toasts.push(is_error, message);
     }
 
     pub fn prune_toasts(&mut self) {
-        self.toasts
-            .retain(|t| t.created_at.elapsed().as_secs_f32() < t.duration_s);
+        self.toasts.prune();
     }
 }
 
@@ -209,7 +183,7 @@ pub fn render_fly_page(
         state.active_command = None;
         match outcome.result {
             Ok(()) => {
-                state.add_toast(false, i18n::t(Key::FlyAccepted));
+                state.add_toast(false, i18n::command_accepted(&outcome.name));
             }
             Err(e) => {
                 state.add_toast(true, e.message_tr.clone());
@@ -842,72 +816,12 @@ pub fn render_fly_page(
         colors,
     );
 
-    // 9. Toast Notification Layer (top center under alert banner or top bar)
-    if !state.toasts.is_empty() {
-        let alert_showing = (snapshot.status == SessionStatus::Lost && !state.dismissed_lost)
-            || snapshot.newest_danger_alert.is_some();
-        let reboot_showing = snapshot.reboot_required.is_some();
-        let toast_y = match (alert_showing, reboot_showing) {
-            (true, true) => 124.0,
-            (true, false) | (false, true) => 84.0,
-            (false, false) => 52.0,
-        };
-        Area::new(Id::new("toast_notification_layer"))
-            .order(Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, toast_y))
-            .show(ui.ctx(), |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-                    let mut dismiss_id = None;
-
-                    for toast in &state.toasts {
-                        let bg = if toast.is_error {
-                            colors.danger
-                        } else {
-                            colors.ok
-                        };
-
-                        Frame::NONE
-                            .fill(bg)
-                            .corner_radius(CornerRadius::same(10))
-                            .stroke(Stroke::new(1.0_f32, bg))
-                            .inner_margin(Margin::symmetric(14, 8))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                                    let icon = if toast.is_error {
-                                        icons::CLOSE
-                                    } else {
-                                        icons::CHECK
-                                    };
-                                    ui.label(
-                                        RichText::new(icon)
-                                            .size(14.0)
-                                            .strong()
-                                            .color(colors.fg_on_solid),
-                                    );
-                                    ui.label(
-                                        RichText::new(&toast.message)
-                                            .size(13.0)
-                                            .strong()
-                                            .color(colors.fg_on_solid),
-                                    );
-                                    if crate::widgets::shared::toast_close_button(
-                                        ui,
-                                        colors.fg_on_solid,
-                                    )
-                                    .clicked()
-                                    {
-                                        dismiss_id = Some(toast.id);
-                                    }
-                                });
-                            });
-                    }
-
-                    if let Some(did) = dismiss_id {
-                        state.toasts.retain(|t| t.id != did);
-                    }
-                });
-            });
-    }
+    // 9. Toast Notification Layer (bottom-centre of the map area, above map controls)
+    shared::render_toasts(
+        ui.ctx(),
+        Id::new("toast_notification_layer"),
+        &mut state.toasts,
+        outcome.map_rect,
+        colors,
+    );
 }

@@ -14,5 +14,6 @@ pub mod remote_access;
 pub mod replay_view;
 pub mod shared;
 pub mod slide_to_confirm;
+pub mod splash;
 pub mod tools_strip;
 pub mod top_bar;

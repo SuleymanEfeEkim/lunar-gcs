@@ -452,7 +452,6 @@ pub fn text(key: Key) -> &'static str {
         Key::FlyToolsN2Tooltip => "Commands in next stage (N2)",
         Key::FlyArmedLayoutSaved => "Vehicle armed; layout saved",
         Key::FlyStartMissionTitle => "Start Mission",
-        Key::FlyAccepted => "Accepted",
         Key::FlyArmVehicleTitle => "Arm Vehicle",
         Key::FlyArmVehicleConsequence => {
             "Motors will start spinning and the vehicle will be ready to fly."
@@ -1384,5 +1383,9 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupIllEscStagePower => "Power / Beep",
         Key::SetupIllEscStageMin => "Min throttle",
         Key::SetupIllNoProps => "No props",
+        Key::SplashSettingsLoaded => "Settings loaded",
+        Key::SplashPreparingMap => "Preparing map",
+        Key::SplashConnectingVehicle => "Starting vehicle connection",
+        Key::SplashReady => "Ready",
     }
 }

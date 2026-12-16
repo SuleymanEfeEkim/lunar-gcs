@@ -2,7 +2,6 @@
 //! rally points, QGC .plan compatibility, validation, and transfer controls.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use egui::{
     Align2, Area, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Pos2, Rect, RichText,
@@ -36,15 +35,6 @@ pub enum FenceDrawMode {
     Circle,
 }
 
-#[derive(Debug, Clone)]
-pub struct ToastItem {
-    pub id: u64,
-    pub is_error: bool,
-    pub message: String,
-    pub created_at: Instant,
-    pub duration_s: f32,
-}
-
 pub struct PlanPageState {
     pub map_state: MapState,
     pub active_tab: PlanTab,
@@ -59,8 +49,7 @@ pub struct PlanPageState {
     pub danger_issues: Vec<String>,
     pub warn_dialog_open: bool,
     pub warn_issues: Vec<String>,
-    pub toasts: Vec<ToastItem>,
-    pub next_toast_id: u64,
+    pub toasts: shared::ToastQueue,
 }
 
 impl PlanPageState {
@@ -79,29 +68,16 @@ impl PlanPageState {
             danger_issues: Vec::new(),
             warn_dialog_open: false,
             warn_issues: Vec::new(),
-            toasts: Vec::new(),
-            next_toast_id: 1,
+            toasts: shared::ToastQueue::default(),
         }
     }
 
     pub fn add_toast(&mut self, is_error: bool, message: impl Into<String>) {
-        let id = self.next_toast_id;
-        self.next_toast_id += 1;
-        self.toasts.push(ToastItem {
-            id,
-            is_error,
-            message: message.into(),
-            created_at: Instant::now(),
-            duration_s: if is_error { 10.0 } else { 6.0 },
-        });
-        if self.toasts.len() > 3 {
-            self.toasts.remove(0);
-        }
+        self.toasts.push(is_error, message);
     }
 
     pub fn prune_toasts(&mut self) {
-        self.toasts
-            .retain(|t| t.created_at.elapsed().as_secs_f32() < t.duration_s);
+        self.toasts.prune();
     }
 }
 
@@ -492,7 +468,7 @@ pub fn render_plan_page(
     // Process command outcomes from session
     for outcome in session.poll_outcomes() {
         match outcome.result {
-            Ok(()) => state.add_toast(false, i18n::plan_outcome_success(&outcome.name)),
+            Ok(()) => state.add_toast(false, i18n::command_accepted(&outcome.name)),
             Err(e) => state.add_toast(true, e.message_tr),
         }
     }
@@ -796,6 +772,7 @@ pub fn render_plan_page(
     // --- 2. MAIN SPLIT: LEFT PANEL + RIGHT MAP ---
     let avail_h = non_neg(ui.available_height());
     let panel_width = 380.0_f32;
+    let mut map_rect = Rect::ZERO;
 
     ui.horizontal(|ui| {
         ui.set_height(avail_h);
@@ -1684,6 +1661,7 @@ pub fn render_plan_page(
         }
 
         // Floating map overlay controls (matching Fly page)
+        map_rect = map_inner_rect;
         crate::widgets::map_view::render_map_overlays(
             ui,
             &mut state.map_state,
@@ -1927,66 +1905,14 @@ pub fn render_plan_page(
             });
     }
 
-    // Toast Notifications
-    if !state.toasts.is_empty() {
-        Area::new(Id::new("plan_toasts_layer"))
-            .order(Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 72.0))
-            .show(ui.ctx(), |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-                    let mut dismiss_id = None;
-
-                    for toast in &state.toasts {
-                        let bg = if toast.is_error {
-                            colors.danger
-                        } else {
-                            colors.ok
-                        };
-
-                        Frame::NONE
-                            .fill(bg)
-                            .corner_radius(CornerRadius::same(10))
-                            .stroke(Stroke::new(1.0_f32, bg))
-                            .inner_margin(Margin::symmetric(14, 8))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                                    let icon = if toast.is_error {
-                                        icons::CLOSE
-                                    } else {
-                                        icons::CHECK
-                                    };
-                                    ui.label(
-                                        RichText::new(icon)
-                                            .size(14.0)
-                                            .strong()
-                                            .color(colors.fg_on_solid),
-                                    );
-                                    ui.label(
-                                        RichText::new(&toast.message)
-                                            .size(13.0)
-                                            .strong()
-                                            .color(colors.fg_on_solid),
-                                    );
-                                    if crate::widgets::shared::toast_close_button(
-                                        ui,
-                                        colors.fg_on_solid,
-                                    )
-                                    .clicked()
-                                    {
-                                        dismiss_id = Some(toast.id);
-                                    }
-                                });
-                            });
-                    }
-
-                    if let Some(did) = dismiss_id {
-                        state.toasts.retain(|t| t.id != did);
-                    }
-                });
-            });
-    }
+    // Toast Notifications (bottom-centre of the map area, above map controls)
+    shared::render_toasts(
+        ui.ctx(),
+        Id::new("plan_toasts_layer"),
+        &mut state.toasts,
+        map_rect,
+        colors,
+    );
 }
 
 fn primary_button_enabled(
