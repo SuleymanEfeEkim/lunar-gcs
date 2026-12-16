@@ -395,7 +395,15 @@ impl SecurityMonitor {
                 None => cmd_info.target_system == 0,
             };
 
-            if is_addressed && !self.is_trusted(src_sysid, src_compid) {
+            // The autopilot itself also sends COMMAND_LONGs to the GCS (e.g.
+            // ACCELCAL_VEHICLE_POS during accel calibration: "place vehicle ..." / result).
+            // Those come from the vehicle, not from another ground station.
+            let from_own_autopilot = self
+                .vehicle_system_id
+                .is_some_and(|v| u32::from(v) == src_sysid)
+                && src_compid == 1;
+
+            if is_addressed && !from_own_autopilot && !self.is_trusted(src_sysid, src_compid) {
                 if self.foreign_commands.len() > MAX_TRACKED_SOURCES {
                     self.foreign_commands.clear();
                 }
@@ -619,6 +627,33 @@ mod tests {
                 count: 3,
             }]
         );
+    }
+
+    #[test]
+    fn accelcal_pos_from_own_autopilot_is_not_foreign() {
+        let mut mon = SecurityMonitor::new(MonitorConfig::default());
+        mon.set_vehicle(1);
+        let t0 = Instant::now();
+        // Seen on a real Cube Orange+: the autopilot asks the GCS for the next accel-cal
+        // position with a broadcast COMMAND_LONG 42429.
+        let accelcal = || {
+            MavMessage::COMMAND_LONG(mavlink::dialects::ardupilotmega::COMMAND_LONG_DATA {
+                target_system: 0,
+                target_component: 0,
+                command: mavlink::dialects::ardupilotmega::MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS,
+                confirmation: 0,
+                param1: 2.0,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                param5: 0.0,
+                param6: 0.0,
+                param7: 0.0,
+            })
+        };
+        assert!(mon.on_frame(&make_frame(1, 1, accelcal()), t0).is_empty());
+        // The same command from another source is still reported.
+        assert_eq!(mon.on_frame(&make_frame(255, 190, accelcal()), t0).len(), 1);
     }
 
     #[test]
