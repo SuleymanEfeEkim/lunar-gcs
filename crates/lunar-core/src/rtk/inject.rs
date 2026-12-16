@@ -35,7 +35,7 @@ pub fn rtcm_to_mavlink(frame: &[u8], seq: &mut u8) -> Vec<GPS_RTCM_DATA_DATA> {
     }
 
     let mut chunks: Vec<&[u8]> = frame.chunks(MAX_FRAGMENT_BYTES).collect();
-    if frame.len() % MAX_FRAGMENT_BYTES == 0 {
+    if frame.len().is_multiple_of(MAX_FRAGMENT_BYTES) {
         chunks.push(&[]);
     }
     chunks
