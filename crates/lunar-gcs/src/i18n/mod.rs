@@ -93,6 +93,8 @@ define_keys!(
     // Top bar & App shell
     SignOut,
     MessagesAndAlerts,
+    AlarmSoundsOnTooltip,
+    AlarmSoundsMutedTooltip,
     SwitchToLightTheme,
     SwitchToDarkTheme,
     FlyLayoutTitle,

@@ -4,7 +4,7 @@
 //! devices are logged as warnings and do not crash the application.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 /// Generated tone audio source implementing [`rodio::Source`].
@@ -95,6 +95,8 @@ enum SoundCmd {
 pub struct SoundManager {
     cmd_tx: tokio::sync::mpsc::UnboundedSender<SoundCmd>,
     volume: Arc<AtomicU32>,
+    /// Session-only mute from the top bar; not persisted, so alarms are back after a restart.
+    muted: Arc<AtomicBool>,
 }
 
 impl SoundManager {
@@ -103,12 +105,18 @@ impl SoundManager {
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<SoundCmd>();
         let volume = Arc::new(AtomicU32::new(100)); // Default 100%
         let vol_thread = Arc::clone(&volume);
+        let muted = Arc::new(AtomicBool::new(false));
+        let muted_thread = Arc::clone(&muted);
 
         // Tests and automated runs (LUNAR_MUTE set) must never use the speakers:
         // keep the channel but drop every command.
         if cfg!(test) || std::env::var_os("LUNAR_MUTE").is_some() {
             drop(cmd_rx);
-            return Self { cmd_tx, volume };
+            return Self {
+                cmd_tx,
+                volume,
+                muted,
+            };
         }
 
         std::thread::Builder::new()
@@ -133,7 +141,11 @@ impl SoundManager {
                 };
 
                 while let Some(cmd) = cmd_rx.blocking_recv() {
-                    let vol = vol_thread.load(Ordering::Relaxed) as f32 / 100.0;
+                    let vol = if muted_thread.load(Ordering::Relaxed) {
+                        0.0
+                    } else {
+                        vol_thread.load(Ordering::Relaxed) as f32 / 100.0
+                    };
                     match cmd {
                         SoundCmd::PlayCritical => {
                             if vol <= 0.0 {
@@ -235,7 +247,11 @@ impl SoundManager {
             })
             .ok();
 
-        Self { cmd_tx, volume }
+        Self {
+            cmd_tx,
+            volume,
+            muted,
+        }
     }
 
     /// Triggers the two-tone critical chime.
@@ -263,6 +279,16 @@ impl SoundManager {
     /// Gets the current volume (0.0 to 1.0).
     pub fn volume(&self) -> f32 {
         self.volume.load(Ordering::Relaxed) as f32 / 100.0
+    }
+
+    /// Mutes or unmutes all alarm tones and speech for this session (volume setting is kept).
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.store(muted, Ordering::Relaxed);
+    }
+
+    /// Whether alarms are muted for this session.
+    pub fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
     }
 }
 

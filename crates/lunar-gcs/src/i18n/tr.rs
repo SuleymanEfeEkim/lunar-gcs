@@ -17,6 +17,10 @@ pub fn text(key: Key) -> &'static str {
         // Top bar & App shell
         Key::SignOut => "Çıkış yap",
         Key::MessagesAndAlerts => "Mesajlar ve Güvenlik Uyarıları",
+        Key::AlarmSoundsOnTooltip => "Alarm sesleri açık — tıklayınca susturulur",
+        Key::AlarmSoundsMutedTooltip => {
+            "Alarm sesleri KAPALI (bu oturum için). Tıklayınca açılır; uygulama yeniden açılınca sesler geri gelir."
+        }
         Key::SwitchToLightTheme => "Açık temaya geç",
         Key::SwitchToDarkTheme => "Koyu temaya geç",
         Key::FlyLayoutTitle => "Uçuş Ekranı Düzeni",

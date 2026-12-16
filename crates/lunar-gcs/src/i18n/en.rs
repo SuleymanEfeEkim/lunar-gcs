@@ -17,6 +17,10 @@ pub fn text(key: Key) -> &'static str {
         // Top bar & App shell
         Key::SignOut => "Sign out",
         Key::MessagesAndAlerts => "Messages & Security Alerts",
+        Key::AlarmSoundsOnTooltip => "Alarm sounds on — click to mute",
+        Key::AlarmSoundsMutedTooltip => {
+            "Alarm sounds MUTED (this session). Click to unmute; they come back when the app restarts."
+        }
         Key::SwitchToLightTheme => "Switch to light theme",
         Key::SwitchToDarkTheme => "Switch to dark theme",
         Key::FlyLayoutTitle => "Fly Screen Layout",

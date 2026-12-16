@@ -33,6 +33,8 @@ pub const GPS: &str = ph::GPS_FIX;
 pub const EKF: &str = ph::PULSE;
 pub const LINK: &str = ph::BROADCAST;
 pub const BELL: &str = ph::BELL;
+pub const SOUND_ON: &str = ph::SPEAKER_HIGH;
+pub const SOUND_OFF: &str = ph::SPEAKER_SLASH;
 pub const CONNECT: &str = ph::PLUGS_CONNECTED;
 pub const DISCONNECT: &str = ph::PLUGS;
 

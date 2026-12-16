@@ -220,6 +220,39 @@ pub fn render_top_bar(
                 *show_messages = !*show_messages;
             }
 
+            // Alarm sound mute (session only). Muted state is drawn in warning colors so it
+            // is never forgotten.
+            let sound = session.sound();
+            let muted = sound.is_muted();
+            let mute_resp = if muted {
+                let hover_border = theme::lerp_color(colors.warn, colors.fg, 0.2);
+                shared::animated_button(
+                    ui,
+                    icons::SOUND_OFF.to_string(),
+                    shared::AnimatedButtonStyle {
+                        fill: colors.warn_bg,
+                        hover_fill: theme::lerp_color(colors.warn_bg, colors.warn, 0.12),
+                        stroke: Stroke::new(1.0_f32, colors.warn),
+                        hover_stroke: Stroke::new(1.0_f32, hover_border),
+                        fg: colors.warn,
+                        hover_fg: colors.warn,
+                        ripple_color: colors.warn,
+                        font: theme::font_body_semibold(),
+                        corner_radius_px: 6.0,
+                        min_size: vec2(32.0, 32.0),
+                        padding: ui.spacing().button_padding,
+                        enabled: true,
+                    },
+                )
+                .on_hover_text(i18n::t(Key::AlarmSoundsMutedTooltip))
+            } else {
+                shared::icon_button(ui, colors, icons::SOUND_ON)
+                    .on_hover_text(i18n::t(Key::AlarmSoundsOnTooltip))
+            };
+            if mute_resp.clicked() {
+                sound.set_muted(!muted);
+            }
+
             // Theme toggle button
             let is_dark = settings.theme == ThemeSetting::Dark;
             let (theme_icon, theme_tooltip) = if is_dark {
