@@ -465,12 +465,7 @@ impl Default for AppSettings {
 impl AppSettings {
     /// Canonical path to `~/.lunaruav/settings.json`.
     pub fn settings_path() -> PathBuf {
-        let home = directories::BaseDirs::new()
-            .map(|b| b.home_dir().to_path_buf())
-            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("."));
-        home.join(".lunaruav").join("settings.json")
+        lunar_core::paths::lunaruav_home().join("settings.json")
     }
 
     /// Loads settings from disk, returning defaults on any failure.

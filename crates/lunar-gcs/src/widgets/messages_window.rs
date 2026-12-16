@@ -556,11 +556,11 @@ fn render_log_toolbar(
                 .clicked()
             {
                 let text = format_current_events(snapshot, state);
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(i18n::t(I18nKey::MessagesFileFilterText), &["txt"])
-                    .set_file_name(i18n::t(I18nKey::MessagesDefaultFilename))
-                    .save_file()
-                {
+                if let Some(path) = crate::widgets::file_dialog::save_file(
+                    i18n::t(I18nKey::Save),
+                    i18n::t(I18nKey::MessagesDefaultFilename),
+                    &[(i18n::t(I18nKey::MessagesFileFilterText), &["txt"])],
+                ) {
                     if let Err(e) = std::fs::write(&path, text) {
                         state.status_message =
                             Some((i18n::messages_save_error(&e.to_string()), Instant::now()));

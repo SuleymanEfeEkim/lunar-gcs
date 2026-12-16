@@ -3141,9 +3141,16 @@ fn render_about_tab(ui: &mut Ui, colors: &ThemeColors) {
 }
 
 fn get_map_cache_dir() -> PathBuf {
-    directories::ProjectDirs::from("com", "lunaruav", "LunarUavGCS")
-        .map(|p| p.cache_dir().join("map_tiles"))
-        .unwrap_or_else(|| std::env::temp_dir().join("lunaruav_gcs_tiles"))
+    #[cfg(target_os = "android")]
+    {
+        lunar_core::paths::lunaruav_home().join("map_cache")
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        directories::ProjectDirs::from("com", "lunaruav", "LunarUavGCS")
+            .map(|p| p.cache_dir().join("map_tiles"))
+            .unwrap_or_else(|| std::env::temp_dir().join("lunaruav_gcs_tiles"))
+    }
 }
 
 fn dir_size(path: &Path) -> u64 {

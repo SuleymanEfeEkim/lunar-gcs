@@ -464,12 +464,7 @@ impl LayoutStore {
 
     /// Canonical path to `~/.lunaruav/layouts.json`.
     pub fn layouts_path() -> PathBuf {
-        let home = directories::BaseDirs::new()
-            .map(|b| b.home_dir().to_path_buf())
-            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("."));
-        home.join(".lunaruav").join("layouts.json")
+        lunar_core::paths::lunaruav_home().join("layouts.json")
     }
 
     /// Loads layouts from `~/.lunaruav/layouts.json`. Never fails; returns default on error.

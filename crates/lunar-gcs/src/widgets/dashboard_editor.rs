@@ -786,11 +786,11 @@ fn render_views_section(
                 } else {
                     format!("{safe_stem}.json")
                 };
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(i18n::t(I18nKey::EditorJsonFilter), &["json"])
-                    .set_file_name(default_file)
-                    .save_file()
-                {
+                if let Some(path) = crate::widgets::file_dialog::save_file(
+                    i18n::t(I18nKey::EditorExport),
+                    &default_file,
+                    &[(i18n::t(I18nKey::EditorJsonFilter), &["json"])],
+                ) {
                     let json = layout_store.export_view(layout_store.active);
                     match std::fs::write(&path, json) {
                         Ok(()) => {
@@ -816,9 +816,10 @@ fn render_views_section(
                 i18n::t(I18nKey::EditorViewImportTip),
             )
             .clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter(i18n::t(I18nKey::EditorJsonFilter), &["json"])
-                    .pick_file()
+                && let Some(path) = crate::widgets::file_dialog::pick_file(
+                    i18n::t(I18nKey::EditorImport),
+                    &[(i18n::t(I18nKey::EditorJsonFilter), &["json"])],
+                )
             {
                 match std::fs::read_to_string(&path) {
                     Ok(content) => match layout_store.import_view(&content) {

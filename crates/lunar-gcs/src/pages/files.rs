@@ -358,7 +358,8 @@ pub fn render_files_tab(
             })
             .inner
             .clicked()
-            && let Some(src) = rfd::FileDialog::new().pick_file()
+            && let Some(src) =
+                crate::widgets::file_dialog::pick_file(i18n::t(Key::FilesUploadBtn), &[])
         {
             let file_name = src
                 .file_name()
@@ -387,9 +388,10 @@ pub fn render_files_tab(
             })
             .inner
             .clicked()
-            && let Some(src) = rfd::FileDialog::new()
-                .add_filter("Lua Script", &["lua"])
-                .pick_file()
+            && let Some(src) = crate::widgets::file_dialog::pick_file(
+                i18n::t(Key::FilesUploadScriptBtn),
+                &[("Lua Script", &["lua"])],
+            )
         {
             let file_name = src
                 .file_name()
@@ -751,9 +753,11 @@ pub fn render_files_tab(
                                     })
                                     .inner
                                     .clicked()
-                                && let Some(dest) = rfd::FileDialog::new()
-                                    .set_file_name(&entry.name)
-                                    .save_file()
+                                && let Some(dest) = crate::widgets::file_dialog::save_file(
+                                    i18n::t(Key::FilesDownloadBtn),
+                                    &entry.name,
+                                    &[],
+                                )
                             {
                                 let cancel = FtpCancelToken::new();
                                 state.active_cancel = Some(cancel.clone());

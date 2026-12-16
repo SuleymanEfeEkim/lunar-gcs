@@ -187,12 +187,7 @@ pub struct UserStore {
 impl UserStore {
     /// Canonical default path to `~/.lunaruav/users.json`.
     pub fn default_path() -> PathBuf {
-        let home = directories::BaseDirs::new()
-            .map(|b| b.home_dir().to_path_buf())
-            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("."));
-        home.join(".lunaruav").join("users.json")
+        lunar_core::paths::lunaruav_home().join("users.json")
     }
 
     /// An empty store that will save to `path` (used when the file is unreadable).

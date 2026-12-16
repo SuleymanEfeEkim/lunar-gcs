@@ -53,3 +53,12 @@ dist/
 
 # Third-party driver packages are downloaded by scripts/build-installer.ps1, never committed
 installer/windows/drivers/*/
+
+# Android build artifacts and native libraries
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/jniLibs/
+*.apk
+*.aab

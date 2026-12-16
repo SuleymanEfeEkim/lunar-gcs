@@ -975,6 +975,23 @@ fn render_firmware_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (state, session, snapshot);
+        render_quiet_notice(ui, i18n::android_desktop_only_notice(), colors);
+    }
+    #[cfg(not(target_os = "android"))]
+    render_firmware_step_desktop(ui, state, session, snapshot, colors);
+}
+
+#[cfg(not(target_os = "android"))]
+fn render_firmware_step_desktop(
+    ui: &mut Ui,
+    state: &mut SetupPageState,
+    session: &Session,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
     let detected_board_id = snapshot
         .setup
         .detected_board
@@ -1187,6 +1204,7 @@ fn render_firmware_step(
     });
 }
 
+#[cfg(not(target_os = "android"))]
 fn render_flash_progress(
     ui: &mut Ui,
     prog: &lunar_app::setup::FlashProgressUi,

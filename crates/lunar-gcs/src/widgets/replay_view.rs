@@ -660,13 +660,12 @@ fn fit_track_to_bounds(state: &mut ReplayState, map_size: egui::Vec2) {
 }
 
 fn open_tlog_dialog(state: &mut ReplayState, ctx: &egui::Context) {
-    let mut dialog = rfd::FileDialog::new()
-        .add_filter(i18n::t(Key::AnalysisReplayFileFilter), &["tlog", "TLOG"]);
     let dir = tlogs_dir();
-    if dir.is_dir() {
-        dialog = dialog.set_directory(&dir);
-    }
-    if let Some(path) = dialog.pick_file() {
+    if let Some(path) = crate::widgets::file_dialog::pick_file_in(
+        i18n::t(Key::AnalysisReplayOpenBtn),
+        &[(i18n::t(Key::AnalysisReplayFileFilter), &["tlog", "TLOG"])],
+        Some(&dir),
+    ) {
         start_loading_tlog_file(state, ctx, path);
     }
 }

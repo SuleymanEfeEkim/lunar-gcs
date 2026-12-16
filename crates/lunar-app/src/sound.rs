@@ -132,7 +132,7 @@ impl SoundManager {
                 };
 
                 // Try initializing TTS engine
-                let mut tts_engine = match tts::Tts::default() {
+                let mut tts_engine = match speech::Tts::default() {
                     Ok(engine) => Some(engine),
                     Err(e) => {
                         tracing::warn!("Failed to initialize TTS engine: {e}");
@@ -230,7 +230,7 @@ impl SoundManager {
                             }
                             if tts_engine.is_none() {
                                 // Try re-initializing once if previously failed
-                                tts_engine = tts::Tts::default().ok();
+                                tts_engine = speech::Tts::default().ok();
                             }
                             if let Some(engine) = &mut tts_engine
                                 && let Err(e) = engine.speak(&phrase, false)
@@ -340,5 +340,27 @@ mod tests {
         sm.play_critical();
         sm.play_caution();
         sm.speak("Test mesajı");
+    }
+}
+
+/// Speech backend. Android has no TTS yet: the `tts` crate's Android backend needs a Java
+/// bridge class and panics in `JNI_OnLoad` without it, so speech is simply unavailable there.
+mod speech {
+    #[cfg(not(target_os = "android"))]
+    pub use tts::Tts;
+
+    #[cfg(target_os = "android")]
+    pub struct Tts;
+
+    #[cfg(target_os = "android")]
+    #[allow(clippy::should_implement_trait)]
+    impl Tts {
+        pub fn default() -> Result<Self, &'static str> {
+            Err("speech is not available on Android yet")
+        }
+
+        pub fn speak(&mut self, _text: &str, _interrupt: bool) -> Result<(), &'static str> {
+            Err("speech is not available on Android yet")
+        }
     }
 }

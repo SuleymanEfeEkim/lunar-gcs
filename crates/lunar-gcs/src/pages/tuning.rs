@@ -303,12 +303,7 @@ pub fn collect_tuning_backup_params(params: &[UiParam]) -> BTreeMap<String, f64>
 
 /// Canonical directory for tuning backups (`~/.lunaruav/tuning-backups`).
 pub fn default_backup_dir() -> PathBuf {
-    let home = directories::BaseDirs::new()
-        .map(|b| b.home_dir().to_path_buf())
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".lunaruav").join("tuning-backups")
+    lunar_core::paths::lunaruav_home().join("tuning-backups")
 }
 
 /// Formats `<UTC YYYY-MM-DD_HH-MM-SS>.json` from `SystemTime`.

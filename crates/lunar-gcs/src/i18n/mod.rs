@@ -1799,6 +1799,24 @@ pub fn settings_profile_delete_title(name: &str) -> String {
     }
 }
 
+/// Short notice for features only available on desktop builds.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn android_desktop_only_notice() -> &'static str {
+    match current_lang() {
+        Lang::Tr => "Android'de yok / masaüstünde kullanın",
+        Lang::En => "Not available on Android / use on desktop",
+    }
+}
+
+/// Toast notice shown when attempting to open an external browser on Android.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn android_browser_unsupported() -> &'static str {
+    match current_lang() {
+        Lang::Tr => "Tarayıcı açma Android'de desteklenmiyor",
+        Lang::En => "Opening a browser is not supported on Android",
+    }
+}
+
 /// Signing key fingerprint line.
 pub fn settings_key_fingerprint(fp: &str) -> String {
     match current_lang() {

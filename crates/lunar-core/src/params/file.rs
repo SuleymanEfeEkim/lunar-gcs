@@ -113,10 +113,7 @@ pub fn diff_params(
 
 /// Compute the cache path for a vehicle: `~/.lunaruav/cache/<sysid>.param`.
 pub fn cache_path(sysid: u8) -> PathBuf {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    home.join(".lunaruav")
+    crate::paths::lunaruav_home()
         .join("cache")
         .join(format!("{sysid}.param"))
 }

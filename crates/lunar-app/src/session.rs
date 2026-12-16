@@ -4895,12 +4895,7 @@ async fn sync_share_server(
 
 /// Canonical directory for recorded `.tlog` files (`~/.lunaruav/tlogs`).
 pub fn tlogs_dir() -> PathBuf {
-    let home = directories::BaseDirs::new()
-        .map(|b| b.home_dir().to_path_buf())
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".lunaruav").join("tlogs")
+    lunar_core::paths::lunaruav_home().join("tlogs")
 }
 
 /// Converts Unix seconds (UTC) into `(year, month, day, hour, minute, second)`.

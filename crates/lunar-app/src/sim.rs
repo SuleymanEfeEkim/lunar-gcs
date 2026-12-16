@@ -536,12 +536,7 @@ pub fn parse_cyg_dlls_from_list_json(json_str: &str) -> Vec<String> {
 
 /// Resolves the user's home directory consistently with `AppSettings`.
 pub fn lunaruav_home_dir() -> PathBuf {
-    let home = directories::BaseDirs::new()
-        .map(|b| b.home_dir().to_path_buf())
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".lunaruav")
+    lunar_core::paths::lunaruav_home()
 }
 
 /// Root SITL storage directory (`~/.lunaruav/sitl`).

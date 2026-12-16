@@ -100,10 +100,7 @@ impl KeyStore {
 
     /// `~/.lunaruav/keys` (or `./.lunaruav/keys` if no home directory is known).
     pub fn default_location() -> Self {
-        let home = std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .map_or_else(|| PathBuf::from("."), PathBuf::from);
-        Self::new(home.join(".lunaruav").join("keys"))
+        Self::new(crate::paths::lunaruav_home().join("keys"))
     }
 
     pub fn dir(&self) -> &Path {

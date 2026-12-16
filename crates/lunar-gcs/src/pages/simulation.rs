@@ -2,7 +2,9 @@
 //! map location picker, optional LAN UDP sharing, and live 200-line log tail.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+#[cfg(not(target_os = "android"))]
+use std::time::Duration;
+use std::time::Instant;
 
 use egui::{
     Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, Pos2, Rect, RichText, ScrollArea,
@@ -141,6 +143,40 @@ impl SimulationPageState {
 
 /// Renders the Simülasyon page (two columns >= 900 px, stacked below).
 pub fn render_simulation_page(
+    ui: &mut Ui,
+    state: &mut SimulationPageState,
+    sim: &SimManager,
+    session: &Session,
+    session_snapshot: &SessionSnapshot,
+    map_state: &mut MapState,
+    colors: &ThemeColors,
+) {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (state, sim, session, session_snapshot, map_state);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+            ui.label(
+                RichText::new(i18n::t(Key::SimTitle))
+                    .font(theme::font_page_title())
+                    .color(colors.fg),
+            );
+            shared::callout(
+                ui,
+                colors,
+                BadgeTone::Info,
+                icons::INFO,
+                i18n::android_desktop_only_notice(),
+            );
+        });
+    }
+
+    #[cfg(not(target_os = "android"))]
+    render_simulation_page_desktop(ui, state, sim, session, session_snapshot, map_state, colors);
+}
+
+#[cfg(not(target_os = "android"))]
+fn render_simulation_page_desktop(
     ui: &mut Ui,
     state: &mut SimulationPageState,
     sim: &SimManager,

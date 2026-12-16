@@ -2413,23 +2413,34 @@ fn render_plugin_details(
                     }
                 }
             } else if state_info.can_start {
-                if shared::primary_button(
-                    ui,
-                    colors,
-                    format!("{} {}", icons::PLAY, i18n::t(Key::PluginsStartBtn)),
-                )
-                .clicked()
+                #[cfg(not(target_os = "android"))]
                 {
-                    match manager.start(session, &plugin.id) {
-                        Ok(()) => {
-                            state.action_errors.remove(&plugin.id);
-                            state.states = manager.states();
-                            state.last_states_refresh = Some(Instant::now());
-                        }
-                        Err(err) => {
-                            state.action_errors.insert(plugin.id.clone(), err);
+                    if shared::primary_button(
+                        ui,
+                        colors,
+                        format!("{} {}", icons::PLAY, i18n::t(Key::PluginsStartBtn)),
+                    )
+                    .clicked()
+                    {
+                        match manager.start(session, &plugin.id) {
+                            Ok(()) => {
+                                state.action_errors.remove(&plugin.id);
+                                state.states = manager.states();
+                                state.last_states_refresh = Some(Instant::now());
+                            }
+                            Err(err) => {
+                                state.action_errors.insert(plugin.id.clone(), err);
+                            }
                         }
                     }
+                }
+                #[cfg(target_os = "android")]
+                {
+                    ui.label(
+                        RichText::new(i18n::android_desktop_only_notice())
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
                 }
             } else {
                 let disabled_btn = egui::Button::new(

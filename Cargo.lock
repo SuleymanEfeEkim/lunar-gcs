@@ -3103,6 +3103,7 @@ name = "lunar-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "directories",
  "getrandom 0.4.3",
  "mavlink",
  "quick-xml 0.42.0",
@@ -3163,6 +3164,7 @@ dependencies = [
  "tracing-subscriber",
  "walkers",
  "windows-sys 0.59.0",
+ "winit",
  "winresource",
 ]
 

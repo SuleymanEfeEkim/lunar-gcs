@@ -6,6 +6,11 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[lib]
+name = "lunar_gcs"
+crate-type = ["rlib", "cdylib"]
+path = "src/lib.rs"
+
 [[bin]]
 name = "lunaruav-gcs-native"
 path = "src/main.rs"
@@ -17,7 +22,6 @@ lunar-remote = { workspace = true }
 lunar-video = { workspace = true }
 openh264 = "0.9.10"
 if-addrs = { workspace = true }
-eframe = { workspace = true }
 egui = { workspace = true }
 egui_extras = { workspace = true, features = ["svg"] }
 egui_plot = { workspace = true }
@@ -29,10 +33,18 @@ image = { workspace = true }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
-rfd = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 gilrs = "0.11"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { workspace = true }
+rfd = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# accesskit only works with GameActivity, so Android uses eframe without it.
+eframe = { version = "0.33", default-features = false, features = ["android-native-activity", "default_fonts", "glow"] }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "android-native-activity"] }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"

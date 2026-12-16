@@ -259,9 +259,7 @@ pub struct AnalysisPageState {
 
 impl Default for AnalysisPageState {
     fn default() -> Self {
-        let dest_folder = directories::UserDirs::new()
-            .map(|u| u.home_dir().join(".lunaruav").join("logs"))
-            .unwrap_or_else(|| PathBuf::from("./logs"));
+        let dest_folder = lunar_core::paths::lunaruav_home().join("logs");
 
         Self {
             active_tab: AnalysisTab::Inspector,
@@ -1919,15 +1917,13 @@ fn render_log_charts_tab(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Th
             ),
         )
         .clicked()
+            && let Some(path) = crate::widgets::file_dialog::pick_file_in(
+                i18n::t(Key::AnalysisBinOpenBtn),
+                &[(i18n::t(Key::AnalysisBinFileFilter), &["bin", "BIN"])],
+                Some(&state.dest_folder),
+            )
         {
-            let mut dialog = rfd::FileDialog::new()
-                .add_filter(i18n::t(Key::AnalysisBinFileFilter), &["bin", "BIN"]);
-            if state.dest_folder.is_dir() {
-                dialog = dialog.set_directory(&state.dest_folder);
-            }
-            if let Some(path) = dialog.pick_file() {
-                start_loading_bin_file(state, ui.ctx(), path);
-            }
+            start_loading_bin_file(state, ui.ctx(), path);
         }
 
         let current_name = state
@@ -2041,15 +2037,13 @@ fn render_log_charts_tab(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Th
                 Some(i18n::t(Key::AnalysisBinEmptyDesc)),
                 Some(i18n::t(Key::AnalysisBinOpenBtn)),
             ) && resp.clicked()
+                && let Some(path) = crate::widgets::file_dialog::pick_file_in(
+                    i18n::t(Key::AnalysisBinOpenBtn),
+                    &[(i18n::t(Key::AnalysisBinFileFilter), &["bin", "BIN"])],
+                    Some(&state.dest_folder),
+                )
             {
-                let mut dialog = rfd::FileDialog::new()
-                    .add_filter(i18n::t(Key::AnalysisBinFileFilter), &["bin", "BIN"]);
-                if state.dest_folder.is_dir() {
-                    dialog = dialog.set_directory(&state.dest_folder);
-                }
-                if let Some(path) = dialog.pick_file() {
-                    start_loading_bin_file(state, ui.ctx(), path);
-                }
+                start_loading_bin_file(state, ui.ctx(), path);
             }
         });
         return;
@@ -2988,9 +2982,10 @@ fn render_logs_tab(
             });
 
         if shared::secondary_button(ui, colors, i18n::t(Key::AnalysisLogsPickFolder)).clicked()
-            && let Some(folder) = rfd::FileDialog::new()
-                .set_directory(&state.dest_folder)
-                .pick_folder()
+            && let Some(folder) = crate::widgets::file_dialog::pick_folder_in(
+                i18n::t(Key::AnalysisLogsPickFolder),
+                Some(&state.dest_folder),
+            )
         {
             state.dest_folder = folder;
             state.bin_files_scanned = false;

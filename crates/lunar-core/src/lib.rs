@@ -14,6 +14,7 @@ pub mod link;
 pub mod logs;
 pub mod mission;
 pub mod params;
+pub mod paths;
 pub mod rtk;
 pub mod security;
 pub mod vehicle;

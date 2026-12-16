@@ -116,18 +116,9 @@ impl std::error::Error for OfflineTileError {}
 
 /// Returns the root directory for offline Esri satellite tiles: `~/.lunaruav/offline_tiles/esri`.
 pub fn offline_esri_dir() -> PathBuf {
-    directories::UserDirs::new()
-        .map(|u| {
-            u.home_dir()
-                .join(".lunaruav")
-                .join("offline_tiles")
-                .join("esri")
-        })
-        .unwrap_or_else(|| {
-            std::env::temp_dir()
-                .join("lunaruav_offline_tiles")
-                .join("esri")
-        })
+    lunar_core::paths::lunaruav_home()
+        .join("offline_tiles")
+        .join("esri")
 }
 
 /// Returns `{root}/{z}/{x}/{y}.png` for `tile_id`.

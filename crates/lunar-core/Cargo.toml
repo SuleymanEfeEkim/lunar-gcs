@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
+directories.workspace = true
 getrandom = "0.4.3"
 # MIT/Apache-2.0. Own transports (stats, multi-peer UDP), so the crate's sync transports are off.
 mavlink = { version = "0.21.0", default-features = false, features = [

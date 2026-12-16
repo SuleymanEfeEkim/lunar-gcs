@@ -480,6 +480,11 @@ impl LunarGcsApp {
         let map_state = MapState::new(&cc.egui_ctx);
         let plan_page_state = PlanPageState::new(&cc.egui_ctx);
         let mut connection_bar_state = ConnectionBarState::default();
+        #[cfg(target_os = "android")]
+        {
+            connection_bar_state.selected_port_key = "udp".to_string();
+            connection_bar_state.network_address = "0.0.0.0:14550".to_string();
+        }
         connection_bar_state.initialize_from_settings(&settings);
 
         let start_page = cli.page.unwrap_or(Page::Fly);
@@ -489,6 +494,7 @@ impl LunarGcsApp {
         } else {
             PluginManager::new()
         };
+        #[cfg(not(target_os = "android"))]
         plugin_manager.start_all();
 
         let sim_repaint_ctx = cc.egui_ctx.clone();
@@ -1005,6 +1011,9 @@ impl App for LunarGcsApp {
         crate::widgets::shared::set_multi_vehicle_active_sysid(ctx, multi_sysid);
         for (is_err, msg) in crate::widgets::shared::take_pending_toasts(ctx) {
             self.fly_page_state.add_toast(is_err, msg);
+        }
+        if let Some(notice) = crate::widgets::file_dialog::take_android_notice() {
+            self.fly_page_state.add_toast(false, notice);
         }
 
         // Track flight time since armed
@@ -1891,6 +1900,7 @@ fn render_update_modal(
                 )
                 .clicked()
                 {
+                    #[cfg(not(target_os = "android"))]
                     match crate::widgets::shared::open_external_url(&info.html_url) {
                         Ok(()) => {
                             update_ui.browser_error = None;
@@ -1898,6 +1908,11 @@ fn render_update_modal(
                         Err(err) => {
                             update_ui.browser_error = Some(err);
                         }
+                    }
+                    #[cfg(target_os = "android")]
+                    {
+                        update_ui.browser_error =
+                            Some(i18n::android_browser_unsupported().to_string());
                     }
                 }
 

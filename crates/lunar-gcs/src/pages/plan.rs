@@ -788,9 +788,10 @@ pub fn render_plan_page(
 
                 // File Open (.plan)
                 if shared::secondary_button(ui, colors, i18n::t(Key::PlanOpenBtn)).clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Plan File", &["plan", "json"])
-                        .pick_file()
+                    && let Some(path) = crate::widgets::file_dialog::pick_file(
+                        i18n::t(Key::PlanOpenBtn),
+                        &[("Plan File", &["plan", "json"])],
+                    )
                 {
                     match std::fs::read_to_string(&path) {
                         Ok(content) => match parse_plan_json(&content) {
@@ -817,11 +818,11 @@ pub fn render_plan_page(
                     let draft = snapshot.mission_draft.clone();
                     match build_plan_json(&draft) {
                         Ok(json) => {
-                            if let Some(path) = rfd::FileDialog::new()
-                                .add_filter("Plan File", &["plan"])
-                                .set_file_name("mission.plan")
-                                .save_file()
-                            {
+                            if let Some(path) = crate::widgets::file_dialog::save_file(
+                                i18n::t(Key::PlanSaveBtn),
+                                "mission.plan",
+                                &[("Plan File", &["plan"])],
+                            ) {
                                 if let Err(e) = std::fs::write(&path, json) {
                                     state.add_toast(true, i18n::plan_file_save_err(&e.to_string()));
                                 } else {

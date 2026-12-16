@@ -404,35 +404,51 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
 
     // 3. Configure text sizes and styles (DESIGN.md v3: body 13, meta 11.5, title 18, value 16 mono, instrument 24 mono)
     let mut style = (*ctx.style()).clone();
+    #[cfg(target_os = "android")]
+    let (small_sz, body_sz, heading_sz, value_sz, instr_sz) = (12.5, 14.5, 19.5, 17.5, 26.0);
+    #[cfg(not(target_os = "android"))]
+    let (small_sz, body_sz, heading_sz, value_sz, instr_sz) = (11.5, 13.0, 18.0, 16.0, 24.0);
+
     style.text_styles = [
         (
             TextStyle::Small,
-            FontId::new(11.5, FontFamily::Proportional),
+            FontId::new(small_sz, FontFamily::Proportional),
         ),
-        (TextStyle::Body, FontId::new(13.0, FontFamily::Proportional)),
+        (
+            TextStyle::Body,
+            FontId::new(body_sz, FontFamily::Proportional),
+        ),
         (
             TextStyle::Button,
-            FontId::new(13.0, FontFamily::Proportional),
+            FontId::new(body_sz, FontFamily::Proportional),
         ),
-        (TextStyle::Heading, FontId::new(18.0, semibold())),
+        (TextStyle::Heading, FontId::new(heading_sz, semibold())),
         (
             TextStyle::Monospace,
-            FontId::new(13.0, FontFamily::Monospace),
+            FontId::new(body_sz, FontFamily::Monospace),
         ),
         (
             TextStyle::Name("Value".into()),
-            FontId::new(16.0, FontFamily::Monospace),
+            FontId::new(value_sz, FontFamily::Monospace),
         ),
         (
             TextStyle::Name("Instrument".into()),
-            FontId::new(24.0, FontFamily::Monospace),
+            FontId::new(instr_sz, FontFamily::Monospace),
         ),
     ]
     .into();
 
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-    style.spacing.button_padding = egui::vec2(12.0, 6.0);
-    style.spacing.interact_size = egui::vec2(40.0, 30.0);
+    #[cfg(target_os = "android")]
+    {
+        style.spacing.button_padding = egui::vec2(14.0, 8.0);
+        style.spacing.interact_size = egui::vec2(44.0, 44.0);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        style.spacing.button_padding = egui::vec2(12.0, 6.0);
+        style.spacing.interact_size = egui::vec2(40.0, 30.0);
+    }
     style.spacing.window_margin = egui::Margin::same(16);
     style.spacing.menu_margin = egui::Margin::same(8);
     style.spacing.scroll.bar_width = 8.0;

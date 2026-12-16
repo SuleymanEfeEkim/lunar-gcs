@@ -584,10 +584,10 @@ fn render_toolbar(
         {
             if snapshot.params.is_empty() {
                 state.set_toast(i18n::t(Key::ParamsDownloadFirstToast), true);
-            } else if let Some(path) = rfd::FileDialog::new()
-                .add_filter(i18n::t(Key::ParamsFileFilter), &["param"])
-                .pick_file()
-            {
+            } else if let Some(path) = crate::widgets::file_dialog::pick_file(
+                i18n::t(Key::ParamsLoadBtn),
+                &[(i18n::t(Key::ParamsFileFilter), &["param"])],
+            ) {
                 match std::fs::read_to_string(&path) {
                     Ok(content) => match parse_param_file(&content) {
                         Ok(file_params) => {
@@ -635,11 +635,11 @@ fn render_toolbar(
                 .collect();
             if floats.is_empty() {
                 state.set_toast(i18n::t(Key::ParamsNoneToExportToast), true);
-            } else if let Some(path) = rfd::FileDialog::new()
-                .add_filter(i18n::t(Key::ParamsFileFilter), &["param"])
-                .set_file_name("parameters.param")
-                .save_file()
-            {
+            } else if let Some(path) = crate::widgets::file_dialog::save_file(
+                i18n::t(Key::ParamsSaveBtn),
+                "parameters.param",
+                &[(i18n::t(Key::ParamsFileFilter), &["param"])],
+            ) {
                 let content = format_param_file(&floats);
                 match std::fs::write(&path, content) {
                     Ok(()) => {
@@ -658,9 +658,10 @@ fn render_toolbar(
         if shared::ghost_button(ui, colors, icons::COMPARE, i18n::t(Key::ParamsCompareBtn))
             .on_hover_text(i18n::t(Key::ParamsCompareTooltip))
             .clicked()
-            && let Some(path) = rfd::FileDialog::new()
-                .add_filter(i18n::t(Key::ParamsFileFilter), &["param"])
-                .pick_file()
+            && let Some(path) = crate::widgets::file_dialog::pick_file(
+                i18n::t(Key::ParamsCompareBtn),
+                &[(i18n::t(Key::ParamsFileFilter), &["param"])],
+            )
         {
             match std::fs::read_to_string(&path) {
                 Ok(content) => match parse_param_file(&content) {

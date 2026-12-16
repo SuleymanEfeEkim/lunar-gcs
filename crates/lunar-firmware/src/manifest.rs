@@ -77,11 +77,7 @@ struct RawItem {
 
 /// Helper to get the standard cache path: `~/.lunaruav/firmware/manifest.json.gz`.
 pub fn default_manifest_cache_path() -> PathBuf {
-    let base = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir());
-    base.join(".lunaruav")
+    lunar_core::paths::lunaruav_home()
         .join("firmware")
         .join("manifest.json.gz")
 }
