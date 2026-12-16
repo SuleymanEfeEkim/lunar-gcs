@@ -735,12 +735,76 @@ impl CommandClient {
         let (cmd, params) = set_roi_none_params();
         self.command_long(cmd, params, CmdOpts::default()).await
     }
+
+    /// Sets a single servo output PWM value (`MAV_CMD_DO_SET_SERVO`).
+    /// `instance` is 1-based (`1..=16`), `pwm` is in `800..=2200` µs.
+    /// Refused immediately if the vehicle is armed or in the arm window.
+    pub async fn set_servo(&self, instance: u8, pwm: u16) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        if self.is_armed_or_arming() {
+            return Err(CommandError::PreconditionFailed(
+                "servo test refused while armed".to_string(),
+            ));
+        }
+        let (cmd, params) = set_servo_params(instance, pwm)?;
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Sets a relay state (`MAV_CMD_DO_SET_RELAY`).
+    /// `instance` is 0-based (`0..=5` for `RELAY1..RELAY6` / `RELAY_PIN..`).
+    /// Refused immediately if the vehicle is armed or in the arm window.
+    pub async fn set_relay(&self, instance: u8, on: bool) -> Result<MavResult, CommandError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CommandError::NoVehicle);
+        }
+        if self.is_armed_or_arming() {
+            return Err(CommandError::PreconditionFailed(
+                "relay command refused while armed".to_string(),
+            ));
+        }
+        let (cmd, params) = set_relay_params(instance, on)?;
+        self.command_long(cmd, params, CmdOpts::default()).await
+    }
+
+    /// Requests a telemetry message emission interval via `MAV_CMD_SET_MESSAGE_INTERVAL`.
+    /// `interval_us` is in microseconds (`> 0.0`), `0.0` for default rate, or `-1.0` to disable.
+    pub async fn set_message_interval_us(
+        &self,
+        message_id: u32,
+        interval_us: f32,
+    ) -> Result<(), CommandError> {
+        let target = self
+            .live_state
+            .borrow()
+            .identity
+            .clone()
+            .ok_or(CommandError::NoVehicle)?;
+        let msg = set_message_interval_msg(
+            target.system_id,
+            target.component_id,
+            message_id,
+            interval_us,
+        );
+        self.sender.send(&msg).await?;
+        Ok(())
+    }
 }
 
 /// Hard core limit for motor test throttle (percent). Props may be on: keep it low.
 pub const MOTOR_TEST_MAX_THROTTLE_PCT: f32 = 20.0;
 /// Hard core limit for one motor test run (seconds).
 pub const MOTOR_TEST_MAX_DURATION_S: f32 = 5.0;
+
+/// Maximum servo output channel index supported (`1..=16`).
+pub const SERVO_MAX_OUTPUTS: u8 = 16;
+/// Minimum allowed servo PWM in microseconds.
+pub const SERVO_PWM_MIN: u16 = 800;
+/// Maximum allowed servo PWM in microseconds.
+pub const SERVO_PWM_MAX: u16 = 2200;
+/// Maximum relay instance count (`0..=5` for `RELAY1..6`).
+pub const RELAY_MAX_OUTPUTS: u8 = 6;
 
 /// Minimum gimbal pitch angle in degrees.
 pub const GIMBAL_PITCH_MIN_DEG: f32 = -90.0;
@@ -979,6 +1043,96 @@ pub fn set_roi_location_msg(
 pub fn set_roi_none_msg(target_system: u8, target_component: u8) -> MavMessage {
     let (cmd, params) = set_roi_none_params();
     build_command_long_msg(target_system, target_component, cmd, params)
+}
+
+/// Returns `(MavCmd, params)` for `MAV_CMD_DO_SET_SERVO` (`instance` in `1..=16`, `pwm` in `800..=2200`).
+pub fn set_servo_params(instance: u8, pwm: u16) -> Result<(MavCmd, [f32; 7]), CommandError> {
+    if !(1..=SERVO_MAX_OUTPUTS).contains(&instance) {
+        return Err(CommandError::InvalidInput(format!(
+            "servo instance must be between 1 and {SERVO_MAX_OUTPUTS}, got {instance}"
+        )));
+    }
+    if !(SERVO_PWM_MIN..=SERVO_PWM_MAX).contains(&pwm) {
+        return Err(CommandError::InvalidInput(format!(
+            "servo PWM must be between {SERVO_PWM_MIN} and {SERVO_PWM_MAX}, got {pwm}"
+        )));
+    }
+    Ok((
+        MavCmd::MAV_CMD_DO_SET_SERVO,
+        [f32::from(instance), f32::from(pwm), 0.0, 0.0, 0.0, 0.0, 0.0],
+    ))
+}
+
+/// Builds a `COMMAND_LONG` message for `MAV_CMD_DO_SET_SERVO`.
+pub fn set_servo_msg(
+    target_system: u8,
+    target_component: u8,
+    instance: u8,
+    pwm: u16,
+) -> Result<MavMessage, CommandError> {
+    let (cmd, params) = set_servo_params(instance, pwm)?;
+    Ok(build_command_long_msg(
+        target_system,
+        target_component,
+        cmd,
+        params,
+    ))
+}
+
+/// Returns `(MavCmd, params)` for `MAV_CMD_DO_SET_RELAY` (`instance` 0-based `0..16`).
+pub fn set_relay_params(instance: u8, on: bool) -> Result<(MavCmd, [f32; 7]), CommandError> {
+    if instance >= 16 {
+        return Err(CommandError::InvalidInput(format!(
+            "relay instance must be < 16, got {instance}"
+        )));
+    }
+    let state = if on { 1.0 } else { 0.0 };
+    Ok((
+        MavCmd::MAV_CMD_DO_SET_RELAY,
+        [f32::from(instance), state, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ))
+}
+
+/// Formats a `MavResult` ACK returned by `DO_SET_SERVO` / `DO_SET_RELAY`.
+pub fn format_ack_result(result: MavResult) -> String {
+    match result {
+        MavResult::MAV_RESULT_ACCEPTED => {
+            crate::lang::pick("Kabul edildi (ACCEPTED)", "Accepted (ACCEPTED)").to_string()
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+/// Builds a `COMMAND_LONG` message for `MAV_CMD_DO_SET_RELAY`.
+pub fn set_relay_msg(
+    target_system: u8,
+    target_component: u8,
+    instance: u8,
+    on: bool,
+) -> Result<MavMessage, CommandError> {
+    let (cmd, params) = set_relay_params(instance, on)?;
+    Ok(build_command_long_msg(
+        target_system,
+        target_component,
+        cmd,
+        params,
+    ))
+}
+
+/// Builds a `COMMAND_LONG` message for `MAV_CMD_SET_MESSAGE_INTERVAL`.
+/// `interval_us`: `> 0.0` for microsecond interval, `0.0` for default rate, `-1.0` to disable.
+pub fn set_message_interval_msg(
+    target_system: u8,
+    target_component: u8,
+    message_id: u32,
+    interval_us: f32,
+) -> MavMessage {
+    build_command_long_msg(
+        target_system,
+        target_component,
+        MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL,
+        [message_id as f32, interval_us, 0.0, 0.0, 0.0, 0.0, 0.0],
+    )
 }
 
 fn sanitize_manual_axis(val: f32) -> f32 {
@@ -1993,5 +2147,129 @@ mod tests {
             ))
             .await;
         assert_eq!(t5.await.unwrap().unwrap(), MavResult::MAV_RESULT_ACCEPTED);
+    }
+
+    #[test]
+    fn test_servo_and_relay_msg_builders() {
+        match set_servo_msg(1, 1, 5, 1500).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.target_system, 1);
+                assert_eq!(c.target_component, 1);
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_SET_SERVO);
+                assert_eq!(c.param1, 5.0);
+                assert_eq!(c.param2, 1500.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+
+        assert!(matches!(
+            set_servo_msg(1, 1, 0, 1500),
+            Err(CommandError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            set_servo_msg(1, 1, 17, 1500),
+            Err(CommandError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            set_servo_msg(1, 1, 1, 799),
+            Err(CommandError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            set_servo_msg(1, 1, 1, 2201),
+            Err(CommandError::InvalidInput(_))
+        ));
+
+        match set_relay_msg(1, 1, 0, true).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_SET_RELAY);
+                assert_eq!(c.param1, 0.0);
+                assert_eq!(c.param2, 1.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+        match set_relay_msg(1, 1, 3, false).unwrap() {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_DO_SET_RELAY);
+                assert_eq!(c.param1, 3.0);
+                assert_eq!(c.param2, 0.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+        assert!(matches!(
+            set_relay_msg(1, 1, 16, true),
+            Err(CommandError::InvalidInput(_))
+        ));
+
+        match set_message_interval_msg(1, 1, 36, 200_000.0) {
+            MavMessage::COMMAND_LONG(c) => {
+                assert_eq!(c.command, MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL);
+                assert_eq!(c.param1, 36.0);
+                assert_eq!(c.param2, 200_000.0);
+            }
+            other => panic!("expected COMMAND_LONG, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_servo_and_relay_armed_guard_and_ack() {
+        let (mut conn, mut vehicle) = setup_test_conn(false).await;
+        wait_vehicle_connected(&mut conn, &mut vehicle).await;
+        let client = conn.commands();
+
+        // Armed -> refused immediately without sending
+        vehicle.send(&vehicle_heartbeat(0, true)).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(matches!(
+            client.set_servo(9, 1500).await,
+            Err(CommandError::PreconditionFailed(_))
+        ));
+        assert!(matches!(
+            client.set_relay(0, true).await,
+            Err(CommandError::PreconditionFailed(_))
+        ));
+
+        // Disarmed -> sent and ACK returned
+        vehicle.send(&vehicle_heartbeat(0, false)).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+
+        let c_servo = client.clone();
+        let t_servo = tokio::spawn(async move { c_servo.set_servo(9, 1650).await });
+        let rx_servo = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("expected DO_SET_SERVO");
+        assert_eq!(rx_servo.command, MavCmd::MAV_CMD_DO_SET_SERVO);
+        assert_eq!(rx_servo.param1, 9.0);
+        assert_eq!(rx_servo.param2, 1650.0);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_SET_SERVO,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(
+            t_servo.await.unwrap().unwrap(),
+            MavResult::MAV_RESULT_ACCEPTED
+        );
+
+        let c_relay = client.clone();
+        let t_relay = tokio::spawn(async move { c_relay.set_relay(2, true).await });
+        let rx_relay = vehicle
+            .wait_command_long(Duration::from_millis(500))
+            .await
+            .expect("expected DO_SET_RELAY");
+        assert_eq!(rx_relay.command, MavCmd::MAV_CMD_DO_SET_RELAY);
+        assert_eq!(rx_relay.param1, 2.0);
+        assert_eq!(rx_relay.param2, 1.0);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_SET_RELAY,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert_eq!(
+            t_relay.await.unwrap().unwrap(),
+            MavResult::MAV_RESULT_ACCEPTED
+        );
     }
 }

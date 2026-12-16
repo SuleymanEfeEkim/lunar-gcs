@@ -76,6 +76,8 @@ pub struct Telemetry {
     pub gimbal_yaw_deg: Option<f32>,
     /// Real photo count incremented on each incoming `CAMERA_FEEDBACK` frame.
     pub camera_photo_count: u32,
+    /// Live servo output PWM values (1..=16) from `SERVO_OUTPUT_RAW` (`port == 0`).
+    pub servo_outputs: [Option<u16>; 16],
     /// Tracked ADS-B traffic targets keyed by ICAO 24-bit address.
     pub traffic: HashMap<u32, TrafficTarget>,
 }
@@ -286,6 +288,32 @@ pub fn apply(t: &mut Telemetry, frame: &Frame) -> bool {
         }
         MavMessage::CAMERA_FEEDBACK(_) => {
             t.camera_photo_count = t.camera_photo_count.saturating_add(1);
+        }
+        MavMessage::SERVO_OUTPUT_RAW(s) => {
+            if s.port != 0 {
+                return false;
+            }
+            let raw = [
+                s.servo1_raw,
+                s.servo2_raw,
+                s.servo3_raw,
+                s.servo4_raw,
+                s.servo5_raw,
+                s.servo6_raw,
+                s.servo7_raw,
+                s.servo8_raw,
+                s.servo9_raw,
+                s.servo10_raw,
+                s.servo11_raw,
+                s.servo12_raw,
+                s.servo13_raw,
+                s.servo14_raw,
+                s.servo15_raw,
+                s.servo16_raw,
+            ];
+            for (slot, val) in t.servo_outputs.iter_mut().zip(raw) {
+                *slot = (val > 0 && val != u16::MAX).then_some(val);
+            }
         }
         MavMessage::ADSB_VEHICLE(adsb) => {
             return apply_adsb_fields(
@@ -969,5 +997,49 @@ mod tests {
         assert!((pos.alt_msl - 890.0).abs() < 1e-3);
         assert_eq!(pos.fix, 4);
         assert_eq!(pos.sats, 16);
+    }
+
+    #[test]
+    fn test_apply_servo_output_raw_with_extensions_and_port() {
+        let mut t = Telemetry::default();
+        assert_eq!(t.servo_outputs, [None; 16]);
+
+        let msg = MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA {
+            time_usec: 1000,
+            port: 0,
+            servo1_raw: 1100,
+            servo2_raw: 1200,
+            servo3_raw: 1300,
+            servo4_raw: 1400,
+            servo5_raw: 1500,
+            servo6_raw: 0,
+            servo7_raw: u16::MAX,
+            servo8_raw: 1800,
+            servo9_raw: 1900,
+            servo10_raw: 1950,
+            servo11_raw: 0,
+            servo12_raw: 1550,
+            servo13_raw: 1600,
+            servo14_raw: 1650,
+            servo15_raw: 1700,
+            servo16_raw: 2000,
+        });
+        assert!(apply(&mut t, &make_frame(msg, 1)));
+        assert_eq!(t.servo_outputs[0], Some(1100));
+        assert_eq!(t.servo_outputs[4], Some(1500));
+        assert_eq!(t.servo_outputs[5], None);
+        assert_eq!(t.servo_outputs[6], None);
+        assert_eq!(t.servo_outputs[8], Some(1900));
+        assert_eq!(t.servo_outputs[10], None);
+        assert_eq!(t.servo_outputs[15], Some(2000));
+
+        // Non-zero port (e.g. channels 17..32) must not overwrite outputs 1..16.
+        let port1 = MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA {
+            port: 1,
+            servo1_raw: 999,
+            ..Default::default()
+        });
+        assert!(!apply(&mut t, &make_frame(port1, 1)));
+        assert_eq!(t.servo_outputs[0], Some(1100));
     }
 }

@@ -9,7 +9,9 @@ use std::time::Duration;
 use lunar_core::calibration::{
     CalibrationClient, CalibrationError, CalibrationEvent, RcMinMaxTrim, is_arducopter_identity,
 };
-use lunar_core::command::{CommandClient, CommandError};
+use lunar_core::command::{
+    CommandClient, CommandError, RELAY_MAX_OUTPUTS, SERVO_MAX_OUTPUTS, SERVO_PWM_MAX, SERVO_PWM_MIN,
+};
 use lunar_core::connection::VehicleIdentity;
 use lunar_core::link::usb_ids;
 use lunar_core::params::{ParamClient, ParamError, ParamPullStatus};
@@ -17,8 +19,10 @@ use lunar_firmware::FirmwareProgress;
 use serde::{Deserialize, Serialize};
 
 use crate::commands::UiError;
+use crate::params::UiParam;
+use crate::servo_functions::is_motor_function;
 
-/// The 11 wizard steps of vehicle setup (SPEC §6).
+/// The 12 wizard steps of vehicle setup (SPEC §6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SetupStep {
     Firmware,
@@ -29,13 +33,14 @@ pub enum SetupStep {
     Rc,
     FlightModes,
     Battery,
+    ServoOutputs,
     Failsafe,
     MotorTest,
     Esc,
 }
 
 impl SetupStep {
-    pub const ALL: [SetupStep; 11] = [
+    pub const ALL: [SetupStep; 12] = [
         SetupStep::Firmware,
         SetupStep::Frame,
         SetupStep::Accel,
@@ -44,6 +49,7 @@ impl SetupStep {
         SetupStep::Rc,
         SetupStep::FlightModes,
         SetupStep::Battery,
+        SetupStep::ServoOutputs,
         SetupStep::Failsafe,
         SetupStep::MotorTest,
         SetupStep::Esc,
@@ -59,9 +65,10 @@ impl SetupStep {
             Self::Rc => 5,
             Self::FlightModes => 6,
             Self::Battery => 7,
-            Self::Failsafe => 8,
-            Self::MotorTest => 9,
-            Self::Esc => 10,
+            Self::ServoOutputs => 8,
+            Self::Failsafe => 9,
+            Self::MotorTest => 10,
+            Self::Esc => 11,
         }
     }
 
@@ -79,6 +86,7 @@ impl SetupStep {
             Self::Rc => lunar_core::lang::pick("Kumanda", "Radio"),
             Self::FlightModes => lunar_core::lang::pick("Uçuş modları", "Flight modes"),
             Self::Battery => lunar_core::lang::pick("Güç & batarya", "Power & battery"),
+            Self::ServoOutputs => lunar_core::lang::pick("Servo çıkışları", "Servo outputs"),
             Self::Failsafe => "Failsafe",
             Self::MotorTest => lunar_core::lang::pick("Motor testi", "Motor test"),
             Self::Esc => "ESC",
@@ -118,6 +126,10 @@ impl SetupStep {
             Self::Battery => lunar_core::lang::pick(
                 "Batarya monitörü, kapasite ve voltaj çarpanı",
                 "Battery monitor, capacity, and voltage multiplier",
+            ),
+            Self::ServoOutputs => lunar_core::lang::pick(
+                "Servo çıkış işlevleri, PWM sınırları ve röle kontrolleri",
+                "Servo output functions, PWM limits, and relay controls",
             ),
             Self::Failsafe => lunar_core::lang::pick(
                 "Sinyal ve güç kaybı güvenlik eylemleri",
@@ -366,7 +378,7 @@ mod board_id_tests {
 #[derive(Debug, Clone)]
 pub struct SetupSnapshot {
     /// Ticks only for steps that really completed in this session.
-    pub completed_steps: [bool; 11],
+    pub completed_steps: [bool; 12],
 
     // Accel 6-pos
     pub accel_pos: Option<u32>,
@@ -420,7 +432,7 @@ pub struct SetupSnapshot {
 impl Default for SetupSnapshot {
     fn default() -> Self {
         Self {
-            completed_steps: [false; 11],
+            completed_steps: [false; 12],
             accel_pos: None,
             accel_pos_name: String::new(),
             accel_pos_name_tr: String::new(),
@@ -1564,6 +1576,440 @@ pub async fn write_failsafe_params(
         .await
         .map_err(map_param_err)?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Servo & Relay Outputs
+// ---------------------------------------------------------------------------
+
+/// Configuration of one `SERVO1..16` output row extracted from vehicle parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServoOutputConfig {
+    pub channel: u8,
+    pub function: i32,
+    pub min: u16,
+    pub max: u16,
+    pub trim: u16,
+    pub reversed: bool,
+    pub has_function: bool,
+    pub has_min: bool,
+    pub has_max: bool,
+    pub has_trim: bool,
+    pub has_reversed: bool,
+}
+
+/// Single changed `SERVOx_*` parameter write instruction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServoParamWrite {
+    pub channel: u8,
+    pub param_name: String,
+    pub value: f64,
+}
+
+/// Per-row write result confirmed by real `PARAM_VALUE` echo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServoRowWriteStatus {
+    Pending,
+    Ok,
+    Error(String),
+}
+
+/// Live progress event emitted during sequential servo parameter writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServoWriteUpdate {
+    Row {
+        channel: u8,
+        status: ServoRowWriteStatus,
+    },
+    Finished,
+}
+
+/// Relay descriptor discovered from `RELAY1..6_FUNCTION`/`RELAYx_PIN` (or legacy `RELAY_PIN*`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayInfo {
+    /// 1-based relay number shown to the user (`1..=6`).
+    pub number: u8,
+    /// 0-based ArduPilot instance sent in `MAV_CMD_DO_SET_RELAY` (`0..=5`).
+    pub instance: u8,
+    pub uses_legacy_names: bool,
+    pub function: Option<i32>,
+    pub pin: Option<i32>,
+}
+
+fn find_param<'a>(params: &'a [UiParam], name: &str) -> Option<&'a UiParam> {
+    params.iter().find(|p| p.name.eq_ignore_ascii_case(name))
+}
+
+/// Extracts `SERVO1..16` configurations from the parameter cache.
+/// Outputs whose parameters do not exist on the vehicle are omitted.
+pub fn extract_servo_outputs(params: &[UiParam]) -> Vec<ServoOutputConfig> {
+    let mut out = Vec::new();
+    for ch in 1..=SERVO_MAX_OUTPUTS {
+        let p_fn = find_param(params, &format!("SERVO{ch}_FUNCTION"));
+        let p_min = find_param(params, &format!("SERVO{ch}_MIN"));
+        let p_max = find_param(params, &format!("SERVO{ch}_MAX"));
+        let p_trim = find_param(params, &format!("SERVO{ch}_TRIM"));
+        let p_rev = find_param(params, &format!("SERVO{ch}_REVERSED"));
+
+        if p_fn.is_none()
+            && p_min.is_none()
+            && p_max.is_none()
+            && p_trim.is_none()
+            && p_rev.is_none()
+        {
+            continue;
+        }
+
+        let to_pwm = |p: Option<&UiParam>, default: u16| -> u16 {
+            p.map(|v| {
+                let r = v.value.round();
+                if r.is_finite() && r >= 0.0 && r <= f64::from(u16::MAX) {
+                    r as u16
+                } else {
+                    default
+                }
+            })
+            .unwrap_or(default)
+        };
+
+        out.push(ServoOutputConfig {
+            channel: ch,
+            function: p_fn.map(|v| v.value.round() as i32).unwrap_or(0),
+            min: to_pwm(p_min, 1100),
+            max: to_pwm(p_max, 1900),
+            trim: to_pwm(p_trim, 1500),
+            reversed: p_rev.is_some_and(|v| v.value.round() as i32 != 0),
+            has_function: p_fn.is_some(),
+            has_min: p_min.is_some(),
+            has_max: p_max.is_some(),
+            has_trim: p_trim.is_some(),
+            has_reversed: p_rev.is_some(),
+        });
+    }
+    out
+}
+
+/// Extracts relays from `RELAY1..6_FUNCTION` / `RELAY1..6_PIN` (ArduPilot 4.5+),
+/// falling back to `RELAY_PIN`, `RELAY_PIN2`..`RELAY_PIN6` if the 4.5+ names are absent.
+pub fn extract_relays(params: &[UiParam]) -> Vec<RelayInfo> {
+    let mut modern = Vec::new();
+    for n in 1..=RELAY_MAX_OUTPUTS {
+        let p_fn = find_param(params, &format!("RELAY{n}_FUNCTION"));
+        let p_pin = find_param(params, &format!("RELAY{n}_PIN"));
+        if p_fn.is_some() || p_pin.is_some() {
+            modern.push(RelayInfo {
+                number: n,
+                instance: n - 1,
+                uses_legacy_names: false,
+                function: p_fn.map(|v| v.value.round() as i32),
+                pin: p_pin.map(|v| v.value.round() as i32),
+            });
+        }
+    }
+    if !modern.is_empty() {
+        return modern;
+    }
+
+    let mut legacy = Vec::new();
+    for n in 1..=RELAY_MAX_OUTPUTS {
+        let name = if n == 1 {
+            "RELAY_PIN".to_string()
+        } else {
+            format!("RELAY_PIN{n}")
+        };
+        if let Some(p_pin) = find_param(params, &name) {
+            legacy.push(RelayInfo {
+                number: n,
+                instance: n - 1,
+                uses_legacy_names: true,
+                function: None,
+                pin: Some(p_pin.value.round() as i32),
+            });
+        }
+    }
+    legacy
+}
+
+/// Validates a servo output row: `min`, `trim`, `max` in `800..=2200` and `min < trim < max`.
+pub fn validate_servo_output(cfg: &ServoOutputConfig) -> Result<(), UiError> {
+    let ch = cfg.channel;
+    let range = SERVO_PWM_MIN..=SERVO_PWM_MAX;
+    if !range.contains(&cfg.min) || !range.contains(&cfg.trim) || !range.contains(&cfg.max) {
+        return Err(UiError::new(
+            lunar_core::lang::pick("Geçersiz servo parametreleri", "Invalid servo parameters"),
+            if lunar_core::lang::is_english() {
+                format!(
+                    "Servo {ch} limits must be within {SERVO_PWM_MIN}..{SERVO_PWM_MAX} (min: {}, trim: {}, max: {})",
+                    cfg.min, cfg.trim, cfg.max
+                )
+            } else {
+                format!(
+                    "Servo {ch} sınırları {SERVO_PWM_MIN}..{SERVO_PWM_MAX} aralığında olmalıdır (min: {}, trim: {}, maks: {})",
+                    cfg.min, cfg.trim, cfg.max
+                )
+            },
+        ));
+    }
+    if !(cfg.min < cfg.trim && cfg.trim < cfg.max) {
+        return Err(UiError::new(
+            lunar_core::lang::pick("Geçersiz servo parametreleri", "Invalid servo parameters"),
+            if lunar_core::lang::is_english() {
+                format!(
+                    "Servo {ch} must satisfy Min < Trim < Max (min: {}, trim: {}, max: {})",
+                    cfg.min, cfg.trim, cfg.max
+                )
+            } else {
+                format!(
+                    "Servo {ch} için Min < Trim < Maks şartı sağlanmalıdır (min: {}, trim: {}, maks: {})",
+                    cfg.min, cfg.trim, cfg.max
+                )
+            },
+        ));
+    }
+    Ok(())
+}
+
+/// Computes only the changed parameters between `baseline` (vehicle) and `draft` (UI).
+pub fn diff_servo_outputs(
+    baseline: &[ServoOutputConfig],
+    draft: &[ServoOutputConfig],
+) -> Vec<ServoParamWrite> {
+    let mut writes = Vec::new();
+    for cur in draft {
+        let Some(orig) = baseline.iter().find(|b| b.channel == cur.channel) else {
+            continue;
+        };
+        let ch = cur.channel;
+        if orig.has_function && cur.function != orig.function {
+            writes.push(ServoParamWrite {
+                channel: ch,
+                param_name: format!("SERVO{ch}_FUNCTION"),
+                value: f64::from(cur.function),
+            });
+        }
+        if orig.has_min && cur.min != orig.min {
+            writes.push(ServoParamWrite {
+                channel: ch,
+                param_name: format!("SERVO{ch}_MIN"),
+                value: f64::from(cur.min),
+            });
+        }
+        if orig.has_trim && cur.trim != orig.trim {
+            writes.push(ServoParamWrite {
+                channel: ch,
+                param_name: format!("SERVO{ch}_TRIM"),
+                value: f64::from(cur.trim),
+            });
+        }
+        if orig.has_max && cur.max != orig.max {
+            writes.push(ServoParamWrite {
+                channel: ch,
+                param_name: format!("SERVO{ch}_MAX"),
+                value: f64::from(cur.max),
+            });
+        }
+        if orig.has_reversed && cur.reversed != orig.reversed {
+            writes.push(ServoParamWrite {
+                channel: ch,
+                param_name: format!("SERVO{ch}_REVERSED"),
+                value: if cur.reversed { 1.0 } else { 0.0 },
+            });
+        }
+    }
+    writes
+}
+
+/// Returns `true` when any change switches a function to or from a motor function,
+/// or modifies min/max/trim/reversed on an output that is (or was) a motor function.
+pub fn servo_changes_require_motor_confirm(
+    baseline: &[ServoOutputConfig],
+    draft: &[ServoOutputConfig],
+) -> bool {
+    for cur in draft {
+        let Some(orig) = baseline.iter().find(|b| b.channel == cur.channel) else {
+            continue;
+        };
+        let was_motor = is_motor_function(orig.function);
+        let is_motor = is_motor_function(cur.function);
+        if orig.has_function && cur.function != orig.function && (was_motor || is_motor) {
+            return true;
+        }
+        let limits_or_rev_changed = (orig.has_min && cur.min != orig.min)
+            || (orig.has_max && cur.max != orig.max)
+            || (orig.has_trim && cur.trim != orig.trim)
+            || (orig.has_reversed && cur.reversed != orig.reversed);
+        if (was_motor || is_motor) && limits_or_rev_changed {
+            return true;
+        }
+    }
+    false
+}
+
+/// Writes changed servo parameters sequentially, verifying each via real `PARAM_VALUE` echo
+/// and reporting per-row status updates on `tx`. Refused while armed.
+pub async fn write_servo_params_with_progress(
+    cmd: &CommandClient,
+    params: &ParamClient,
+    writes: &[ServoParamWrite],
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<ServoWriteUpdate>>,
+) -> Result<(), UiError> {
+    if cmd.is_armed_or_arming() {
+        let err = UiError::new(
+            lunar_core::lang::pick("Servo kaydı engellendi", "Servo save blocked"),
+            lunar_core::lang::pick(
+                "Araç arm durumundayken servo ayarları değiştirilemez. Önce disarm edin.",
+                "Servo settings cannot be changed while the vehicle is armed. Disarm first.",
+            ),
+        );
+        if let Some(sender) = tx {
+            let mut seen_channels = Vec::new();
+            for w in writes {
+                if !seen_channels.contains(&w.channel) {
+                    seen_channels.push(w.channel);
+                    let _ = sender.send(ServoWriteUpdate::Row {
+                        channel: w.channel,
+                        status: ServoRowWriteStatus::Error(err.detail.clone()),
+                    });
+                }
+            }
+            let _ = sender.send(ServoWriteUpdate::Finished);
+        }
+        return Err(err);
+    }
+
+    if writes.is_empty() {
+        if let Some(sender) = tx {
+            let _ = sender.send(ServoWriteUpdate::Finished);
+        }
+        return Ok(());
+    }
+
+    // Group writes by channel while preserving ascending channel order.
+    let mut channels: Vec<u8> = Vec::new();
+    for w in writes {
+        if !channels.contains(&w.channel) {
+            channels.push(w.channel);
+        }
+    }
+
+    if let Some(sender) = tx {
+        for &ch in &channels {
+            let _ = sender.send(ServoWriteUpdate::Row {
+                channel: ch,
+                status: ServoRowWriteStatus::Pending,
+            });
+        }
+    }
+
+    let mut failed_params: Vec<String> = Vec::new();
+    for ch in channels {
+        let mut row_error: Option<String> = None;
+        for w in writes.iter().filter(|w| w.channel == ch) {
+            if let Err(e) = params.set(&w.param_name, w.value, true).await {
+                let msg = crate::params::map_param_error(&e);
+                tracing::warn!(param = %w.param_name, error = %e, "Failed to write servo parameter");
+                failed_params.push(w.param_name.clone());
+                if row_error.is_none() {
+                    row_error = Some(msg);
+                }
+            }
+        }
+        if let Some(sender) = tx {
+            let status = match row_error {
+                None => ServoRowWriteStatus::Ok,
+                Some(err) => ServoRowWriteStatus::Error(err),
+            };
+            let _ = sender.send(ServoWriteUpdate::Row {
+                channel: ch,
+                status,
+            });
+        }
+    }
+
+    if let Some(sender) = tx {
+        let _ = sender.send(ServoWriteUpdate::Finished);
+    }
+
+    if !failed_params.is_empty() {
+        return Err(UiError::new(
+            lunar_core::lang::pick(
+                "Bazı servo parametreleri yazılamadı",
+                "Some servo parameters could not be written",
+            ),
+            failed_params.join(", "),
+        ));
+    }
+
+    Ok(())
+}
+
+/// Sends `MAV_CMD_DO_SET_SERVO(instance, pwm)` for a non-motor output while disarmed.
+pub async fn test_servo_output(
+    cmd: &CommandClient,
+    params: &ParamClient,
+    instance: u8,
+    pwm: u16,
+) -> Result<String, UiError> {
+    if cmd.is_armed_or_arming() {
+        return Err(UiError::new(
+            lunar_core::lang::pick("Servo testi engellendi", "Servo test blocked"),
+            lunar_core::lang::pick(
+                "Araç arm durumundayken servo testi yapılamaz. Önce disarm edin.",
+                "Servo test cannot run while the vehicle is armed. Disarm first.",
+            ),
+        ));
+    }
+    // Fail closed: without a known function the output could be a motor.
+    let function = params
+        .get(&format!("SERVO{instance}_FUNCTION"))
+        .await
+        .map(|pv| pv.value.round() as i32);
+    let Some(function) = function else {
+        return Err(UiError::new(
+            lunar_core::lang::pick("Servo testi engellendi", "Servo test blocked"),
+            lunar_core::lang::pick(
+                "Bu çıkışın görevi bilinmiyor; önce parametreleri indirin.",
+                "This output's function is unknown; download parameters first.",
+            ),
+        ));
+    };
+    if is_motor_function(function) {
+        return Err(UiError::new(
+            lunar_core::lang::pick("Motor çıkışı engellendi", "Motor output blocked"),
+            lunar_core::lang::pick(
+                "Motor çıkışları yalnızca Motor testi adımında test edilebilir.",
+                "Motor outputs can only be tested in the Motor test step.",
+            ),
+        ));
+    }
+
+    let result = cmd
+        .set_servo(instance, pwm)
+        .await
+        .map_err(crate::commands::map_cmd_error)?;
+    Ok(lunar_core::command::format_ack_result(result))
+}
+
+/// Sends `MAV_CMD_DO_SET_RELAY(instance, 0|1)` while disarmed.
+pub async fn set_relay_output(
+    cmd: &CommandClient,
+    instance: u8,
+    on: bool,
+) -> Result<String, UiError> {
+    if cmd.is_armed_or_arming() {
+        return Err(UiError::new(
+            lunar_core::lang::pick("Röle komutu engellendi", "Relay command blocked"),
+            lunar_core::lang::pick(
+                "Araç arm durumundayken röle komutu gönderilemez. Önce disarm edin.",
+                "Relay command cannot be sent while the vehicle is armed. Disarm first.",
+            ),
+        ));
+    }
+    let result = cmd
+        .set_relay(instance, on)
+        .await
+        .map_err(crate::commands::map_cmd_error)?;
+    Ok(lunar_core::command::format_ack_result(result))
 }
 
 /// Detects connected autopilot board on serial ports.
@@ -2750,5 +3196,286 @@ mod tests {
         snap.reset_transient();
         assert!(snap.compassmot_last.is_none());
         assert!(snap.compassmot_received_at.is_none());
+    }
+
+    fn make_ui_param(name: &str, val: f64) -> UiParam {
+        UiParam {
+            name: name.to_string(),
+            value: val,
+            raw_f32: val as f32,
+            param_type: 2,
+            index: 0,
+            is_protected: false,
+            metadata: None,
+        }
+    }
+
+    #[test]
+    fn test_servo_validation_diff_and_motor_confirm() {
+        let base = vec![
+            ServoOutputConfig {
+                channel: 1,
+                function: 33, // Motor1
+                min: 1100,
+                max: 1900,
+                trim: 1500,
+                reversed: false,
+                has_function: true,
+                has_min: true,
+                has_max: true,
+                has_trim: true,
+                has_reversed: true,
+            },
+            ServoOutputConfig {
+                channel: 9,
+                function: 0, // Disabled
+                min: 1100,
+                max: 1900,
+                trim: 1500,
+                reversed: false,
+                has_function: true,
+                has_min: true,
+                has_max: true,
+                has_trim: true,
+                has_reversed: true,
+            },
+        ];
+
+        // Valid row passes
+        assert!(validate_servo_output(&base[0]).is_ok());
+
+        // Range errors (<800 or >2200)
+        let mut low_min = base[0];
+        low_min.min = 799;
+        assert!(validate_servo_output(&low_min).is_err());
+
+        let mut high_max = base[0];
+        high_max.max = 2201;
+        assert!(validate_servo_output(&high_max).is_err());
+
+        // min < trim < max violated
+        let mut eq_trim = base[0];
+        eq_trim.trim = 1100;
+        assert!(validate_servo_output(&eq_trim).is_err());
+
+        let mut trim_above_max = base[0];
+        trim_above_max.trim = 1950;
+        assert!(validate_servo_output(&trim_above_max).is_err());
+
+        // Non-motor edit: changing Servo 9 to CameraTrigger (10) & trim 1520 -> NO motor confirm
+        let mut non_motor = base.clone();
+        non_motor[1].function = 10;
+        non_motor[1].trim = 1520;
+        let diff = diff_servo_outputs(&base, &non_motor);
+        assert_eq!(diff.len(), 2);
+        assert_eq!(diff[0].param_name, "SERVO9_FUNCTION");
+        assert_eq!(diff[1].param_name, "SERVO9_TRIM");
+        assert!(!servo_changes_require_motor_confirm(&base, &non_motor));
+
+        // Motor edit 1: changing TO a motor function (Servo 9: 0 -> 82 Motor9)
+        let mut to_motor = base.clone();
+        to_motor[1].function = 82;
+        assert!(servo_changes_require_motor_confirm(&base, &to_motor));
+
+        // Motor edit 2: changing FROM a motor function (Servo 1: 33 -> 0)
+        let mut from_motor = base.clone();
+        from_motor[0].function = 0;
+        assert!(servo_changes_require_motor_confirm(&base, &from_motor));
+
+        // Motor edit 3: changing min/max/trim/reversed of an existing motor output
+        let mut motor_rev = base.clone();
+        motor_rev[0].reversed = true;
+        assert!(servo_changes_require_motor_confirm(&base, &motor_rev));
+
+        let mut motor_trim = base.clone();
+        motor_trim[0].trim = 1510;
+        assert!(servo_changes_require_motor_confirm(&base, &motor_trim));
+    }
+
+    #[test]
+    fn test_extract_servo_outputs_and_relays() {
+        // Servo 1 and 9 present; 2..8, 10..16 absent -> only 1 and 9 returned
+        let params = vec![
+            make_ui_param("SERVO1_FUNCTION", 33.0),
+            make_ui_param("SERVO1_MIN", 1000.0),
+            make_ui_param("SERVO1_MAX", 2000.0),
+            make_ui_param("SERVO1_TRIM", 1500.0),
+            make_ui_param("SERVO1_REVERSED", 0.0),
+            make_ui_param("SERVO9_FUNCTION", 28.0),
+            make_ui_param("SERVO9_REVERSED", 1.0),
+            make_ui_param("RELAY1_FUNCTION", 1.0),
+            make_ui_param("RELAY1_PIN", 54.0),
+            make_ui_param("RELAY2_FUNCTION", 0.0),
+        ];
+
+        let servos = extract_servo_outputs(&params);
+        assert_eq!(servos.len(), 2);
+        assert_eq!(servos[0].channel, 1);
+        assert_eq!(servos[0].function, 33);
+        assert_eq!(servos[1].channel, 9);
+        assert_eq!(servos[1].function, 28);
+        assert!(servos[1].reversed);
+        assert!(!servos[1].has_min);
+
+        let relays = extract_relays(&params);
+        assert_eq!(relays.len(), 2);
+        assert_eq!(relays[0].number, 1);
+        assert_eq!(relays[0].instance, 0);
+        assert!(!relays[0].uses_legacy_names);
+        assert_eq!(relays[0].function, Some(1));
+        assert_eq!(relays[0].pin, Some(54));
+        assert_eq!(relays[1].number, 2);
+        assert_eq!(relays[1].instance, 1);
+        assert_eq!(relays[1].function, Some(0));
+        assert_eq!(relays[1].pin, None);
+
+        // Legacy fallback when RELAY1..6_* absent
+        let legacy_params = vec![
+            make_ui_param("RELAY_PIN", 50.0),
+            make_ui_param("RELAY_PIN2", 51.0),
+        ];
+        let legacy_relays = extract_relays(&legacy_params);
+        assert_eq!(legacy_relays.len(), 2);
+        assert!(legacy_relays[0].uses_legacy_names);
+        assert_eq!(legacy_relays[0].number, 1);
+        assert_eq!(legacy_relays[0].instance, 0);
+        assert_eq!(legacy_relays[0].pin, Some(50));
+        assert_eq!(legacy_relays[1].number, 2);
+        assert_eq!(legacy_relays[1].instance, 1);
+        assert_eq!(legacy_relays[1].pin, Some(51));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_servo_write_and_test_guards_and_confirmations() {
+        let (conn, vehicle) = setup_vehicle(true).await; // armed = true
+        let cmd = conn.commands();
+        let params = conn.params();
+
+        // Populate SERVO1 (motor) and SERVO9 (gripper)
+        for (idx, (name, val)) in [
+            ("SERVO1_FUNCTION", 33.0),
+            ("SERVO9_FUNCTION", 28.0),
+            ("SERVO9_TRIM", 1500.0),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let pv = PARAM_VALUE_DATA {
+                param_id: lunar_core::params::str_to_param_id(name).into(),
+                param_value: *val,
+                param_type: MavParamType::MAV_PARAM_TYPE_INT16,
+                param_count: 3,
+                param_index: idx as u16,
+            };
+            vehicle.send(&MavMessage::PARAM_VALUE(pv)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        // 1. Armed -> servo write, servo test, relay command all refused
+        let writes = vec![ServoParamWrite {
+            channel: 9,
+            param_name: "SERVO9_TRIM".to_string(),
+            value: 1550.0,
+        }];
+        assert!(
+            write_servo_params_with_progress(&cmd, &params, &writes, None)
+                .await
+                .is_err()
+        );
+        assert!(test_servo_output(&cmd, &params, 9, 1500).await.is_err());
+        assert!(set_relay_output(&cmd, 0, true).await.is_err());
+        assert!(
+            vehicle
+                .wait_param_set(Duration::from_millis(60))
+                .await
+                .is_none()
+        );
+        assert!(
+            vehicle
+                .wait_command_long(Duration::from_millis(60))
+                .await
+                .is_none()
+        );
+
+        // 2. Disarm -> motor output (1) still refused for servo test, non-motor (9) allowed
+        vehicle.send(&vehicle_heartbeat(false)).await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        let motor_err = test_servo_output(&cmd, &params, 1, 1200)
+            .await
+            .expect_err("motor output must be refused in servo test");
+        assert!(motor_err.detail.contains("Motor"));
+
+        // Non-motor servo test sends DO_SET_SERVO and returns ACK
+        let t_servo = tokio::spawn({
+            let cmd = cmd.clone();
+            let params = params.clone();
+            async move { test_servo_output(&cmd, &params, 9, 1750).await }
+        });
+        let rec = vehicle
+            .wait_command_long(Duration::from_secs(2))
+            .await
+            .expect("expected DO_SET_SERVO");
+        assert_eq!(rec.command, MavCmd::MAV_CMD_DO_SET_SERVO);
+        assert_eq!(rec.param1, 9.0);
+        assert_eq!(rec.param2, 1750.0);
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_DO_SET_SERVO,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        assert!(t_servo.await.unwrap().is_ok());
+
+        // Write servo param with real PARAM_VALUE echo and per-row progress update
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let socket = Arc::clone(&vehicle.socket);
+        let gcs = vehicle.gcs;
+        let responder = tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+            let mut buf = vec![0u8; 2048];
+            let seq = 10u8;
+            while let Ok(Ok((n, _))) =
+                tokio::time::timeout_at(deadline, socket.recv_from(&mut buf)).await
+            {
+                for (_, f) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                    if let Some(f) = f
+                        && let MavMessage::PARAM_SET(ps) = f.message
+                    {
+                        let echo = PARAM_VALUE_DATA {
+                            param_id: ps.param_id,
+                            param_value: ps.param_value,
+                            param_type: ps.param_type,
+                            param_count: 3,
+                            param_index: 2,
+                        };
+                        let header = MavHeader {
+                            system_id: 1,
+                            component_id: 1,
+                            sequence: seq,
+                        };
+                        if let Ok(bytes) = encode_v2(header, &MavMessage::PARAM_VALUE(echo)) {
+                            let _ = socket.send_to(&bytes, gcs).await;
+                        }
+                        return;
+                    }
+                }
+            }
+        });
+
+        write_servo_params_with_progress(&cmd, &params, &writes, Some(&tx))
+            .await
+            .expect("servo write should succeed");
+        let _ = responder.await;
+
+        let mut updates = Vec::new();
+        while let Ok(u) = rx.try_recv() {
+            updates.push(u);
+        }
+        assert!(updates.contains(&ServoWriteUpdate::Row {
+            channel: 9,
+            status: ServoRowWriteStatus::Ok,
+        }));
+        assert!(updates.contains(&ServoWriteUpdate::Finished));
     }
 }

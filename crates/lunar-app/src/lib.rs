@@ -12,6 +12,7 @@ pub mod layout;
 pub mod mission;
 pub mod params;
 pub mod plugins;
+pub mod servo_functions;
 pub mod session;
 pub mod settings;
 pub mod setup;
@@ -54,7 +55,8 @@ pub use settings::{
 };
 pub use setup::{
     CalibStatus, CompassCalUiStatus, CompassProgressUi, CompassReportUi, DetectedBoardInfo,
-    FlashProgressUi, FlashStage, MotorTestUiStatus, SetupSnapshot, SetupStep, board_id_name,
+    FlashProgressUi, FlashStage, MotorTestUiStatus, RelayInfo, ServoOutputConfig, ServoParamWrite,
+    ServoRowWriteStatus, ServoWriteUpdate, SetupSnapshot, SetupStep, board_id_name,
     calculate_volt_mult, compute_active_slot,
 };
 pub use sim::{

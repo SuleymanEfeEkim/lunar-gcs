@@ -92,7 +92,7 @@ pub struct CliArgs {
     pub theme: Option<ThemeSetting>,
     /// Language override for this run only (`--lang tr|en`), e.g. for screenshots.
     pub lang: Option<lunar_app::settings::Language>,
-    /// Open the setup page at this wizard step (`--setup-step 1..=11`), e.g. for screenshots.
+    /// Open the setup page at this wizard step (`--setup-step 1..=12` or step name), e.g. for screenshots.
     pub setup_step: Option<usize>,
     /// `--settings-tab map|joystick|...`: open Settings on that tab (screenshots).
     pub settings_tab: Option<crate::pages::settings::SettingsTab>,
@@ -217,8 +217,10 @@ where
             }
         } else if arg_str == "--setup-step" {
             if let Some(next) = iter.next() {
-                result.setup_step = next.as_ref().trim().parse::<usize>().ok();
+                result.setup_step = parse_setup_step_arg(next.as_ref());
             }
+        } else if let Some(val) = arg_str.strip_prefix("--setup-step=") {
+            result.setup_step = parse_setup_step_arg(val);
         } else if arg_str == "--page" {
             if let Some(next) = iter.next() {
                 result.page = Some(parse_page_name(next.as_ref()));
@@ -1752,6 +1754,31 @@ fn render_window_resize_and_border(ctx: &Context, is_maximized: bool, colors: &T
         });
 }
 
+fn parse_setup_step_arg(raw: &str) -> Option<usize> {
+    let trimmed = raw.trim();
+    if let Ok(num) = trimmed.parse::<usize>() {
+        return Some(num);
+    }
+    let step = match trimmed.to_ascii_lowercase().as_str() {
+        "firmware" => lunar_app::SetupStep::Firmware,
+        "frame" => lunar_app::SetupStep::Frame,
+        "accel" | "accelerometer" => lunar_app::SetupStep::Accel,
+        "level" | "sensors" => lunar_app::SetupStep::Level,
+        "compass" => lunar_app::SetupStep::Compass,
+        "rc" | "radio" => lunar_app::SetupStep::Rc,
+        "flight-modes" | "flight_modes" | "fltmode" => lunar_app::SetupStep::FlightModes,
+        "battery" | "power" => lunar_app::SetupStep::Battery,
+        "servo" | "servos" | "servo-outputs" | "servo_outputs" => {
+            lunar_app::SetupStep::ServoOutputs
+        }
+        "failsafe" => lunar_app::SetupStep::Failsafe,
+        "motor" | "motor-test" | "motor_test" => lunar_app::SetupStep::MotorTest,
+        "esc" => lunar_app::SetupStep::Esc,
+        _ => return None,
+    };
+    Some(step.index() + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1891,6 +1918,20 @@ mod tests {
         }
         assert!(
             build_moonlight_glow_mesh(egui::Rect::ZERO, theme::DARK_COLORS.moon_soft).is_none()
+        );
+    }
+
+    #[test]
+    fn test_parse_cli_args_setup_step() {
+        assert_eq!(parse_cli_args(["--setup-step", "9"]).setup_step, Some(9));
+        assert_eq!(parse_cli_args(["--setup-step=12"]).setup_step, Some(12));
+        assert_eq!(
+            parse_cli_args(["--setup-step", "servo-outputs"]).setup_step,
+            Some(lunar_app::SetupStep::ServoOutputs.index() + 1)
+        );
+        assert_eq!(
+            parse_cli_args(["--setup-step=esc"]).setup_step,
+            Some(lunar_app::SetupStep::Esc.index() + 1)
         );
     }
 }

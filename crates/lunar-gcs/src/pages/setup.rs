@@ -9,9 +9,10 @@
 //! 6. Kumanda (RC channels, min/max/trim, reverse, RCMAP)
 //! 7. Uçuş modları (Flight modes FLTMODE_CH, FLTMODE1..6)
 //! 8. Güç & batarya (Battery)
-//! 9. Failsafe & coğrafi çit
-//! 10. Motor testi (Motor test with safety caps)
-//! 11. ESC kalibrasyonu
+//! 9. Servo çıkışları (Servo outputs & relays)
+//! 10. Failsafe & coğrafi çit
+//! 11. Motor testi (Motor test with safety caps)
+//! 12. ESC kalibrasyonu
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -20,14 +21,20 @@ use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, RichText,
     Sense, Shape, Stroke, Ui, Vec2, vec2,
 };
+use lunar_app::servo_functions::{SERVO_FUNCTIONS, format_servo_function, is_motor_function};
 use lunar_app::session::EventSource;
 use lunar_app::setup::{
-    CompassMotStatusUi, check_compassmot_preconditions, compassmot_interference_tier,
+    CompassMotStatusUi, RelayInfo, ServoOutputConfig, ServoParamWrite, ServoRowWriteStatus,
+    ServoWriteUpdate, check_compassmot_preconditions, compassmot_interference_tier,
+    diff_servo_outputs, extract_relays, extract_servo_outputs, servo_changes_require_motor_confirm,
+    validate_servo_output,
 };
 use lunar_app::{
     CalibStatus, CompassCalUiStatus, MotorTestUiStatus, Session, SessionSnapshot, SessionStatus,
     SetupStep, UiError, calculate_volt_mult, compute_active_slot,
 };
+use lunar_core::command::{SERVO_PWM_MAX, SERVO_PWM_MIN};
+use lunar_core::params::ParamPullStatus;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::i18n::{self, Key};
@@ -63,6 +70,7 @@ const COPTER_MODES: &[(i32, &str)] = &[
 ];
 
 type CompassMotOutcomeRx<T> = Arc<Mutex<Option<UnboundedReceiver<Result<T, UiError>>>>>;
+type UiRx<T> = Arc<Mutex<Option<UnboundedReceiver<T>>>>;
 
 #[derive(Debug, Clone)]
 pub struct SetupPageState {
@@ -135,10 +143,27 @@ pub struct SetupPageState {
     /// Result of sending the CompassMot finish (COMMAND_ACK): None = sending, Some(Err) = failed.
     compassmot_finish_status: Arc<Mutex<Option<Result<(), String>>>>,
 
-    // Step 10: Motor Test
+    // Step 11: Motor Test
     pub motor_test_motor: u8,
     pub motor_test_throttle: f32,
     pub motor_test_duration: f32,
+
+    // Step 9: Servo Outputs & Relays
+    pub servo_vehicle: Vec<ServoOutputConfig>,
+    pub servo_draft: Vec<ServoOutputConfig>,
+    pub servo_initialized: bool,
+    pub servo_stream_active: bool,
+    pub servo_pull_requested: bool,
+    pub servo_test_open_ch: Option<u8>,
+    pub servo_test_pwm: [u16; 16],
+    pub servo_test_status: [Option<Result<String, String>>; 16],
+    pub relay_status: [Option<Result<String, String>>; 6],
+    pub servo_write_status: [Option<ServoRowWriteStatus>; 16],
+    pub servo_is_writing: bool,
+    pub servo_save_feedback: Option<Result<String, String>>,
+    servo_write_rx: UiRx<ServoWriteUpdate>,
+    servo_test_rx: UiRx<(u8, Result<String, UiError>)>,
+    relay_rx: UiRx<(u8, Result<String, UiError>)>,
 
     // Navigation and stream state
     pub last_stream_step: Option<SetupStep>,
@@ -245,6 +270,22 @@ impl Default for SetupPageState {
             compassmot_params_rx: Arc::new(Mutex::new(None)),
             compassmot_finish_status: Arc::new(Mutex::new(None)),
 
+            servo_vehicle: Vec::new(),
+            servo_draft: Vec::new(),
+            servo_initialized: false,
+            servo_stream_active: false,
+            servo_pull_requested: false,
+            servo_test_open_ch: None,
+            servo_test_pwm: [1500; 16],
+            servo_test_status: [const { None }; 16],
+            relay_status: [const { None }; 6],
+            servo_write_status: [const { None }; 16],
+            servo_is_writing: false,
+            servo_save_feedback: None,
+            servo_write_rx: Arc::new(Mutex::new(None)),
+            servo_test_rx: Arc::new(Mutex::new(None)),
+            relay_rx: Arc::new(Mutex::new(None)),
+
             last_stream_step: None,
             last_stepper_step: None,
         }
@@ -263,14 +304,31 @@ pub fn render_setup_page(
     // 1. Sync parameter drafts on initial load
     sync_parameters_if_needed(state, snapshot);
 
-    // 1b. Poll CompassMot background tasks and vehicle state transitions
+    // 1b. Poll CompassMot & Servo background tasks
     poll_compassmot_tasks(state, session, snapshot, ctx);
+    poll_servo_tasks(state, ctx);
 
-    // 2. Manage RC channel streaming when on RC or FlightModes step
+    // 2. Manage RC & Servo output streaming per active step
     let needs_rc_stream = matches!(state.active_step, SetupStep::Rc | SetupStep::FlightModes);
     if state.last_stream_step != Some(state.active_step) {
         session.setup_set_rc_stream(needs_rc_stream);
         state.last_stream_step = Some(state.active_step);
+    }
+    let needs_servo_stream =
+        state.active_step == SetupStep::ServoOutputs && snapshot.status == SessionStatus::Connected;
+    if needs_servo_stream != state.servo_stream_active {
+        session.setup_set_servo_stream(needs_servo_stream);
+        state.servo_stream_active = needs_servo_stream;
+    }
+
+    if state.active_step == SetupStep::ServoOutputs
+        && snapshot.status == SessionStatus::Connected
+        && !state.servo_pull_requested
+        && extract_servo_outputs(&snapshot.params).is_empty()
+        && !matches!(snapshot.param_pull_status, ParamPullStatus::Pulling { .. })
+    {
+        state.servo_pull_requested = true;
+        session.pull_params();
     }
 
     // 3. Trigger firmware detection if on Firmware step and no detection yet
@@ -377,6 +435,9 @@ pub fn render_setup_page(
                             }
                             SetupStep::Battery => {
                                 render_battery_step(ui, state, session, snapshot, colors);
+                            }
+                            SetupStep::ServoOutputs => {
+                                render_servo_outputs_step(ui, state, session, snapshot, colors);
                             }
                             SetupStep::Failsafe => {
                                 render_failsafe_step(ui, state, session, snapshot, colors);
@@ -3378,6 +3439,751 @@ fn batt_monitor_name(val: i32) -> &'static str {
 }
 
 // ---------------------------------------------------------------------------
+// Step 9: Servo Outputs & Relays
+// ---------------------------------------------------------------------------
+
+fn render_servo_outputs_step(
+    ui: &mut Ui,
+    state: &mut SetupPageState,
+    session: &Session,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    let connected = snapshot.status == SessionStatus::Connected;
+    let is_armed = snapshot.telemetry.armed == Some(true);
+    let relays = extract_relays(&snapshot.params);
+
+    if is_armed {
+        callout(
+            ui,
+            colors,
+            BadgeTone::Danger,
+            icons::WARNING,
+            i18n::t(Key::SetupServoArmedWarning),
+        );
+        ui.add_space(10.0);
+    }
+
+    let is_pulling = matches!(snapshot.param_pull_status, ParamPullStatus::Pulling { .. });
+    if state.servo_draft.is_empty() {
+        let msg = if is_pulling {
+            i18n::t(Key::SetupServoPullingParams)
+        } else {
+            i18n::t(Key::SetupServoNoParams)
+        };
+        callout(ui, colors, BadgeTone::Info, icons::INFO, msg);
+    } else {
+        let validation_err = state
+            .servo_draft
+            .iter()
+            .find_map(|cfg| validate_servo_output(cfg).err().map(|_| cfg.channel));
+
+        let pending_writes = diff_servo_outputs(&state.servo_vehicle, &state.servo_draft);
+        let has_changes = !pending_writes.is_empty();
+
+        // Top action & status bar
+        Frame::NONE
+            .fill(colors.surface)
+            .stroke(Stroke::new(1.0_f32, colors.border))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(non_neg(ui.available_width()));
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                    ui.label(
+                        RichText::new(i18n::t(Key::SetupServoPwmStreamHint))
+                            .font(theme::font_body_semibold())
+                            .color(colors.fg_muted),
+                    );
+                    if has_changes {
+                        shared::status_badge(
+                            ui,
+                            colors,
+                            BadgeTone::Warn,
+                            i18n::t(Key::SetupServoUnsavedNotice),
+                        );
+                    }
+                });
+
+                if let Some(ch) = validation_err {
+                    ui.add_space(6.0);
+                    callout(
+                        ui,
+                        colors,
+                        BadgeTone::Danger,
+                        icons::WARNING,
+                        &i18n::setup_servo_validation_notice(ch),
+                    );
+                }
+
+                ui.add_space(8.0);
+
+                render_servo_table(ui, state, snapshot, colors, connected, is_armed);
+
+                // Inline test controls when a non-motor output's Test button is open
+                if let Some(test_ch) = state.servo_test_open_ch {
+                    let row_is_motor = state
+                        .servo_draft
+                        .iter()
+                        .find(|r| r.channel == test_ch)
+                        .is_some_and(|r| is_motor_function(r.function));
+                    if row_is_motor || is_armed || !connected {
+                        state.servo_test_open_ch = None;
+                    } else {
+                        ui.add_space(10.0);
+                        render_servo_test_strip(ui, state, session, colors, test_ch);
+                    }
+                }
+
+                ui.add_space(10.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+
+                    let can_save = connected
+                        && !is_armed
+                        && has_changes
+                        && validation_err.is_none()
+                        && !state.servo_is_writing;
+                    let save_label = if state.servo_is_writing {
+                        i18n::t(Key::SetupServoSavingBtn)
+                    } else {
+                        i18n::t(Key::SetupServoSaveBtn)
+                    };
+                    if primary_button_enabled(ui, colors, save_label, can_save)
+                        .on_disabled_hover_text(if is_armed {
+                            i18n::t(Key::SetupServoArmedWarning)
+                        } else if !connected {
+                            i18n::t(Key::FlyConnectFirst)
+                        } else {
+                            save_label
+                        })
+                        .clicked()
+                    {
+                        if servo_changes_require_motor_confirm(
+                            &state.servo_vehicle,
+                            &state.servo_draft,
+                        ) {
+                            state.confirm_dialog.open(
+                                "servo_write",
+                                i18n::t(Key::SetupServoMotorConfirmTitle),
+                                i18n::t(Key::SetupServoMotorConfirmDesc),
+                                true,
+                            );
+                            state.confirm_dialog.propeller_warning = true;
+                        } else {
+                            dispatch_servo_write(state, session, pending_writes);
+                        }
+                    }
+
+                    if secondary_button_enabled(
+                        ui,
+                        colors,
+                        i18n::t(Key::SetupServoRevertBtn),
+                        has_changes && !state.servo_is_writing,
+                    )
+                    .clicked()
+                    {
+                        state.servo_draft = state.servo_vehicle.clone();
+                        state.servo_write_status = [const { None }; 16];
+                        state.servo_save_feedback = None;
+                    }
+
+                    if let Some(feedback) = &state.servo_save_feedback {
+                        match feedback {
+                            Ok(msg) => {
+                                ui.label(
+                                    RichText::new(format!("{} {msg}", icons::CHECK))
+                                        .size(12.0)
+                                        .color(colors.ok),
+                                );
+                            }
+                            Err(msg) => {
+                                ui.label(
+                                    RichText::new(format!("{} {msg}", icons::WARNING))
+                                        .size(12.0)
+                                        .color(colors.danger),
+                                );
+                            }
+                        }
+                    }
+                });
+            });
+    }
+
+    ui.add_space(12.0);
+    render_relays_card(ui, state, session, colors, &relays, connected, is_armed);
+}
+
+fn render_servo_table(
+    ui: &mut Ui,
+    state: &mut SetupPageState,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+    connected: bool,
+    is_armed: bool,
+) {
+    let editable = connected && !is_armed && !state.servo_is_writing;
+
+    egui::Grid::new("servo_outputs_table")
+        .num_columns(9)
+        .spacing(vec2(6.0, 6.0))
+        // Not striped: the stripe colour equals the checkbox and PWM-bar track colour.
+        .striped(false)
+        .show(ui, |ui| {
+            let hdr = |ui: &mut Ui, text: &str, w: f32| {
+                ui.allocate_ui_with_layout(
+                    vec2(w, 20.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new(text)
+                                .size(11.0)
+                                .strong()
+                                .color(colors.fg_muted),
+                        );
+                    },
+                );
+            };
+            hdr(ui, i18n::t(Key::SetupServoColOutput), 48.0);
+            hdr(ui, i18n::t(Key::SetupServoColPwm), 96.0);
+            hdr(ui, i18n::t(Key::SetupServoColFunction), 192.0);
+            hdr(ui, i18n::t(Key::SetupServoColMin), 56.0);
+            hdr(ui, i18n::t(Key::SetupServoColTrim), 56.0);
+            hdr(ui, i18n::t(Key::SetupServoColMax), 56.0);
+            hdr(ui, i18n::t(Key::SetupServoColRev), 36.0);
+            hdr(ui, i18n::t(Key::SetupServoColTest), 56.0);
+            hdr(ui, i18n::t(Key::SetupServoColStatus), 52.0);
+            ui.end_row();
+
+            for row in &mut state.servo_draft {
+                let idx = (row.channel as usize).saturating_sub(1);
+                let live_pwm = snapshot.telemetry.servo_outputs.get(idx).copied().flatten();
+                let is_motor = is_motor_function(row.function);
+                let row_invalid = validate_servo_output(row).is_err();
+
+                // 1. Output number
+                ui.allocate_ui_with_layout(
+                    vec2(48.0, 24.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new(i18n::setup_servo_channel_label(row.channel))
+                                .font(FontId::new(11.5, theme::mono()))
+                                .color(if is_motor { colors.accent } else { colors.fg }),
+                        );
+                    },
+                );
+
+                // 2. Live PWM bar + number ("—" when absent)
+                ui.allocate_ui_with_layout(
+                    vec2(96.0, 24.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let (bar_rect, _) = ui.allocate_exact_size(vec2(46.0, 8.0), Sense::hover());
+                        if ui.is_rect_visible(bar_rect) {
+                            ui.painter().rect_filled(
+                                bar_rect,
+                                CornerRadius::same(3),
+                                colors.surface2,
+                            );
+                            if let Some(pwm) = live_pwm {
+                                let frac = ((f32::from(pwm) - 800.0) / 1400.0).clamp(0.0, 1.0);
+                                let fill_w = (bar_rect.width() * frac).max(2.0);
+                                let fill_rect = Rect::from_min_size(
+                                    bar_rect.min,
+                                    vec2(fill_w, bar_rect.height()),
+                                );
+                                ui.painter().rect_filled(
+                                    fill_rect,
+                                    CornerRadius::same(3),
+                                    if is_motor { colors.accent } else { colors.info },
+                                );
+                            }
+                        }
+                        let pwm_str = live_pwm.map_or_else(|| "—".to_string(), |v| v.to_string());
+                        ui.label(
+                            RichText::new(pwm_str)
+                                .font(FontId::new(11.5, theme::mono()))
+                                .color(if live_pwm.is_some() {
+                                    colors.fg
+                                } else {
+                                    colors.fg_muted
+                                }),
+                        );
+                    },
+                );
+
+                // 3. Function selector combo
+                ui.add_enabled_ui(editable, |ui| {
+                    let current_text = format_servo_function(row.function);
+                    egui::ComboBox::from_id_salt(("servo_func", row.channel))
+                        .width(192.0)
+                        .selected_text(RichText::new(current_text).size(11.5))
+                        .show_ui(ui, |ui| {
+                            for &(code, _name) in SERVO_FUNCTIONS {
+                                let label = format_servo_function(code);
+                                ui.selectable_value(&mut row.function, code, label);
+                            }
+                        });
+                });
+
+                // 4-6. Min / Trim / Max drag values (800..=2200)
+                ui.add_enabled_ui(editable, |ui| {
+                    let dv_min = egui::DragValue::new(&mut row.min)
+                        .range(SERVO_PWM_MIN..=SERVO_PWM_MAX)
+                        .speed(2.0);
+                    ui.add_sized(vec2(56.0, 22.0), dv_min);
+                });
+                ui.add_enabled_ui(editable, |ui| {
+                    let dv_trim = egui::DragValue::new(&mut row.trim)
+                        .range(SERVO_PWM_MIN..=SERVO_PWM_MAX)
+                        .speed(2.0);
+                    ui.add_sized(vec2(56.0, 22.0), dv_trim);
+                });
+                ui.add_enabled_ui(editable, |ui| {
+                    let dv_max = egui::DragValue::new(&mut row.max)
+                        .range(SERVO_PWM_MIN..=SERVO_PWM_MAX)
+                        .speed(2.0);
+                    ui.add_sized(vec2(56.0, 22.0), dv_max);
+                });
+
+                // 7. Reversed checkbox
+                ui.allocate_ui_with_layout(
+                    vec2(36.0, 24.0),
+                    Layout::centered_and_justified(egui::Direction::LeftToRight),
+                    |ui| {
+                        ui.add_enabled_ui(editable, |ui| {
+                            ui.checkbox(&mut row.reversed, "");
+                        });
+                    },
+                );
+
+                // 8. Test button (disabled for motors & when armed/disconnected)
+                ui.allocate_ui_with_layout(
+                    vec2(56.0, 24.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        let test_allowed = connected && !is_armed && !is_motor;
+                        let is_open = state.servo_test_open_ch == Some(row.channel);
+                        let label = if is_motor {
+                            icons::LOCK
+                        } else {
+                            i18n::t(Key::SetupServoTestBtn)
+                        };
+                        let btn =
+                            egui::Button::new(RichText::new(label).size(11.0).color(if is_open {
+                                colors.accent_fg
+                            } else if test_allowed {
+                                colors.fg
+                            } else {
+                                colors.fg_muted
+                            }))
+                            .fill(if is_open {
+                                colors.accent
+                            } else {
+                                colors.surface2
+                            })
+                            .stroke(Stroke::new(1.0_f32, colors.border))
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(vec2(50.0, 22.0));
+
+                        let resp = ui.add_enabled(test_allowed, btn);
+                        let resp = if is_motor {
+                            resp.on_disabled_hover_text(i18n::t(Key::SetupServoMotorLockedTooltip))
+                        } else if is_armed {
+                            resp.on_disabled_hover_text(i18n::t(Key::SetupServoArmedWarning))
+                        } else {
+                            resp
+                        };
+                        if resp.clicked() {
+                            if is_open {
+                                state.servo_test_open_ch = None;
+                            } else {
+                                state.servo_test_open_ch = Some(row.channel);
+                                if let Some(slot) = state.servo_test_pwm.get_mut(idx) {
+                                    *slot = row.trim.clamp(1000, 2000);
+                                }
+                            }
+                        }
+                    },
+                );
+
+                // 9. Per-row write/validation status
+                ui.allocate_ui_with_layout(
+                    vec2(52.0, 24.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        if row_invalid {
+                            ui.label(
+                                RichText::new(icons::WARNING)
+                                    .size(13.0)
+                                    .color(colors.danger),
+                            )
+                            .on_hover_text(i18n::t(Key::SetupServoValidationOrder));
+                        } else if let Some(status) =
+                            state.servo_write_status.get(idx).and_then(|s| s.as_ref())
+                        {
+                            match status {
+                                ServoRowWriteStatus::Pending => {
+                                    ui.spinner();
+                                }
+                                ServoRowWriteStatus::Ok => {
+                                    ui.label(
+                                        RichText::new(icons::CHECK).size(13.0).color(colors.ok),
+                                    )
+                                    .on_hover_text(i18n::t(Key::SetupServoSaveSuccess));
+                                }
+                                ServoRowWriteStatus::Error(err) => {
+                                    ui.label(
+                                        RichText::new(icons::WARNING)
+                                            .size(13.0)
+                                            .color(colors.danger),
+                                    )
+                                    .on_hover_text(err);
+                                }
+                            }
+                        }
+                    },
+                );
+
+                ui.end_row();
+            }
+        });
+}
+
+fn render_servo_test_strip(
+    ui: &mut Ui,
+    state: &mut SetupPageState,
+    session: &Session,
+    colors: &ThemeColors,
+    channel: u8,
+) {
+    let idx = (channel as usize).saturating_sub(1);
+    let Some(pwm_slot) = state.servo_test_pwm.get_mut(idx) else {
+        return;
+    };
+
+    Frame::NONE
+        .fill(colors.surface2)
+        .stroke(Stroke::new(1.0_f32, colors.accent.gamma_multiply(0.4)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                let fn_label = state
+                    .servo_draft
+                    .iter()
+                    .find(|r| r.channel == channel)
+                    .map(|r| format_servo_function(r.function))
+                    .unwrap_or_default();
+                ui.label(
+                    RichText::new(format!(
+                        "{} ({fn_label})",
+                        i18n::setup_servo_channel_label(channel)
+                    ))
+                    .font(theme::font_body_semibold())
+                    .color(colors.fg),
+                );
+                ui.label(
+                    RichText::new(i18n::t(Key::SetupServoTestPwmLabel))
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+                ui.add(egui::Slider::new(pwm_slot, 1000..=2000).suffix(" us"));
+
+                let pwm_val = *pwm_slot;
+                if shared::primary_button(ui, colors, i18n::t(Key::SetupServoTestSend)).clicked() {
+                    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                    *state
+                        .servo_test_rx
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
+                    if let Some(slot) = state.servo_test_status.get_mut(idx) {
+                        *slot = None;
+                    }
+                    session.setup_test_servo(channel, pwm_val, tx);
+                }
+
+                if shared::secondary_button(ui, colors, i18n::t(Key::SetupServoTestClose)).clicked()
+                {
+                    state.servo_test_open_ch = None;
+                }
+
+                if let Some(res) = state.servo_test_status.get(idx).and_then(|s| s.as_ref()) {
+                    match res {
+                        Ok(ack) => {
+                            ui.label(
+                                RichText::new(format!("{} {ack}", icons::CHECK))
+                                    .size(12.0)
+                                    .color(colors.ok),
+                            );
+                        }
+                        Err(err) => {
+                            ui.label(
+                                RichText::new(format!("{} {err}", icons::WARNING))
+                                    .size(12.0)
+                                    .color(colors.danger),
+                            );
+                        }
+                    }
+                }
+            });
+        });
+}
+
+fn render_relays_card(
+    ui: &mut Ui,
+    state: &mut SetupPageState,
+    session: &Session,
+    colors: &ThemeColors,
+    relays: &[RelayInfo],
+    connected: bool,
+    is_armed: bool,
+) {
+    Frame::NONE
+        .fill(colors.surface)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.label(
+                RichText::new(i18n::t(Key::SetupServoRelaysTitle))
+                    .font(theme::font_card_title())
+                    .color(colors.fg),
+            );
+            ui.add_space(6.0);
+
+            if relays.is_empty() {
+                ui.label(
+                    RichText::new(i18n::t(Key::SetupServoRelaysEmpty))
+                        .size(12.0)
+                        .color(colors.fg_muted),
+                );
+                return;
+            }
+
+            let relay_enabled = connected && !is_armed;
+            egui::Grid::new("servo_relays_grid")
+                .num_columns(5)
+                .spacing(vec2(10.0, 6.0))
+                .show(ui, |ui| {
+                    for relay in relays {
+                        ui.label(
+                            RichText::new(i18n::setup_servo_relay_title(relay.number))
+                                .font(theme::font_body_semibold())
+                                .color(colors.fg),
+                        );
+                        let pin_txt = relay.pin.map_or_else(
+                            || format!("{} —", i18n::t(Key::SetupServoRelayPinPrefix)),
+                            |p| format!("{} {p}", i18n::t(Key::SetupServoRelayPinPrefix)),
+                        );
+                        ui.label(
+                            RichText::new(pin_txt)
+                                .font(FontId::new(11.5, theme::mono()))
+                                .color(colors.fg_muted),
+                        );
+
+                        if secondary_button_enabled(
+                            ui,
+                            colors,
+                            i18n::t(Key::SetupServoRelayOn),
+                            relay_enabled,
+                        )
+                        .on_disabled_hover_text(if is_armed {
+                            i18n::t(Key::SetupServoArmedWarning)
+                        } else {
+                            i18n::t(Key::FlyConnectFirst)
+                        })
+                        .clicked()
+                        {
+                            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                            *state
+                                .relay_rx
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
+                            if let Some(slot) = state.relay_status.get_mut(relay.instance as usize)
+                            {
+                                *slot = None;
+                            }
+                            session.setup_set_relay(relay.instance, true, tx);
+                        }
+
+                        if secondary_button_enabled(
+                            ui,
+                            colors,
+                            i18n::t(Key::SetupServoRelayOff),
+                            relay_enabled,
+                        )
+                        .on_disabled_hover_text(if is_armed {
+                            i18n::t(Key::SetupServoArmedWarning)
+                        } else {
+                            i18n::t(Key::FlyConnectFirst)
+                        })
+                        .clicked()
+                        {
+                            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                            *state
+                                .relay_rx
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
+                            if let Some(slot) = state.relay_status.get_mut(relay.instance as usize)
+                            {
+                                *slot = None;
+                            }
+                            session.setup_set_relay(relay.instance, false, tx);
+                        }
+
+                        if let Some(res) = state
+                            .relay_status
+                            .get(relay.instance as usize)
+                            .and_then(|s| s.as_ref())
+                        {
+                            match res {
+                                Ok(ack) => {
+                                    ui.label(
+                                        RichText::new(format!("{} {ack}", icons::CHECK))
+                                            .size(11.5)
+                                            .color(colors.ok),
+                                    );
+                                }
+                                Err(err) => {
+                                    ui.label(
+                                        RichText::new(format!("{} {err}", icons::WARNING))
+                                            .size(11.5)
+                                            .color(colors.danger),
+                                    );
+                                }
+                            }
+                        } else {
+                            ui.label("");
+                        }
+
+                        ui.end_row();
+                    }
+                });
+        });
+}
+
+fn dispatch_servo_write(
+    state: &mut SetupPageState,
+    session: &Session,
+    writes: Vec<ServoParamWrite>,
+) {
+    if writes.is_empty() {
+        return;
+    }
+    state.servo_write_status = [const { None }; 16];
+    for w in &writes {
+        if let Some(slot) = state
+            .servo_write_status
+            .get_mut((w.channel as usize).saturating_sub(1))
+        {
+            *slot = Some(ServoRowWriteStatus::Pending);
+        }
+    }
+    state.servo_is_writing = true;
+    state.servo_save_feedback = None;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    *state
+        .servo_write_rx
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
+    session.setup_write_servo_params(writes, tx);
+}
+
+fn poll_servo_tasks(state: &mut SetupPageState, ctx: &egui::Context) {
+    let mut finish_write = false;
+    {
+        let mut guard = state
+            .servo_write_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(rx) = guard.as_mut() {
+            while let Ok(upd) = rx.try_recv() {
+                match upd {
+                    ServoWriteUpdate::Row { channel, status } => {
+                        if let Some(slot) = state
+                            .servo_write_status
+                            .get_mut((channel as usize).saturating_sub(1))
+                        {
+                            *slot = Some(status);
+                        }
+                        ctx.request_repaint();
+                    }
+                    ServoWriteUpdate::Finished => {
+                        state.servo_is_writing = false;
+                        let had_errors = state
+                            .servo_write_status
+                            .iter()
+                            .any(|s| matches!(s, Some(ServoRowWriteStatus::Error(_))));
+                        state.servo_save_feedback = Some(if had_errors {
+                            Err(i18n::t(Key::SetupServoSaveFailed).to_string())
+                        } else {
+                            Ok(i18n::t(Key::SetupServoSaveSuccess).to_string())
+                        });
+                        finish_write = true;
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        }
+        if finish_write {
+            *guard = None;
+        }
+    }
+
+    let mut clear_test_rx = false;
+    {
+        let mut guard = state
+            .servo_test_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(rx) = guard.as_mut() {
+            while let Ok((ch, res)) = rx.try_recv() {
+                if let Some(slot) = state
+                    .servo_test_status
+                    .get_mut((ch as usize).saturating_sub(1))
+                {
+                    *slot = Some(res.map_err(|e| e.to_string()));
+                }
+                clear_test_rx = true;
+                ctx.request_repaint();
+            }
+        }
+        if clear_test_rx {
+            *guard = None;
+        }
+    }
+
+    let mut clear_relay_rx = false;
+    {
+        let mut guard = state
+            .relay_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(rx) = guard.as_mut() {
+            while let Ok((instance, res)) = rx.try_recv() {
+                if let Some(slot) = state.relay_status.get_mut(instance as usize) {
+                    *slot = Some(res.map_err(|e| e.to_string()));
+                }
+                clear_relay_rx = true;
+                ctx.request_repaint();
+            }
+        }
+        if clear_relay_rx {
+            *guard = None;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Step 9: Failsafe
 // ---------------------------------------------------------------------------
 
@@ -4025,8 +4831,50 @@ fn vehicle_frame(snapshot: &SessionSnapshot) -> Option<(i32, i32)> {
 }
 
 fn sync_parameters_if_needed(state: &mut SetupPageState, snapshot: &SessionSnapshot) {
+    if snapshot.status != SessionStatus::Connected && state.servo_initialized {
+        state.servo_vehicle.clear();
+        state.servo_draft.clear();
+        state.servo_initialized = false;
+        state.servo_pull_requested = false;
+        state.servo_test_open_ch = None;
+        state.servo_write_status = [const { None }; 16];
+        state.servo_save_feedback = None;
+        state.servo_is_writing = false;
+    }
+
     if snapshot.params.is_empty() {
         return;
+    }
+
+    let fresh_servos = extract_servo_outputs(&snapshot.params);
+    if !fresh_servos.is_empty() {
+        if !state.servo_initialized {
+            state.servo_vehicle = fresh_servos.clone();
+            state.servo_draft = fresh_servos;
+            state.servo_initialized = true;
+        } else {
+            let old_vehicle = std::mem::replace(&mut state.servo_vehicle, fresh_servos.clone());
+            for fresh in &fresh_servos {
+                let was_in_old = old_vehicle.iter().find(|r| r.channel == fresh.channel);
+                match state
+                    .servo_draft
+                    .iter_mut()
+                    .find(|r| r.channel == fresh.channel)
+                {
+                    Some(draft_row) => {
+                        if let Some(prev) = was_in_old
+                            && draft_row == prev
+                        {
+                            *draft_row = *fresh;
+                        }
+                    }
+                    None => {
+                        state.servo_draft.push(*fresh);
+                    }
+                }
+            }
+            state.servo_draft.sort_by_key(|r| r.channel);
+        }
     }
 
     // Follow the vehicle's frame: initialise once both params arrived, and re-sync whenever
@@ -4260,6 +5108,18 @@ fn handle_confirm_dialog(
                     trim,
                     calibrated,
                 );
+            }
+            "servo_write" => {
+                if state
+                    .servo_draft
+                    .iter()
+                    .all(|r| validate_servo_output(r).is_ok())
+                    && snapshot.status == SessionStatus::Connected
+                    && snapshot.telemetry.armed != Some(true)
+                {
+                    let writes = diff_servo_outputs(&state.servo_vehicle, &state.servo_draft);
+                    dispatch_servo_write(state, session, writes);
+                }
             }
             "flash_firmware" => {
                 let target_board_id = snapshot

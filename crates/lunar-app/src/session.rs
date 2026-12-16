@@ -1803,6 +1803,156 @@ impl Session {
         });
     }
 
+    /// Requests `SERVO_OUTPUT_RAW` (msg 36) at 5 Hz while the Servo Outputs step is visible,
+    /// or resets the interval back to 0 (autopilot default) when leaving.
+    pub fn setup_set_servo_stream(&self, enable: bool) {
+        if !self.authorize(
+            Permission::ViewTelemetry,
+            lunar_core::lang::pick("Servo akışı", "Servo stream"),
+        ) {
+            return;
+        }
+        let cmd = self.raw_command_client();
+        if let Some(handle) = &self.rt_handle {
+            handle.spawn(async move {
+                if let Some(c) = cmd {
+                    let interval_us = if enable { 1_000_000.0 / 5.0 } else { 0.0 };
+                    let _ = c.set_message_interval_us(36, interval_us).await;
+                }
+            });
+        }
+    }
+
+    /// Writes only the changed `SERVO1..16` parameters (`Permission::VehicleConfig`),
+    /// sending per-row real `PARAM_VALUE` status updates over `tx`.
+    pub fn setup_write_servo_params(
+        &self,
+        writes: Vec<crate::setup::ServoParamWrite>,
+        tx: tokio::sync::mpsc::UnboundedSender<crate::setup::ServoWriteUpdate>,
+    ) {
+        let action = lunar_core::lang::pick("Servo Çıkışlarını Kaydet", "Save Servo Outputs");
+        if !self.authorize(Permission::VehicleConfig, action) {
+            let _ = tx.send(crate::setup::ServoWriteUpdate::Finished);
+            return;
+        }
+        let cmd = self.raw_command_client();
+        let params = self.raw_param_client();
+        let shared = Arc::clone(&self.shared);
+        let repaint = Arc::clone(&self.repaint);
+        self.execute_command(action, async move {
+            let (Some(c), Some(p)) = (cmd, params) else {
+                let err = UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                );
+                let _ = tx.send(crate::setup::ServoWriteUpdate::Finished);
+                repaint();
+                return Err(err);
+            };
+            let res =
+                crate::setup::write_servo_params_with_progress(&c, &p, &writes, Some(&tx)).await;
+            if res.is_ok() {
+                let mut lock = shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                lock.setup
+                    .mark_completed(crate::setup::SetupStep::ServoOutputs);
+            }
+            repaint();
+            res
+        });
+    }
+
+    /// Tests a single non-motor servo output via `MAV_CMD_DO_SET_SERVO(instance, pwm)`.
+    pub fn setup_test_servo(
+        &self,
+        instance: u8,
+        pwm: u16,
+        tx: tokio::sync::mpsc::UnboundedSender<(u8, Result<String, UiError>)>,
+    ) {
+        let action = if lunar_core::lang::is_english() {
+            format!("Servo {instance} Test ({pwm} µs)")
+        } else {
+            format!("Servo {instance} Testi ({pwm} µs)")
+        };
+        if !self.authorize(Permission::VehicleConfig, &action) {
+            let _ = tx.send((
+                instance,
+                Err(UiError::new(
+                    lunar_core::lang::pick(
+                        "Bu işlem için yetkiniz yok",
+                        "You do not have permission for this action",
+                    ),
+                    "permission denied",
+                )),
+            ));
+            return;
+        }
+        let cmd = self.raw_command_client();
+        let params = self.raw_param_client();
+        let repaint = Arc::clone(&self.repaint);
+        self.execute_command(action, async move {
+            let (Some(c), Some(p)) = (cmd, params) else {
+                let err = UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                );
+                let _ = tx.send((instance, Err(err.clone())));
+                repaint();
+                return Err(err);
+            };
+            let res = crate::setup::test_servo_output(&c, &p, instance, pwm).await;
+            let _ = tx.send((instance, res.clone()));
+            repaint();
+            res.map(|_| ())
+        });
+    }
+
+    /// Sends `MAV_CMD_DO_SET_RELAY(instance, 0|1)` and delivers the ACK result on `tx`.
+    pub fn setup_set_relay(
+        &self,
+        instance: u8,
+        on: bool,
+        tx: tokio::sync::mpsc::UnboundedSender<(u8, Result<String, UiError>)>,
+    ) {
+        let relay_num = instance.saturating_add(1);
+        let action = if lunar_core::lang::is_english() {
+            format!("Relay {relay_num} {}", if on { "On" } else { "Off" })
+        } else {
+            format!("Röle {relay_num} {}", if on { "Aç" } else { "Kapat" })
+        };
+        if !self.authorize(Permission::VehicleConfig, &action) {
+            let _ = tx.send((
+                instance,
+                Err(UiError::new(
+                    lunar_core::lang::pick(
+                        "Bu işlem için yetkiniz yok",
+                        "You do not have permission for this action",
+                    ),
+                    "permission denied",
+                )),
+            ));
+            return;
+        }
+        let cmd = self.raw_command_client();
+        let repaint = Arc::clone(&self.repaint);
+        self.execute_command(action, async move {
+            let Some(c) = cmd else {
+                let err = UiError::new(
+                    lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
+                    "no vehicle",
+                );
+                let _ = tx.send((instance, Err(err.clone())));
+                repaint();
+                return Err(err);
+            };
+            let res = crate::setup::set_relay_output(&c, instance, on).await;
+            let _ = tx.send((instance, res.clone()));
+            repaint();
+            res.map(|_| ())
+        });
+    }
+
     /// Triggers board detection.
     pub fn setup_detect_board(&self) {
         if !self.authorize(
@@ -3127,6 +3277,7 @@ async fn run_session_worker(
                                 lock.telemetry.gimbal_pitch_deg = None;
                                 lock.telemetry.gimbal_yaw_deg = None;
                                 lock.telemetry.camera_photo_count = 0;
+                                lock.telemetry.servo_outputs = [None; 16];
                                 lock.telemetry.traffic.clear();
                                 alert_mgr.clear_adsb_alerts();
                                 sync_alerts_to_snapshot(&alert_mgr, &mut lock);
@@ -3158,6 +3309,7 @@ async fn run_session_worker(
                             lock.telemetry.gimbal_pitch_deg = None;
                             lock.telemetry.gimbal_yaw_deg = None;
                             lock.telemetry.camera_photo_count = 0;
+                            lock.telemetry.servo_outputs = [None; 16];
                             lock.telemetry.traffic.clear();
                             alert_mgr.clear_adsb_alerts();
                             sync_alerts_to_snapshot(&alert_mgr, &mut lock);
@@ -3479,6 +3631,7 @@ async fn run_session_worker(
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
                             lock.recording_tlog = None;
+                            lock.telemetry.servo_outputs = [None; 16];
                             lock.telemetry.traffic.clear();
                             alert_mgr.clear_adsb_alerts();
                             sync_alerts_to_snapshot(&alert_mgr, &mut lock);
@@ -3668,6 +3821,7 @@ async fn run_session_worker(
                     lock.telemetry.gimbal_pitch_deg = None;
                     lock.telemetry.gimbal_yaw_deg = None;
                     lock.telemetry.camera_photo_count = 0;
+                    lock.telemetry.servo_outputs = [None; 16];
                     lock.telemetry.traffic.clear();
                     alert_mgr.clear_adsb_alerts();
                     sync_alerts_to_snapshot(&alert_mgr, &mut lock);
@@ -4951,6 +5105,116 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(ok_outcome, "expected CommandOutcome for take photo");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_session_servo_stream_interval_and_permissions() {
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = FakeVehicle::new(gcs_addr).await;
+
+        let fast_opts = ConnectionOptions {
+            request_streams: false,
+            auto_param_pull: false,
+            ..Default::default()
+        };
+        let session = Session::with_default_options(|| (), Some(fast_opts));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            vehicle.send(&vehicle_heartbeat(0, false)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        // Enable -> SET_MESSAGE_INTERVAL(36, 200_000 us = 5 Hz)
+        session.setup_set_servo_stream(true);
+        let mut saw_enable = false;
+        for _ in 0..10 {
+            if let Some(MavMessage::COMMAND_LONG(c)) = vehicle.recv_msg().await
+                && c.command
+                    == mavlink::dialects::ardupilotmega::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL
+                && (c.param1 - 36.0).abs() < 0.1
+                && (c.param2 - 200_000.0).abs() < 1.0
+            {
+                saw_enable = true;
+                break;
+            }
+        }
+        assert!(saw_enable, "expected SET_MESSAGE_INTERVAL 5 Hz for msg 36");
+
+        // Disable / leave -> SET_MESSAGE_INTERVAL(36, 0 = default)
+        session.setup_set_servo_stream(false);
+        let mut saw_reset = false;
+        for _ in 0..10 {
+            if let Some(MavMessage::COMMAND_LONG(c)) = vehicle.recv_msg().await
+                && c.command
+                    == mavlink::dialects::ardupilotmega::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL
+                && (c.param1 - 36.0).abs() < 0.1
+                && c.param2.abs() < 0.1
+            {
+                saw_reset = true;
+                break;
+            }
+        }
+        assert!(
+            saw_reset,
+            "expected SET_MESSAGE_INTERVAL 0 (default) on leave"
+        );
+
+        // Viewer lacks Permission::VehicleConfig for servo write / servo test / relay
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_servo_perm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("users.json");
+        let mut store = UserStore::empty(path.clone());
+        store
+            .create_user("admin", Role::Admin, "secret1234")
+            .unwrap();
+        store
+            .create_user("view", Role::Viewer, "secret1234")
+            .unwrap();
+        session.set_auth_required(true, &store).unwrap();
+        session.login(&mut store, "view", "secret1234").unwrap();
+
+        let (tx_w, mut rx_w) = tokio::sync::mpsc::unbounded_channel();
+        session.setup_write_servo_params(
+            vec![crate::setup::ServoParamWrite {
+                channel: 9,
+                param_name: "SERVO9_TRIM".to_string(),
+                value: 1500.0,
+            }],
+            tx_w,
+        );
+        assert_eq!(
+            rx_w.try_recv().ok(),
+            Some(crate::setup::ServoWriteUpdate::Finished)
+        );
+
+        let (tx_t, mut rx_t) = tokio::sync::mpsc::unbounded_channel();
+        session.setup_test_servo(9, 1500, tx_t);
+        let (_, res_t) = rx_t.try_recv().expect("expected permission error");
+        assert!(res_t.is_err());
+
+        let (tx_r, mut rx_r) = tokio::sync::mpsc::unbounded_channel();
+        session.setup_set_relay(0, true, tx_r);
+        let (_, res_r) = rx_r.try_recv().expect("expected permission error");
+        assert!(res_r.is_err());
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
     }
 }
 

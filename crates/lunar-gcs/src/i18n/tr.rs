@@ -1306,6 +1306,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupStepTitleRc => "Kumanda",
         Key::SetupStepTitleFlightModes => "Uçuş modları",
         Key::SetupStepTitleBattery => "Güç & batarya",
+        Key::SetupStepTitleServoOutputs => "Servo çıkışları",
         Key::SetupStepTitleFailsafe => "Failsafe",
         Key::SetupStepTitleMotorTest => "Motor testi",
         Key::SetupStepTitleEsc => "ESC",
@@ -1317,6 +1318,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupStepDescRc => "Kumanda kanalları, sınır değerler ve yön ayarları",
         Key::SetupStepDescFlightModes => "Kanal 5/mod anahtarı uçuş modu atamaları",
         Key::SetupStepDescBattery => "Batarya monitörü, kapasite ve voltaj çarpanı",
+        Key::SetupStepDescServoOutputs => "SERVO1-16 atamaları, PWM limitleri, test ve röleler",
         Key::SetupStepDescFailsafe => "Sinyal ve güç kaybı güvenlik eylemleri",
         Key::SetupStepDescMotorTest => "Motor yönlerini ve dönüş sırasını güvenle test edin",
         Key::SetupStepDescEsc => "Elektronik hız kontrolcüsü (ESC) gaz aralığı kalibrasyonu",
@@ -1557,6 +1559,48 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupIllNoDiagram => "Bu çerçeve için şema yok",
         Key::SetupMotorThrottleLabel => "Gaz yüzdesi (Maks %20):",
         Key::SetupMotorDurationLabel => "Süre (Maks 5 sn):",
+        Key::SetupServoArmedWarning => {
+            "Araç ARM durumunda. Servo parametre yazma, servo testi ve röle değiştirme kapalı; önce disarm edin."
+        }
+        Key::SetupServoMotorConfirmTitle => "Motor çıkış değişikliğini onayla",
+        Key::SetupServoMotorConfirmDesc => {
+            "Bu işlem motor işlevine bağlı çıkışları değiştiriyor. Yanlış atama motorların başka sırayla dönmesine yol açar. Pervaneleri sökmeden devam etmeyin."
+        }
+        Key::SetupServoNoParams => {
+            "Araçtan SERVO1..16 parametreleri alınamadı. Parametre senkronizasyonunu bekleyin veya yenileyin."
+        }
+        Key::SetupServoPullingParams => "Eksik servo parametreleri araçtan okunuyor...",
+        Key::SetupServoColOutput => "Çıkış",
+        Key::SetupServoColPwm => "Canlı PWM",
+        Key::SetupServoColFunction => "İşlev",
+        Key::SetupServoColMin => "Min",
+        Key::SetupServoColTrim => "Trim",
+        Key::SetupServoColMax => "Maks",
+        Key::SetupServoColRev => "Ters",
+        Key::SetupServoColTest => "Test",
+        Key::SetupServoColStatus => "Durum",
+        Key::SetupServoMotorLockedTooltip => {
+            "Motor işlevi için çıkış testi kapalıdır; bunun yerine Motor Testi adımını kullanın."
+        }
+        Key::SetupServoTestBtn => "Test",
+        Key::SetupServoTestSend => "Gönder",
+        Key::SetupServoTestClose => "Kapat",
+        Key::SetupServoTestPwmLabel => "Test PWM:",
+        Key::SetupServoSaveBtn => "Kaydet",
+        Key::SetupServoSavingBtn => "Kaydediliyor...",
+        Key::SetupServoRevertBtn => "Geri al",
+        Key::SetupServoUnsavedNotice => "Kaydedilmemiş servo değişiklikleri var.",
+        Key::SetupServoSaveSuccess => "Tüm servo değişiklikleri araçtan doğrulandı.",
+        Key::SetupServoSaveFailed => "Bazı servo parametreleri yazılamadı veya doğrulanamadı.",
+        Key::SetupServoValidationOrder => {
+            "Min < Trim < Max olmalı ve değerler 800-2200 aralığında kalmalı."
+        }
+        Key::SetupServoRelaysTitle => "Röle çıkışları (RELAY1..6)",
+        Key::SetupServoRelaysEmpty => "Araçta tanımlı RELAY parametresi bulunamadı.",
+        Key::SetupServoRelayOn => "Aç",
+        Key::SetupServoRelayOff => "Kapat",
+        Key::SetupServoRelayPinPrefix => "Pin:",
+        Key::SetupServoPwmStreamHint => "Canlı PWM (5 Hz SERVO_OUTPUT_RAW)",
         Key::SetupEscInstr1 => "Pervaneleri mutlaka sökün ve bataryayı çıkarın.",
         Key::SetupEscInstr2 => "ESC kalibrasyonunu başlat butonuna basın (ESC_CALIBRATION=3).",
         Key::SetupEscInstr3 => "USB kablosunu çıkarın ve bataryayı takın.",

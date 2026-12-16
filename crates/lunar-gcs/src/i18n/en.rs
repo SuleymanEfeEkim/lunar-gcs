@@ -1278,6 +1278,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupStepTitleRc => "Radio (RC)",
         Key::SetupStepTitleFlightModes => "Flight modes",
         Key::SetupStepTitleBattery => "Power & battery",
+        Key::SetupStepTitleServoOutputs => "Servo outputs",
         Key::SetupStepTitleFailsafe => "Failsafe",
         Key::SetupStepTitleMotorTest => "Motor test",
         Key::SetupStepTitleEsc => "ESC",
@@ -1289,6 +1290,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupStepDescRc => "RC channels, endpoints, and channel reverse settings",
         Key::SetupStepDescFlightModes => "Channel 5 / mode switch flight mode assignments",
         Key::SetupStepDescBattery => "Battery monitor, capacity, and voltage multiplier",
+        Key::SetupStepDescServoOutputs => "SERVO1-16 functions, PWM limits, output test and relays",
         Key::SetupStepDescFailsafe => "Radio, GCS, and battery loss safety actions",
         Key::SetupStepDescMotorTest => "Safely test motor direction and spin order",
         Key::SetupStepDescEsc => "Electronic speed controller (ESC) throttle range calibration",
@@ -1529,6 +1531,48 @@ pub fn text(key: Key) -> &'static str {
         Key::SetupIllNoDiagram => "No diagram for this frame",
         Key::SetupMotorThrottleLabel => "Throttle % (Max 20%):",
         Key::SetupMotorDurationLabel => "Duration (Max 5 s):",
+        Key::SetupServoArmedWarning => {
+            "Vehicle is ARMED. Saving servo parameters, servo test, and relay switching are disabled; disarm first."
+        }
+        Key::SetupServoMotorConfirmTitle => "Confirm motor output change",
+        Key::SetupServoMotorConfirmDesc => {
+            "This operation modifies motor output assignments or limits. Incorrect assignment causes motors to spin in the wrong order. Ensure propellers are removed."
+        }
+        Key::SetupServoNoParams => {
+            "No SERVO1..16 parameters found on the vehicle yet. Wait for parameter sync or refresh."
+        }
+        Key::SetupServoPullingParams => "Reading missing servo parameters from vehicle...",
+        Key::SetupServoColOutput => "Output",
+        Key::SetupServoColPwm => "Live PWM",
+        Key::SetupServoColFunction => "Function",
+        Key::SetupServoColMin => "Min",
+        Key::SetupServoColTrim => "Trim",
+        Key::SetupServoColMax => "Max",
+        Key::SetupServoColRev => "Rev",
+        Key::SetupServoColTest => "Test",
+        Key::SetupServoColStatus => "Status",
+        Key::SetupServoMotorLockedTooltip => {
+            "Output test is disabled for motor functions; use the Motor Test step instead."
+        }
+        Key::SetupServoTestBtn => "Test",
+        Key::SetupServoTestSend => "Send",
+        Key::SetupServoTestClose => "Close",
+        Key::SetupServoTestPwmLabel => "Test PWM:",
+        Key::SetupServoSaveBtn => "Save",
+        Key::SetupServoSavingBtn => "Saving...",
+        Key::SetupServoRevertBtn => "Revert",
+        Key::SetupServoUnsavedNotice => "There are unsaved servo changes.",
+        Key::SetupServoSaveSuccess => "All servo changes confirmed by vehicle.",
+        Key::SetupServoSaveFailed => "Some servo parameters failed to write or confirm.",
+        Key::SetupServoValidationOrder => {
+            "Min < Trim < Max required and values must stay within 800-2200."
+        }
+        Key::SetupServoRelaysTitle => "Relay outputs (RELAY1..6)",
+        Key::SetupServoRelaysEmpty => "No RELAY parameters found on the vehicle.",
+        Key::SetupServoRelayOn => "On",
+        Key::SetupServoRelayOff => "Off",
+        Key::SetupServoRelayPinPrefix => "Pin:",
+        Key::SetupServoPwmStreamHint => "Live PWM (5 Hz SERVO_OUTPUT_RAW)",
         Key::SetupEscInstr1 => "Remove all propellers and disconnect the battery.",
         Key::SetupEscInstr2 => "Click Start ESC calibration (ESC_CALIBRATION=3).",
         Key::SetupEscInstr3 => "Unplug the USB cable and connect the battery.",

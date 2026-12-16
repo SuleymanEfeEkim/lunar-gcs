@@ -1208,6 +1208,7 @@ define_keys!(
     SetupStepTitleRc,
     SetupStepTitleFlightModes,
     SetupStepTitleBattery,
+    SetupStepTitleServoOutputs,
     SetupStepTitleFailsafe,
     SetupStepTitleMotorTest,
     SetupStepTitleEsc,
@@ -1219,6 +1220,7 @@ define_keys!(
     SetupStepDescRc,
     SetupStepDescFlightModes,
     SetupStepDescBattery,
+    SetupStepDescServoOutputs,
     SetupStepDescFailsafe,
     SetupStepDescMotorTest,
     SetupStepDescEsc,
@@ -1400,6 +1402,38 @@ define_keys!(
     SetupMotorThrottleLabel,
     SetupMotorDurationLabel,
     SetupEscInstr1,
+    SetupServoArmedWarning,
+    SetupServoMotorConfirmTitle,
+    SetupServoMotorConfirmDesc,
+    SetupServoNoParams,
+    SetupServoPullingParams,
+    SetupServoColOutput,
+    SetupServoColPwm,
+    SetupServoColFunction,
+    SetupServoColMin,
+    SetupServoColTrim,
+    SetupServoColMax,
+    SetupServoColRev,
+    SetupServoColTest,
+    SetupServoColStatus,
+    SetupServoMotorLockedTooltip,
+    SetupServoTestBtn,
+    SetupServoTestSend,
+    SetupServoTestClose,
+    SetupServoTestPwmLabel,
+    SetupServoSaveBtn,
+    SetupServoSavingBtn,
+    SetupServoRevertBtn,
+    SetupServoUnsavedNotice,
+    SetupServoSaveSuccess,
+    SetupServoSaveFailed,
+    SetupServoValidationOrder,
+    SetupServoRelaysTitle,
+    SetupServoRelaysEmpty,
+    SetupServoRelayOn,
+    SetupServoRelayOff,
+    SetupServoRelayPinPrefix,
+    SetupServoPwmStreamHint,
     SetupEscInstr2,
     SetupEscInstr3,
     SetupEscInstr4,
@@ -2649,6 +2683,7 @@ pub fn setup_step_title(step: SetupStep) -> &'static str {
         SetupStep::Rc => t(Key::SetupStepTitleRc),
         SetupStep::FlightModes => t(Key::SetupStepTitleFlightModes),
         SetupStep::Battery => t(Key::SetupStepTitleBattery),
+        SetupStep::ServoOutputs => t(Key::SetupStepTitleServoOutputs),
         SetupStep::Failsafe => t(Key::SetupStepTitleFailsafe),
         SetupStep::MotorTest => t(Key::SetupStepTitleMotorTest),
         SetupStep::Esc => t(Key::SetupStepTitleEsc),
@@ -2666,6 +2701,7 @@ pub fn setup_step_desc(step: SetupStep) -> &'static str {
         SetupStep::Rc => t(Key::SetupStepDescRc),
         SetupStep::FlightModes => t(Key::SetupStepDescFlightModes),
         SetupStep::Battery => t(Key::SetupStepDescBattery),
+        SetupStep::ServoOutputs => t(Key::SetupStepDescServoOutputs),
         SetupStep::Failsafe => t(Key::SetupStepDescFailsafe),
         SetupStep::MotorTest => t(Key::SetupStepDescMotorTest),
         SetupStep::Esc => t(Key::SetupStepDescEsc),
@@ -2688,8 +2724,32 @@ pub fn flash_stage_label(stage: FlashStage) -> &'static str {
 /// Step counter text in Setup wizard bottom navigation bar.
 pub fn setup_step_counter(step: usize) -> String {
     match current_lang() {
-        Lang::Tr => format!("Adım {step} / 11"),
-        Lang::En => format!("Step {step} / 11"),
+        Lang::Tr => format!("Adım {step} / 12"),
+        Lang::En => format!("Step {step} / 12"),
+    }
+}
+
+/// Localized label for a servo output channel (`Çıkış 1` / `Out 1`).
+pub fn setup_servo_channel_label(channel: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Çıkış {channel}"),
+        Lang::En => format!("Out {channel}"),
+    }
+}
+
+/// Localized label for a relay channel (`Röle 1` / `Relay 1`).
+pub fn setup_servo_relay_title(number: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Röle {number}"),
+        Lang::En => format!("Relay {number}"),
+    }
+}
+
+/// Localized validation error text for a specific servo output channel.
+pub fn setup_servo_validation_notice(channel: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Çıkış {channel}: {}", t(Key::SetupServoValidationOrder)),
+        Lang::En => format!("Output {channel}: {}", t(Key::SetupServoValidationOrder)),
     }
 }
 
