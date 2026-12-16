@@ -26,6 +26,7 @@ crates/lunar-app/src/setup.rs
 crates/lunar-app/src/sim.rs
 crates/lunar-app/src/sound.rs
 crates/lunar-app/src/telemetry.rs
+crates/lunar-app/tests/sim_e2e.rs
 crates/lunar-app/tests/sitl_smoke.rs
 crates/lunar-cli/Cargo.toml
 crates/lunar-cli/src/main.rs
@@ -39,6 +40,7 @@ crates/lunar-core/src/calibration/tests.rs
 crates/lunar-core/src/calibration/types.rs
 crates/lunar-core/src/command.rs
 crates/lunar-core/src/connection.rs
+crates/lunar-core/src/lang.rs
 crates/lunar-core/src/lib.rs
 crates/lunar-core/src/link/codec.rs
 crates/lunar-core/src/link/config.rs
@@ -78,6 +80,8 @@ crates/lunar-firmware/src/protocol.rs
 crates/lunar-firmware/src/tests.rs
 crates/lunar-firmware/tests/real_manifest.rs
 crates/lunar-gcs/Cargo.toml
+crates/lunar-gcs/assets/brand/lunar-uav-ikon-beyaz.svg
+crates/lunar-gcs/assets/brand/lunar-uav-ikon-siyah.svg
 crates/lunar-gcs/assets/fonts/IBMPlexMono-Medium.ttf
 crates/lunar-gcs/assets/fonts/IBMPlexSans-Regular.ttf
 crates/lunar-gcs/assets/fonts/IBMPlexSans-SemiBold.ttf
@@ -87,6 +91,10 @@ crates/lunar-gcs/assets/fonts/OFL-JetBrainsMono.txt
 crates/lunar-gcs/assets/fonts/OFL-PlusJakartaSans.txt
 crates/lunar-gcs/assets/fonts/PlusJakartaSans-Regular.ttf
 crates/lunar-gcs/assets/fonts/PlusJakartaSans-SemiBold.ttf
+crates/lunar-gcs/assets/icon-256.png
+crates/lunar-gcs/assets/icon.ico
+crates/lunar-gcs/build.rs
+crates/lunar-gcs/examples/gen_icons.rs
 crates/lunar-gcs/src/app.rs
 crates/lunar-gcs/src/i18n/en.rs
 crates/lunar-gcs/src/i18n/mod.rs
@@ -150,6 +158,7 @@ crates/lunar-video/src/rtsp.rs
 crates/lunar-video/src/udp.rs
 crates/lunar-video/tests/ffmpeg_udp.rs
 docs/NATIVE-UI.md
+docs/NEXT-STEPS.md
 docs/PLUGINS.md
 docs/REMOTE.md
 docs/ROADMAP.md
@@ -326,6 +335,8 @@ docs/tasks/054c-i18n-plan-setup-params.md
 docs/tasks/055-installer.md
 docs/tasks/056-readme.md
 docs/tasks/057-moonlight-theme.md
+docs/tasks/058-brand-login-setup-illustrations.md
+docs/tasks/059-backend-i18n.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md

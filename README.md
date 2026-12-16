@@ -84,7 +84,7 @@ Waypoint, geofence ve rally noktaları; araca yükleme/indirme; QGroundControl `
 <td width="50%" valign="top">
 
 **🛠️ Kurulum sihirbazı**<br>
-11 adım, çizimli anlatım: çerçeve, ivmeölçer, pusula, kumanda, uçuş modları, batarya, failsafe, motor testi, ESC kalibrasyonu.
+11 adım, teknik çizimli anlatım. Çerçeve araçtan okunur (`FRAME_CLASS`/`FRAME_TYPE`); motor şeması ArduPilot'un motor tablosuyla birebir çizilir, motor testi ArduPilot'un test sırasını kullanır.
 
 <img src="docs/media/setup-dark-tr.png" alt="Kurulum sihirbazı">
 
@@ -116,7 +116,33 @@ Canlı MAVLink mesaj denetleyicisi (Hz ve mini grafikler), canlı telemetri graf
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+**🔋 Kurulum çizimleri**<br>
+Her adımın çizimi aracın canlı verisiyle çalışır (burada güç modülü: gerçek voltaj ve akım). Veri yoksa "—" yazar; hiçbir zaman uydurma değer göstermez.
+
+<img src="docs/media/battery-dark-tr.png" alt="Güç ve batarya adımı">
+
+</td>
+<td width="50%" valign="top">
+
+**🧩 Eklentiler**<br>
+Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı loglar. Bir eklenti çökse bile GCS ayakta kalır.
+
+<img src="docs/media/plugins-dark-tr.png" alt="Eklentiler">
+
+</td>
+</tr>
 </table>
+
+<div align="center">
+
+<img src="docs/media/setup-tr.gif" alt="Kurulum sihirbazı adımları" width="720">
+
+<sub>🛠️ Kurulum sihirbazının 11 adımı</sub>
+
+</div>
 
 <div align="center">
 
@@ -141,7 +167,8 @@ Canlı MAVLink mesaj denetleyicisi (Hz ve mini grafikler), canlı telemetri graf
 
 #### Kurulum
 - Firmware yükleme (`.apj`, bootloader) *: gerçek kartta donanım testi bekliyor.*
-- Motor testi ve ESC kalibrasyonu: zorunlu "pervaneler söküldü" onayı.
+- Çerçeve tablosu ArduPilot `AP_MotorsMatrix` ile aynı: Quad/Hexa/Octa/OctaQuad/Y6/Deca/Dodeca, X/+/V/H/BetaFlight/DJI düzenleri. Desteklenmeyen bir çerçevede tahmini şema yerine "şema yok" yazar.
+- Motor testi araçtaki çerçeveye göre doğru motoru döndürür (SITL'de servo çıkışlarıyla doğrulandı). Motor testi ve ESC kalibrasyonu: zorunlu "pervaneler söküldü" onayı.
 
 #### Güvenlik
 - **MAVLink 2 imzalama:** anahtarlar `~/.lunaruav/keys` altında; arayüzde yalnızca parmak izi görünür.
@@ -158,7 +185,8 @@ Canlı MAVLink mesaj denetleyicisi (Hz ve mini grafikler), canlı telemetri graf
 
 #### Simülasyon
 - Resmi ArduCopter SITL dosyalarını indirir, gizli pencerede başlatır ve otomatik bağlanır.
-- Çerçeve (Quad +/X, Hexa, Octa, Heli), hız çarpanı, EEPROM sıfırlama, canlı log.
+- Çerçeve (Quad +, Quad X, Hexa X, Octa +): fizik modeli ve `FRAME_CLASS`/`FRAME_TYPE` birlikte ayarlanır, her çerçeve kendi EEPROM'unu tutar. Hız çarpanı, EEPROM sıfırlama, canlı log.
+- Uçtan uca test (`crates/lunar-app/tests/sim_e2e.rs`): SITL indir, başlat, ağda iki istemciyle bağlan, motor sırasını gerçek servo çıkışlarında ölç, GUIDED kalkış yap.
 - **Ağda paylaşım:** UDP `14550` üzerinden yerel ağdaki herkes (Lunar GCS, QGC, Mission Planner) bağlanabilir.
 
 #### Dil
@@ -168,7 +196,7 @@ Canlı MAVLink mesaj denetleyicisi (Hz ve mini grafikler), canlı telemetri graf
 
 ### 🚀 Hızlı başlangıç
 
-**Windows kurulum dosyası:** ilk sürüm yayınlandığında [Releases](../../releases) sayfasında olacak. Kendin üretmek için: [installer/windows/README.md](installer/windows/README.md).
+**Windows kurulum dosyası:** ilk sürüm yayınlandığında [Releases](../../releases) sayfasında olacak. Kendin üretmek için: [installer/windows/README.md](installer/windows/README.md). Kurulum; Başlat menüsü kısayolu, `.plan`/`.param` dosya ilişkilendirmesi ve isteğe bağlı **STM32 DFU sürücüsü** (Microsoft imzalı, firmware kurtarma için) içerir. ArduPilot kartları Windows 10/11'de ek sürücü istemez.
 
 **Kaynaktan derleme** (Rust 1.90+):
 
@@ -210,12 +238,15 @@ flowchart LR
 - [x] Uçuş panosu, görev planlama, kurulum sihirbazı, parametreler, analiz
 - [x] Yerleşik SITL ve ağda paylaşım
 - [x] Süreç yalıtımlı eklenti altyapısı
-- [x] Türkçe / English arayüz, Windows kurulum betiği
-- [ ] Gerçek kartta (Cube Orange) firmware, sensör ve ESC testleri
+- [x] Türkçe / English arayüz
+- [x] Windows kurulum dosyası (Inno Setup, STM32 DFU sürücüsü, LUNAR UAV ikonu)
+- [ ] Gerçek kartta firmware ve sensör testleri (Cube Orange + Here 3+), ardından dronda motor/ESC testleri
+- [ ] `.bin` log grafikleri ve `.tlog` kaydı / tekrar oynatma
+- [ ] CompassMot, PID ayar ekranı, çevrimdışı harita indirme, joystick
 - [ ] Tarayıcıdan uzaktan izleme istemcisi
 - [ ] Drone tarafı **Lunar Agent** ve ArduPilot Lua mod bekçisi
 
-Ayrıntılar: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md)
+Ayrıntılar: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md) · [docs/NEXT-STEPS.md](docs/NEXT-STEPS.md) (sıradaki işler ve donanım test planı)
 
 ### 🤝 Katkı
 
@@ -297,7 +328,7 @@ Waypoints, geofences and rally points; upload/download to the vehicle; QGroundCo
 <td width="50%" valign="top">
 
 **🛠️ Setup wizard**<br>
-11 illustrated steps: frame, accelerometer, compass, radio, flight modes, battery, failsafe, motor test, ESC calibration.
+11 steps with technical drawings. The frame is read from the vehicle (`FRAME_CLASS`/`FRAME_TYPE`); the motor diagram is drawn from ArduPilot's motor table and the motor test uses ArduPilot's test order.
 
 <img src="docs/media/setup-dark-en.png" alt="Setup wizard">
 
@@ -329,7 +360,33 @@ Live MAVLink inspector (rates and sparklines), live telemetry charts and onboard
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+**🔋 Setup drawings**<br>
+Every step's drawing is driven by live vehicle data (here the power module: real voltage and current). Missing data shows "—", never a made-up value.
+
+<img src="docs/media/battery-dark-en.png" alt="Power and battery step">
+
+</td>
+<td width="50%" valign="top">
+
+**🧩 Plugins**<br>
+Plugins run as separate processes with a dependency tree, permissions and live logs. A crashing plugin can't take the GCS down.
+
+<img src="docs/media/plugins-dark-en.png" alt="Plugins">
+
+</td>
+</tr>
 </table>
+
+<div align="center">
+
+<img src="docs/media/setup-en.gif" alt="Setup wizard steps" width="720">
+
+<sub>🛠️ The 11 steps of the setup wizard</sub>
+
+</div>
 
 <div align="center">
 
@@ -354,7 +411,8 @@ Live MAVLink inspector (rates and sparklines), live telemetry charts and onboard
 
 #### Setup
 - Firmware flashing (`.apj`, bootloader) *: awaiting tests on real hardware.*
-- Motor test and ESC calibration require a mandatory "propellers removed" confirmation.
+- Frame table matches ArduPilot's `AP_MotorsMatrix`: Quad/Hexa/Octa/OctaQuad/Y6/Deca/Dodeca with X/+/V/H/BetaFlight/DJI layouts. An unsupported frame shows "no diagram" instead of a guess.
+- Motor test spins the right motor for the vehicle's frame (verified on SITL servo outputs). Motor test and ESC calibration require a mandatory "propellers removed" confirmation.
 
 #### Security
 - **MAVLink 2 signing:** keys live in `~/.lunaruav/keys`; the UI only shows fingerprints.
@@ -371,7 +429,8 @@ Live MAVLink inspector (rates and sparklines), live telemetry charts and onboard
 
 #### Simulation
 - Downloads official ArduCopter SITL binaries, runs them hidden and connects automatically.
-- Frame (Quad +/X, Hexa, Octa, Heli), speed-up, EEPROM reset, live log.
+- Frame (Quad +, Quad X, Hexa X, Octa +): physics model and `FRAME_CLASS`/`FRAME_TYPE` are set together, each frame keeps its own EEPROM. Speed-up, EEPROM reset, live log.
+- End-to-end test (`crates/lunar-app/tests/sim_e2e.rs`): download and start SITL, connect two LAN clients, measure the motor order on real servo outputs, fly a GUIDED takeoff.
 - **LAN sharing:** anyone on the local network (Lunar GCS, QGC, Mission Planner) can connect via UDP `14550`.
 
 #### Language
@@ -381,7 +440,7 @@ Live MAVLink inspector (rates and sparklines), live telemetry charts and onboard
 
 ### 🚀 Quick start
 
-**Windows installer:** will be on the [Releases](../../releases) page with the first release. To build one yourself: [installer/windows/README.md](installer/windows/README.md).
+**Windows installer:** will be on the [Releases](../../releases) page with the first release. To build one yourself: [installer/windows/README.md](installer/windows/README.md). It adds a Start menu shortcut, `.plan`/`.param` file associations and an optional **STM32 DFU driver** (Microsoft-signed, for firmware recovery). ArduPilot boards need no extra driver on Windows 10/11.
 
 **Build from source** (Rust 1.90+):
 
@@ -423,12 +482,15 @@ flowchart LR
 - [x] Fly dashboard, mission planning, setup wizard, parameters, analysis
 - [x] Built-in SITL with LAN sharing
 - [x] Process-isolated plugin system
-- [x] English / Türkçe UI, Windows installer script
-- [ ] Firmware, sensor and ESC tests on real hardware (Cube Orange)
+- [x] English / Türkçe UI
+- [x] Windows installer (Inno Setup, STM32 DFU driver, LUNAR UAV icon)
+- [ ] Firmware and sensor tests on real hardware (Cube Orange + Here 3+), then motor/ESC tests on a drone
+- [ ] `.bin` log charts and `.tlog` recording / replay
+- [ ] CompassMot, PID tuning page, offline map download, joystick
 - [ ] Browser-based remote monitoring client
 - [ ] Onboard **Lunar Agent** and ArduPilot Lua mode guard
 
-Details: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md)
+Details: [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/SPEC.md](docs/SPEC.md) · [docs/NEXT-STEPS.md](docs/NEXT-STEPS.md) (next steps and hardware test plan, Turkish)
 
 ### 🤝 Contributing
 
@@ -440,4 +502,9 @@ Bug reports and ideas are welcome. Before sending code, read [AGENTS.md](AGENTS.
 
 [ArduPilot](https://ardupilot.org/) (SITL and parameter metadata) · [rust-mavlink](https://github.com/mavlink/rust-mavlink) · [egui](https://github.com/emilk/egui) · [walkers](https://github.com/podusowski/walkers) · egui_plot · tokio · axum · openh264 · Phosphor Icons · Plus Jakarta Sans, IBM Plex, JetBrains Mono (OFL) · Map tiles: Esri World Imagery, © OpenStreetMap contributors
 
-<div align="center"><br><sub>Made with 🌙 by <b>LUNAR UAV</b></sub></div>
+<div align="center"><br>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="crates/lunar-gcs/assets/brand/lunar-uav-ikon-beyaz.svg">
+  <img src="crates/lunar-gcs/assets/brand/lunar-uav-ikon-siyah.svg" alt="LUNAR UAV" width="56">
+</picture>
+<br><sub>Made with 🌙 by <b>LUNAR UAV</b></sub></div>
