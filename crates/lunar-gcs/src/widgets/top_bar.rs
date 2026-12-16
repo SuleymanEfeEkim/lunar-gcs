@@ -391,6 +391,11 @@ pub fn render_top_bar(
             shared::status_badge_h(ui, colors, badge_tone, &conn_text, 32.0)
                 .on_hover_text(conn_hint);
 
+            if snapshot.manual_control_active {
+                shared::status_badge_h(ui, colors, BadgeTone::Ok, "JOYSTICK", 32.0)
+                    .on_hover_text(i18n::t(Key::JoystickActiveBadgeTooltip));
+            }
+
             if let Some(tlog_path) = &snapshot.recording_tlog {
                 render_recording_chip(ui, colors, tlog_path, density == BarDensity::Full);
             }

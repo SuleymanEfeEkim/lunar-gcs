@@ -16,9 +16,15 @@ use lunar_app::settings::{
 
 use crate::i18n::{self, Key};
 use crate::icons;
+use crate::joystick::{ALL_AXES, JoystickManager, JoystickPollOutcome, default_mode2_mapping};
+use crate::offline_tiles::{
+    self, DownloadHandle, MAX_ESRI_ZOOM, MAX_OFFLINE_TILES_PER_JOB, MIN_OFFLINE_ZOOM,
+    OfflineTileError,
+};
 use crate::theme::{self, ThemeColors};
 use crate::video::{VideoStatus, VideoView};
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
+use crate::widgets::map_view::{FlyMapViewport, read_fly_viewport};
 use crate::widgets::shared::{self, BadgeTone, non_neg};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,6 +35,7 @@ pub enum SettingsTab {
     Keys,
     Map,
     Video,
+    Joystick,
     Users,
     About,
     ChangePassword,
@@ -57,6 +64,17 @@ pub struct SettingsPageState {
     /// thread froze the first open of Settings). `None` while computing.
     pub cache_size_bytes: std::sync::Arc<std::sync::Mutex<Option<u64>>>,
     pub cache_cleared_toast: Option<Instant>,
+
+    // Offline Map
+    /// Offline satellite tile directory size, computed on a background thread. `None` while computing.
+    pub offline_size_bytes: std::sync::Arc<std::sync::Mutex<Option<u64>>>,
+    pub offline_deleted_toast: Option<Instant>,
+    pub offline_zmin: u8,
+    pub offline_zmax: u8,
+    pub offline_synced_viewport: Option<FlyMapViewport>,
+    pub offline_download: Option<DownloadHandle>,
+    pub offline_download_was_running: bool,
+    pub offline_error: Option<String>,
 
     // Common
     pub confirm_dialog: ConfirmDialogState,
@@ -101,6 +119,14 @@ impl Default for SettingsPageState {
             key_error: None,
             cache_size_bytes: std::sync::Arc::new(std::sync::Mutex::new(None)),
             cache_cleared_toast: None,
+            offline_size_bytes: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            offline_deleted_toast: None,
+            offline_zmin: 10,
+            offline_zmax: 13,
+            offline_synced_viewport: None,
+            offline_download: None,
+            offline_download_was_running: false,
+            offline_error: None,
             confirm_dialog: ConfirmDialogState::default(),
             pending_delete_profile: None,
             pending_delete_key: None,
@@ -141,8 +167,22 @@ impl SettingsPageState {
             ctx.request_repaint();
         });
     }
+
+    pub fn refresh_offline_size(&mut self, ctx: &egui::Context) {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        self.offline_size_bytes = slot.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let size = dir_size(&offline_tiles::offline_esri_dir());
+            if let Ok(mut s) = slot.lock() {
+                *s = Some(size);
+            }
+            ctx.request_repaint();
+        });
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_settings_page(
     ui: &mut Ui,
     state: &mut SettingsPageState,
@@ -150,11 +190,15 @@ pub fn render_settings_page(
     session: &Session,
     user_store: &mut UserStore,
     video_view: &VideoView,
+    joystick: &JoystickManager,
+    joystick_poll: &JoystickPollOutcome,
+    toasts: &mut shared::ToastQueue,
     colors: &ThemeColors,
 ) {
     if !state.initialized {
         state.refresh_keys();
         state.refresh_cache_size(ui.ctx());
+        state.refresh_offline_size(ui.ctx());
         state.initialized = true;
     }
 
@@ -234,6 +278,11 @@ pub fn render_settings_page(
                                     SettingsTab::Video,
                                     i18n::t(Key::SettingsTabVideo),
                                     icons::VIDEO_CAMERA,
+                                ),
+                                (
+                                    SettingsTab::Joystick,
+                                    i18n::t(Key::SettingsTabJoystick),
+                                    egui_phosphor::regular::GAME_CONTROLLER,
                                 ),
                                 (
                                     SettingsTab::Users,
@@ -344,10 +393,21 @@ pub fn render_settings_page(
                                     render_keys_tab(ui, state, colors);
                                 }
                                 SettingsTab::Map if !is_mod_or_viewer => {
-                                    render_map_tab(ui, state, settings, colors);
+                                    render_map_tab(ui, state, settings, session, colors);
                                 }
                                 SettingsTab::Video if !is_mod_or_viewer => {
                                     render_video_tab(ui, settings, video_view, colors);
+                                }
+                                SettingsTab::Joystick if !is_mod_or_viewer => {
+                                    render_joystick_tab(
+                                        ui,
+                                        settings,
+                                        session,
+                                        joystick,
+                                        joystick_poll,
+                                        toasts,
+                                        colors,
+                                    );
                                 }
                                 SettingsTab::Users if !is_mod_or_viewer => {
                                     render_users_tab(
@@ -403,6 +463,17 @@ pub fn render_settings_page(
                     state.user_action_error = None;
                 }
             }
+        }
+        DialogResult::Confirmed {
+            action_id: "delete_offline_map",
+            ..
+        } => {
+            let dir = offline_tiles::offline_esri_dir();
+            let _ = std::fs::remove_dir_all(&dir);
+            offline_tiles::bump_clear_generation();
+            offline_tiles::bump_tile_generation();
+            state.refresh_offline_size(ui.ctx());
+            state.offline_deleted_toast = Some(Instant::now());
         }
         _ => {}
     }
@@ -1217,6 +1288,7 @@ fn render_map_tab(
     ui: &mut Ui,
     state: &mut SettingsPageState,
     settings: &mut AppSettings,
+    session: &Session,
     colors: &ThemeColors,
 ) {
     render_section_header(
@@ -1320,6 +1392,377 @@ fn render_map_tab(
             );
         },
     );
+
+    ui.add_space(16.0);
+
+    // Group: Offline map (Esri satellite area downloader)
+    let is_downloading = state
+        .offline_download
+        .as_ref()
+        .is_some_and(DownloadHandle::is_running);
+
+    if let Some(handle) = &state.offline_download {
+        let running = handle.is_running();
+        if state.offline_download_was_running && !running {
+            state.offline_download_was_running = false;
+            state.refresh_offline_size(ui.ctx());
+        } else if running {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    let fly_viewport = read_fly_viewport(ui.ctx());
+    if let Some(vp) = fly_viewport
+        && !is_downloading
+        && state.offline_synced_viewport != Some(vp)
+    {
+        state.offline_synced_viewport = Some(vp);
+        state.offline_zmin = vp.zoom.clamp(MIN_OFFLINE_ZOOM, MAX_ESRI_ZOOM);
+        state.offline_zmax = state.offline_zmin.saturating_add(3).min(MAX_ESRI_ZOOM);
+    }
+
+    shared::setting_group_label(ui, colors, i18n::t(Key::SettingsMapGroupOffline));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+    ui.add_space(10.0);
+
+    shared::callout(
+        ui,
+        colors,
+        BadgeTone::Info,
+        icons::INFO,
+        i18n::t(Key::SettingsMapOfflinePolicyNotice),
+    );
+    ui.add_space(10.0);
+
+    // Visible area row
+    if let Some(vp) = fly_viewport {
+        let area_coords = format!(
+            "{:.4}..{:.4}, {:.4}..{:.4}",
+            vp.bounds.min_lat, vp.bounds.max_lat, vp.bounds.min_lon, vp.bounds.max_lon
+        );
+        shared::definition_row(
+            ui,
+            colors,
+            i18n::t(Key::SettingsMapOfflineAreaLabel),
+            160.0,
+            |ui| {
+                ui.label(
+                    RichText::new(area_coords)
+                        .font(FontId::new(12.5, theme::mono()))
+                        .color(colors.fg),
+                );
+            },
+        );
+    } else {
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Muted,
+            icons::MAP_PIN,
+            i18n::t(Key::SettingsMapOfflineAreaNoBounds),
+        );
+        ui.add_space(6.0);
+    }
+
+    // Zoom range picker row
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsMapOfflineZoomRangeLabel),
+        i18n::t(Key::SettingsMapOfflineZoomRangeDesc),
+        |ui| {
+            ui.add_enabled_ui(!is_downloading, |ui| {
+                // Right-to-left layout: Max control on right, Min control on left.
+                zoom_stepper(
+                    ui,
+                    colors,
+                    i18n::t(Key::SettingsMapOfflineZoomMax),
+                    &mut state.offline_zmax,
+                    state.offline_zmin,
+                    MAX_ESRI_ZOOM,
+                );
+                ui.add_space(8.0);
+                zoom_stepper(
+                    ui,
+                    colors,
+                    i18n::t(Key::SettingsMapOfflineZoomMin),
+                    &mut state.offline_zmin,
+                    MIN_OFFLINE_ZOOM,
+                    state.offline_zmax,
+                );
+            });
+        },
+    );
+
+    ui.add_space(10.0);
+
+    // Pre-download estimate, validation, and action button
+    let tile_count = fly_viewport
+        .map(|vp| offline_tiles::count_tiles(vp.bounds, state.offline_zmin, state.offline_zmax))
+        .unwrap_or(0);
+    let too_many_tiles = tile_count > MAX_OFFLINE_TILES_PER_JOB;
+
+    if fly_viewport.is_some() {
+        let est_bytes = offline_tiles::estimate_bytes(tile_count);
+        let est_text = i18n::settings_map_offline_estimate(tile_count, &format_size(est_bytes));
+        ui.label(
+            RichText::new(est_text)
+                .font(FontId::new(12.5, theme::mono()))
+                .color(if too_many_tiles {
+                    colors.warn
+                } else {
+                    colors.fg_muted
+                }),
+        );
+        ui.add_space(8.0);
+    }
+
+    if too_many_tiles {
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Warn,
+            icons::WARNING,
+            i18n::t(Key::SettingsMapOfflineTooManyTiles),
+        );
+        ui.add_space(8.0);
+    }
+
+    if let Some(err) = &state.offline_error {
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+        ui.add_space(8.0);
+    }
+
+    let can_start_download =
+        !is_downloading && fly_viewport.is_some() && tile_count > 0 && !too_many_tiles;
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+        let dl_btn = ui
+            .add_enabled_ui(can_start_download, |ui| {
+                shared::primary_button(
+                    ui,
+                    colors,
+                    format!(
+                        "{} {}",
+                        icons::DOWNLOAD,
+                        i18n::t(Key::SettingsMapOfflineDownloadBtn)
+                    ),
+                )
+            })
+            .inner;
+
+        if dl_btn.clicked()
+            && can_start_download
+            && let Some(vp) = fly_viewport
+        {
+            match session.runtime_handle() {
+                Some(rt) => {
+                    match offline_tiles::start_esri_download(
+                        &rt,
+                        ui.ctx().clone(),
+                        offline_tiles::offline_esri_dir(),
+                        vp.bounds,
+                        state.offline_zmin,
+                        state.offline_zmax,
+                    ) {
+                        Ok(handle) => {
+                            state.offline_download = Some(handle);
+                            state.offline_download_was_running = true;
+                            state.offline_error = None;
+                        }
+                        Err(OfflineTileError::TooManyTiles { .. }) => {
+                            state.offline_error =
+                                Some(i18n::t(Key::SettingsMapOfflineTooManyTiles).to_string());
+                        }
+                        Err(err) => {
+                            state.offline_error = Some(err.to_string());
+                        }
+                    }
+                }
+                None => {
+                    state.offline_error =
+                        Some(i18n::t(Key::SettingsMapOfflineRuntimeUnavailable).to_string());
+                }
+            }
+        }
+
+        if let Some(handle) = &state.offline_download
+            && handle.is_running()
+            && shared::secondary_button(ui, colors, i18n::t(Key::Cancel)).clicked()
+        {
+            handle.request_cancel();
+        }
+    });
+
+    if let Some(handle) = &state.offline_download {
+        let snap = handle.snapshot();
+        ui.add_space(8.0);
+        let frac = if snap.total > 0 {
+            (snap.done as f32 / snap.total as f32).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let bar_w = non_neg(ui.available_width()).min(420.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 4.0);
+            ui.add(
+                egui::ProgressBar::new(frac)
+                    .desired_width(bar_w)
+                    .animate(!snap.finished),
+            );
+            ui.label(
+                RichText::new(i18n::settings_map_offline_progress(
+                    snap.done,
+                    snap.total,
+                    snap.failed,
+                ))
+                .font(FontId::new(12.5, theme::mono()))
+                .color(if snap.failed > 0 {
+                    colors.warn
+                } else {
+                    colors.fg_muted
+                }),
+            );
+        });
+
+        if snap.finished {
+            ui.add_space(6.0);
+            if !snap.cancelled && snap.failed == 0 {
+                let msg = i18n::settings_map_offline_done_ok(snap.downloaded, snap.skipped);
+                shared::status_badge(ui, colors, BadgeTone::Ok, &msg);
+            } else {
+                let msg = i18n::settings_map_offline_done_warn(
+                    snap.downloaded,
+                    snap.skipped,
+                    snap.failed,
+                    snap.cancelled,
+                );
+                shared::status_badge(ui, colors, BadgeTone::Warn, &msg);
+                if let Some(err) = &snap.last_error {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(err)
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                }
+            }
+        }
+    }
+
+    ui.add_space(8.0);
+    shared::hairline_divider(ui, colors);
+
+    // Stored offline map size and delete button
+    let offline_bytes = state.offline_size_bytes.lock().ok().and_then(|s| *s);
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsMapOfflineStoredLabel),
+        i18n::t(Key::SettingsMapOfflineStoredDesc),
+        |ui| {
+            let can_delete = !is_downloading && offline_bytes.is_some_and(|b| b > 0);
+            if ui
+                .add_enabled_ui(can_delete, |ui| {
+                    shared::danger_button(ui, colors, i18n::t(Key::SettingsMapOfflineDeleteBtn))
+                })
+                .inner
+                .clicked()
+            {
+                state.confirm_dialog.open(
+                    "delete_offline_map",
+                    i18n::t(Key::SettingsMapOfflineDeleteTitle),
+                    i18n::t(Key::SettingsMapOfflineDeleteDesc),
+                    false,
+                );
+            }
+
+            if let Some(at) = state.offline_deleted_toast {
+                if at.elapsed().as_secs_f32() < 3.0 {
+                    shared::status_badge(
+                        ui,
+                        colors,
+                        BadgeTone::Ok,
+                        i18n::t(Key::SettingsMapOfflineDeletedBadge),
+                    );
+                } else {
+                    state.offline_deleted_toast = None;
+                }
+            }
+
+            let size_text = match offline_bytes {
+                Some(bytes) => format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0)),
+                None => "…".to_string(),
+            };
+            ui.label(
+                RichText::new(size_text)
+                    .font(FontId::new(13.0, theme::mono()))
+                    .color(colors.fg_muted),
+            );
+        },
+    );
+}
+
+fn zoom_stepper(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    label: &str,
+    value: &mut u8,
+    min_val: u8,
+    max_val: u8,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+        if ui
+            .add_enabled_ui(*value < max_val, |ui| {
+                shared::icon_button(ui, colors, icons::PLUS)
+            })
+            .inner
+            .clicked()
+        {
+            *value = value.saturating_add(1).min(max_val);
+        }
+
+        ui.allocate_ui_with_layout(
+            vec2(36.0, 32.0),
+            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+            |ui| {
+                ui.label(
+                    RichText::new(format!("Z{}", *value))
+                        .font(FontId::new(13.0, theme::mono()))
+                        .color(colors.fg),
+                );
+            },
+        );
+
+        if ui
+            .add_enabled_ui(*value > min_val, |ui| {
+                shared::icon_button(ui, colors, icons::MINUS)
+            })
+            .inner
+            .clicked()
+        {
+            *value = value.saturating_sub(1).max(min_val);
+        }
+
+        ui.label(
+            RichText::new(label)
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        );
+    });
+}
+
+fn format_size(bytes: u64) -> String {
+    if bytes < 1024 * 1024 {
+        let kb = (bytes as f64 / 1024.0).round() as u64;
+        format!("{kb} KB")
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1398,6 +1841,463 @@ fn render_video_tab(
                 VideoStatus::Error(err) => (i18n::settings_video_error(&err), BadgeTone::Danger),
             };
             shared::status_badge(ui, colors, status_tone, &status_text);
+        },
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Tab: Joystick
+// ---------------------------------------------------------------------------
+
+fn render_joystick_tab(
+    ui: &mut Ui,
+    settings: &mut AppSettings,
+    session: &Session,
+    joystick: &JoystickManager,
+    poll: &JoystickPollOutcome,
+    toasts: &mut shared::ToastQueue,
+    colors: &ThemeColors,
+) {
+    render_section_header(
+        ui,
+        colors,
+        i18n::t(Key::SettingsTabJoystick),
+        i18n::t(Key::JoystickSubtitle),
+    );
+
+    if !joystick.is_supported() {
+        let mut msg = i18n::t(Key::JoystickNotSupported).to_string();
+        if let Some(err) = joystick.init_error() {
+            msg = format!("{msg} ({err})");
+        }
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, &msg);
+        return;
+    }
+
+    // 1. Enable gate & session toggle
+    let is_active = session.is_manual_control_active();
+    let gate_reason = poll.gate_blocker.map(|b| b.message());
+    let can_toggle = is_active || gate_reason.is_none();
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::JoystickControlTitle),
+        i18n::t(Key::JoystickControlDesc),
+        |ui| {
+            if is_active {
+                shared::status_badge(
+                    ui,
+                    colors,
+                    BadgeTone::Ok,
+                    &format!("JOYSTICK · {}", i18n::t(Key::JoystickControlActive)),
+                );
+            }
+            let mut desired = is_active;
+            let resp = ui
+                .add_enabled_ui(can_toggle, |ui| {
+                    shared::toggle_switch(ui, colors, &mut desired)
+                })
+                .inner;
+            if let Some(reason) = gate_reason.filter(|_| !is_active) {
+                resp.on_disabled_hover_text(reason).on_hover_text(reason);
+            }
+            if desired != is_active && can_toggle {
+                if desired {
+                    if let Some(axes) = poll.mapped_axes {
+                        session.set_manual_axes(axes.roll, axes.pitch, axes.thr, axes.yaw);
+                    }
+                    if session.start_manual_control() {
+                        toasts.push(false, i18n::t(Key::JoystickToastEnabled));
+                    } else {
+                        toasts.push(true, i18n::t(Key::FlyPermissionDenied));
+                    }
+                } else {
+                    session.stop_manual_control();
+                }
+            }
+        },
+    );
+
+    if !is_active && let Some(reason) = gate_reason {
+        ui.add_space(8.0);
+        shared::callout(ui, colors, BadgeTone::Warn, icons::WARNING, reason);
+    }
+
+    ui.add_space(16.0);
+
+    // 2. Device list (name, connected)
+    shared::setting_group_label(ui, colors, i18n::t(Key::JoystickDevicesGroup));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    let devices = joystick.devices();
+    let active_name = poll.active_device_name.as_deref();
+    if devices.is_empty() {
+        ui.add_space(10.0);
+        ui.label(
+            RichText::new(i18n::t(Key::JoystickNoDevices))
+                .font(theme::font_body())
+                .color(colors.fg_muted),
+        );
+        ui.add_space(10.0);
+    } else {
+        for dev in devices {
+            let is_selected = active_name == Some(dev.name.as_str());
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.set_width(non_neg(ui.available_width()));
+                let select_lbl = if is_selected {
+                    RichText::new(&dev.name)
+                        .font(theme::font_body_semibold())
+                        .color(colors.accent)
+                } else {
+                    RichText::new(&dev.name)
+                        .font(theme::font_body())
+                        .color(colors.fg)
+                };
+                if ui
+                    .selectable_label(is_selected, select_lbl)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    settings.joystick_selected_device = Some(dev.name.clone());
+                    let _ = settings.save();
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (tone, label) = if dev.is_connected {
+                        (BadgeTone::Ok, i18n::t(Key::JoystickDeviceConnected))
+                    } else {
+                        (BadgeTone::Muted, i18n::t(Key::JoystickDeviceDisconnected))
+                    };
+                    shared::status_badge(ui, colors, tone, label);
+                });
+            });
+            ui.add_space(8.0);
+            shared::hairline_divider(ui, colors);
+        }
+    }
+
+    ui.add_space(16.0);
+
+    // 3. Per-function axis mapping (Roll, Pitch, Throttle, Yaw) persisted by device name
+    let selected_dev = joystick.resolve_active_device(settings);
+    let mapping_device_name = selected_dev
+        .map(|d| d.name.clone())
+        .or_else(|| settings.joystick_selected_device.clone());
+
+    shared::setting_group_label(ui, colors, i18n::t(Key::JoystickMappingGroup));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    let Some(dev_name) = mapping_device_name else {
+        ui.add_space(10.0);
+        ui.label(
+            RichText::new(i18n::t(Key::JoystickSelectDeviceHint))
+                .font(theme::font_body())
+                .color(colors.fg_muted),
+        );
+        return;
+    };
+
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(&dev_name)
+                .font(theme::font_body_semibold())
+                .color(colors.fg),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+            if shared::secondary_button(ui, colors, i18n::t(Key::JoystickClearMapping)).clicked() {
+                settings.joystick_mappings.remove(&dev_name);
+                let _ = settings.save();
+            }
+            if shared::secondary_button(ui, colors, i18n::t(Key::JoystickApplyMode2)).clicked() {
+                settings
+                    .joystick_mappings
+                    .insert(dev_name.clone(), default_mode2_mapping());
+                settings.joystick_selected_device = Some(dev_name.clone());
+                let _ = settings.save();
+            }
+        });
+    });
+    ui.add_space(6.0);
+
+    let mut mapping = settings
+        .joystick_mappings
+        .get(&dev_name)
+        .cloned()
+        .unwrap_or_default();
+    let mut mapping_changed = false;
+
+    let mapped_out = selected_dev
+        .filter(|d| d.is_connected)
+        .map(|d| d.map_axes(&mapping));
+
+    let functions: [(
+        &str,
+        &str,
+        &mut lunar_app::settings::JoystickAxisConfig,
+        Option<f32>,
+    ); 4] = [
+        (
+            "roll",
+            i18n::t(Key::JoystickRoll),
+            &mut mapping.roll,
+            mapped_out.map(|a| a.roll),
+        ),
+        (
+            "pitch",
+            i18n::t(Key::JoystickPitch),
+            &mut mapping.pitch,
+            mapped_out.map(|a| a.pitch),
+        ),
+        (
+            "throttle",
+            i18n::t(Key::JoystickThrottle),
+            &mut mapping.throttle,
+            mapped_out.map(|a| a.thr),
+        ),
+        (
+            "yaw",
+            i18n::t(Key::JoystickYaw),
+            &mut mapping.yaw,
+            mapped_out.map(|a| a.yaw),
+        ),
+    ];
+
+    for (id_tag, label, cfg, mapped_val) in functions {
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 6.0);
+            ui.allocate_ui_with_layout(
+                vec2(120.0, 28.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.label(
+                        RichText::new(label)
+                            .font(theme::font_body_semibold())
+                            .color(colors.fg),
+                    );
+                },
+            );
+
+            let selected_text = cfg
+                .axis
+                .as_deref()
+                .unwrap_or_else(|| i18n::t(Key::JoystickAxisNotMapped));
+            egui::ComboBox::from_id_salt(format!("joy_axis_combo_{id_tag}"))
+                .width(130.0)
+                .selected_text(selected_text)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(cfg.axis.is_none(), i18n::t(Key::JoystickAxisNotMapped))
+                        .clicked()
+                    {
+                        cfg.axis = None;
+                        mapping_changed = true;
+                    }
+                    for &(_, key) in ALL_AXES {
+                        let is_sel = cfg.axis.as_deref() == Some(key);
+                        if ui.selectable_label(is_sel, key).clicked() {
+                            cfg.axis = Some(key.to_string());
+                            mapping_changed = true;
+                        }
+                    }
+                });
+
+            if ui
+                .checkbox(&mut cfg.invert, i18n::t(Key::JoystickInvertLabel))
+                .changed()
+            {
+                mapping_changed = true;
+            }
+
+            ui.label(
+                RichText::new(i18n::t(Key::JoystickDeadbandLabel))
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            );
+            let mut db = cfg.deadband;
+            ui.scope(|ui| {
+                ui.spacing_mut().slider_width = 90.0;
+                ui.visuals_mut().slider_trailing_fill = true;
+                ui.visuals_mut().selection.bg_fill = colors.accent;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut db, 0.0..=0.50)
+                            .step_by(0.01)
+                            .show_value(false),
+                    )
+                    .changed()
+                {
+                    cfg.deadband = lunar_app::settings::clamp_joystick_deadband(db);
+                    mapping_changed = true;
+                }
+            });
+            ui.label(
+                RichText::new(format!("{:.2}", cfg.deadband))
+                    .font(FontId::new(12.0, theme::mono()))
+                    .color(colors.fg),
+            );
+
+            render_centered_axis_bar(ui, 110.0, mapped_val, colors.accent, colors);
+        });
+        ui.add_space(6.0);
+        shared::hairline_divider(ui, colors);
+    }
+
+    if mapping_changed {
+        mapping.sanitize();
+        settings.joystick_mappings.insert(dev_name.clone(), mapping);
+        settings.joystick_selected_device = Some(dev_name);
+        let _ = settings.save();
+    }
+
+    // 4. Live raw gilrs axes and button states
+    if let Some(dev) = selected_dev.filter(|d| d.is_connected) {
+        ui.add_space(16.0);
+        shared::setting_group_label(ui, colors, i18n::t(Key::JoystickLiveMonitorGroup));
+        ui.add_space(4.0);
+        shared::hairline_divider(ui, colors);
+        ui.add_space(8.0);
+
+        ui.label(
+            RichText::new(i18n::t(Key::JoystickLiveAxesLabel))
+                .font(theme::font_body_semibold())
+                .color(colors.fg_muted),
+        );
+        ui.add_space(6.0);
+
+        for &(_, key, val) in &dev.axes {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                ui.allocate_ui_with_layout(
+                    vec2(110.0, 20.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new(key)
+                                .font(FontId::new(12.0, theme::mono()))
+                                .color(colors.fg),
+                        );
+                    },
+                );
+                let bar_w = (ui.available_width() - 70.0).clamp(120.0, 360.0);
+                render_centered_axis_bar(ui, bar_w, val, colors.info, colors);
+            });
+            ui.add_space(4.0);
+        }
+
+        ui.add_space(10.0);
+        ui.label(
+            RichText::new(i18n::t(Key::JoystickLiveButtonsLabel))
+                .font(theme::font_body_semibold())
+                .color(colors.fg_muted),
+        );
+        ui.add_space(6.0);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for &(btn_label, pressed) in &dev.buttons {
+                let (fill, stroke_c, fg) = if pressed {
+                    (colors.ok_bg, colors.ok, colors.ok)
+                } else {
+                    (colors.surface2, colors.border, colors.fg_muted)
+                };
+                egui::Frame::NONE
+                    .fill(fill)
+                    .stroke(egui::Stroke::new(1.0_f32, stroke_c))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        let font = if pressed {
+                            theme::font_body_semibold()
+                        } else {
+                            theme::font_meta()
+                        };
+                        ui.label(RichText::new(btn_label).font(font).color(fg));
+                    });
+            }
+        });
+
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(i18n::t(Key::JoystickButtonsReadOnlyNote))
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        );
+    }
+}
+
+fn render_centered_axis_bar(
+    ui: &mut Ui,
+    bar_width: f32,
+    value: Option<f32>,
+    fill_color: Color32,
+    colors: &ThemeColors,
+) {
+    let (rect, _) = ui.allocate_exact_size(vec2(bar_width, 12.0), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(4),
+            colors.surface2,
+            egui::Stroke::new(1.0_f32, colors.border),
+            egui::StrokeKind::Inside,
+        );
+        let cx = rect.center().x;
+        if let Some(v) = value.filter(|v| v.is_finite()) {
+            let clamped = v.clamp(-1.0, 1.0);
+            let half_w = (rect.width() - 2.0) * 0.5;
+            let end_x = cx + clamped * half_w;
+            let (x0, x1) = if end_x >= cx {
+                (cx, end_x)
+            } else {
+                (end_x, cx)
+            };
+            if x1 - x0 >= 1.0 {
+                let fill_rect = egui::Rect::from_min_max(
+                    Pos2::new(x0, rect.min.y + 1.0),
+                    Pos2::new(x1, rect.max.y - 1.0),
+                );
+                ui.painter()
+                    .rect_filled(fill_rect, CornerRadius::same(2), fill_color);
+            }
+        }
+        ui.painter().vline(
+            cx,
+            egui::Rangef::new(rect.min.y + 1.0, rect.max.y - 1.0),
+            egui::Stroke::new(1.0_f32, colors.fg_muted.gamma_multiply(0.6)),
+        );
+    }
+
+    let text = match value {
+        Some(v) if v.is_finite() => {
+            if v.abs() < 0.005 {
+                "+0.00".to_string()
+            } else {
+                format!("{v:+.2}")
+            }
+        }
+        _ => "—".to_string(),
+    };
+    let text_color = if value.is_some() {
+        colors.fg
+    } else {
+        colors.fg_muted
+    };
+    ui.allocate_ui_with_layout(
+        vec2(48.0, 16.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.label(
+                RichText::new(text)
+                    .font(FontId::new(12.0, theme::mono()))
+                    .color(text_color),
+            );
         },
     );
 }

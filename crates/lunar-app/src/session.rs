@@ -26,6 +26,221 @@ pub enum SessionStatus {
     Lost,
 }
 
+/// Period between outgoing `MANUAL_CONTROL` frames (20 Hz).
+pub const MANUAL_CONTROL_PERIOD: Duration = Duration::from_millis(50);
+/// Stop sending `MANUAL_CONTROL` if no axes update arrives from the UI within this window.
+pub const MANUAL_CONTROL_STALE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Reason manual joystick control stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualControlStopReason {
+    UserDisabled,
+    DeviceDisconnected,
+    LinkLost,
+    Disconnected,
+    VehicleChanged,
+    AxesStale,
+    SendFailed,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ManualAxesState {
+    roll: f32,
+    pitch: f32,
+    thr: f32,
+    yaw: f32,
+    updated_at: Instant,
+}
+
+#[derive(Clone)]
+struct ManualControlCoordinator {
+    active: Arc<AtomicBool>,
+    axes: Arc<std::sync::Mutex<ManualAxesState>>,
+    task: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    stop_tx: tokio::sync::mpsc::UnboundedSender<ManualControlStopReason>,
+    shared: Arc<std::sync::RwLock<SessionSnapshot>>,
+    repaint: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl ManualControlCoordinator {
+    fn is_active(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    fn set_axes(&self, roll: f32, pitch: f32, thr: f32, yaw: f32) {
+        let mut guard = self
+            .axes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.roll = roll;
+        guard.pitch = pitch;
+        guard.thr = thr;
+        guard.yaw = yaw;
+        guard.updated_at = Instant::now();
+    }
+
+    fn abort_task(&self) {
+        let handle = self
+            .task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(h) = handle {
+            h.abort();
+        }
+    }
+
+    fn stop_with_reason(&self, reason: ManualControlStopReason) {
+        let was_active = self.active.swap(false, Ordering::SeqCst);
+        self.abort_task();
+        {
+            let mut lock = self
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.manual_control_active = false;
+            if was_active {
+                let (sev, msg) = match reason {
+                    ManualControlStopReason::UserDisabled => (
+                        EventSeverity::Info,
+                        lunar_core::lang::pick(
+                            "Joystick kontrolü kapatıldı",
+                            "Joystick control disabled",
+                        ),
+                    ),
+                    ManualControlStopReason::DeviceDisconnected => (
+                        EventSeverity::Warning,
+                        lunar_core::lang::pick(
+                            "Joystick bağlantısı kesildi — kontrol durduruldu",
+                            "Joystick disconnected — control stopped",
+                        ),
+                    ),
+                    ManualControlStopReason::LinkLost => (
+                        EventSeverity::Warning,
+                        lunar_core::lang::pick(
+                            "Araç bağlantısı koptu — joystick kontrolü durduruldu",
+                            "Vehicle link lost — joystick control stopped",
+                        ),
+                    ),
+                    ManualControlStopReason::Disconnected => (
+                        EventSeverity::Warning,
+                        lunar_core::lang::pick(
+                            "Araç bağlantısı kesildi — joystick kontrolü durduruldu",
+                            "Vehicle disconnected — joystick control stopped",
+                        ),
+                    ),
+                    ManualControlStopReason::VehicleChanged => (
+                        EventSeverity::Warning,
+                        lunar_core::lang::pick(
+                            "Araç değişti — joystick kontrolü durduruldu",
+                            "Vehicle changed — joystick control stopped",
+                        ),
+                    ),
+                    ManualControlStopReason::AxesStale => (
+                        EventSeverity::Warning,
+                        lunar_core::lang::pick(
+                            "Joystick veri akışı durdu — kontrol durduruldu",
+                            "Joystick input stalled — control stopped",
+                        ),
+                    ),
+                    ManualControlStopReason::SendFailed => (
+                        EventSeverity::Warning,
+                        lunar_core::lang::pick(
+                            "Joystick komutu gönderilemedi — kontrol durduruldu",
+                            "Failed to send joystick command — control stopped",
+                        ),
+                    ),
+                };
+                lock.push_event(sev, msg.to_string(), EventSource::Gcs);
+            }
+        }
+        if was_active {
+            let _ = self.stop_tx.send(reason);
+            (self.repaint)();
+        }
+    }
+
+    fn start_with(
+        &self,
+        cmd_client: CommandClient,
+        rt: &tokio::runtime::Handle,
+        period: Duration,
+        stale_timeout: Duration,
+    ) {
+        self.abort_task();
+        {
+            let mut guard = self
+                .axes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Never replay axes left over from an earlier session: start from neutral
+            // (centre sticks, mid throttle) until the UI feeds the live values.
+            guard.roll = 0.0;
+            guard.pitch = 0.0;
+            guard.thr = 0.0;
+            guard.yaw = 0.0;
+            guard.updated_at = Instant::now();
+        }
+        self.active.store(true, Ordering::SeqCst);
+        {
+            let mut lock = self
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.manual_control_active = true;
+            lock.push_event(
+                EventSeverity::Info,
+                lunar_core::lang::pick("Joystick kontrolü açıldı", "Joystick control enabled")
+                    .to_string(),
+                EventSource::Gcs,
+            );
+        }
+        (self.repaint)();
+
+        let coord = self.clone();
+        let handle = rt.spawn(async move {
+            let mut ticker = tokio::time::interval(period);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                ticker.tick().await;
+                if !coord.is_active() {
+                    break;
+                }
+                let (roll, pitch, thr, yaw, updated_at) = {
+                    let guard = coord
+                        .axes
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    (
+                        guard.roll,
+                        guard.pitch,
+                        guard.thr,
+                        guard.yaw,
+                        guard.updated_at,
+                    )
+                };
+                if updated_at.elapsed() >= stale_timeout {
+                    tracing::warn!(
+                        elapsed_ms = updated_at.elapsed().as_millis(),
+                        "manual control axes stale; stopping 20 Hz sender"
+                    );
+                    coord.stop_with_reason(ManualControlStopReason::AxesStale);
+                    break;
+                }
+                if let Err(err) = cmd_client.send_manual_control(roll, pitch, thr, yaw).await {
+                    tracing::warn!(%err, "failed to send MANUAL_CONTROL; stopping sender");
+                    coord.stop_with_reason(ManualControlStopReason::SendFailed);
+                    break;
+                }
+            }
+        });
+        *self
+            .task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
+    }
+}
+
 /// Severity level for event log entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventSeverity {
@@ -119,6 +334,7 @@ pub struct SessionSnapshot {
     pub is_usb_link: bool,
     pub recording_tlog: Option<PathBuf>,
     pub reboot_required: Option<String>,
+    pub manual_control_active: bool,
 }
 
 impl Default for SessionSnapshot {
@@ -149,6 +365,7 @@ impl Default for SessionSnapshot {
             is_usb_link: false,
             recording_tlog: None,
             reboot_required: None,
+            manual_control_active: false,
         }
     }
 }
@@ -260,6 +477,9 @@ pub struct Session {
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
     auth: Arc<std::sync::RwLock<AuthState>>,
     tlog_enabled: Arc<AtomicBool>,
+    manual: ManualControlCoordinator,
+    manual_stop_rx:
+        Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<ManualControlStopReason>>>,
     rt_handle: Option<tokio::runtime::Handle>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     _bg_thread: Option<std::thread::JoinHandle<()>>,
@@ -307,6 +527,24 @@ impl Session {
         let tlog_enabled_clone = Arc::clone(&tlog_enabled);
         let repaint_box: Arc<dyn Fn() + Send + Sync> = Arc::new(repaint);
         let repaint_for_thread = Arc::clone(&repaint_box);
+        let (manual_stop_tx, manual_stop_rx) =
+            tokio::sync::mpsc::unbounded_channel::<ManualControlStopReason>();
+        let manual = ManualControlCoordinator {
+            active: Arc::new(AtomicBool::new(false)),
+            axes: Arc::new(std::sync::Mutex::new(ManualAxesState {
+                roll: 0.0,
+                pitch: 0.0,
+                thr: 0.0,
+                yaw: 0.0,
+                updated_at: Instant::now(),
+            })),
+            task: Arc::new(std::sync::Mutex::new(None)),
+            stop_tx: manual_stop_tx,
+            shared: Arc::clone(&shared),
+            repaint: Arc::clone(&repaint_box),
+        };
+        let manual_for_thread = manual.clone();
+        let manual_stop_rx = Arc::new(std::sync::Mutex::new(manual_stop_rx));
 
         let (handle_tx, handle_rx) = std::sync::mpsc::sync_channel::<tokio::runtime::Handle>(1);
 
@@ -341,6 +579,7 @@ impl Session {
                         custom_opts,
                         sound_clone,
                         tlog_enabled_clone,
+                        manual_for_thread,
                     )
                     .await;
                 });
@@ -364,6 +603,8 @@ impl Session {
             outcome_rx,
             auth,
             tlog_enabled,
+            manual,
+            manual_stop_rx,
             rt_handle,
             repaint: repaint_box,
             _bg_thread: bg_thread,
@@ -637,6 +878,8 @@ impl Session {
 
     /// Logs out the currently authenticated user.
     pub fn logout(&self) {
+        self.manual
+            .stop_with_reason(ManualControlStopReason::UserDisabled);
         let prev_user = {
             let mut auth = self
                 .auth
@@ -713,6 +956,10 @@ impl Session {
             if required {
                 auth.user = None;
             }
+        }
+        if required {
+            self.manual
+                .stop_with_reason(ManualControlStopReason::UserDisabled);
         }
 
         let (u_str, r_str) = match &current_actor {
@@ -2181,6 +2428,70 @@ impl Session {
         }
     }
 
+    /// Returns `true` if the current user's role allows flight control commands (including joystick).
+    pub fn can_flight_control(&self) -> bool {
+        self.actor()
+            .is_some_and(|(_, role)| allows(role, Permission::FlightControl))
+    }
+
+    /// Returns `true` while the 20 Hz `MANUAL_CONTROL` sender task is active.
+    pub fn is_manual_control_active(&self) -> bool {
+        self.manual.is_active()
+    }
+
+    /// Updates the latest normalized joystick axes (`-1.0..=1.0`, centre `0.0`) and refreshes
+    /// the watchdog timestamp used by the 20 Hz sender task.
+    pub fn set_manual_axes(&self, roll: f32, pitch: f32, thr: f32, yaw: f32) {
+        self.manual.set_axes(roll, pitch, thr, yaw);
+    }
+
+    /// Starts sending `MANUAL_CONTROL` at 20 Hz if permitted and a vehicle is connected.
+    pub fn start_manual_control(&self) -> bool {
+        self.start_manual_control_with(MANUAL_CONTROL_PERIOD, MANUAL_CONTROL_STALE_TIMEOUT)
+    }
+
+    /// Starts sending `MANUAL_CONTROL` with explicit send period and stale-axes timeout.
+    pub fn start_manual_control_with(&self, period: Duration, stale_timeout: Duration) -> bool {
+        let action = lunar_core::lang::pick("Joystick kontrolü", "Joystick control");
+        if !self.authorize(Permission::FlightControl, action) {
+            return false;
+        }
+        if self.snapshot().status != SessionStatus::Connected {
+            return false;
+        }
+        let Some(cmd_client) = self.raw_command_client() else {
+            return false;
+        };
+        let Some(rt) = &self.rt_handle else {
+            return false;
+        };
+        self.manual
+            .start_with(cmd_client, rt, period, stale_timeout);
+        true
+    }
+
+    /// Stops the 20 Hz `MANUAL_CONTROL` sender (user disabled).
+    pub fn stop_manual_control(&self) {
+        self.manual
+            .stop_with_reason(ManualControlStopReason::UserDisabled);
+    }
+
+    /// Stops the 20 Hz `MANUAL_CONTROL` sender with an explicit reason (e.g. device disconnect).
+    pub fn stop_manual_control_reason(&self, reason: ManualControlStopReason) {
+        self.manual.stop_with_reason(reason);
+    }
+
+    /// Drains pending manual-control stop notifications for UI toasts.
+    pub fn poll_manual_control_stops(&self) -> Vec<ManualControlStopReason> {
+        let mut out = Vec::new();
+        if let Ok(mut rx) = self.manual_stop_rx.lock() {
+            while let Ok(reason) = rx.try_recv() {
+                out.push(reason);
+            }
+        }
+        out
+    }
+
     /// Dispatches an Arm command.
     pub fn send_arm(&self, force: bool) {
         if !self.authorize(Permission::FlightControl, "Arm") {
@@ -2476,6 +2787,8 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.manual.active.store(false, Ordering::SeqCst);
+        self.manual.abort_task();
         let _ = self.cmd_tx.send(SessionCmd::Shutdown);
     }
 }
@@ -2495,6 +2808,7 @@ async fn run_session_worker(
     default_custom_opts: Option<ConnectionOptions>,
     sound_mgr: crate::sound::SoundManager,
     tlog_enabled: Arc<AtomicBool>,
+    manual: ManualControlCoordinator,
 ) {
     let mut current_conn: Option<Connection> = None;
     let mut calib_rx: Option<
@@ -2505,6 +2819,7 @@ async fn run_session_worker(
     let mut alert_mgr = crate::alerts::AlertManager::new();
     let mut health_monitor = crate::health::HealthMonitorState::new();
     let mut boot_tracker = BootTimeTracker::default();
+    let mut active_vehicle_sysid: Option<u8> = None;
 
     loop {
         if let Some(conn) = current_conn.as_mut() {
@@ -2513,6 +2828,8 @@ async fn run_session_worker(
                     let Some(cmd) = cmd else { break };
                     match cmd {
                         SessionCmd::Connect { link, options, key_name } => {
+                            manual.stop_with_reason(ManualControlStopReason::Disconnected);
+                            active_vehicle_sysid = None;
                             current_conn = None;
                             calib_rx = None;
                             boot_tracker.reset();
@@ -2532,6 +2849,8 @@ async fn run_session_worker(
                             handle_connect(&link, key_name, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled).await;
                         }
                         SessionCmd::Disconnect => {
+                            manual.stop_with_reason(ManualControlStopReason::Disconnected);
+                            active_vehicle_sysid = None;
                             current_conn = None;
                             calib_rx = None;
                             boot_tracker.reset();
@@ -2560,6 +2879,7 @@ async fn run_session_worker(
                             repaint();
                         }
                         SessionCmd::Shutdown => {
+                            manual.stop_with_reason(ManualControlStopReason::Disconnected);
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -2592,6 +2912,12 @@ async fn run_session_worker(
                     let mut dirty = false;
                     match ev {
                         Some(ConnectionEvent::VehicleConnected(v)) => {
+                            if active_vehicle_sysid.is_some_and(|prev| prev != v.system_id)
+                                || manual.is_active()
+                            {
+                                manual.stop_with_reason(ManualControlStopReason::VehicleChanged);
+                            }
+                            active_vehicle_sysid = Some(v.system_id);
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             if lock.status == SessionStatus::Lost {
                                 lock.reboot_required = None;
@@ -2653,6 +2979,7 @@ async fn run_session_worker(
                             });
                         }
                         Some(ConnectionEvent::VehicleLost { system_id: _, silent_for }) => {
+                            manual.stop_with_reason(ManualControlStopReason::LinkLost);
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Lost;
                             lock.lost_silent_for_s = Some(silent_for.as_secs_f32());
@@ -2826,6 +3153,8 @@ async fn run_session_worker(
                             }
                         }
                         Some(ConnectionEvent::LinkClosed) | None => {
+                            manual.stop_with_reason(ManualControlStopReason::Disconnected);
+                            active_vehicle_sysid = None;
                             current_conn = None;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -3909,6 +4238,189 @@ mod tests {
         }
         assert!(upload_done, "Upload outcome was not received");
         assert_eq!(session.snapshot().mission_on_vehicle, Some(items));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_manual_control_20hz_and_stale_axes_auto_stops() {
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = FakeVehicle::new(gcs_addr).await;
+
+        let session = Session::new(|| ());
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            vehicle.send(&vehicle_heartbeat(0, false)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        // Axes set before enabling are discarded: the sender starts from neutral.
+        session.set_manual_axes(1.0, 1.0, 1.0, 1.0);
+        assert!(
+            session.start_manual_control_with(Duration::from_millis(15), Duration::from_millis(90))
+        );
+        session.set_manual_axes(0.25, -0.5, 0.0, 0.5);
+        assert!(session.is_manual_control_active());
+        assert!(session.snapshot().manual_control_active);
+
+        // Expect at least one MANUAL_CONTROL packet with mapped values and buttons == 0.
+        let mut got_manual = None;
+        let rx_deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < rx_deadline {
+            if let Some(MavMessage::MANUAL_CONTROL(mc)) = vehicle.recv_msg().await {
+                // A first neutral packet may precede the live axes; never the pre-enable ones.
+                assert!(mc.x != 1000 && mc.y != 1000, "pre-enable axes were sent");
+                if mc.x == 0 && mc.y == 0 {
+                    continue;
+                }
+                got_manual = Some(mc);
+                break;
+            }
+        }
+        let mc = got_manual.expect("expected MANUAL_CONTROL packet");
+        assert_eq!(mc.target, 1);
+        assert_eq!(mc.x, -500);
+        assert_eq!(mc.y, 250);
+        assert_eq!(mc.z, 500);
+        assert_eq!(mc.r, 500);
+        assert_eq!(mc.buttons, 0);
+
+        // Stop updating axes: stale-axes watchdog (> 90 ms) must stop sending automatically.
+        let stop_deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < stop_deadline {
+            if !session.is_manual_control_active() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        assert!(!session.is_manual_control_active());
+        assert!(!session.snapshot().manual_control_active);
+        let stops = session.poll_manual_control_stops();
+        assert_eq!(stops, vec![ManualControlStopReason::AxesStale]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_manual_control_auto_disables_on_link_lost_and_disconnect() {
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let gcs_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let gcs_addr: std::net::SocketAddr = format!("127.0.0.1:{gcs_port}").parse().unwrap();
+        let mut vehicle = FakeVehicle::new(gcs_addr).await;
+
+        let fast_opts = ConnectionOptions {
+            vehicle_timeout: Duration::from_millis(200),
+            request_streams: false,
+            ..Default::default()
+        };
+        let session = Session::with_default_options(|| (), Some(fast_opts));
+        session.connect(&format!("udp:127.0.0.1:{gcs_port}"), None);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            vehicle.send(&vehicle_heartbeat(0, false)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        session.set_manual_axes(0.0, 0.0, 0.0, 0.0);
+        assert!(session.start_manual_control());
+        assert!(session.is_manual_control_active());
+
+        // Keep axes fresh while heartbeats stop so LinkLost triggers (not AxesStale).
+        let lost_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < lost_deadline {
+            session.set_manual_axes(0.0, 0.0, 0.0, 0.0);
+            if session.snapshot().status == SessionStatus::Lost {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Lost);
+        assert!(!session.is_manual_control_active());
+        assert_eq!(
+            session.poll_manual_control_stops(),
+            vec![ManualControlStopReason::LinkLost]
+        );
+
+        // Reconnect and test Disconnect auto-stop.
+        let rec_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < rec_deadline {
+            vehicle.send(&vehicle_heartbeat(0, false)).await;
+            if session.snapshot().status == SessionStatus::Connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(session.snapshot().status, SessionStatus::Connected);
+
+        session.set_manual_axes(0.0, 0.0, 0.0, 0.0);
+        assert!(session.start_manual_control());
+        session.disconnect();
+        let disc_deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < disc_deadline {
+            if !session.is_manual_control_active() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        assert!(!session.is_manual_control_active());
+        assert_eq!(
+            session.poll_manual_control_stops(),
+            vec![ManualControlStopReason::Disconnected]
+        );
+    }
+
+    #[test]
+    fn test_manual_control_requires_flight_control_permission() {
+        let session = Session::new(|| ());
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_manual_perm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("users.json");
+        let mut store = UserStore::load(path.clone()).unwrap();
+        store
+            .create_user("admin1", Role::Admin, "adminpass123")
+            .unwrap();
+        store
+            .create_user("mod1", Role::Moderator, "modpass12345")
+            .unwrap();
+        store
+            .create_user("view1", Role::Viewer, "viewpass1234")
+            .unwrap();
+
+        session.set_auth_required(true, &store).unwrap();
+        assert!(!session.can_flight_control());
+
+        session.login(&mut store, "view1", "viewpass1234").unwrap();
+        assert!(!session.can_flight_control());
+        assert!(!session.start_manual_control());
+
+        session.login(&mut store, "mod1", "modpass12345").unwrap();
+        assert!(!session.can_flight_control());
+        assert!(!session.start_manual_control());
+
+        session.login(&mut store, "admin1", "adminpass123").unwrap();
+        assert!(session.can_flight_control());
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
     }
 }
 

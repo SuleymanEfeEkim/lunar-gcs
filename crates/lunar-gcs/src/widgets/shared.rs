@@ -1539,6 +1539,24 @@ pub fn header_bottom(ctx: &egui::Context) -> Option<f32> {
     ctx.data(|d| d.get_temp::<f32>(Id::new("lunar_header_bottom_y")))
 }
 
+/// Per-frame joystick enable-gate & active state shared with Fly toolbar widgets.
+#[derive(Debug, Clone, Default)]
+pub struct JoystickUiState {
+    pub active: bool,
+    pub gate_blocker: Option<String>,
+}
+
+/// Stores the current frame's joystick UI state on `ctx`.
+pub fn set_joystick_ui_state(ctx: &egui::Context, state: JoystickUiState) {
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_joystick_ui_state"), state));
+}
+
+/// Reads the current frame's joystick UI state from `ctx`.
+pub fn joystick_ui_state(ctx: &egui::Context) -> JoystickUiState {
+    ctx.data(|d| d.get_temp::<JoystickUiState>(Id::new("lunar_joystick_ui_state")))
+        .unwrap_or_default()
+}
+
 /// 28x28 ghost close (X) icon button used in modal and drawer headers.
 pub fn ghost_close_button(ui: &mut Ui, colors: &ThemeColors) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());

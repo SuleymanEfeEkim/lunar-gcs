@@ -253,6 +253,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsTabKeys => "Signing keys",
         Key::SettingsTabMap => "Map",
         Key::SettingsTabVideo => "Video",
+        Key::SettingsTabJoystick => "Joystick",
         Key::SettingsTabUsers => "Users",
         Key::SettingsGeneralTitle => "General settings",
         Key::SettingsGeneralSubtitle => {
@@ -342,6 +343,33 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsMapTileCacheDesc => "Offline map tiles stored on disk",
         Key::SettingsMapClearCache => "Clear cache",
         Key::SettingsMapCacheCleared => "Cache cleared",
+        Key::SettingsMapGroupOffline => "Offline map",
+        Key::SettingsMapOfflinePolicyNotice => {
+            "Only the satellite (Esri) layer can be downloaded. The street (OpenStreetMap) layer stays online-only per tile usage policy."
+        }
+        Key::SettingsMapOfflineAreaLabel => "Visible area",
+        Key::SettingsMapOfflineAreaNoBounds => {
+            "Fly map area not recorded yet — open the Fly page first to frame the area to download."
+        }
+        Key::SettingsMapOfflineZoomRangeLabel => "Zoom range",
+        Key::SettingsMapOfflineZoomRangeDesc => "Zoom levels to download (hard cap Z17)",
+        Key::SettingsMapOfflineZoomMin => "Min",
+        Key::SettingsMapOfflineZoomMax => "Max",
+        Key::SettingsMapOfflineDownloadBtn => "Download visible area",
+        Key::SettingsMapOfflineTooManyTiles => {
+            "Maximum 20,000 tiles per job. Zoom out the range or pick a smaller area."
+        }
+        Key::SettingsMapOfflineRuntimeUnavailable => "Background download runtime is unavailable.",
+        Key::SettingsMapOfflineStoredLabel => "Downloaded map size",
+        Key::SettingsMapOfflineStoredDesc => {
+            "Satellite tiles stored on disk (~/.lunaruav/offline_tiles/esri)"
+        }
+        Key::SettingsMapOfflineDeleteBtn => "Delete offline map",
+        Key::SettingsMapOfflineDeleteTitle => "Delete offline map?",
+        Key::SettingsMapOfflineDeleteDesc => {
+            "All downloaded offline satellite tiles will be permanently deleted from disk."
+        }
+        Key::SettingsMapOfflineDeletedBadge => "Offline map deleted",
         Key::SettingsVideoSubtitle => "Camera video stream settings and live link status",
         Key::SettingsVideoGroupStream => "Stream settings",
         Key::SettingsVideoEnableLabel => "Show camera feed",
@@ -1387,5 +1415,53 @@ pub fn text(key: Key) -> &'static str {
         Key::SplashPreparingMap => "Preparing map",
         Key::SplashConnectingVehicle => "Starting vehicle connection",
         Key::SplashReady => "Ready",
+
+        // Joystick
+        Key::JoystickSubtitle => {
+            "Gamepad / joystick devices, axis mapping, and MANUAL_CONTROL output"
+        }
+        Key::JoystickNotSupported => "Joystick not supported",
+        Key::JoystickControlTitle => "Joystick control",
+        Key::JoystickControlDesc => {
+            "When enabled, sends MANUAL_CONTROL to the connected vehicle at 20 Hz (session-only, off by default)"
+        }
+        Key::JoystickControlActive => "Active · 20 Hz",
+        Key::JoystickEnableTooltip => "Enable joystick control",
+        Key::JoystickDisableTooltip => "Disable joystick control",
+        Key::JoystickActiveBadgeTooltip => "Sending MANUAL_CONTROL via joystick (20 Hz)",
+        Key::JoystickDevicesGroup => "Devices",
+        Key::JoystickNoDevices => "No joystick or gamepad detected.",
+        Key::JoystickDeviceConnected => "Connected",
+        Key::JoystickDeviceDisconnected => "Disconnected",
+        Key::JoystickMappingGroup => "Axis mapping",
+        Key::JoystickSelectDeviceHint => "Select a device above to configure its axis mapping.",
+        Key::JoystickApplyMode2 => "Mode 2 defaults",
+        Key::JoystickClearMapping => "Clear mapping",
+        Key::JoystickAxisNotMapped => "Unassigned",
+        Key::JoystickRoll => "Roll",
+        Key::JoystickPitch => "Pitch",
+        Key::JoystickThrottle => "Throttle",
+        Key::JoystickYaw => "Yaw",
+        Key::JoystickInvertLabel => "Invert",
+        Key::JoystickDeadbandLabel => "Deadband",
+        Key::JoystickLiveMonitorGroup => "Live axes and buttons",
+        Key::JoystickLiveAxesLabel => "Axis readings",
+        Key::JoystickLiveButtonsLabel => "Button states",
+        Key::JoystickButtonsReadOnlyNote => {
+            "Note: Buttons are monitor-only; they do not trigger arm, mode changes, or commands."
+        }
+        Key::JoystickGateNoDevice => "No mapped joystick device connected",
+        Key::JoystickGateNotMapped => "Throttle axis is not mapped for this device",
+        Key::JoystickGateThrottleNotCentered => {
+            "Throttle stick is not centered (|thr| must be < 0.1)"
+        }
+        Key::JoystickToastEnabled => "Joystick control enabled",
+        Key::JoystickToastDisabled => "Joystick control disabled",
+        Key::JoystickToastDeviceDisconnected => "Joystick disconnected — control stopped",
+        Key::JoystickToastLinkLost => "Vehicle link lost — joystick control stopped",
+        Key::JoystickToastVehicleDisconnected => "Vehicle disconnected — joystick control stopped",
+        Key::JoystickToastVehicleChanged => "Vehicle changed — joystick control stopped",
+        Key::JoystickToastAxesStale => "Joystick input stalled — control stopped",
+        Key::JoystickToastSendFailed => "Failed to send joystick command — control stopped",
     }
 }

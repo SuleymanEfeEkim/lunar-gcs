@@ -3,6 +3,8 @@
 mod app;
 mod i18n;
 mod icons;
+mod joystick;
+mod offline_tiles;
 mod pages;
 mod theme;
 mod video;

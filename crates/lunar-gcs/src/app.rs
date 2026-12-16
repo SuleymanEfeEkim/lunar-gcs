@@ -9,11 +9,12 @@ use egui::{CentralPanel, Context, TopBottomPanel};
 use lunar_app::auth::{Role, UserStore};
 use lunar_app::layout::LayoutStore;
 use lunar_app::plugins::PluginManager;
-use lunar_app::session::{Session, SessionStatus};
+use lunar_app::session::{ManualControlStopReason, Session, SessionStatus};
 use lunar_app::settings::{AppSettings, ThemeSetting};
 use lunar_app::sim::SimManager;
 
 use crate::i18n::{self, Key};
+use crate::joystick::{JoystickManager, JoystickPollOutcome};
 use crate::pages::Page;
 use crate::pages::analysis::{AnalysisPageState, render_analysis_page};
 use crate::pages::fly::{FlyPageState, render_fly_page};
@@ -93,6 +94,8 @@ pub struct CliArgs {
     pub lang: Option<lunar_app::settings::Language>,
     /// Open the setup page at this wizard step (`--setup-step 1..=11`), e.g. for screenshots.
     pub setup_step: Option<usize>,
+    /// `--settings-tab map|joystick|...`: open Settings on that tab (screenshots).
+    pub settings_tab: Option<crate::pages::settings::SettingsTab>,
     /// `--plan FILE`: load a QGC `.plan` into the Plan page draft at startup (not uploaded).
     pub plan_file: Option<std::path::PathBuf>,
     /// `--edit-layout`: open the Fly page screen editor at startup, e.g. for screenshots.
@@ -118,6 +121,7 @@ impl Default for CliArgs {
             theme: None,
             lang: None,
             setup_step: None,
+            settings_tab: None,
             edit_layout: false,
             tuning: false,
             log_file: None,
@@ -196,6 +200,20 @@ where
             result.page.get_or_insert(Page::Parameters);
         } else if arg_str == "--edit-layout" {
             result.edit_layout = true;
+        } else if arg_str == "--settings-tab" {
+            if let Some(next) = iter.next() {
+                use crate::pages::settings::SettingsTab;
+                result.settings_tab = match next.as_ref().trim().to_ascii_lowercase().as_str() {
+                    "map" => Some(SettingsTab::Map),
+                    "joystick" => Some(SettingsTab::Joystick),
+                    "video" => Some(SettingsTab::Video),
+                    "keys" => Some(SettingsTab::Keys),
+                    "profiles" => Some(SettingsTab::Profiles),
+                    "about" => Some(SettingsTab::About),
+                    _ => Some(SettingsTab::General),
+                };
+                result.page.get_or_insert(Page::Settings);
+            }
         } else if arg_str == "--setup-step" {
             if let Some(next) = iter.next() {
                 result.setup_step = next.as_ref().trim().parse::<usize>().ok();
@@ -301,6 +319,8 @@ pub struct LunarGcsApp {
     video_view: VideoView,
     current_video_enabled: bool,
     current_video_url: String,
+    joystick: JoystickManager,
+    last_joystick_poll: JoystickPollOutcome,
     show_messages: bool,
     topbar_popup: Option<TopBarPopup>,
     theme: Theme,
@@ -459,6 +479,7 @@ impl LunarGcsApp {
             video_view.start(&video_url, &rt, &cc.egui_ctx);
         }
 
+        let joystick = JoystickManager::new();
         let skip_splash = cli.screenshot.is_some() || cli.no_splash;
 
         Self {
@@ -502,7 +523,10 @@ impl LunarGcsApp {
             },
             simulation_page_state: SimulationPageState::default(),
             plugins_page_state: PluginsPageState::default(),
-            settings_page_state: SettingsPageState::default(),
+            settings_page_state: SettingsPageState {
+                active_tab: cli.settings_tab.unwrap_or_default(),
+                ..SettingsPageState::default()
+            },
             messages_window_state: MessagesWindowState::default(),
             current_page: start_page,
             prev_page: start_page,
@@ -513,6 +537,8 @@ impl LunarGcsApp {
             video_view,
             current_video_enabled: video_enabled,
             current_video_url: video_url,
+            joystick,
+            last_joystick_poll: JoystickPollOutcome::default(),
             show_messages: false,
             topbar_popup: None,
             theme,
@@ -728,7 +754,69 @@ impl App for LunarGcsApp {
 
         let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         paint_moonlight_background(ctx, &self.current_colors);
-        let snapshot = self.session.snapshot();
+        let mut snapshot = self.session.snapshot();
+
+        // Poll joystick every frame, feed live axes to the 20 Hz session task, and handle auto-stops.
+        let joy_poll = self.joystick.poll(
+            &self.settings,
+            snapshot.status == SessionStatus::Connected,
+            self.session.can_flight_control(),
+        );
+        if self.session.is_manual_control_active() {
+            if joy_poll.active_device_disconnected {
+                self.session
+                    .stop_manual_control_reason(ManualControlStopReason::DeviceDisconnected);
+            } else if let Some(axes) = joy_poll.mapped_axes {
+                self.session
+                    .set_manual_axes(axes.roll, axes.pitch, axes.thr, axes.yaw);
+            } else {
+                self.session
+                    .stop_manual_control_reason(ManualControlStopReason::DeviceDisconnected);
+            }
+        } else if let Some(axes) = joy_poll.mapped_axes {
+            self.session
+                .set_manual_axes(axes.roll, axes.pitch, axes.thr, axes.yaw);
+        }
+
+        for stop_reason in self.session.poll_manual_control_stops() {
+            let (is_err, msg_key) = match stop_reason {
+                ManualControlStopReason::UserDisabled => (false, Key::JoystickToastDisabled),
+                ManualControlStopReason::DeviceDisconnected => {
+                    (true, Key::JoystickToastDeviceDisconnected)
+                }
+                ManualControlStopReason::LinkLost => (true, Key::JoystickToastLinkLost),
+                ManualControlStopReason::Disconnected => {
+                    (true, Key::JoystickToastVehicleDisconnected)
+                }
+                ManualControlStopReason::VehicleChanged => (true, Key::JoystickToastVehicleChanged),
+                ManualControlStopReason::AxesStale => (true, Key::JoystickToastAxesStale),
+                ManualControlStopReason::SendFailed => (true, Key::JoystickToastSendFailed),
+            };
+            self.fly_page_state.add_toast(is_err, i18n::t(msg_key));
+            snapshot.manual_control_active = false;
+        }
+
+        let joy_active = self.session.is_manual_control_active();
+        snapshot.manual_control_active = joy_active;
+        crate::widgets::shared::set_joystick_ui_state(
+            ctx,
+            crate::widgets::shared::JoystickUiState {
+                active: joy_active,
+                gate_blocker: joy_poll.gate_blocker.map(|b| b.message().to_string()),
+            },
+        );
+        self.last_joystick_poll = joy_poll;
+
+        if joy_active {
+            ctx.request_repaint_after(Duration::from_millis(25));
+        } else if self.current_page == Page::Settings
+            && self.settings_page_state.active_tab == crate::pages::settings::SettingsTab::Joystick
+        {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if self.last_joystick_poll.active_device_connected {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+
         let is_connected_and_armed =
             snapshot.status == SessionStatus::Connected && snapshot.telemetry.armed == Some(true);
 
@@ -1275,6 +1363,17 @@ impl App for LunarGcsApp {
             &self.current_colors,
         );
 
+        if self.current_page != Page::Fly {
+            self.fly_page_state.prune_toasts();
+            crate::widgets::shared::render_toasts(
+                ctx,
+                egui::Id::new("app_toast_notification_layer"),
+                &mut self.fly_page_state.toasts,
+                ctx.content_rect(),
+                &self.current_colors,
+            );
+        }
+
         if close_clicked {
             if is_connected_and_armed {
                 open_close_guard_dialog(&mut self.close_confirm_dialog);
@@ -1313,6 +1412,7 @@ impl App for LunarGcsApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.session.stop_manual_control();
         let _ = self.layout_store.save();
         self.sim_manager.stop_blocking(Duration::from_millis(500));
         self.video_view.stop();
@@ -1420,6 +1520,9 @@ impl LunarGcsApp {
                     &self.session,
                     &mut store,
                     &self.video_view,
+                    &self.joystick,
+                    &self.last_joystick_poll,
+                    &mut self.fly_page_state.toasts,
                     colors,
                 );
             }
@@ -1429,6 +1532,7 @@ impl LunarGcsApp {
 
 impl Drop for LunarGcsApp {
     fn drop(&mut self) {
+        self.session.stop_manual_control();
         self.sim_manager.stop_blocking(Duration::from_millis(500));
         self.video_view.stop();
         self.remote.stop_server(&self.session);

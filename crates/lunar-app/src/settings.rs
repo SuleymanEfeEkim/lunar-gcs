@@ -4,6 +4,7 @@
 //! theme, measurement units, alert volume, connection profiles,
 //! map layer defaults, and layout profile.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -180,6 +181,77 @@ fn default_true() -> bool {
     true
 }
 
+/// Default joystick deadband around stick centre.
+pub const DEFAULT_JOYSTICK_DEADBAND: f32 = 0.05;
+/// Minimum allowed joystick deadband.
+pub const JOYSTICK_DEADBAND_MIN: f32 = 0.0;
+/// Maximum allowed joystick deadband.
+pub const JOYSTICK_DEADBAND_MAX: f32 = 0.50;
+
+/// Clamps joystick deadband to `[JOYSTICK_DEADBAND_MIN, JOYSTICK_DEADBAND_MAX]`,
+/// returning [`DEFAULT_JOYSTICK_DEADBAND`] if `val` is non-finite.
+pub fn clamp_joystick_deadband(val: f32) -> f32 {
+    if val.is_finite() {
+        val.clamp(JOYSTICK_DEADBAND_MIN, JOYSTICK_DEADBAND_MAX)
+    } else {
+        DEFAULT_JOYSTICK_DEADBAND
+    }
+}
+
+fn default_joystick_deadband() -> f32 {
+    DEFAULT_JOYSTICK_DEADBAND
+}
+
+/// Mapping configuration for a single flight axis (Roll, Pitch, Throttle, or Yaw).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct JoystickAxisConfig {
+    #[serde(default)]
+    pub axis: Option<String>,
+    #[serde(default)]
+    pub invert: bool,
+    #[serde(default = "default_joystick_deadband")]
+    pub deadband: f32,
+}
+
+impl Default for JoystickAxisConfig {
+    fn default() -> Self {
+        Self {
+            axis: None,
+            invert: false,
+            deadband: DEFAULT_JOYSTICK_DEADBAND,
+        }
+    }
+}
+
+/// Per-device joystick axis mapping persisted by device name.
+/// Joystick enabled state is intentionally never persisted (always off at startup).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct JoystickDeviceMapping {
+    #[serde(default)]
+    pub roll: JoystickAxisConfig,
+    #[serde(default)]
+    pub pitch: JoystickAxisConfig,
+    #[serde(default)]
+    pub throttle: JoystickAxisConfig,
+    #[serde(default)]
+    pub yaw: JoystickAxisConfig,
+}
+
+impl JoystickDeviceMapping {
+    /// Clamps all deadband values to valid bounds.
+    pub fn sanitize(&mut self) {
+        self.roll.deadband = clamp_joystick_deadband(self.roll.deadband);
+        self.pitch.deadband = clamp_joystick_deadband(self.pitch.deadband);
+        self.throttle.deadband = clamp_joystick_deadband(self.throttle.deadband);
+        self.yaw.deadband = clamp_joystick_deadband(self.yaw.deadband);
+    }
+
+    /// Returns `true` when at least the throttle axis is mapped.
+    pub fn is_mapped(&self) -> bool {
+        self.throttle.axis.is_some()
+    }
+}
+
 /// Complete persisted application settings model.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppSettings {
@@ -210,6 +282,10 @@ pub struct AppSettings {
     pub reduce_motion: bool,
     #[serde(default = "default_true")]
     pub tlog_enabled: bool,
+    #[serde(default)]
+    pub joystick_mappings: BTreeMap<String, JoystickDeviceMapping>,
+    #[serde(default)]
+    pub joystick_selected_device: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -246,6 +322,8 @@ impl Default for AppSettings {
             panel_opacity: default_panel_opacity(),
             reduce_motion: false,
             tlog_enabled: true,
+            joystick_mappings: BTreeMap::new(),
+            joystick_selected_device: None,
         }
     }
 }
@@ -273,6 +351,9 @@ impl AppSettings {
             && let Ok(mut settings) = serde_json::from_str::<AppSettings>(&content)
         {
             settings.panel_opacity = clamp_panel_opacity(settings.panel_opacity);
+            for mapping in settings.joystick_mappings.values_mut() {
+                mapping.sanitize();
+            }
             return settings;
         }
         Self::default()
@@ -497,5 +578,37 @@ mod tests {
 
         let _ = std::fs::remove_file(&file);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn test_joystick_mapping_roundtrip_and_deadband_clamp() {
+        let mut settings = AppSettings::default();
+        assert!(settings.joystick_mappings.is_empty());
+        assert!(settings.joystick_selected_device.is_none());
+
+        let mut mapping = JoystickDeviceMapping::default();
+        assert!(!mapping.is_mapped());
+        assert!((mapping.roll.deadband - DEFAULT_JOYSTICK_DEADBAND).abs() < 1e-6);
+
+        mapping.roll.axis = Some("RightStickX".to_string());
+        mapping.pitch.axis = Some("RightStickY".to_string());
+        mapping.pitch.invert = true;
+        mapping.throttle.axis = Some("LeftStickY".to_string());
+        mapping.yaw.axis = Some("LeftStickX".to_string());
+        mapping.yaw.deadband = 0.12;
+        assert!(mapping.is_mapped());
+
+        settings
+            .joystick_mappings
+            .insert("Test Gamepad".to_string(), mapping);
+        settings.joystick_selected_device = Some("Test Gamepad".to_string());
+
+        let json = serde_json::to_string(&settings).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, settings);
+
+        assert!((clamp_joystick_deadband(f32::NAN) - DEFAULT_JOYSTICK_DEADBAND).abs() < 1e-6);
+        assert!((clamp_joystick_deadband(-0.5) - JOYSTICK_DEADBAND_MIN).abs() < 1e-6);
+        assert!((clamp_joystick_deadband(2.0) - JOYSTICK_DEADBAND_MAX).abs() < 1e-6);
     }
 }

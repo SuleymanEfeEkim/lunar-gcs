@@ -1,17 +1,26 @@
 //! Interactive map component powered by `walkers`.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
 use egui::{
     Align2, Area, Button, Color32, CornerRadius, FontId, Frame, Id, Margin, Order, Pos2, RichText,
     Sense, Stroke, StrokeKind, Ui, vec2,
 };
 use lunar_app::session::{SessionSnapshot, SessionStatus};
-use walkers::sources::TileSource;
+use walkers::sources::{Attribution, TileSource};
 use walkers::{
-    HttpOptions, HttpTiles, Map, MapMemory, Plugin, Position, Projector, TileId, lat_lon,
+    HttpOptions, HttpTiles, LocalTiles, Map, MapMemory, Plugin, Position, Projector, TileId,
+    TilePiece, Tiles, lat_lon,
 };
 
 use crate::i18n::{self, Key};
 use crate::icons;
+use crate::offline_tiles::{
+    self, GeoBounds, MAX_ESRI_ZOOM, MIN_OFFLINE_ZOOM, clear_generation, offline_esri_dir,
+    tile_generation,
+};
 use crate::theme::{self, ThemeColors};
 
 #[derive(Clone, Copy)]
@@ -64,9 +73,130 @@ impl TileSource for OsmStreet {
     }
 }
 
+/// Snapshot of the Fly map's visible bounds and integer zoom level for offline downloads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlyMapViewport {
+    pub bounds: GeoBounds,
+    pub zoom: u8,
+}
+
+const FLY_VIEWPORT_DATA_KEY: &str = "lunar_fly_map_viewport";
+
+/// Stores the latest Fly map viewport in egui context temporary memory.
+pub fn record_fly_viewport(ctx: &egui::Context, viewport: FlyMapViewport) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(FLY_VIEWPORT_DATA_KEY), viewport));
+}
+
+/// Reads the last recorded Fly map viewport from egui context temporary memory.
+pub fn read_fly_viewport(ctx: &egui::Context) -> Option<FlyMapViewport> {
+    ctx.data(|d| d.get_temp::<FlyMapViewport>(Id::new(FLY_VIEWPORT_DATA_KEY)))
+}
+
+/// Offline-first satellite tile provider: serves exact tiles from `{dir}/{z}/{x}/{y}.png`
+/// when present on disk, otherwise falls back to `HttpTiles`.
+pub struct OfflineFirstTiles {
+    local: LocalTiles,
+    http: HttpTiles,
+    dir: PathBuf,
+    ctx: egui::Context,
+    exists_memo: HashMap<TileId, bool>,
+    memo_generation: u64,
+    clear_generation: u64,
+}
+
+impl OfflineFirstTiles {
+    const MAX_MEMO_ENTRIES: usize = 8192;
+
+    pub fn new(dir: PathBuf, http: HttpTiles, ctx: egui::Context) -> Self {
+        let local = LocalTiles::new(dir.clone(), ctx.clone());
+        Self {
+            local,
+            http,
+            dir,
+            ctx,
+            exists_memo: HashMap::new(),
+            memo_generation: tile_generation(),
+            clear_generation: clear_generation(),
+        }
+    }
+}
+
+impl Tiles for OfflineFirstTiles {
+    fn at(&mut self, tile_id: TileId) -> Option<TilePiece> {
+        let cur_clear = clear_generation();
+        if self.clear_generation != cur_clear {
+            self.local = LocalTiles::new(self.dir.clone(), self.ctx.clone());
+            self.exists_memo.clear();
+            self.clear_generation = cur_clear;
+            self.memo_generation = tile_generation();
+        } else {
+            let cur_gen = tile_generation();
+            if self.memo_generation != cur_gen {
+                self.exists_memo.clear();
+                self.memo_generation = cur_gen;
+            }
+        }
+
+        if self.exists_memo.len() >= Self::MAX_MEMO_ENTRIES
+            && !self.exists_memo.contains_key(&tile_id)
+        {
+            self.exists_memo.clear();
+        }
+
+        let has_exact_local = *self.exists_memo.entry(tile_id).or_insert_with(|| {
+            let path = offline_tiles::tile_path(&self.dir, tile_id);
+            std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        });
+
+        if has_exact_local {
+            self.local.at(tile_id)
+        } else {
+            self.http.at(tile_id)
+        }
+    }
+
+    fn attribution(&self) -> Attribution {
+        self.http.attribution()
+    }
+
+    fn tile_size(&self) -> u32 {
+        self.http.tile_size()
+    }
+}
+
+/// Uniform tile layer wrapper so satellite (offline-first) and street (online-only)
+/// layers share a concrete type across map pages.
+pub enum MapTileLayer {
+    Satellite(Box<OfflineFirstTiles>),
+    Street(Box<HttpTiles>),
+}
+
+impl Tiles for MapTileLayer {
+    fn at(&mut self, tile_id: TileId) -> Option<TilePiece> {
+        match self {
+            Self::Satellite(t) => t.at(tile_id),
+            Self::Street(t) => t.at(tile_id),
+        }
+    }
+
+    fn attribution(&self) -> Attribution {
+        match self {
+            Self::Satellite(t) => t.attribution(),
+            Self::Street(t) => t.attribution(),
+        }
+    }
+
+    fn tile_size(&self) -> u32 {
+        match self {
+            Self::Satellite(t) => t.tile_size(),
+            Self::Street(t) => t.tile_size(),
+        }
+    }
+}
+
 pub struct MapState {
-    pub satellite_tiles: HttpTiles,
-    pub street_tiles: HttpTiles,
+    pub satellite_tiles: MapTileLayer,
+    pub street_tiles: MapTileLayer,
     pub is_satellite: bool,
     pub map_memory: MapMemory,
     pub center_pos: Position,
@@ -76,6 +206,7 @@ pub struct MapState {
     pub target_pos: Option<(f64, f64, f32)>,
     pub pending_goto_click: Option<(egui::Pos2, f64, f64)>,
     pub pip_reserved_height: f32,
+    pub last_visible_bounds: Option<GeoBounds>,
 }
 
 impl MapState {
@@ -93,8 +224,17 @@ impl MapState {
             ..Default::default()
         };
 
-        let satellite_tiles = HttpTiles::with_options(EsriSatellite, sat_options, ctx.to_owned());
-        let street_tiles = HttpTiles::with_options(OsmStreet, street_options, ctx.to_owned());
+        let satellite_http = HttpTiles::with_options(EsriSatellite, sat_options, ctx.to_owned());
+        let satellite_tiles = MapTileLayer::Satellite(Box::new(OfflineFirstTiles::new(
+            offline_esri_dir(),
+            satellite_http,
+            ctx.to_owned(),
+        )));
+        let street_tiles = MapTileLayer::Street(Box::new(HttpTiles::with_options(
+            OsmStreet,
+            street_options,
+            ctx.to_owned(),
+        )));
 
         let mut map_memory = MapMemory::default();
         let center_pos = lat_lon(39.0, 35.0);
@@ -113,6 +253,7 @@ impl MapState {
             target_pos: None,
             pending_goto_click: None,
             pip_reserved_height: 0.0,
+            last_visible_bounds: None,
         }
     }
 
@@ -178,7 +319,8 @@ struct FlightMapPlugin {
     home_pos: Option<Position>,
     track: Vec<(f64, f64)>,
     target_pos: Option<(f64, f64, f32)>,
-    clicked_goto: std::sync::Arc<std::sync::Mutex<Option<(egui::Pos2, f64, f64)>>>,
+    clicked_goto: Arc<Mutex<Option<(egui::Pos2, f64, f64)>>>,
+    visible_bounds: Arc<Mutex<Option<GeoBounds>>>,
     colors: ThemeColors,
     on_vehicle: Option<Vec<lunar_core::mission::MissionItem>>,
     current_seq: Option<u16>,
@@ -403,6 +545,17 @@ impl Plugin for FlightMapPlugin {
                 *lock = Some((pos, unproj.y(), unproj.x()));
             }
         }
+
+        // 6. Record visible bounds of main map viewport
+        if response.rect.is_positive() && response.rect.width() > 360.0 {
+            let tl = projector.unproject(response.rect.left_top().to_vec2());
+            let br = projector.unproject(response.rect.right_bottom().to_vec2());
+            if let Some(bounds) = GeoBounds::new(tl.y(), tl.x(), br.y(), br.x())
+                && let Ok(mut lock) = self.visible_bounds.lock()
+            {
+                *lock = Some(bounds);
+            }
+        }
     }
 }
 
@@ -464,8 +617,10 @@ pub fn render_map(
     };
     let is_lost = snapshot.status == SessionStatus::Lost;
 
-    let clicked_goto = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let clicked_goto_clone = std::sync::Arc::clone(&clicked_goto);
+    let clicked_goto = Arc::new(Mutex::new(None));
+    let clicked_goto_clone = Arc::clone(&clicked_goto);
+    let visible_bounds = Arc::new(Mutex::new(None));
+    let visible_bounds_clone = Arc::clone(&visible_bounds);
 
     let plugin = FlightMapPlugin {
         vehicle_pos,
@@ -475,6 +630,7 @@ pub fn render_map(
         track: state.track.clone(),
         target_pos: state.target_pos,
         clicked_goto,
+        visible_bounds,
         colors: *colors,
         on_vehicle: snapshot.mission_on_vehicle.clone(),
         current_seq: snapshot.mission_current_seq,
@@ -494,6 +650,14 @@ pub fn render_map(
         && let Some(click) = lock.take()
     {
         state.pending_goto_click = Some(click);
+    }
+
+    if let Ok(mut lock) = visible_bounds_clone.lock()
+        && let Some(bounds) = lock.take()
+    {
+        state.last_visible_bounds = Some(bounds);
+        let zoom = (state.map_memory.zoom().floor() as u8).clamp(MIN_OFFLINE_ZOOM, MAX_ESRI_ZOOM);
+        record_fly_viewport(ui.ctx(), FlyMapViewport { bounds, zoom });
     }
 
     if response.dragged() {

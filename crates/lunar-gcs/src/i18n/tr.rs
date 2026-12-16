@@ -251,6 +251,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsTabKeys => "İmza anahtarları",
         Key::SettingsTabMap => "Harita",
         Key::SettingsTabVideo => "Video",
+        Key::SettingsTabJoystick => "Joystick",
         Key::SettingsTabUsers => "Kullanıcılar",
         Key::SettingsGeneralTitle => "Genel ayarlar",
         Key::SettingsGeneralSubtitle => {
@@ -344,6 +345,37 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsMapTileCacheDesc => "Diskte saklanan çevrimdışı harita karoları",
         Key::SettingsMapClearCache => "Önbelleği temizle",
         Key::SettingsMapCacheCleared => "Önbellek temizlendi",
+        Key::SettingsMapGroupOffline => "Çevrimdışı harita",
+        Key::SettingsMapOfflinePolicyNotice => {
+            "Yalnızca uydu (Esri) katmanı indirilebilir. Sokak (OpenStreetMap) katmanı kullanım politikası gereği yalnızca çevrimiçi kalır."
+        }
+        Key::SettingsMapOfflineAreaLabel => "Görünür alan",
+        Key::SettingsMapOfflineAreaNoBounds => {
+            "Uçuş haritası alanı henüz kaydedilmedi — indirmek istediğiniz alanı görmek için önce Uçuş sayfasını açın."
+        }
+        Key::SettingsMapOfflineZoomRangeLabel => "Yakınlaştırma aralığı",
+        Key::SettingsMapOfflineZoomRangeDesc => {
+            "İndirilecek yakınlaştırma seviyeleri (en fazla Z17)"
+        }
+        Key::SettingsMapOfflineZoomMin => "En az",
+        Key::SettingsMapOfflineZoomMax => "En fazla",
+        Key::SettingsMapOfflineDownloadBtn => "Görünen alanı indir",
+        Key::SettingsMapOfflineTooManyTiles => {
+            "Tek seferde en fazla 20.000 karo indirilebilir. Yakınlaştırma aralığını daraltın veya daha küçük bir alan seçin."
+        }
+        Key::SettingsMapOfflineRuntimeUnavailable => {
+            "Arka plan indirme çalışma zamanı kullanılamıyor."
+        }
+        Key::SettingsMapOfflineStoredLabel => "İndirilen harita boyutu",
+        Key::SettingsMapOfflineStoredDesc => {
+            "Diskte (~/.lunaruav/offline_tiles/esri) saklanan uydu karoları"
+        }
+        Key::SettingsMapOfflineDeleteBtn => "Çevrimdışı haritayı sil",
+        Key::SettingsMapOfflineDeleteTitle => "Çevrimdışı harita silinsin mi?",
+        Key::SettingsMapOfflineDeleteDesc => {
+            "İndirilen tüm çevrimdışı uydu karoları diskten kalıcı olarak silinecektir."
+        }
+        Key::SettingsMapOfflineDeletedBadge => "Çevrimdışı harita silindi",
         Key::SettingsVideoSubtitle => "Kamera video akışı ayarları ve canlı bağlantı durumu",
         Key::SettingsVideoGroupStream => "Akış ayarları",
         Key::SettingsVideoEnableLabel => "Kamera görüntüsünü göster",
@@ -1405,5 +1437,55 @@ pub fn text(key: Key) -> &'static str {
         Key::SplashPreparingMap => "Harita hazırlanıyor",
         Key::SplashConnectingVehicle => "Araç bağlantısı başlatılıyor",
         Key::SplashReady => "Hazır",
+
+        // Joystick
+        Key::JoystickSubtitle => {
+            "Oyun kumandası / joystick cihazları, eksen eşleme ve MANUAL_CONTROL çıkışı"
+        }
+        Key::JoystickNotSupported => "Joystick desteklenmiyor",
+        Key::JoystickControlTitle => "Joystick kontrolü",
+        Key::JoystickControlDesc => {
+            "Etkinleştirildiğinde bağlı araca 20 Hz hızında MANUAL_CONTROL komutu gönderir (oturumluk, varsayılan kapalı)"
+        }
+        Key::JoystickControlActive => "Aktif · 20 Hz",
+        Key::JoystickEnableTooltip => "Joystick kontrolünü aç",
+        Key::JoystickDisableTooltip => "Joystick kontrolünü kapat",
+        Key::JoystickActiveBadgeTooltip => "Joystick ile MANUAL_CONTROL gönderiliyor (20 Hz)",
+        Key::JoystickDevicesGroup => "Cihazlar",
+        Key::JoystickNoDevices => "Bağlı joystick veya oyun kumandası bulunamadı.",
+        Key::JoystickDeviceConnected => "Bağlı",
+        Key::JoystickDeviceDisconnected => "Bağlı değil",
+        Key::JoystickMappingGroup => "Eksen eşleme",
+        Key::JoystickSelectDeviceHint => {
+            "Eksen eşlemesini düzenlemek için yukarıdan bir cihaz seçin."
+        }
+        Key::JoystickApplyMode2 => "Mod 2 varsayılanları",
+        Key::JoystickClearMapping => "Eşlemeyi temizle",
+        Key::JoystickAxisNotMapped => "Seçilmedi",
+        Key::JoystickRoll => "Roll (Yatış)",
+        Key::JoystickPitch => "Pitch (Yunuslama)",
+        Key::JoystickThrottle => "Throttle (Gaz)",
+        Key::JoystickYaw => "Yaw (Sapma)",
+        Key::JoystickInvertLabel => "Ters",
+        Key::JoystickDeadbandLabel => "Ölü bölge",
+        Key::JoystickLiveMonitorGroup => "Canlı eksenler ve butonlar",
+        Key::JoystickLiveAxesLabel => "Eksen değerleri",
+        Key::JoystickLiveButtonsLabel => "Buton durumları",
+        Key::JoystickButtonsReadOnlyNote => {
+            "Not: Butonlar yalnızca izleme içindir; arm, mod değişimi veya komut tetiklemez."
+        }
+        Key::JoystickGateNoDevice => "Eşlenmiş bir joystick cihazı bağlı değil",
+        Key::JoystickGateNotMapped => "Cihaz için gaz (Throttle) ekseni eşlenmemiş",
+        Key::JoystickGateThrottleNotCentered => "Gaz çubuğu merkezde değil (|gaz| < 0.1 olmalı)",
+        Key::JoystickToastEnabled => "Joystick kontrolü açıldı",
+        Key::JoystickToastDisabled => "Joystick kontrolü kapatıldı",
+        Key::JoystickToastDeviceDisconnected => "Joystick bağlantısı kesildi — kontrol durduruldu",
+        Key::JoystickToastLinkLost => "Araç bağlantısı koptu — joystick kontrolü durduruldu",
+        Key::JoystickToastVehicleDisconnected => {
+            "Araç bağlantısı kesildi — joystick kontrolü durduruldu"
+        }
+        Key::JoystickToastVehicleChanged => "Araç değişti — joystick kontrolü durduruldu",
+        Key::JoystickToastAxesStale => "Joystick veri akışı durdu — kontrol durduruldu",
+        Key::JoystickToastSendFailed => "Joystick komutu gönderilemedi — kontrol durduruldu",
     }
 }

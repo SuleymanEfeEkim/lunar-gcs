@@ -247,6 +247,17 @@ pub fn render_fly_page(
         )
     };
 
+    if let Some(bounds) = map_state.last_visible_bounds {
+        let zoom = (map_state.map_memory.zoom().floor() as u8).clamp(
+            crate::offline_tiles::MIN_OFFLINE_ZOOM,
+            crate::offline_tiles::MAX_ESRI_ZOOM,
+        );
+        crate::widgets::map_view::record_fly_viewport(
+            ui.ctx(),
+            crate::widgets::map_view::FlyMapViewport { bounds, zoom },
+        );
+    }
+
     // 2.5. Edit mode canvas overlay + side panel
     if state.edit_mode {
         render_edit_canvas_overlay(
@@ -405,6 +416,17 @@ pub fn render_fly_page(
             FlyToolAction::OpenModeMenu { btn_rect } => {
                 state.mode_menu_open = true;
                 state.mode_menu_btn_rect = btn_rect;
+            }
+            FlyToolAction::ToggleJoystick => {
+                if session.is_manual_control_active() {
+                    session.stop_manual_control();
+                } else if let Some(reason) = shared::joystick_ui_state(ui.ctx()).gate_blocker {
+                    state.add_toast(true, reason);
+                } else if session.start_manual_control() {
+                    state.add_toast(false, i18n::t(Key::JoystickToastEnabled));
+                } else {
+                    state.add_toast(true, i18n::t(Key::FlyPermissionDenied));
+                }
             }
         }
     }

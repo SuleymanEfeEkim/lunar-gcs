@@ -304,6 +304,7 @@ define_keys!(
     SettingsTabKeys,
     SettingsTabMap,
     SettingsTabVideo,
+    SettingsTabJoystick,
     SettingsTabUsers,
     SettingsGeneralTitle,
     SettingsGeneralSubtitle,
@@ -377,6 +378,23 @@ define_keys!(
     SettingsMapTileCacheDesc,
     SettingsMapClearCache,
     SettingsMapCacheCleared,
+    SettingsMapGroupOffline,
+    SettingsMapOfflinePolicyNotice,
+    SettingsMapOfflineAreaLabel,
+    SettingsMapOfflineAreaNoBounds,
+    SettingsMapOfflineZoomRangeLabel,
+    SettingsMapOfflineZoomRangeDesc,
+    SettingsMapOfflineZoomMin,
+    SettingsMapOfflineZoomMax,
+    SettingsMapOfflineDownloadBtn,
+    SettingsMapOfflineTooManyTiles,
+    SettingsMapOfflineRuntimeUnavailable,
+    SettingsMapOfflineStoredLabel,
+    SettingsMapOfflineStoredDesc,
+    SettingsMapOfflineDeleteBtn,
+    SettingsMapOfflineDeleteTitle,
+    SettingsMapOfflineDeleteDesc,
+    SettingsMapOfflineDeletedBadge,
     SettingsVideoSubtitle,
     SettingsVideoGroupStream,
     SettingsVideoEnableLabel,
@@ -1271,6 +1289,45 @@ define_keys!(
     SplashPreparingMap,
     SplashConnectingVehicle,
     SplashReady,
+    // Joystick
+    JoystickSubtitle,
+    JoystickNotSupported,
+    JoystickControlTitle,
+    JoystickControlDesc,
+    JoystickControlActive,
+    JoystickEnableTooltip,
+    JoystickDisableTooltip,
+    JoystickActiveBadgeTooltip,
+    JoystickDevicesGroup,
+    JoystickNoDevices,
+    JoystickDeviceConnected,
+    JoystickDeviceDisconnected,
+    JoystickMappingGroup,
+    JoystickSelectDeviceHint,
+    JoystickApplyMode2,
+    JoystickClearMapping,
+    JoystickAxisNotMapped,
+    JoystickRoll,
+    JoystickPitch,
+    JoystickThrottle,
+    JoystickYaw,
+    JoystickInvertLabel,
+    JoystickDeadbandLabel,
+    JoystickLiveMonitorGroup,
+    JoystickLiveAxesLabel,
+    JoystickLiveButtonsLabel,
+    JoystickButtonsReadOnlyNote,
+    JoystickGateNoDevice,
+    JoystickGateNotMapped,
+    JoystickGateThrottleNotCentered,
+    JoystickToastEnabled,
+    JoystickToastDisabled,
+    JoystickToastDeviceDisconnected,
+    JoystickToastLinkLost,
+    JoystickToastVehicleDisconnected,
+    JoystickToastVehicleChanged,
+    JoystickToastAxesStale,
+    JoystickToastSendFailed,
 );
 
 /// Localized label for a user role.
@@ -2474,6 +2531,67 @@ pub fn setup_ill_active_mode(name: &str) -> String {
     match current_lang() {
         Lang::Tr => format!("Aktif mod: {name}"),
         Lang::En => format!("Active mode: {name}"),
+    }
+}
+
+/// Offline map tile count and estimated size summary.
+pub fn settings_map_offline_estimate(tiles: u64, size_str: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{tiles} karo · tahmini ~{size_str} (~20 KB/karo)"),
+        Lang::En => format!("{tiles} tiles · estimated ~{size_str} (~20 KB/tile)"),
+    }
+}
+
+/// Offline map download progress readout.
+pub fn settings_map_offline_progress(done: u64, total: u64, failed: u64) -> String {
+    match current_lang() {
+        Lang::Tr => {
+            if failed > 0 {
+                format!("{done} / {total} karo ({failed} hatalı)")
+            } else {
+                format!("{done} / {total} karo")
+            }
+        }
+        Lang::En => {
+            if failed > 0 {
+                format!("{done} / {total} tiles ({failed} failed)")
+            } else {
+                format!("{done} / {total} tiles")
+            }
+        }
+    }
+}
+
+/// Offline map download completion summary without errors.
+pub fn settings_map_offline_done_ok(downloaded: u64, skipped: u64) -> String {
+    match current_lang() {
+        Lang::Tr => format!("İndirme tamamlandı: {downloaded} yeni, {skipped} mevcut"),
+        Lang::En => format!("Download complete: {downloaded} new, {skipped} existing"),
+    }
+}
+
+/// Offline map download completion summary when cancelled or with failures.
+pub fn settings_map_offline_done_warn(
+    downloaded: u64,
+    skipped: u64,
+    failed: u64,
+    cancelled: bool,
+) -> String {
+    match current_lang() {
+        Lang::Tr => {
+            if cancelled {
+                format!("İptal edildi: {downloaded} indirildi, {skipped} mevcut, {failed} hatalı")
+            } else {
+                format!("Tamamlandı: {downloaded} indirildi, {skipped} mevcut, {failed} hatalı")
+            }
+        }
+        Lang::En => {
+            if cancelled {
+                format!("Cancelled: {downloaded} downloaded, {skipped} existing, {failed} failed")
+            } else {
+                format!("Finished: {downloaded} downloaded, {skipped} existing, {failed} failed")
+            }
+        }
     }
 }
 

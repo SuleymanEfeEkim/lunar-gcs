@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use mavlink::dialects::ardupilotmega::{
-    MavCmd, MavFrame, MavMessage, MavResult, PositionTargetTypemask,
+    MANUAL_CONTROL_DATA, MavCmd, MavFrame, MavMessage, MavResult, PositionTargetTypemask,
     SET_POSITION_TARGET_GLOBAL_INT_DATA,
 };
 
@@ -586,6 +586,28 @@ impl CommandClient {
         .await
     }
 
+    /// Send a single `MANUAL_CONTROL` frame to the locked vehicle (`buttons = 0`).
+    /// Returns `Err(CommandError::NoVehicle)` if no vehicle is currently connected.
+    pub async fn send_manual_control(
+        &self,
+        roll: f32,
+        pitch: f32,
+        thr: f32,
+        yaw: f32,
+    ) -> Result<(), CommandError> {
+        let target_sysid = self
+            .live_state
+            .borrow()
+            .identity
+            .as_ref()
+            .map(|id| id.system_id)
+            .ok_or(CommandError::NoVehicle)?;
+        let (x, y, z, r) = axes_to_manual(roll, pitch, thr, yaw);
+        let msg = manual_control_msg(target_sysid, x, y, z, r);
+        self.sender.send(&msg).await?;
+        Ok(())
+    }
+
     /// Motor test (MAV_CMD_DO_MOTOR_TEST). Throttle is capped at [MOTOR_TEST_MAX_THROTTLE_PCT]
     /// and duration at [MOTOR_TEST_MAX_DURATION_S] in the core, whatever the UI sends.
     ///
@@ -642,6 +664,46 @@ impl CommandClient {
 pub const MOTOR_TEST_MAX_THROTTLE_PCT: f32 = 20.0;
 /// Hard core limit for one motor test run (seconds).
 pub const MOTOR_TEST_MAX_DURATION_S: f32 = 5.0;
+
+fn sanitize_manual_axis(val: f32) -> f32 {
+    if val.is_finite() {
+        val.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Converts normalized stick axes (`-1.0..=1.0`, centre `0.0`; non-finite -> `0.0`)
+/// into MAVLink `MANUAL_CONTROL` integer ranges:
+/// `(x = pitch [-1000..=1000], y = roll [-1000..=1000], z = throttle [0..=1000] with centre 500, r = yaw [-1000..=1000])`.
+pub fn axes_to_manual(roll: f32, pitch: f32, thr: f32, yaw: f32) -> (i16, i16, i16, i16) {
+    let x = (sanitize_manual_axis(pitch) * 1000.0)
+        .round()
+        .clamp(-1000.0, 1000.0) as i16;
+    let y = (sanitize_manual_axis(roll) * 1000.0)
+        .round()
+        .clamp(-1000.0, 1000.0) as i16;
+    let z = ((sanitize_manual_axis(thr) + 1.0) * 500.0)
+        .round()
+        .clamp(0.0, 1000.0) as i16;
+    let r = (sanitize_manual_axis(yaw) * 1000.0)
+        .round()
+        .clamp(-1000.0, 1000.0) as i16;
+    (x, y, z, r)
+}
+
+/// Builds a `MANUAL_CONTROL` MAVLink message targeting `target_sysid` with `buttons = 0`.
+pub fn manual_control_msg(target_sysid: u8, x: i16, y: i16, z: i16, r: i16) -> MavMessage {
+    MavMessage::MANUAL_CONTROL(MANUAL_CONTROL_DATA {
+        target: target_sysid,
+        x: x.clamp(-1000, 1000),
+        y: y.clamp(-1000, 1000),
+        z: z.clamp(0, 1000),
+        r: r.clamp(-1000, 1000),
+        buttons: 0,
+        ..Default::default()
+    })
+}
 
 #[cfg(test)]
 mod tests {
@@ -1361,5 +1423,53 @@ mod tests {
         assert!(matches!(res, Err(CommandError::PreconditionFailed(_))));
         let res = client.reboot_autopilot().await;
         assert!(matches!(res, Err(CommandError::PreconditionFailed(_))));
+    }
+
+    #[test]
+    fn test_axes_to_manual_centre_and_deflections() {
+        assert_eq!(axes_to_manual(0.0, 0.0, 0.0, 0.0), (0, 0, 500, 0));
+        assert_eq!(axes_to_manual(1.0, 1.0, 1.0, 1.0), (1000, 1000, 1000, 1000));
+        assert_eq!(
+            axes_to_manual(-1.0, -1.0, -1.0, -1.0),
+            (-1000, -1000, 0, -1000)
+        );
+        // Pitch maps to x, roll maps to y
+        assert_eq!(axes_to_manual(0.5, -0.25, 0.0, 0.75), (-250, 500, 500, 750));
+    }
+
+    #[test]
+    fn test_axes_to_manual_clamping_and_nan() {
+        assert_eq!(
+            axes_to_manual(5.0, -3.0, 2.0, -10.0),
+            (-1000, 1000, 1000, -1000)
+        );
+        assert_eq!(
+            axes_to_manual(-5.0, 3.0, -2.0, 10.0),
+            (1000, -1000, 0, 1000)
+        );
+        assert_eq!(
+            axes_to_manual(f32::NAN, f32::NAN, f32::NAN, f32::NAN),
+            (0, 0, 500, 0)
+        );
+        assert_eq!(
+            axes_to_manual(f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 0.5),
+            (0, 0, 500, 500)
+        );
+    }
+
+    #[test]
+    fn test_manual_control_msg_fields_and_clamping() {
+        let msg = manual_control_msg(42, 1500, -1500, -10, 2000);
+        match msg {
+            MavMessage::MANUAL_CONTROL(d) => {
+                assert_eq!(d.target, 42);
+                assert_eq!(d.x, 1000);
+                assert_eq!(d.y, -1000);
+                assert_eq!(d.z, 0);
+                assert_eq!(d.r, 1000);
+                assert_eq!(d.buttons, 0);
+            }
+            other => panic!("expected MANUAL_CONTROL, got {other:?}"),
+        }
     }
 }

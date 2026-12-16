@@ -22,6 +22,7 @@ pub enum FlyToolAction {
     StartMission,
     Pause,
     OpenModeMenu { btn_rect: Rect },
+    ToggleJoystick,
 }
 
 pub fn render_vehicle_card(
@@ -358,17 +359,34 @@ pub fn render_vehicle_card(
                     paint_hairline(ui, inner_w, colors);
                     ui.add_space(8.0);
 
-                    // Group 4: Mode selector last as a select field
-                    let (mode_clicked, mode_rect) = render_mode_select_field(
-                        ui,
-                        inner_w,
-                        current_mode_name,
-                        disabled_reason_conn,
-                        colors,
-                    );
-                    if mode_clicked {
-                        action = Some(FlyToolAction::OpenModeMenu {
-                            btn_rect: mode_rect,
+                    // Group 4: Mode selector + Joystick toggle icon button
+                    let joy_ui = shared::joystick_ui_state(ui.ctx());
+                    let joy_btn_w = 36.0_f32;
+                    let mode_w = (inner_w - joy_btn_w - btn_gap).max(80.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(btn_gap, 0.0);
+                        let (mode_clicked, mode_rect) = render_mode_select_field(
+                            ui,
+                            mode_w,
+                            current_mode_name,
+                            disabled_reason_conn,
+                            colors,
+                        );
+                        if mode_clicked {
+                            action = Some(FlyToolAction::OpenModeMenu {
+                                btn_rect: mode_rect,
+                            });
+                        }
+
+                        if render_joystick_icon_button(ui, joy_btn_w, &joy_ui, colors) {
+                            action = Some(FlyToolAction::ToggleJoystick);
+                        }
+                    });
+                    if joy_ui.active {
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            shared::status_badge(ui, colors, shared::BadgeTone::Ok, "JOYSTICK")
+                                .on_hover_text(i18n::t(Key::JoystickActiveBadgeTooltip));
                         });
                     }
                 });
@@ -669,4 +687,84 @@ fn render_grid_button(
     };
 
     (response.clicked(), rect)
+}
+
+fn render_joystick_icon_button(
+    ui: &mut Ui,
+    size: f32,
+    joy_ui: &shared::JoystickUiState,
+    colors: &ThemeColors,
+) -> bool {
+    let can_toggle = joy_ui.active || joy_ui.gate_blocker.is_none();
+    let btn_size = vec2(size, 36.0);
+    let sense = if can_toggle {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(btn_size, sense);
+    let response = if can_toggle {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+
+    if ui.is_rect_visible(rect) {
+        let motion = shared::button_motion(ui, &response, can_toggle);
+        let (mut fill, stroke_c, fg) = if joy_ui.active {
+            (
+                theme::lerp_color(colors.ok_bg, colors.ok, motion.hover_t * 0.14),
+                colors.ok,
+                colors.ok,
+            )
+        } else if !can_toggle {
+            (
+                colors.surface2.gamma_multiply(0.55),
+                colors.border.gamma_multiply(0.65),
+                colors.fg_muted.gamma_multiply(0.45),
+            )
+        } else {
+            (
+                theme::lerp_color(colors.surface2, colors.surface_hover, motion.hover_t),
+                theme::lerp_color(colors.border, colors.fg_muted, motion.hover_t * 0.35),
+                colors.fg,
+            )
+        };
+        if can_toggle && motion.press_t > 0.001 {
+            fill = theme::lerp_color(fill, theme::adjust_fill_press(fill), motion.press_t);
+        }
+
+        shared::paint_with_scale(ui, rect.center(), motion.scale, |ui| {
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(6),
+                fill,
+                Stroke::new(1.0_f32, stroke_c),
+                egui::StrokeKind::Inside,
+            );
+            shared::press_feedback(ui, &response, rect, 6.0, fg, can_toggle);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                egui_phosphor::regular::GAME_CONTROLLER,
+                FontId::new(16.0, egui::FontFamily::Proportional),
+                fg,
+            );
+        });
+    }
+
+    let tip = if joy_ui.active {
+        i18n::t(Key::JoystickDisableTooltip)
+    } else if let Some(reason) = &joy_ui.gate_blocker {
+        reason.as_str()
+    } else {
+        i18n::t(Key::JoystickEnableTooltip)
+    };
+    let response = if can_toggle {
+        response.on_hover_text(tip)
+    } else {
+        response.on_disabled_hover_text(tip).on_hover_text(tip)
+    };
+
+    can_toggle && response.clicked()
 }
