@@ -17,8 +17,8 @@ pub use rc::RcCalEngine;
 pub use types::*;
 
 use mavlink::dialects::ardupilotmega::{
-    COMMAND_LONG_DATA, MAG_CAL_PROGRESS_DATA, MAG_CAL_REPORT_DATA, MavCmd, MavMessage,
-    RC_CHANNELS_DATA, STATUSTEXT_DATA,
+    COMMAND_LONG_DATA, COMPASSMOT_STATUS_DATA, MAG_CAL_PROGRESS_DATA, MAG_CAL_REPORT_DATA, MavCmd,
+    MavMessage, MavResult, RC_CHANNELS_DATA, STATUSTEXT_DATA,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
@@ -44,6 +44,9 @@ pub(crate) enum CalibrationTaskMsg {
         reply: oneshot::Sender<Result<(), CalibrationError>>,
     },
     CancelCompassCal {
+        reply: oneshot::Sender<Result<(), CalibrationError>>,
+    },
+    FinishCompassMot {
         reply: oneshot::Sender<Result<(), CalibrationError>>,
     },
     SetRcStream {
@@ -218,6 +221,43 @@ impl CalibrationClient {
         Ok(())
     }
 
+    /// Finish a running CompassMot: ArduCopter's CompassMot loop runs until the GCS sends a
+    /// `COMMAND_ACK` (Mission Planner's "Finish"); only then does it stop the motors, save
+    /// `COMPASS_MOT_*` and disarm. Lowering the throttle alone does not end it.
+    /// (ArduCopter `compassmot.cpp`: `while (command_ack_start == command_ack_counter && ...)`.)
+    pub async fn finish_compassmot(&self) -> Result<(), CalibrationError> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.tx
+            .send(CalibrationTaskMsg::FinishCompassMot { reply: reply_tx })
+            .await
+            .map_err(|_| CalibrationError::Link(LinkError::Closed))?;
+        reply_rx
+            .await
+            .map_err(|_| CalibrationError::Link(LinkError::Closed))?
+    }
+
+    /// Start CompassMot (compass-motor interference calibration) via
+    /// `MAV_CMD_PREFLIGHT_CALIBRATION` with `param6 = 1` (all other params 0).
+    pub async fn start_compassmot(&self) -> Result<MavResult, CalibrationError> {
+        if self.live_state.borrow().identity.is_none() {
+            return Err(CalibrationError::NoVehicle);
+        }
+        if self.commands.is_armed_or_arming() {
+            return Err(CalibrationError::PreconditionFailed(
+                "compassmot refused while armed".to_string(),
+            ));
+        }
+        let result = self
+            .commands
+            .command_long(
+                MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+                [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                crate::command::CmdOpts::default(),
+            )
+            .await?;
+        Ok(result)
+    }
+
     pub async fn set_rc_stream(&self, enable: bool) -> Result<(), CalibrationError> {
         let (reply_tx, reply_rx) = oneshot::channel();
         self.tx
@@ -389,6 +429,15 @@ impl CalibrationEngine {
                 self.compass.cancel();
                 let _ = reply.send(Ok(()));
             }
+            CalibrationTaskMsg::FinishCompassMot { reply } => {
+                let Some(tgt) = target else {
+                    let _ = reply.send(Err(CalibrationError::NoVehicle));
+                    return;
+                };
+                let msg = compassmot_finish_msg(tgt);
+                let res = sender.send(&msg).await.map_err(CalibrationError::Link);
+                let _ = reply.send(res);
+            }
             CalibrationTaskMsg::SetRcStream { enable, reply } => {
                 let Some(tgt) = target else {
                     let _ = reply.send(Err(CalibrationError::NoVehicle));
@@ -468,6 +517,19 @@ impl CalibrationEngine {
         }
     }
 
+    pub fn on_compassmot_status(&mut self, s: &COMPASSMOT_STATUS_DATA) {
+        // MAVLink COMPASSMOT_STATUS.throttle is in decipercent (0..1000 -> 0.0..100.0 %).
+        let ev = CalibrationEvent::CompassMotStatus {
+            throttle_pct: f32::from(s.throttle) / 10.0,
+            current_a: s.current,
+            interference_pct: s.interference,
+            comp_x: s.CompensationX,
+            comp_y: s.CompensationY,
+            comp_z: s.CompensationZ,
+        };
+        let _ = self.event_tx.send(ev);
+    }
+
     pub fn on_rc_channels(&mut self, rc: &RC_CHANNELS_DATA) {
         let raw = [
             rc.chan1_raw,
@@ -495,6 +557,19 @@ impl CalibrationEngine {
             let _ = self.event_tx.send(ev);
         }
     }
+}
+
+/// `COMMAND_ACK` that ends ArduCopter's CompassMot loop (any GCS COMMAND_ACK bumps its
+/// `command_ack_counter`; this mirrors Mission Planner's "Finish").
+pub fn compassmot_finish_msg(target: &VehicleIdentity) -> MavMessage {
+    MavMessage::COMMAND_ACK(mavlink::dialects::ardupilotmega::COMMAND_ACK_DATA {
+        command: MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+        result: MavResult::MAV_RESULT_ACCEPTED,
+        progress: 0,
+        result_param2: 0,
+        target_system: target.system_id,
+        target_component: target.component_id,
+    })
 }
 
 pub fn accelcal_vehicle_pos_msg(target: &VehicleIdentity, pos: u32) -> MavMessage {

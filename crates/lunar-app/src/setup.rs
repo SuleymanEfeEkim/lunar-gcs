@@ -7,11 +7,12 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use lunar_core::calibration::{
-    CalibrationClient, CalibrationError, CalibrationEvent, RcMinMaxTrim,
+    CalibrationClient, CalibrationError, CalibrationEvent, RcMinMaxTrim, is_arducopter_identity,
 };
-use lunar_core::command::CommandClient;
+use lunar_core::command::{CommandClient, CommandError};
+use lunar_core::connection::VehicleIdentity;
 use lunar_core::link::usb_ids;
-use lunar_core::params::ParamClient;
+use lunar_core::params::{ParamClient, ParamError, ParamPullStatus};
 use lunar_firmware::FirmwareProgress;
 use serde::{Deserialize, Serialize};
 
@@ -222,6 +223,24 @@ pub struct CompassReportUi {
     pub autosaved: bool,
 }
 
+/// Live CompassMot status received from vehicle `COMPASSMOT_STATUS`.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct CompassMotStatusUi {
+    pub throttle_pct: f32,
+    pub current_a: f32,
+    pub interference_pct: u16,
+    pub comp_x: f32,
+    pub comp_y: f32,
+    pub comp_z: f32,
+}
+
+/// Result of checking CompassMot preconditions against vehicle state and parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompassMotPrecheck {
+    pub blocker: Option<UiError>,
+    pub current_sensor_warning: Option<String>,
+}
+
 /// Detected board descriptor for firmware flashing.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DetectedBoardInfo {
@@ -278,6 +297,10 @@ pub struct SetupSnapshot {
     pub compass_reports: HashMap<u8, CompassReportUi>,
     pub compass_reboot_required: bool,
 
+    // CompassMot
+    pub compassmot_last: Option<CompassMotStatusUi>,
+    pub compassmot_received_at: Option<std::time::Instant>,
+
     // RC
     pub rc_channels: Vec<u16>,
     pub rc_rssi: u8,
@@ -323,6 +346,9 @@ impl Default for SetupSnapshot {
             compass_progress: HashMap::new(),
             compass_reports: HashMap::new(),
             compass_reboot_required: false,
+
+            compassmot_last: None,
+            compassmot_received_at: None,
 
             rc_channels: vec![1500; 16],
             rc_rssi: 0,
@@ -424,6 +450,24 @@ impl SetupSnapshot {
                 if *success {
                     self.completed_steps[SetupStep::Compass.index()] = true;
                 }
+            }
+            CalibrationEvent::CompassMotStatus {
+                throttle_pct,
+                current_a,
+                interference_pct,
+                comp_x,
+                comp_y,
+                comp_z,
+            } => {
+                self.compassmot_last = Some(CompassMotStatusUi {
+                    throttle_pct: *throttle_pct,
+                    current_a: *current_a,
+                    interference_pct: *interference_pct,
+                    comp_x: *comp_x,
+                    comp_y: *comp_y,
+                    comp_z: *comp_z,
+                });
+                self.compassmot_received_at = Some(std::time::Instant::now());
             }
             CalibrationEvent::RcChannelsRaw { channels, rssi } => {
                 self.rc_stream_active = true;
@@ -534,6 +578,9 @@ impl SetupSnapshot {
         self.compass_progress.clear();
         self.compass_reports.clear();
         self.compass_reboot_required = false;
+
+        self.compassmot_last = None;
+        self.compassmot_received_at = None;
 
         self.rc_is_calibrating = false;
         self.rc_stream_active = false;
@@ -828,6 +875,231 @@ pub async fn cancel_compass_cal(calib: &CalibrationClient) -> Result<(), UiError
         .cancel_compass_cal()
         .await
         .map_err(|e| map_calib_error(&e))
+}
+
+/// Returns `true` when `BATT_MONITOR` identifies a monitor type that reports current (A).
+pub fn batt_monitor_has_current_sensor(batt_monitor: i32) -> bool {
+    matches!(
+        batt_monitor,
+        4 | 5 | 7 | 8 | 9 | 10 | 13..=17 | 19..=23 | 25 | 26
+    )
+}
+
+/// Interference severity tier per ArduPilot guidance:
+/// 0 = good (< 30 %), 1 = caution (30–60 %), 2 = high (> 60 %).
+pub fn compassmot_interference_tier(interference_pct: u16) -> u8 {
+    if interference_pct < 30 {
+        0
+    } else if interference_pct <= 60 {
+        1
+    } else {
+        2
+    }
+}
+
+/// Evaluates CompassMot preconditions (connected, disarmed, ArduCopter, `BATT_MONITOR != 0`)
+/// and non-blocking current sensor warning.
+pub fn check_compassmot_preconditions(
+    identity: Option<&VehicleIdentity>,
+    is_armed: bool,
+    batt_monitor: Option<i32>,
+) -> CompassMotPrecheck {
+    let Some(id) = identity else {
+        return CompassMotPrecheck {
+            blocker: Some(UiError::new(
+                lunar_core::lang::pick("Araç bağlı değil", "Vehicle not connected"),
+                lunar_core::lang::pick(
+                    "Komut gönderilemedi: bağlı araç yok",
+                    "Could not send command: no vehicle connected",
+                ),
+            )),
+            current_sensor_warning: None,
+        };
+    };
+
+    if is_armed {
+        return CompassMotPrecheck {
+            blocker: Some(UiError::new(
+                lunar_core::lang::pick("CompassMot engellendi", "CompassMot blocked"),
+                lunar_core::lang::pick(
+                    "Araç arm durumundayken CompassMot başlatılamaz. Önce disarm edin.",
+                    "CompassMot cannot start while the vehicle is armed. Disarm first.",
+                ),
+            )),
+            current_sensor_warning: None,
+        };
+    }
+
+    if !is_arducopter_identity(id) {
+        return CompassMotPrecheck {
+            blocker: Some(UiError::new(
+                lunar_core::lang::pick("CompassMot desteklenmiyor", "CompassMot not supported"),
+                lunar_core::lang::pick(
+                    "CompassMot yalnızca ArduCopter araçlarında desteklenir.",
+                    "CompassMot is only supported on ArduCopter vehicles.",
+                ),
+            )),
+            current_sensor_warning: None,
+        };
+    }
+
+    let Some(monitor) = batt_monitor else {
+        return CompassMotPrecheck {
+            blocker: Some(UiError::new(
+                lunar_core::lang::pick(
+                    "Batarya parametresi okunamadı",
+                    "Battery parameter unavailable",
+                ),
+                lunar_core::lang::pick(
+                    "BATT_MONITOR parametresi araçtan henüz okunmadı. Parametrelerin yüklenmesini bekleyin.",
+                    "BATT_MONITOR has not been read from the vehicle yet. Wait for parameters to finish loading.",
+                ),
+            )),
+            current_sensor_warning: None,
+        };
+    };
+
+    if monitor == 0 {
+        return CompassMotPrecheck {
+            blocker: Some(UiError::new(
+                lunar_core::lang::pick("Batarya monitörü kapalı", "Battery monitor disabled"),
+                lunar_core::lang::pick(
+                    "CompassMot için batarya monitörü etkin olmalıdır (BATT_MONITOR != 0).",
+                    "Battery monitor must be enabled for CompassMot (BATT_MONITOR != 0).",
+                ),
+            )),
+            current_sensor_warning: None,
+        };
+    }
+
+    let current_sensor_warning = if batt_monitor_has_current_sensor(monitor) {
+        None
+    } else {
+        Some(if lunar_core::lang::is_english() {
+            format!(
+                "No current sensor configured (BATT_MONITOR={monitor}): calibration will use throttle instead of current (COMPASS_MOTCT)."
+            )
+        } else {
+            format!(
+                "Akım sensörü yapılandırılmamış (BATT_MONITOR={monitor}): kalibrasyon akım yerine gaz yüzdesini (COMPASS_MOTCT) kullanacak."
+            )
+        })
+    };
+
+    CompassMotPrecheck {
+        blocker: None,
+        current_sensor_warning,
+    }
+}
+
+/// Starts CompassMot after verifying preconditions (connected, disarmed, ArduCopter, `BATT_MONITOR != 0`).
+pub async fn start_compassmot(
+    calib: &CalibrationClient,
+    cmd: &CommandClient,
+    params: &ParamClient,
+) -> Result<(), UiError> {
+    let identity = cmd.identity();
+    let is_armed = cmd.is_armed_or_arming();
+    let batt_monitor = params
+        .get("BATT_MONITOR")
+        .await
+        .map(|p| p.value.round() as i32);
+
+    let precheck = check_compassmot_preconditions(identity.as_ref(), is_armed, batt_monitor);
+    if let Some(err) = precheck.blocker {
+        return Err(err);
+    }
+
+    match calib.start_compassmot().await {
+        Ok(_) => Ok(()),
+        Err(CalibrationError::Command(CommandError::Rejected { result, reasons })) => {
+            let detail = if reasons.is_empty() {
+                if lunar_core::lang::is_english() {
+                    format!("Vehicle rejected command ({result:?})")
+                } else {
+                    format!("Araç komutu reddetti ({result:?})")
+                }
+            } else if lunar_core::lang::is_english() {
+                format!(
+                    "Vehicle rejected command ({result:?}): {}",
+                    reasons.join(" · ")
+                )
+            } else {
+                format!("Araç komutu reddetti ({result:?}): {}", reasons.join(" · "))
+            };
+            Err(UiError::new(
+                lunar_core::lang::pick("CompassMot reddedildi", "CompassMot rejected"),
+                detail,
+            ))
+        }
+        Err(e) => Err(map_calib_error(&e)),
+    }
+}
+
+/// Ends a running CompassMot (sends the `COMMAND_ACK` ArduCopter waits for). The vehicle then
+/// stops the motors, saves the result and disarms; success is judged from what it reports.
+pub async fn finish_compassmot(calib: &CalibrationClient) -> Result<(), UiError> {
+    calib
+        .finish_compassmot()
+        .await
+        .map_err(|e| map_calib_error(&e))
+}
+
+const COMPASSMOT_READBACK_PARAMS: &[&str] = &[
+    "COMPASS_MOTCT",
+    "COMPASS_MOT_X",
+    "COMPASS_MOT_Y",
+    "COMPASS_MOT_Z",
+    "COMPASS_MOT2_X",
+    "COMPASS_MOT2_Y",
+    "COMPASS_MOT2_Z",
+    "COMPASS_MOT3_X",
+    "COMPASS_MOT3_Y",
+    "COMPASS_MOT3_Z",
+];
+
+/// Re-reads parameters from the vehicle and returns the saved `COMPASS_MOT_*` and `COMPASS_MOTCT` values.
+pub async fn read_compassmot_params(params: &ParamClient) -> Result<Vec<(String, f32)>, UiError> {
+    // If an earlier pull is still running, wait for it to finish before initiating a fresh pull.
+    let mut status_rx = params.status_receiver();
+    if matches!(*status_rx.borrow(), ParamPullStatus::Pulling { .. }) {
+        let _ = tokio::time::timeout(
+            Duration::from_secs(10),
+            status_rx.wait_for(|s| !matches!(s, ParamPullStatus::Pulling { .. })),
+        )
+        .await;
+    }
+
+    match params.pull_all().await {
+        Ok(()) => {}
+        Err(ParamError::PullInProgress) => {
+            let _ = tokio::time::timeout(
+                Duration::from_secs(10),
+                status_rx.wait_for(|s| !matches!(s, ParamPullStatus::Pulling { .. })),
+            )
+            .await;
+            params.pull_all().await.map_err(|e| {
+                UiError::new(
+                    lunar_core::lang::pick("Parametreler okunamadı", "Could not read parameters"),
+                    crate::params::map_param_error(&e),
+                )
+            })?;
+        }
+        Err(e) => {
+            return Err(UiError::new(
+                lunar_core::lang::pick("Parametreler okunamadı", "Could not read parameters"),
+                crate::params::map_param_error(&e),
+            ));
+        }
+    }
+
+    let mut out = Vec::new();
+    for &name in COMPASSMOT_READBACK_PARAMS {
+        if let Some(p) = params.get(name).await {
+            out.push((p.name, p.raw_f32));
+        }
+    }
+    Ok(out)
 }
 
 pub async fn reboot_autopilot(cmd: &CommandClient) -> Result<(), UiError> {
@@ -2196,5 +2468,159 @@ mod tests {
                 .is_none(),
             "reboot must not be sent when not USB"
         );
+    }
+
+    #[test]
+    fn test_compassmot_preconditions_and_tiers() {
+        let copter = VehicleIdentity {
+            system_id: 1,
+            component_id: 1,
+            mav_type: MavType::MAV_TYPE_QUADROTOR,
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+        };
+        let plane = VehicleIdentity {
+            system_id: 1,
+            component_id: 1,
+            mav_type: MavType::MAV_TYPE_FIXED_WING,
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+        };
+
+        // 1. Disconnected
+        let p = check_compassmot_preconditions(None, false, Some(4));
+        assert!(p.blocker.is_some());
+
+        // 2. Armed
+        let p = check_compassmot_preconditions(Some(&copter), true, Some(4));
+        assert!(p.blocker.is_some());
+
+        // 3. Non-copter
+        let p = check_compassmot_preconditions(Some(&plane), false, Some(4));
+        assert!(p.blocker.is_some());
+
+        // 4. BATT_MONITOR missing or 0
+        let p = check_compassmot_preconditions(Some(&copter), false, None);
+        assert!(p.blocker.is_some());
+        let p = check_compassmot_preconditions(Some(&copter), false, Some(0));
+        assert!(p.blocker.is_some());
+
+        // 5. BATT_MONITOR = 3 (voltage only) -> allowed with warning
+        let p = check_compassmot_preconditions(Some(&copter), false, Some(3));
+        assert!(p.blocker.is_none());
+        assert!(p.current_sensor_warning.is_some());
+
+        // 6. BATT_MONITOR = 4 (voltage + current) -> allowed without warning
+        let p = check_compassmot_preconditions(Some(&copter), false, Some(4));
+        assert!(p.blocker.is_none());
+        assert!(p.current_sensor_warning.is_none());
+
+        // Interference color tiers
+        assert_eq!(compassmot_interference_tier(0), 0);
+        assert_eq!(compassmot_interference_tier(29), 0);
+        assert_eq!(compassmot_interference_tier(30), 1);
+        assert_eq!(compassmot_interference_tier(60), 1);
+        assert_eq!(compassmot_interference_tier(61), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_start_compassmot_app_flow_and_rejection() {
+        let (conn, vehicle) = setup_vehicle(false).await;
+        let calib = conn.calibrations();
+        let cmd = conn.commands();
+        let params = conn.params();
+
+        // Populate BATT_MONITOR = 4
+        let pv = PARAM_VALUE_DATA {
+            param_id: lunar_core::params::str_to_param_id("BATT_MONITOR").into(),
+            param_value: 4.0,
+            param_type: MavParamType::MAV_PARAM_TYPE_INT8,
+            param_count: 1,
+            param_index: 0,
+        };
+        vehicle.send(&MavMessage::PARAM_VALUE(pv)).await;
+        tokio::time::sleep(Duration::from_millis(40)).await;
+
+        // 1. Accepted flow
+        let task = tokio::spawn({
+            let calib = calib.clone();
+            let cmd = cmd.clone();
+            let params = params.clone();
+            async move { start_compassmot(&calib, &cmd, &params).await }
+        });
+
+        let rec = vehicle
+            .wait_command_long(Duration::from_secs(2))
+            .await
+            .expect("vehicle did not receive MAV_CMD_PREFLIGHT_CALIBRATION");
+        assert_eq!(rec.command, MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION);
+        assert_eq!(rec.param6, 1.0);
+        assert_eq!(rec.param1, 0.0);
+
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+                MavResult::MAV_RESULT_ACCEPTED,
+            ))
+            .await;
+        task.await.unwrap().expect("start_compassmot failed");
+
+        // 2. Rejected flow includes result and STATUSTEXT
+        let task = tokio::spawn({
+            let calib = calib.clone();
+            let cmd = cmd.clone();
+            let params = params.clone();
+            async move { start_compassmot(&calib, &cmd, &params).await }
+        });
+
+        let _ = vehicle
+            .wait_command_long(Duration::from_secs(2))
+            .await
+            .expect("vehicle did not receive second command");
+
+        let mut text_bytes = [0u8; 50];
+        let msg = b"Compass not healthy";
+        text_bytes[..msg.len()].copy_from_slice(msg);
+        vehicle
+            .send(&MavMessage::STATUSTEXT(
+                mavlink::dialects::ardupilotmega::STATUSTEXT_DATA {
+                    severity: mavlink::dialects::ardupilotmega::MavSeverity::MAV_SEVERITY_CRITICAL,
+                    text: text_bytes.into(),
+                    id: 0,
+                    chunk_seq: 0,
+                },
+            ))
+            .await;
+        vehicle
+            .send(&command_ack(
+                MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+                MavResult::MAV_RESULT_DENIED,
+            ))
+            .await;
+
+        let err = task.await.unwrap().expect_err("expected rejection error");
+        assert!(
+            err.detail.contains("MAV_RESULT_DENIED") && err.detail.contains("Compass not healthy"),
+            "expected ACK result and STATUSTEXT in detail, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn test_setup_snapshot_compassmot_event_and_reset() {
+        let mut snap = SetupSnapshot::default();
+        snap.handle_calibration_event(&CalibrationEvent::CompassMotStatus {
+            throttle_pct: 55.0,
+            current_a: 14.2,
+            interference_pct: 22,
+            comp_x: 0.1,
+            comp_y: -0.2,
+            comp_z: 0.05,
+        });
+        let last = snap.compassmot_last.expect("compassmot_last should be set");
+        assert_eq!(last.interference_pct, 22);
+        assert!((last.throttle_pct - 55.0).abs() < 0.01);
+        assert!(snap.compassmot_received_at.is_some());
+
+        snap.reset_transient();
+        assert!(snap.compassmot_last.is_none());
+        assert!(snap.compassmot_received_at.is_none());
     }
 }

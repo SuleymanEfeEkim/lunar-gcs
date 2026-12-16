@@ -4,9 +4,10 @@ use std::time::Duration;
 use tokio::net::UdpSocket;
 
 use mavlink::dialects::ardupilotmega::{
-    COMMAND_ACK_DATA, COMMAND_LONG_DATA, HEARTBEAT_DATA, MAG_CAL_PROGRESS_DATA,
-    MAG_CAL_REPORT_DATA, MagCalStatus, MavAutopilot, MavCmd, MavModeFlag, MavResult,
-    MavSensorOrientation, MavState, MavType, RC_CHANNELS_DATA,
+    COMMAND_ACK_DATA, COMMAND_LONG_DATA, COMPASSMOT_STATUS_DATA, HEARTBEAT_DATA,
+    MAG_CAL_PROGRESS_DATA, MAG_CAL_REPORT_DATA, MagCalStatus, MavAutopilot, MavCmd, MavModeFlag,
+    MavResult, MavSensorOrientation, MavSeverity, MavState, MavType, RC_CHANNELS_DATA,
+    STATUSTEXT_DATA,
 };
 
 use crate::calibration::{ACCEL_POS_LEVEL, ACCEL_POS_SUCCESS, CalibrationEvent};
@@ -520,4 +521,161 @@ async fn test_motor_test_refused_when_armed() {
         .await;
 
     test_handle.await.unwrap().expect("motor test failed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_compassmot_status_decoding() {
+    let (mut conn, mut vehicle) = setup_test_conn(false).await;
+    wait_vehicle_connected(&mut conn, &mut vehicle).await;
+
+    let calib = conn.calibrations();
+    let mut events = calib.subscribe();
+
+    let status_msg = MavMessage::COMPASSMOT_STATUS(COMPASSMOT_STATUS_DATA {
+        throttle: 625, // 62.5 % (decipercent)
+        current: 18.5,
+        interference: 24,
+        CompensationX: 0.12,
+        CompensationY: -0.05,
+        CompensationZ: 0.31,
+    });
+    vehicle.send(&status_msg).await;
+
+    let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+        .await
+        .expect("timeout waiting for compassmot status")
+        .expect("channel error");
+
+    match ev {
+        CalibrationEvent::CompassMotStatus {
+            throttle_pct,
+            current_a,
+            interference_pct,
+            comp_x,
+            comp_y,
+            comp_z,
+        } => {
+            assert!((throttle_pct - 62.5).abs() < 0.01);
+            assert!((current_a - 18.5).abs() < 0.01);
+            assert_eq!(interference_pct, 24);
+            assert!((comp_x - 0.12).abs() < 0.001);
+            assert!((comp_y - (-0.05)).abs() < 0.001);
+            assert!((comp_z - 0.31).abs() < 0.001);
+        }
+        other => panic!("expected CompassMotStatus, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_start_compassmot_command_and_ack() {
+    let (mut conn, mut vehicle) = setup_test_conn(false).await;
+    wait_vehicle_connected(&mut conn, &mut vehicle).await;
+
+    let calib = conn.calibrations();
+
+    let start_handle = tokio::spawn({
+        let calib = calib.clone();
+        async move { calib.start_compassmot().await }
+    });
+
+    let cmd = vehicle
+        .wait_command_long(Duration::from_secs(2))
+        .await
+        .expect("vehicle did not receive compassmot command");
+    assert_eq!(cmd.command, MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION);
+    assert_eq!(cmd.target_system, 1);
+    assert_eq!(cmd.target_component, 1);
+    assert_eq!(cmd.param1, 0.0);
+    assert_eq!(cmd.param2, 0.0);
+    assert_eq!(cmd.param3, 0.0);
+    assert_eq!(cmd.param4, 0.0);
+    assert_eq!(cmd.param5, 0.0);
+    assert_eq!(cmd.param6, 1.0);
+    assert_eq!(cmd.param7, 0.0);
+
+    vehicle
+        .send(&command_ack(
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+            MavResult::MAV_RESULT_ACCEPTED,
+        ))
+        .await;
+
+    let ack = start_handle
+        .await
+        .unwrap()
+        .expect("start_compassmot failed");
+    assert_eq!(ack, MavResult::MAV_RESULT_ACCEPTED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_start_compassmot_rejected_with_statustext() {
+    let (mut conn, mut vehicle) = setup_test_conn(false).await;
+    wait_vehicle_connected(&mut conn, &mut vehicle).await;
+
+    let calib = conn.calibrations();
+
+    let start_handle = tokio::spawn({
+        let calib = calib.clone();
+        async move { calib.start_compassmot().await }
+    });
+
+    let cmd = vehicle
+        .wait_command_long(Duration::from_secs(2))
+        .await
+        .expect("vehicle did not receive compassmot command");
+    assert_eq!(cmd.command, MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION);
+    assert_eq!(cmd.param6, 1.0);
+
+    let mut text_bytes = [0u8; 50];
+    let msg = b"Throttle not zero";
+    text_bytes[..msg.len()].copy_from_slice(msg);
+    vehicle
+        .send(&MavMessage::STATUSTEXT(STATUSTEXT_DATA {
+            severity: MavSeverity::MAV_SEVERITY_CRITICAL,
+            text: text_bytes.into(),
+            id: 0,
+            chunk_seq: 0,
+        }))
+        .await;
+    vehicle
+        .send(&command_ack(
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+            MavResult::MAV_RESULT_DENIED,
+        ))
+        .await;
+
+    let err = start_handle
+        .await
+        .unwrap()
+        .expect_err("expected rejected error");
+    match err {
+        crate::calibration::CalibrationError::Command(crate::command::CommandError::Rejected {
+            result,
+            reasons,
+        }) => {
+            assert_eq!(result, MavResult::MAV_RESULT_DENIED);
+            assert!(reasons.iter().any(|r| r.contains("Throttle not zero")));
+        }
+        other => panic!("expected Command::Rejected, got {other:?}"),
+    }
+}
+
+#[test]
+fn compassmot_finish_is_command_ack_to_vehicle() {
+    use mavlink::dialects::ardupilotmega::{MavAutopilot, MavCmd, MavMessage, MavResult, MavType};
+    let target = crate::connection::VehicleIdentity {
+        system_id: 7,
+        component_id: 1,
+        mav_type: MavType::MAV_TYPE_QUADROTOR,
+        autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+    };
+    match super::compassmot_finish_msg(&target) {
+        MavMessage::COMMAND_ACK(ack) => {
+            assert_eq!(ack.command, MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION);
+            assert_eq!(ack.result, MavResult::MAV_RESULT_ACCEPTED);
+            assert_eq!(ack.target_system, 7);
+            assert_eq!(ack.target_component, 1);
+        }
+        other => panic!("expected COMMAND_ACK, got {other:?}"),
+    }
 }

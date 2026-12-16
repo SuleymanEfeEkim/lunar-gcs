@@ -1120,6 +1120,40 @@ define_keys!(
     SetupCompassAcceptTitle,
     SetupCompassAcceptDesc,
     SetupCompassSuccessMsg,
+    SetupCompassMotTitle,
+    SetupCompassMotDesc,
+    SetupCompassMotChkSecured,
+    SetupCompassMotChkProps,
+    SetupCompassMotChkRc,
+    SetupCompassMotStartBtn,
+    SetupCompassMotConfirmTitle,
+    SetupCompassMotConfirmDesc,
+    SetupCompassMotStartingMsg,
+    SetupCompassMotRunInstr,
+    SetupCompassMotWaitingData,
+    SetupCompassMotStaleWarn,
+    SetupCompassMotThrottleLabel,
+    SetupCompassMotCurrentLabel,
+    SetupCompassMotInterferenceLabel,
+    SetupCompassMotCompLabel,
+    SetupCompassMotStopBtn,
+    SetupCompassMotStopHint,
+    SetupCompassMotFinishSending,
+    SetupCompassMotFinishFailed,
+    SetupCompassMotReadingParams,
+    SetupCompassMotResultTitle,
+    SetupCompassMotCancelledMsg,
+    SetupCompassMotNoParamsMsg,
+    SetupCompassMotSavedParamsTitle,
+    SetupCompassMotVehicleMsgsTitle,
+    SetupCompassMotDisconnectedErr,
+    SetupCompassMotArmedByOther,
+    SetupCompassMotResetBtn,
+    SetupCompassMotRefreshParamsBtn,
+    SetupCompassMotCheckAllHint,
+    SetupCompassMotTierGood,
+    SetupCompassMotTierWarn,
+    SetupCompassMotTierHigh,
     SetupRcInstr1,
     SetupRcInstr2,
     SetupRcInstr3,
@@ -2306,6 +2340,14 @@ pub fn setup_compass_id(id: u8) -> String {
     match current_lang() {
         Lang::Tr => format!("Pusula #{id}:"),
         Lang::En => format!("Compass #{id}:"),
+    }
+}
+
+/// Final interference summary label in CompassMot result.
+pub fn setup_compassmot_final_interference(pct: u16) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Son etkileşim: %{pct}"),
+        Lang::En => format!("Final interference: {pct}%"),
     }
 }
 

@@ -1191,6 +1191,58 @@ pub fn text(key: Key) -> &'static str {
             "New compass offsets will be saved. An autopilot reboot will be required for changes to take effect."
         }
         Key::SetupCompassSuccessMsg => "Compass calibration completed successfully.",
+        Key::SetupCompassMotTitle => "Compass-motor interference (CompassMot)",
+        Key::SetupCompassMotDesc => {
+            "Measures motor current interference on the compass; the autopilot saves COMPASS_MOT_X/Y/Z and COMPASS_MOTCT."
+        }
+        Key::SetupCompassMotChkSecured => "Vehicle is secured to the ground",
+        Key::SetupCompassMotChkProps => "Props on, nobody near",
+        Key::SetupCompassMotChkRc => "RC connected, throttle at minimum",
+        Key::SetupCompassMotStartBtn => "Start CompassMot",
+        Key::SetupCompassMotConfirmTitle => "Start CompassMot calibration",
+        Key::SetupCompassMotConfirmDesc => {
+            "With propellers installed, the motors will spin up to 50-75% throttle. Make sure the vehicle is securely tied down and the RC throttle stick is at minimum."
+        }
+        Key::SetupCompassMotStartingMsg => {
+            "Sending CompassMot command to vehicle, waiting for ACK…"
+        }
+        Key::SetupCompassMotRunInstr => {
+            "Raise throttle on your RC transmitter to 50–75%, hold for 5–10 s, lower it to zero, then press “Finish & save”. The motors stay armed until you press it."
+        }
+        Key::SetupCompassMotWaitingData => "Waiting for COMPASSMOT_STATUS telemetry from vehicle…",
+        Key::SetupCompassMotStaleWarn => "No CompassMot messages received from the vehicle for 3 s",
+        Key::SetupCompassMotThrottleLabel => "Throttle",
+        Key::SetupCompassMotCurrentLabel => "Current",
+        Key::SetupCompassMotInterferenceLabel => "Interference",
+        Key::SetupCompassMotCompLabel => "Compensation vector",
+        Key::SetupCompassMotStopBtn => "Finish & save",
+        Key::SetupCompassMotFinishSending => "Sending finish command…",
+        Key::SetupCompassMotFinishFailed => {
+            "Could not send the finish command. If the motors are spinning, cut the vehicle power:"
+        }
+        Key::SetupCompassMotStopHint => {
+            "Finish sent; the vehicle is stopping the motors and saving the result…"
+        }
+        Key::SetupCompassMotReadingParams => {
+            "Reading COMPASS_MOT_* and COMPASS_MOTCT parameters from vehicle…"
+        }
+        Key::SetupCompassMotResultTitle => "CompassMot result",
+        Key::SetupCompassMotCancelledMsg => "Calibration was cancelled or failed.",
+        Key::SetupCompassMotNoParamsMsg => "Could not read COMPASS_MOT_* parameters from vehicle.",
+        Key::SetupCompassMotSavedParamsTitle => "Parameters read back from vehicle",
+        Key::SetupCompassMotVehicleMsgsTitle => "Vehicle messages (STATUSTEXT)",
+        Key::SetupCompassMotDisconnectedErr => {
+            "Disconnected — CompassMot progress cannot be verified."
+        }
+        Key::SetupCompassMotArmedByOther => {
+            "Vehicle is armed by another source (no CompassMot data)."
+        }
+        Key::SetupCompassMotResetBtn => "Reset",
+        Key::SetupCompassMotRefreshParamsBtn => "Re-read parameters",
+        Key::SetupCompassMotCheckAllHint => "Tick all safety checklist items to enable Start.",
+        Key::SetupCompassMotTierGood => "Good (< 30%)",
+        Key::SetupCompassMotTierWarn => "Moderate (30–60%)",
+        Key::SetupCompassMotTierHigh => "High (> 60%)",
         Key::SetupRcInstr1 => {
             "Turn on the transmitter and ensure the receiver is connected to the autopilot."
         }

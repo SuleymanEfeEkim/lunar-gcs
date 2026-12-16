@@ -1,6 +1,24 @@
 //! Common types, events, and error definitions for calibration flows (SPEC 2.8).
 
+use mavlink::dialects::ardupilotmega::{MavAutopilot, MavType};
 use serde::{Deserialize, Serialize};
+
+use crate::connection::VehicleIdentity;
+
+/// Returns `true` if `id` is an ArduCopter multirotor/helicopter autopilot.
+pub fn is_arducopter_identity(id: &VehicleIdentity) -> bool {
+    id.autopilot == MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA
+        && matches!(
+            id.mav_type,
+            MavType::MAV_TYPE_QUADROTOR
+                | MavType::MAV_TYPE_COAXIAL
+                | MavType::MAV_TYPE_HELICOPTER
+                | MavType::MAV_TYPE_HEXAROTOR
+                | MavType::MAV_TYPE_OCTOROTOR
+                | MavType::MAV_TYPE_TRICOPTER
+                | MavType::MAV_TYPE_DODECAROTOR
+        )
+}
 
 pub const ACCEL_POS_LEVEL: u32 = 1;
 pub const ACCEL_POS_LEFT: u32 = 2;
@@ -167,6 +185,14 @@ pub enum CalibrationEvent {
     CompassComplete {
         success: bool,
         reboot_required: bool,
+    },
+    CompassMotStatus {
+        throttle_pct: f32,
+        current_a: f32,
+        interference_pct: u16,
+        comp_x: f32,
+        comp_y: f32,
+        comp_z: f32,
     },
     RcChannelsRaw {
         channels: Vec<u16>,

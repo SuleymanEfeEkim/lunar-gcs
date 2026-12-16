@@ -13,14 +13,22 @@
 //! 10. Motor testi (Motor test with safety caps)
 //! 11. ESC kalibrasyonu
 
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, RichText, Sense,
-    Shape, Stroke, Ui, Vec2, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, RichText,
+    Sense, Shape, Stroke, Ui, Vec2, vec2,
+};
+use lunar_app::session::EventSource;
+use lunar_app::setup::{
+    CompassMotStatusUi, check_compassmot_preconditions, compassmot_interference_tier,
 };
 use lunar_app::{
     CalibStatus, CompassCalUiStatus, MotorTestUiStatus, Session, SessionSnapshot, SessionStatus,
-    SetupStep, calculate_volt_mult, compute_active_slot,
+    SetupStep, UiError, calculate_volt_mult, compute_active_slot,
 };
+use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::i18n::{self, Key};
 use crate::icons;
@@ -53,6 +61,8 @@ const COPTER_MODES: &[(i32, &str)] = &[
     (21, "Smart_RTL"),
     (25, "Follow"),
 ];
+
+type CompassMotOutcomeRx<T> = Arc<Mutex<Option<UnboundedReceiver<Result<T, UiError>>>>>;
 
 #[derive(Debug, Clone)]
 pub struct SetupPageState {
@@ -114,6 +124,17 @@ pub struct SetupPageState {
     pub fs_initialized: bool,
     pub fs_save_feedback: Option<String>,
 
+    // Step 5: CompassMot
+    pub compassmot_expanded: bool,
+    pub compassmot_chk_secured: bool,
+    pub compassmot_chk_props: bool,
+    pub compassmot_chk_rc: bool,
+    pub compassmot_phase: CompassMotPhase,
+    compassmot_start_rx: CompassMotOutcomeRx<()>,
+    compassmot_params_rx: CompassMotOutcomeRx<Vec<(String, f32)>>,
+    /// Result of sending the CompassMot finish (COMMAND_ACK): None = sending, Some(Err) = failed.
+    compassmot_finish_status: Arc<Mutex<Option<Result<(), String>>>>,
+
     // Step 10: Motor Test
     pub motor_test_motor: u8,
     pub motor_test_throttle: f32,
@@ -122,6 +143,39 @@ pub struct SetupPageState {
     // Navigation and stream state
     pub last_stream_step: Option<SetupStep>,
     pub last_stepper_step: Option<SetupStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum CompassMotPhase {
+    #[default]
+    Idle,
+    Starting {
+        started_at: Instant,
+        started_sys: SystemTime,
+    },
+    Running {
+        started_at: Instant,
+        started_sys: SystemTime,
+        saw_status: bool,
+        saw_armed: bool,
+        stop_hint_shown: bool,
+        last_status: Option<CompassMotStatusUi>,
+    },
+    ReadingParams {
+        started_sys: SystemTime,
+        final_status: Option<CompassMotStatusUi>,
+    },
+    Finished {
+        started_sys: SystemTime,
+        final_status: Option<CompassMotStatusUi>,
+        params: Vec<(String, f32)>,
+        param_error: Option<String>,
+        cancelled_or_failed: bool,
+    },
+    Error {
+        title: String,
+        detail: String,
+    },
 }
 
 impl Default for SetupPageState {
@@ -182,6 +236,15 @@ impl Default for SetupPageState {
             motor_test_throttle: 5.0,
             motor_test_duration: 2.0,
 
+            compassmot_expanded: false,
+            compassmot_chk_secured: false,
+            compassmot_chk_props: false,
+            compassmot_chk_rc: false,
+            compassmot_phase: CompassMotPhase::Idle,
+            compassmot_start_rx: Arc::new(Mutex::new(None)),
+            compassmot_params_rx: Arc::new(Mutex::new(None)),
+            compassmot_finish_status: Arc::new(Mutex::new(None)),
+
             last_stream_step: None,
             last_stepper_step: None,
         }
@@ -199,6 +262,9 @@ pub fn render_setup_page(
 ) {
     // 1. Sync parameter drafts on initial load
     sync_parameters_if_needed(state, snapshot);
+
+    // 1b. Poll CompassMot background tasks and vehicle state transitions
+    poll_compassmot_tasks(state, session, snapshot, ctx);
 
     // 2. Manage RC channel streaming when on RC or FlightModes step
     let needs_rc_stream = matches!(state.active_step, SetupStep::Rc | SetupStep::FlightModes);
@@ -1508,159 +1574,1047 @@ fn render_compass_step(
         i18n::t(Key::SetupCompassInstr4),
     ];
 
-    render_step_two_columns(
-        ui,
-        colors,
-        &instructions,
-        |ui, size| {
-            illustrations::draw_compass_dance(
-                ui,
-                size,
-                colors,
-                &compasses,
-                snapshot.setup.compass_status,
-            );
-        },
-        |ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 14.0);
 
-                // Per-compass progress bars
-                if !snapshot.setup.compass_progress.is_empty() {
+        render_step_two_columns(
+            ui,
+            colors,
+            &instructions,
+            |ui, size| {
+                illustrations::draw_compass_dance(
+                    ui,
+                    size,
+                    colors,
+                    &compasses,
+                    snapshot.setup.compass_status,
+                );
+            },
+            |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+                    // Per-compass progress bars
+                    if !snapshot.setup.compass_progress.is_empty() {
+                        ui.label(
+                            RichText::new(i18n::t(Key::SetupCompassProgressTitle))
+                                .size(13.0)
+                                .strong()
+                                .color(colors.fg),
+                        );
+
+                        let mut sorted_ids: Vec<u8> =
+                            snapshot.setup.compass_progress.keys().copied().collect();
+                        sorted_ids.sort();
+
+                        for id in sorted_ids {
+                            if let Some(prog) = snapshot.setup.compass_progress.get(&id) {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(i18n::setup_compass_id(id))
+                                            .size(12.0)
+                                            .color(colors.fg),
+                                    );
+                                    ui.add(
+                                        egui::ProgressBar::new((prog.pct as f32) / 100.0)
+                                            .text(format!("{} %", prog.pct)),
+                                    );
+                                });
+                            }
+                        }
+                    }
+
+                    // Reboot required banner
+                    if snapshot.setup.compass_reboot_required {
+                        let connected = snapshot.status == SessionStatus::Connected;
+                        Frame::NONE
+                            .fill(colors.warn_bg)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(non_neg(ui.available_width()));
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(icons::SHIELD_WARNING)
+                                            .size(16.0)
+                                            .color(colors.warn),
+                                    );
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        RichText::new(i18n::t(Key::SetupCompassRebootDesc))
+                                            .font(theme::font_body())
+                                            .color(colors.fg),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if secondary_button_enabled(
+                                            ui,
+                                            colors,
+                                            i18n::t(Key::SetupCompassRebootBtn),
+                                            connected,
+                                        )
+                                        .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
+                                        .clicked()
+                                        {
+                                            session.setup_reboot_autopilot();
+                                        }
+                                    });
+                                });
+                            });
+                    }
+
+                    // Controls
+                    ui.horizontal(|ui| {
+                        let connected = snapshot.status == SessionStatus::Connected;
+                        match snapshot.setup.compass_status {
+                            CompassCalUiStatus::Idle | CompassCalUiStatus::Failed => {
+                                if primary_button_enabled(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::SetupCompassStartBtn),
+                                    connected,
+                                )
+                                .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
+                                .clicked()
+                                {
+                                    session.setup_start_compass();
+                                }
+                            }
+                            CompassCalUiStatus::Running => {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::SetupCompassRunningMsg))
+                                        .size(12.0)
+                                        .color(colors.info),
+                                );
+                                if secondary_button_enabled(ui, colors, i18n::t(Key::Cancel), true)
+                                    .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
+                                    .clicked()
+                                {
+                                    session.setup_cancel_compass();
+                                }
+                            }
+                            CompassCalUiStatus::WaitingAccept => {
+                                if primary_button_enabled(
+                                    ui,
+                                    colors,
+                                    i18n::t(Key::SetupCompassAcceptBtn),
+                                    connected,
+                                )
+                                .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
+                                .clicked()
+                                {
+                                    state.confirm_dialog.open(
+                                        "compass_accept",
+                                        i18n::t(Key::SetupCompassAcceptTitle),
+                                        i18n::t(Key::SetupCompassAcceptDesc),
+                                        true,
+                                    );
+                                }
+
+                                if secondary_button_enabled(ui, colors, i18n::t(Key::Cancel), true)
+                                    .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
+                                    .clicked()
+                                {
+                                    session.setup_cancel_compass();
+                                }
+                            }
+                            CompassCalUiStatus::Success => {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::SetupCompassSuccessMsg))
+                                        .size(12.0)
+                                        .color(colors.ok),
+                                );
+                            }
+                        }
+                    });
+                });
+            },
+        );
+
+        render_compassmot_card(ui, state, session, snapshot, colors);
+    });
+}
+
+fn spawn_compassmot_param_read(
+    state: &mut SetupPageState,
+    session: &Session,
+    ctx: &egui::Context,
+    started_sys: SystemTime,
+    final_status: Option<CompassMotStatusUi>,
+) {
+    state.compassmot_phase = CompassMotPhase::ReadingParams {
+        started_sys,
+        final_status,
+    };
+    if let (Some(rt), Some(params)) = (session.rt_handle(), session.param_client()) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        *state
+            .compassmot_params_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
+        let ctx_clone = ctx.clone();
+        rt.spawn(async move {
+            let res = lunar_app::setup::read_compassmot_params(&params).await;
+            let _ = tx.send(res);
+            ctx_clone.request_repaint();
+        });
+    } else {
+        state.compassmot_phase = CompassMotPhase::Finished {
+            started_sys,
+            final_status,
+            params: Vec::new(),
+            param_error: Some(i18n::t(Key::SetupCompassMotNoParamsMsg).to_string()),
+            cancelled_or_failed: true,
+        };
+    }
+}
+
+fn compassmot_vehicle_msgs(snapshot: &SessionSnapshot, since: SystemTime) -> Vec<String> {
+    snapshot
+        .events
+        .iter()
+        .filter(|e| e.source == EventSource::Vehicle && e.time >= since)
+        .map(|e| e.text.clone())
+        .collect()
+}
+
+fn has_compassmot_finish_statustext(snapshot: &SessionSnapshot, since: SystemTime) -> bool {
+    compassmot_vehicle_msgs(snapshot, since).iter().any(|text| {
+        let low = text.to_ascii_lowercase();
+        low.contains("compassmot")
+            || low.contains("interference")
+            || low.contains("calibration successful")
+            || low.contains("calibration cancelled")
+            || low.contains("calibration failed")
+    })
+}
+
+fn has_compassmot_cancel_or_fail_statustext(snapshot: &SessionSnapshot, since: SystemTime) -> bool {
+    compassmot_vehicle_msgs(snapshot, since).iter().any(|text| {
+        let low = text.to_ascii_lowercase();
+        low.contains("cancel")
+            || low.contains("fail")
+            || low.contains("abort")
+            || low.contains("iptal")
+    })
+}
+
+fn poll_compassmot_tasks(
+    state: &mut SetupPageState,
+    session: &Session,
+    snapshot: &SessionSnapshot,
+    ctx: &egui::Context,
+) {
+    // 1. Drain start command result
+    let start_outcome = {
+        let mut guard = state
+            .compassmot_start_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.as_mut().and_then(|rx| rx.try_recv().ok())
+    };
+    if let Some(res) = start_outcome {
+        *state
+            .compassmot_start_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        match res {
+            Ok(()) => {
+                if let CompassMotPhase::Starting {
+                    started_at,
+                    started_sys,
+                } = state.compassmot_phase
+                {
+                    state.compassmot_phase = CompassMotPhase::Running {
+                        started_at,
+                        started_sys,
+                        saw_status: false,
+                        saw_armed: snapshot.telemetry.armed == Some(true),
+                        stop_hint_shown: false,
+                        last_status: None,
+                    };
+                }
+            }
+            Err(err) => {
+                state.compassmot_phase = CompassMotPhase::Error {
+                    title: err.message_tr,
+                    detail: err.detail,
+                };
+            }
+        }
+    }
+
+    // 2. Drain parameter readback result
+    let param_outcome = {
+        let mut guard = state
+            .compassmot_params_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.as_mut().and_then(|rx| rx.try_recv().ok())
+    };
+    if let Some(res) = param_outcome {
+        *state
+            .compassmot_params_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        if let CompassMotPhase::ReadingParams {
+            started_sys,
+            final_status,
+        } = state.compassmot_phase.clone()
+        {
+            match res {
+                Ok(params) => {
+                    let cancelled_or_failed =
+                        has_compassmot_cancel_or_fail_statustext(snapshot, started_sys)
+                            || params.is_empty();
+                    state.compassmot_phase = CompassMotPhase::Finished {
+                        started_sys,
+                        final_status,
+                        params,
+                        param_error: None,
+                        cancelled_or_failed,
+                    };
+                }
+                Err(err) => {
+                    state.compassmot_phase = CompassMotPhase::Finished {
+                        started_sys,
+                        final_status,
+                        params: Vec::new(),
+                        param_error: Some(err.detail),
+                        cancelled_or_failed: true,
+                    };
+                }
+            }
+        }
+    }
+
+    // 3. Handle live running / disconnect / completion transitions
+    let mut trigger_param_read: Option<(SystemTime, Option<CompassMotStatusUi>)> = None;
+    let mut disconnected_while_active = false;
+
+    match &mut state.compassmot_phase {
+        CompassMotPhase::Starting { .. } | CompassMotPhase::ReadingParams { .. } => {
+            if snapshot.status != SessionStatus::Connected {
+                disconnected_while_active = true;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(250));
+            }
+        }
+        CompassMotPhase::Running {
+            started_at,
+            started_sys,
+            saw_status,
+            saw_armed,
+            last_status,
+            ..
+        } => {
+            if snapshot.status != SessionStatus::Connected {
+                disconnected_while_active = true;
+            } else {
+                if snapshot
+                    .setup
+                    .compassmot_received_at
+                    .is_some_and(|t| t >= *started_at)
+                {
+                    *saw_status = true;
+                    *last_status = snapshot.setup.compassmot_last;
+                }
+                if snapshot.telemetry.armed == Some(true) {
+                    *saw_armed = true;
+                }
+
+                let disarmed_after_arm =
+                    *saw_status && *saw_armed && snapshot.telemetry.armed == Some(false);
+                let finished_via_statustext = *saw_status
+                    && !*saw_armed
+                    && snapshot.telemetry.armed != Some(true)
+                    && snapshot
+                        .setup
+                        .compassmot_received_at
+                        .is_some_and(|t| t.elapsed() >= Duration::from_millis(1500))
+                    && has_compassmot_finish_statustext(snapshot, *started_sys);
+
+                if disarmed_after_arm || finished_via_statustext {
+                    trigger_param_read = Some((*started_sys, *last_status));
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(250));
+                }
+            }
+        }
+        CompassMotPhase::Idle
+        | CompassMotPhase::Finished { .. }
+        | CompassMotPhase::Error { .. } => {}
+    }
+
+    if disconnected_while_active {
+        state.compassmot_phase = CompassMotPhase::Error {
+            title: i18n::t(Key::SetupCompassMotTitle).to_string(),
+            detail: i18n::t(Key::SetupCompassMotDisconnectedErr).to_string(),
+        };
+    } else if let Some((started_sys, final_status)) = trigger_param_read {
+        spawn_compassmot_param_read(state, session, ctx, started_sys, final_status);
+    }
+}
+
+fn render_compassmot_bar(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    label: &str,
+    fraction: f32,
+    fill_color: Color32,
+    value_text: &str,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+        ui.allocate_ui_with_layout(
+            vec2(104.0, 22.0),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.label(
+                    RichText::new(label)
+                        .font(theme::font_body())
+                        .color(colors.fg),
+                );
+            },
+        );
+
+        let bar_w = non_neg(ui.available_width() - 140.0).clamp(90.0, 280.0);
+        let (bar_rect, _) = ui.allocate_exact_size(vec2(bar_w, 14.0), Sense::hover());
+        if ui.is_rect_visible(bar_rect) {
+            ui.painter().rect(
+                bar_rect,
+                CornerRadius::same(4),
+                colors.surface,
+                Stroke::new(1.0_f32, colors.border),
+                egui::StrokeKind::Inside,
+            );
+            let frac = fraction.clamp(0.0, 1.0);
+            if frac > 0.005 {
+                let inner = bar_rect.shrink(2.0);
+                let fill_rect =
+                    Rect::from_min_size(inner.min, vec2(inner.width() * frac, inner.height()));
+                ui.painter()
+                    .rect_filled(fill_rect, CornerRadius::same(3), fill_color);
+            }
+        }
+
+        ui.label(
+            RichText::new(value_text)
+                .font(FontId::new(12.5, theme::mono()))
+                .color(colors.fg),
+        );
+    });
+}
+
+fn render_compassmot_card(
+    ui: &mut Ui,
+    state: &mut SetupPageState,
+    session: &Session,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+) {
+    let is_active = matches!(
+        state.compassmot_phase,
+        CompassMotPhase::Starting { .. }
+            | CompassMotPhase::Running { .. }
+            | CompassMotPhase::ReadingParams { .. }
+    );
+    if is_active {
+        state.compassmot_expanded = true;
+    }
+
+    let connected = snapshot.status == SessionStatus::Connected;
+    let identity = session.command_client().and_then(|c| c.identity());
+    let is_armed = snapshot.telemetry.armed == Some(true)
+        || session
+            .command_client()
+            .is_some_and(|c| c.is_armed_or_arming());
+    let batt_monitor = snapshot
+        .params
+        .iter()
+        .find(|p| p.name == "BATT_MONITOR")
+        .map(|p| p.value.round() as i32);
+    let precheck = check_compassmot_preconditions(identity.as_ref(), is_armed, batt_monitor);
+    let mut finish_clicked = false;
+    let state_finish_status = Arc::clone(&state.compassmot_finish_status);
+
+    Frame::NONE
+        .fill(colors.surface2)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+
+            // Collapsible header
+            let caret = if state.compassmot_expanded {
+                icons::CARET_DOWN
+            } else {
+                icons::CARET_RIGHT
+            };
+            let header_resp = ui
+                .horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                    ui.label(RichText::new(caret).size(13.0).color(colors.fg_muted));
                     ui.label(
-                        RichText::new(i18n::t(Key::SetupCompassProgressTitle))
-                            .size(13.0)
-                            .strong()
+                        RichText::new(icons::COMPASS)
+                            .size(16.0)
+                            .color(colors.accent),
+                    );
+                    ui.label(
+                        RichText::new(i18n::t(Key::SetupCompassMotTitle))
+                            .font(theme::font_body_semibold())
                             .color(colors.fg),
                     );
 
-                    let mut sorted_ids: Vec<u8> =
-                        snapshot.setup.compass_progress.keys().copied().collect();
-                    sorted_ids.sort();
-
-                    for id in sorted_ids {
-                        if let Some(prog) = snapshot.setup.compass_progress.get(&id) {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(i18n::setup_compass_id(id))
-                                        .size(12.0)
-                                        .color(colors.fg),
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        match &state.compassmot_phase {
+                            CompassMotPhase::Starting { .. } | CompassMotPhase::Running { .. } => {
+                                shared::status_badge(
+                                    ui,
+                                    colors,
+                                    BadgeTone::Warn,
+                                    i18n::t(Key::InstStatusWarn),
                                 );
-                                ui.add(
-                                    egui::ProgressBar::new((prog.pct as f32) / 100.0)
-                                        .text(format!("{} %", prog.pct)),
+                            }
+                            CompassMotPhase::ReadingParams { .. } => {
+                                shared::status_badge(
+                                    ui,
+                                    colors,
+                                    BadgeTone::Info,
+                                    i18n::t(Key::SetupStatusPending),
                                 );
-                            });
+                            }
+                            CompassMotPhase::Finished {
+                                cancelled_or_failed,
+                                param_error,
+                                ..
+                            } => {
+                                let (tone, label) = if *cancelled_or_failed || param_error.is_some()
+                                {
+                                    (BadgeTone::Danger, i18n::t(Key::SetupFlashFailed))
+                                } else {
+                                    (BadgeTone::Ok, i18n::t(Key::SetupStatusCompleted))
+                                };
+                                shared::status_badge(ui, colors, tone, label);
+                            }
+                            CompassMotPhase::Error { .. } => {
+                                shared::status_badge(
+                                    ui,
+                                    colors,
+                                    BadgeTone::Danger,
+                                    i18n::t(Key::SetupFlashFailed),
+                                );
+                            }
+                            CompassMotPhase::Idle => {}
                         }
-                    }
+                    });
+                })
+                .response
+                .interact(Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+
+            if header_resp.clicked() && !is_active {
+                state.compassmot_expanded = !state.compassmot_expanded;
+            }
+
+            if !state.compassmot_expanded {
+                return;
+            }
+
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(i18n::t(Key::SetupCompassMotDesc))
+                            .font(theme::font_body())
+                            .color(colors.fg_muted),
+                    )
+                    .wrap(),
+                );
+
+                // Current-sensor warning (non-blocking)
+                if let Some(warn) = &precheck.current_sensor_warning {
+                    callout(ui, colors, BadgeTone::Warn, icons::WARNING, warn);
                 }
 
-                // Reboot required banner
-                if snapshot.setup.compass_reboot_required {
-                    let connected = snapshot.status == SessionStatus::Connected;
-                    Frame::NONE
-                        .fill(colors.warn_bg)
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::symmetric(12, 8))
-                        .show(ui, |ui| {
-                            ui.set_width(non_neg(ui.available_width()));
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(icons::SHIELD_WARNING)
-                                        .size(16.0)
-                                        .color(colors.warn),
+                match &mut state.compassmot_phase {
+                    CompassMotPhase::Idle
+                    | CompassMotPhase::Error { .. }
+                    | CompassMotPhase::Finished { .. } => {
+                        // Show prior error or finished result above checklist/start
+                        if let CompassMotPhase::Error { title, detail } = &state.compassmot_phase {
+                            callout(
+                                ui,
+                                colors,
+                                BadgeTone::Danger,
+                                icons::WARNING,
+                                &format!("{title}: {detail}"),
+                            );
+                        } else if let CompassMotPhase::Finished {
+                            started_sys,
+                            final_status,
+                            params,
+                            param_error,
+                            cancelled_or_failed,
+                        } = state.compassmot_phase.clone()
+                        {
+                            render_compassmot_finished(
+                                ui,
+                                state,
+                                session,
+                                snapshot,
+                                colors,
+                                started_sys,
+                                final_status,
+                                &params,
+                                param_error.as_deref(),
+                                cancelled_or_failed,
+                            );
+                        }
+
+                        // Precondition blocker when idle/not running
+                        if let Some(blocker) = &precheck.blocker {
+                            if connected && session.command_client().is_none() {
+                                callout(
+                                    ui,
+                                    colors,
+                                    BadgeTone::Warn,
+                                    icons::LOCK,
+                                    i18n::t(Key::FlyPermissionDenied),
                                 );
-                                ui.add_space(4.0);
+                            } else if connected {
+                                callout(
+                                    ui,
+                                    colors,
+                                    BadgeTone::Danger,
+                                    icons::SHIELD_WARNING,
+                                    &blocker.detail,
+                                );
+                            }
+                        }
+
+                        // Mandatory 3-item safety checklist
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+                            ui.checkbox(
+                                &mut state.compassmot_chk_secured,
+                                i18n::t(Key::SetupCompassMotChkSecured),
+                            );
+                            ui.checkbox(
+                                &mut state.compassmot_chk_props,
+                                i18n::t(Key::SetupCompassMotChkProps),
+                            );
+                            ui.checkbox(
+                                &mut state.compassmot_chk_rc,
+                                i18n::t(Key::SetupCompassMotChkRc),
+                            );
+                        });
+
+                        let all_checked = state.compassmot_chk_secured
+                            && state.compassmot_chk_props
+                            && state.compassmot_chk_rc;
+                        let can_start = connected
+                            && all_checked
+                            && precheck.blocker.is_none()
+                            && session.calibration_client().is_some();
+
+                        let disabled_hint = if !connected {
+                            i18n::t(Key::FlyConnectFirst)
+                        } else if !all_checked {
+                            i18n::t(Key::SetupCompassMotCheckAllHint)
+                        } else if let Some(b) = &precheck.blocker {
+                            b.detail.as_str()
+                        } else {
+                            i18n::t(Key::FlyPermissionDenied)
+                        };
+
+                        if danger_button_enabled(
+                            ui,
+                            colors,
+                            i18n::t(Key::SetupCompassMotStartBtn),
+                            can_start,
+                        )
+                        .on_disabled_hover_text(disabled_hint)
+                        .clicked()
+                        {
+                            state.confirm_dialog.open(
+                                "compassmot",
+                                i18n::t(Key::SetupCompassMotConfirmTitle),
+                                i18n::t(Key::SetupCompassMotConfirmDesc),
+                                true,
+                            );
+                            state.confirm_dialog.propeller_warning = true;
+                        }
+                    }
+
+                    CompassMotPhase::Starting { .. } => {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                            ui.label(RichText::new(icons::ACTIVITY).size(15.0).color(colors.info));
+                            ui.label(
+                                RichText::new(i18n::t(Key::SetupCompassMotStartingMsg))
+                                    .font(theme::font_body())
+                                    .color(colors.info),
+                            );
+                        });
+                    }
+
+                    CompassMotPhase::Running {
+                        started_at,
+                        started_sys,
+                        saw_status,
+                        saw_armed,
+                        stop_hint_shown,
+                        last_status,
+                    } => {
+                        callout(
+                            ui,
+                            colors,
+                            BadgeTone::Info,
+                            icons::INFO,
+                            i18n::t(Key::SetupCompassMotRunInstr),
+                        );
+
+                        let no_msg_for_3s = match snapshot
+                            .setup
+                            .compassmot_received_at
+                            .filter(|&t| t >= *started_at)
+                        {
+                            Some(t) => t.elapsed() >= Duration::from_secs(3),
+                            None => started_at.elapsed() >= Duration::from_secs(3),
+                        };
+
+                        if no_msg_for_3s {
+                            let warn_text = if !*saw_status && *saw_armed {
+                                i18n::t(Key::SetupCompassMotArmedByOther)
+                            } else {
+                                i18n::t(Key::SetupCompassMotStaleWarn)
+                            };
+                            callout(ui, colors, BadgeTone::Warn, icons::WARNING, warn_text);
+                        }
+
+                        if let Some(st) = last_status {
+                            render_compassmot_bar(
+                                ui,
+                                colors,
+                                i18n::t(Key::SetupCompassMotThrottleLabel),
+                                st.throttle_pct / 100.0,
+                                colors.accent,
+                                &format!("{:.1} %", st.throttle_pct),
+                            );
+
+                            render_compassmot_bar(
+                                ui,
+                                colors,
+                                i18n::t(Key::SetupCompassMotCurrentLabel),
+                                st.current_a / 60.0,
+                                colors.info,
+                                &format!("{:.1} A", st.current_a),
+                            );
+
+                            let tier = compassmot_interference_tier(st.interference_pct);
+                            let (int_color, tier_label) = match tier {
+                                0 => (colors.ok, i18n::t(Key::SetupCompassMotTierGood)),
+                                1 => (colors.warn, i18n::t(Key::SetupCompassMotTierWarn)),
+                                _ => (colors.danger, i18n::t(Key::SetupCompassMotTierHigh)),
+                            };
+                            render_compassmot_bar(
+                                ui,
+                                colors,
+                                i18n::t(Key::SetupCompassMotInterferenceLabel),
+                                f32::from(st.interference_pct) / 100.0,
+                                int_color,
+                                &format!("{} %  ({tier_label})", st.interference_pct),
+                            );
+
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                                 ui.label(
-                                    RichText::new(i18n::t(Key::SetupCompassRebootDesc))
+                                    RichText::new(i18n::t(Key::SetupCompassMotCompLabel))
                                         .font(theme::font_body())
+                                        .color(colors.fg_muted),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "X: {:.3}   Y: {:.3}   Z: {:.3}",
+                                        st.comp_x, st.comp_y, st.comp_z
+                                    ))
+                                    .font(FontId::new(12.5, theme::mono()))
+                                    .color(colors.fg),
+                                );
+                            });
+                        } else if !no_msg_for_3s {
+                            ui.label(
+                                RichText::new(i18n::t(Key::SetupCompassMotWaitingData))
+                                    .font(theme::font_body())
+                                    .color(colors.fg_muted),
+                            );
+                        }
+
+                        // Vehicle STATUSTEXT messages received during run
+                        let msgs = compassmot_vehicle_msgs(snapshot, *started_sys);
+                        if !msgs.is_empty() {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                                ui.label(
+                                    RichText::new(i18n::t(Key::SetupCompassMotVehicleMsgsTitle))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
+                                for msg in msgs.iter().rev().take(4).rev() {
+                                    ui.label(
+                                        RichText::new(msg)
+                                            .font(theme::font_meta())
+                                            .color(colors.fg),
+                                    );
+                                }
+                            });
+                        }
+
+                        // Big Finish button: ArduCopter keeps CompassMot (and the motors) running
+                        // until the GCS sends a COMMAND_ACK; only then it stops, saves and disarms.
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
+                            let stop_btn = egui::Button::new(
+                                RichText::new(format!(
+                                    "{} {}",
+                                    icons::STOP,
+                                    i18n::t(Key::SetupCompassMotStopBtn)
+                                ))
+                                .font(theme::font_body_semibold())
+                                .color(colors.fg_on_solid),
+                            )
+                            .fill(colors.danger_solid)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(vec2(160.0, 40.0));
+                            if ui
+                                .add(stop_btn)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                *stop_hint_shown = true;
+                                finish_clicked = true;
+                            }
+
+                            if *stop_hint_shown {
+                                let status = state_finish_status
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .clone();
+                                let (text, color) = match status {
+                                    None => (
+                                        i18n::t(Key::SetupCompassMotFinishSending).to_string(),
+                                        colors.info,
+                                    ),
+                                    Some(Ok(())) => (
+                                        i18n::t(Key::SetupCompassMotStopHint).to_string(),
+                                        colors.warn,
+                                    ),
+                                    Some(Err(e)) => (
+                                        format!(
+                                            "{} {e}",
+                                            i18n::t(Key::SetupCompassMotFinishFailed)
+                                        ),
+                                        colors.danger,
+                                    ),
+                                };
+                                ui.label(
+                                    RichText::new(text)
+                                        .font(theme::font_body_semibold())
+                                        .color(color),
+                                );
+                            }
+                        });
+                    }
+
+                    CompassMotPhase::ReadingParams { .. } => {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                            ui.label(RichText::new(icons::REFRESH).size(15.0).color(colors.info));
+                            ui.label(
+                                RichText::new(i18n::t(Key::SetupCompassMotReadingParams))
+                                    .font(theme::font_body())
+                                    .color(colors.info),
+                            );
+                        });
+                    }
+                }
+            });
+        });
+
+    if finish_clicked {
+        spawn_compassmot_finish(
+            session,
+            ui.ctx(),
+            Arc::clone(&state.compassmot_finish_status),
+        );
+    }
+}
+
+/// Sends the CompassMot finish (COMMAND_ACK). Never blocked by the arm state: it is the stop.
+fn spawn_compassmot_finish(
+    session: &Session,
+    ctx: &egui::Context,
+    status: Arc<Mutex<Option<Result<(), String>>>>,
+) {
+    *status
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    let (Some(rt), Some(calib)) = (session.rt_handle(), session.calibration_client()) else {
+        *status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Err(i18n::t(Key::FlyNoVehicleConnected).to_string()));
+        return;
+    };
+    let ctx = ctx.clone();
+    rt.spawn(async move {
+        let res = lunar_app::setup::finish_compassmot(&calib)
+            .await
+            .map_err(|e| e.detail);
+        *status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(res);
+        ctx.request_repaint();
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_compassmot_finished(
+    ui: &mut Ui,
+    state: &mut SetupPageState,
+    session: &Session,
+    snapshot: &SessionSnapshot,
+    colors: &ThemeColors,
+    started_sys: SystemTime,
+    final_status: Option<CompassMotStatusUi>,
+    params: &[(String, f32)],
+    param_error: Option<&str>,
+    cancelled_or_failed: bool,
+) {
+    let ctx = ui.ctx().clone();
+    Frame::NONE
+        .fill(colors.surface)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+
+                ui.label(
+                    RichText::new(i18n::t(Key::SetupCompassMotResultTitle))
+                        .font(theme::font_body_semibold())
+                        .color(colors.fg),
+                );
+
+                if let Some(err) = param_error {
+                    callout(
+                        ui,
+                        colors,
+                        BadgeTone::Danger,
+                        icons::WARNING,
+                        &format!("{}: {err}", i18n::t(Key::SetupCompassMotNoParamsMsg)),
+                    );
+                } else if cancelled_or_failed {
+                    callout(
+                        ui,
+                        colors,
+                        BadgeTone::Warn,
+                        icons::WARNING,
+                        i18n::t(Key::SetupCompassMotCancelledMsg),
+                    );
+                }
+
+                if let Some(st) = final_status {
+                    let tier = compassmot_interference_tier(st.interference_pct);
+                    let int_color = match tier {
+                        0 => colors.ok,
+                        1 => colors.warn,
+                        _ => colors.danger,
+                    };
+                    ui.label(
+                        RichText::new(i18n::setup_compassmot_final_interference(
+                            st.interference_pct,
+                        ))
+                        .font(FontId::new(13.0, theme::mono()))
+                        .color(int_color),
+                    );
+                }
+
+                if !params.is_empty() {
+                    ui.label(
+                        RichText::new(i18n::t(Key::SetupCompassMotSavedParamsTitle))
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                    egui::Grid::new("compassmot_readback_grid")
+                        .spacing(vec2(16.0, 4.0))
+                        .show(ui, |ui| {
+                            for (name, val) in params {
+                                ui.label(
+                                    RichText::new(name)
+                                        .font(FontId::new(12.0, theme::mono()))
                                         .color(colors.fg),
                                 );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if secondary_button_enabled(
-                                        ui,
-                                        colors,
-                                        i18n::t(Key::SetupCompassRebootBtn),
-                                        connected,
-                                    )
-                                    .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
-                                    .clicked()
-                                    {
-                                        session.setup_reboot_autopilot();
-                                    }
-                                });
-                            });
+                                let formatted = if name == "COMPASS_MOTCT" {
+                                    format!("{}", val.round() as i32)
+                                } else {
+                                    format!("{val:.3}")
+                                };
+                                ui.label(
+                                    RichText::new(formatted)
+                                        .font(FontId::new(12.0, theme::mono()))
+                                        .color(colors.fg_muted),
+                                );
+                                ui.end_row();
+                            }
                         });
                 }
 
-                // Controls
-                ui.horizontal(|ui| {
-                    let connected = snapshot.status == SessionStatus::Connected;
-                    match snapshot.setup.compass_status {
-                        CompassCalUiStatus::Idle | CompassCalUiStatus::Failed => {
-                            if primary_button_enabled(
-                                ui,
-                                colors,
-                                i18n::t(Key::SetupCompassStartBtn),
-                                connected,
-                            )
-                            .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
-                            .clicked()
-                            {
-                                session.setup_start_compass();
-                            }
-                        }
-                        CompassCalUiStatus::Running => {
-                            ui.label(
-                                RichText::new(i18n::t(Key::SetupCompassRunningMsg))
-                                    .size(12.0)
-                                    .color(colors.info),
-                            );
-                            if secondary_button_enabled(ui, colors, i18n::t(Key::Cancel), true)
-                                .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
-                                .clicked()
-                            {
-                                session.setup_cancel_compass();
-                            }
-                        }
-                        CompassCalUiStatus::WaitingAccept => {
-                            if primary_button_enabled(
-                                ui,
-                                colors,
-                                i18n::t(Key::SetupCompassAcceptBtn),
-                                connected,
-                            )
-                            .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
-                            .clicked()
-                            {
-                                state.confirm_dialog.open(
-                                    "compass_accept",
-                                    i18n::t(Key::SetupCompassAcceptTitle),
-                                    i18n::t(Key::SetupCompassAcceptDesc),
-                                    true,
-                                );
-                            }
+                let msgs = compassmot_vehicle_msgs(snapshot, started_sys);
+                if !msgs.is_empty() {
+                    ui.label(
+                        RichText::new(i18n::t(Key::SetupCompassMotVehicleMsgsTitle))
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                    for msg in msgs.iter().rev().take(4).rev() {
+                        ui.label(RichText::new(msg).font(theme::font_meta()).color(colors.fg));
+                    }
+                }
 
-                            if secondary_button_enabled(ui, colors, i18n::t(Key::Cancel), true)
-                                .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
-                                .clicked()
-                            {
-                                session.setup_cancel_compass();
-                            }
-                        }
-                        CompassCalUiStatus::Success => {
-                            ui.label(
-                                RichText::new(i18n::t(Key::SetupCompassSuccessMsg))
-                                    .size(12.0)
-                                    .color(colors.ok),
-                            );
-                        }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                    if secondary_button_enabled(
+                        ui,
+                        colors,
+                        i18n::t(Key::SetupCompassMotRefreshParamsBtn),
+                        snapshot.status == SessionStatus::Connected,
+                    )
+                    .clicked()
+                    {
+                        spawn_compassmot_param_read(
+                            state,
+                            session,
+                            &ctx,
+                            started_sys,
+                            final_status,
+                        );
+                    }
+                    if shared::secondary_button(ui, colors, i18n::t(Key::SetupCompassMotResetBtn))
+                        .clicked()
+                    {
+                        state.compassmot_phase = CompassMotPhase::Idle;
                     }
                 });
             });
-        },
-    );
+        });
 }
 
 // ---------------------------------------------------------------------------
@@ -3142,6 +4096,44 @@ fn handle_confirm_dialog(
             }
             "compass_accept" => {
                 session.setup_accept_compass();
+            }
+            "compassmot" => {
+                let calib = session.calibration_client();
+                let cmd = session.command_client();
+                let params = session.param_client();
+                if let (Some(rt), Some(cal), Some(c), Some(p)) =
+                    (session.rt_handle(), calib, cmd, params)
+                {
+                    *state
+                        .compassmot_finish_status
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    state.compassmot_phase = CompassMotPhase::Starting {
+                        started_at: Instant::now(),
+                        started_sys: SystemTime::now(),
+                    };
+                    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                    *state
+                        .compassmot_start_rx
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
+                    let ctx_clone = ctx.clone();
+                    rt.spawn(async move {
+                        let res = lunar_app::setup::start_compassmot(&cal, &c, &p).await;
+                        let _ = tx.send(res);
+                        ctx_clone.request_repaint();
+                    });
+                } else {
+                    let detail = if snapshot.status != SessionStatus::Connected {
+                        i18n::t(Key::FlyNoVehicleConnected).to_string()
+                    } else {
+                        i18n::t(Key::FlyPermissionDenied).to_string()
+                    };
+                    state.compassmot_phase = CompassMotPhase::Error {
+                        title: i18n::t(Key::SetupCompassMotTitle).to_string(),
+                        detail,
+                    };
+                }
             }
             "rc_write" => {
                 let mut min = state.rc_min;

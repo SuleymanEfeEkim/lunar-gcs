@@ -832,6 +832,7 @@ async fn run(
                         }
                         MavMessage::MAG_CAL_PROGRESS(p) => calib_engine.on_mag_cal_progress(p),
                         MavMessage::MAG_CAL_REPORT(r) => calib_engine.on_mag_cal_report(r),
+                        MavMessage::COMPASSMOT_STATUS(s) => calib_engine.on_compassmot_status(s),
                         MavMessage::RC_CHANNELS(rc) => calib_engine.on_rc_channels(rc),
                         MavMessage::LOG_ENTRY(e) => log_engine.on_log_entry(e),
                         MavMessage::LOG_DATA(d) => {

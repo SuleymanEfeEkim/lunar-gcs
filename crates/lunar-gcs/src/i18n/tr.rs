@@ -1209,6 +1209,58 @@ pub fn text(key: Key) -> &'static str {
             "Yeni pusula ofsetleri kaydedilecek. Değişikliklerin geçerli olması için otopilotun yeniden başlatılması gerekecektir."
         }
         Key::SetupCompassSuccessMsg => "Pusula kalibrasyonu başarıyla tamamlandı.",
+        Key::SetupCompassMotTitle => "Pusula-motor etkileşimi (CompassMot)",
+        Key::SetupCompassMotDesc => {
+            "Motor akımının pusula manyetik alanına etkisini ölçer; otopilot COMPASS_MOT_X/Y/Z ve COMPASS_MOTCT parametrelerini kaydeder."
+        }
+        Key::SetupCompassMotChkSecured => "Araç sağlam bağlandı",
+        Key::SetupCompassMotChkProps => "Pervaneler takılı, etrafta kimse yok",
+        Key::SetupCompassMotChkRc => "Kumanda bağlı, gaz en altta",
+        Key::SetupCompassMotStartBtn => "CompassMot başlat",
+        Key::SetupCompassMotConfirmTitle => "CompassMot kalibrasyonunu başlat",
+        Key::SetupCompassMotConfirmDesc => {
+            "Pervaneler takılıyken araç motorları %50-75 gaz aralığına kadar çalışacaktır. Aracın yere sağlam bağlandığından ve kumanda gaz çubuğunun en altta olduğundan emin olun."
+        }
+        Key::SetupCompassMotStartingMsg => "CompassMot komutu araca gönderiliyor, onay bekleniyor…",
+        Key::SetupCompassMotRunInstr => {
+            "Gazı kumandadan %50–75'e çıkarın, 5–10 sn tutun, gazı sıfıra indirin, sonra «Bitir ve kaydet»e basın. Motorlar bu butona basılana kadar arm'lı kalır."
+        }
+        Key::SetupCompassMotWaitingData => "Araçtan COMPASSMOT_STATUS verisi bekleniyor…",
+        Key::SetupCompassMotStaleWarn => "3 saniyedir araçtan CompassMot mesajı alınamadı",
+        Key::SetupCompassMotThrottleLabel => "Gaz",
+        Key::SetupCompassMotCurrentLabel => "Akım",
+        Key::SetupCompassMotInterferenceLabel => "Etkileşim",
+        Key::SetupCompassMotCompLabel => "Kompanzasyon vektörü",
+        Key::SetupCompassMotStopBtn => "Bitir ve kaydet",
+        Key::SetupCompassMotFinishSending => "Bitirme komutu gönderiliyor…",
+        Key::SetupCompassMotFinishFailed => {
+            "Bitirme komutu gönderilemedi. Motorlar dönüyorsa aracın gücünü kesin:"
+        }
+        Key::SetupCompassMotStopHint => {
+            "Bitirme komutu gönderildi; araç motorları durdurup sonucu kaydediyor…"
+        }
+        Key::SetupCompassMotReadingParams => {
+            "Araçtan COMPASS_MOT_* ve COMPASS_MOTCT parametreleri okunuyor…"
+        }
+        Key::SetupCompassMotResultTitle => "CompassMot sonucu",
+        Key::SetupCompassMotCancelledMsg => "Kalibrasyon iptal edildi veya başarısız oldu.",
+        Key::SetupCompassMotNoParamsMsg => "Araçtan COMPASS_MOT_* parametreleri okunamadı.",
+        Key::SetupCompassMotSavedParamsTitle => "Araçtan okunan parametreler",
+        Key::SetupCompassMotVehicleMsgsTitle => "Araç mesajları (STATUSTEXT)",
+        Key::SetupCompassMotDisconnectedErr => {
+            "Bağlantı kesildi — CompassMot ilerlemesi doğrulanamıyor."
+        }
+        Key::SetupCompassMotArmedByOther => {
+            "Araç başka bir kaynak tarafından ARM edildi (CompassMot verisi yok)."
+        }
+        Key::SetupCompassMotResetBtn => "Sıfırla",
+        Key::SetupCompassMotRefreshParamsBtn => "Parametreleri tekrar oku",
+        Key::SetupCompassMotCheckAllHint => {
+            "Başlatmak için tüm güvenlik kontrollerini işaretleyin."
+        }
+        Key::SetupCompassMotTierGood => "İyi (< %30)",
+        Key::SetupCompassMotTierWarn => "Orta (%30–60)",
+        Key::SetupCompassMotTierHigh => "Yüksek (> %60)",
         Key::SetupRcInstr1 => "Vericiyi açın ve alıcının otopilota bağlı olduğundan emin olun.",
         Key::SetupRcInstr2 => {
             "Çubuk kalibrasyonu başlatıp tüm çubukları ve anahtarları uçlara sürün."
