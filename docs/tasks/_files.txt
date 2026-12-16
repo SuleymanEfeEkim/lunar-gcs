@@ -345,6 +345,8 @@ docs/tasks/056-readme.md
 docs/tasks/057-moonlight-theme.md
 docs/tasks/058-brand-login-setup-illustrations.md
 docs/tasks/059-backend-i18n.md
+docs/tasks/060-motion-glass-editor.md
+docs/tasks/061-bin-log-charts.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
