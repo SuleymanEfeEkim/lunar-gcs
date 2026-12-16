@@ -34,6 +34,12 @@ pub fn text(key: Key) -> &'static str {
             "Closing the ground station will cut telemetry and command links. Close anyway?"
         }
         Key::Disconnected => "Disconnected",
+        Key::RebootNowBtn => "Reboot",
+        Key::RebootDisarmFirst => "Disarm first",
+        Key::RebootConfirmTitle => "Reboot autopilot",
+        Key::RebootConfirmDesc => {
+            "The autopilot will reboot. The vehicle link will briefly drop while changes take effect."
+        }
 
         // Connection badge
         Key::ConnSignedText => "Connected · signed",

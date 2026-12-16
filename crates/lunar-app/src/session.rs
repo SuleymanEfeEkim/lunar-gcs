@@ -118,6 +118,7 @@ pub struct SessionSnapshot {
     pub setup: crate::setup::SetupSnapshot,
     pub is_usb_link: bool,
     pub recording_tlog: Option<PathBuf>,
+    pub reboot_required: Option<String>,
 }
 
 impl Default for SessionSnapshot {
@@ -147,6 +148,7 @@ impl Default for SessionSnapshot {
             setup: crate::setup::SetupSnapshot::default(),
             is_usb_link: false,
             recording_tlog: None,
+            reboot_required: None,
         }
     }
 }
@@ -1219,14 +1221,24 @@ impl Session {
         });
     }
 
-    /// Reboots autopilot board.
+    /// Reboots autopilot board (refused while armed).
     pub fn setup_reboot_autopilot(&self) {
         let action = lunar_core::lang::pick("Otopilot Yeniden Başlat", "Reboot Autopilot");
         if !self.authorize(Permission::VehicleConfig, action) {
             return;
         }
+        let is_armed_snap = self.snapshot().telemetry.armed == Some(true);
         let cmd = self.raw_command_client();
         self.execute_command(action, async move {
+            if is_armed_snap {
+                return Err(UiError::new(
+                    lunar_core::lang::pick("Yeniden başlatma engellendi", "Reboot blocked"),
+                    lunar_core::lang::pick(
+                        "Araç arm durumundayken yeniden başlatılamaz. Önce disarm edin.",
+                        "Cannot reboot while the vehicle is armed. Disarm first.",
+                    ),
+                ));
+            }
             let Some(c) = cmd else {
                 return Err(UiError::new(
                     lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected"),
@@ -2492,6 +2504,7 @@ async fn run_session_worker(
     let mut ticker = tokio::time::interval(Duration::from_millis(100));
     let mut alert_mgr = crate::alerts::AlertManager::new();
     let mut health_monitor = crate::health::HealthMonitorState::new();
+    let mut boot_tracker = BootTimeTracker::default();
 
     loop {
         if let Some(conn) = current_conn.as_mut() {
@@ -2502,6 +2515,7 @@ async fn run_session_worker(
                         SessionCmd::Connect { link, options, key_name } => {
                             current_conn = None;
                             calib_rx = None;
+                            boot_tracker.reset();
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -2511,6 +2525,7 @@ async fn run_session_worker(
                             {
                                 let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 lock.setup.reset_transient();
+                                lock.reboot_required = None;
                                 lock.is_usb_link = false;
                                 lock.recording_tlog = None;
                             }
@@ -2519,6 +2534,7 @@ async fn run_session_worker(
                         SessionCmd::Disconnect => {
                             current_conn = None;
                             calib_rx = None;
+                            boot_tracker.reset();
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -2531,6 +2547,7 @@ async fn run_session_worker(
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
                             lock.setup.reset_transient();
+                            lock.reboot_required = None;
                             lock.is_usb_link = false;
                             lock.recording_tlog = None;
                             lock.push_event(
@@ -2576,6 +2593,11 @@ async fn run_session_worker(
                     match ev {
                         Some(ConnectionEvent::VehicleConnected(v)) => {
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if lock.status == SessionStatus::Lost {
+                                lock.reboot_required = None;
+                                lock.setup.compass_reboot_required = false;
+                                boot_tracker.reset();
+                            }
                             lock.status = SessionStatus::Connected;
                             lock.lost_silent_for_s = None;
                             lock.mission_is_reading = true;
@@ -2649,6 +2671,9 @@ async fn run_session_worker(
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             if crate::telemetry::apply(&mut lock.telemetry, &frame) {
                                 lock.telemetry_at = Some(Instant::now());
+                                dirty = true;
+                            }
+                            if apply_reboot_message(&mut lock, &mut boot_tracker, &frame) {
                                 dirty = true;
                             }
                             if let MavMessage::MISSION_CURRENT(mc) = &frame.message {
@@ -2837,6 +2862,7 @@ async fn run_session_worker(
                     if let Some(event) = calib_ev {
                         let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                         lock.setup.handle_calibration_event(&event);
+                        apply_compass_reboot_flag(&mut lock);
                         drop(lock);
                         repaint();
                     }
@@ -2915,6 +2941,7 @@ async fn run_session_worker(
                     options,
                     key_name,
                 } => {
+                    boot_tracker.reset();
                     handle_connect(
                         &link,
                         key_name,
@@ -2953,6 +2980,7 @@ async fn run_session_worker(
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     calib_rx = None;
+                    boot_tracker.reset();
                     let mut lock = shared
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -2961,6 +2989,7 @@ async fn run_session_worker(
                     lock.mission_is_reading = false;
                     lock.mission_read_error = None;
                     lock.setup.reset_transient();
+                    lock.reboot_required = None;
                     lock.is_usb_link = false;
                     lock.recording_tlog = None;
                     drop(lock);
@@ -3056,6 +3085,141 @@ pub fn format_tlog_filename(now: SystemTime) -> String {
     format!("{year:04}-{month:02}-{day:02}_{hour:02}-{min:02}-{sec:02}.tlog")
 }
 
+/// Returns `true` when a vehicle `STATUSTEXT` indicates the autopilot must be rebooted.
+pub fn is_reboot_required_statustext(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("requires reboot")
+        || lower.contains("reboot required")
+        || lower.contains("reboot to take effect")
+}
+
+/// Tracks vehicle boot timestamps per message stream to detect an autopilot reboot
+/// (when `time_boot_ms` goes backwards) even if the link didn't time out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BootTimeTracker {
+    system_time_ms: Option<u32>,
+    attitude_ms: Option<u32>,
+    global_pos_ms: Option<u32>,
+}
+
+impl BootTimeTracker {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Updates boot time from a MAVLink message; returns `true` if a reboot
+    /// (boot time went backwards) is detected.
+    pub fn observe(&mut self, msg: &MavMessage) -> bool {
+        let (slot, boot_ms) = match msg {
+            MavMessage::SYSTEM_TIME(m) => (&mut self.system_time_ms, m.time_boot_ms),
+            MavMessage::ATTITUDE(m) => (&mut self.attitude_ms, m.time_boot_ms),
+            MavMessage::GLOBAL_POSITION_INT(m) => (&mut self.global_pos_ms, m.time_boot_ms),
+            _ => return false,
+        };
+        let rebooted = slot.is_some_and(|prev| boot_ms < prev);
+        *slot = Some(boot_ms);
+        rebooted
+    }
+}
+
+/// Updates `reboot_required` (and `setup.compass_reboot_required` on reboot) from one MAVLink frame.
+pub fn apply_reboot_message(
+    snap: &mut SessionSnapshot,
+    boot_tracker: &mut BootTimeTracker,
+    frame: &lunar_core::link::Frame,
+) -> bool {
+    if let Some(expected) = snap.telemetry.system_id
+        && frame.header.system_id != u32::from(expected)
+    {
+        return false;
+    }
+    let mut changed = false;
+    if boot_tracker.observe(&frame.message) {
+        if snap.reboot_required.take().is_some() {
+            changed = true;
+        }
+        if snap.setup.compass_reboot_required {
+            snap.setup.compass_reboot_required = false;
+            changed = true;
+        }
+    }
+    if let MavMessage::STATUSTEXT(t) = &frame.message {
+        let raw_bytes: Vec<u8> = t.text.iter().copied().take_while(|&b| b != 0).collect();
+        let text = String::from_utf8_lossy(&raw_bytes).trim().to_string();
+        if is_reboot_required_statustext(&text) {
+            snap.reboot_required = Some(text);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Mirrors `setup.compass_reboot_required` into `SessionSnapshot::reboot_required` when no
+/// vehicle STATUSTEXT reason is already present.
+pub fn apply_compass_reboot_flag(snap: &mut SessionSnapshot) {
+    if snap.setup.compass_reboot_required && snap.reboot_required.is_none() {
+        snap.reboot_required = Some(
+            lunar_core::lang::pick(
+                "Pusula kalibrasyonu yeniden başlatma gerektiriyor",
+                "Compass calibration requires reboot",
+            )
+            .to_string(),
+        );
+    }
+}
+
+/// Resolves `serial:auto[:BAUD]` using `find_port`, returning a concrete `serial:<port>:<baud>` string.
+/// Non-`serial:auto` strings are returned unchanged.
+pub fn resolve_auto_serial_link_with(
+    link_str: &str,
+    find_port: impl FnOnce() -> Option<String>,
+) -> Result<String, String> {
+    let trimmed = link_str.trim();
+    let Some((scheme, addr)) = trimmed.split_once(':') else {
+        return Ok(trimmed.to_string());
+    };
+    if !scheme.eq_ignore_ascii_case("serial") {
+        return Ok(trimmed.to_string());
+    }
+    let baud = if addr.eq_ignore_ascii_case("auto") {
+        lunar_core::link::usb_ids::USB_DEFAULT_BAUD
+    } else if let Some((port_part, baud_part)) = addr.split_once(':')
+        && port_part.eq_ignore_ascii_case("auto")
+    {
+        baud_part
+            .parse::<u32>()
+            .ok()
+            .filter(|&b| b > 0)
+            .ok_or_else(|| map_link_error(&LinkError::InvalidAddress(trimmed.to_string())))?
+    } else {
+        return Ok(trimmed.to_string());
+    };
+
+    let port_name = find_port().ok_or_else(|| {
+        lunar_core::lang::pick(
+            "USB'de uçuş kontrolcüsü bulunamadı",
+            "No flight controller found on USB",
+        )
+        .to_string()
+    })?;
+    Ok(format!("serial:{port_name}:{baud}"))
+}
+
+/// Resolves `serial:auto[:BAUD]` via [`lunar_core::link::usb_ids::find_autopilot_port`].
+pub fn resolve_auto_serial_link(link_str: &str) -> Result<String, String> {
+    resolve_auto_serial_link_with(link_str, || {
+        lunar_core::link::usb_ids::find_autopilot_port().map(|p| p.name)
+    })
+}
+
+/// Parses a connection link string into [`LinkConfig`], resolving `serial:auto[:BAUD]`.
+pub fn parse_connect_link(link_str: &str) -> Result<LinkConfig, String> {
+    let resolved = resolve_auto_serial_link(link_str)?;
+    resolved
+        .parse::<LinkConfig>()
+        .map_err(|e| map_link_error(&e))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_connect(
     link_str: &str,
@@ -3093,10 +3257,9 @@ async fn handle_connect(
     }
     repaint();
 
-    let config: LinkConfig = match link_str.parse() {
+    let config: LinkConfig = match parse_connect_link(link_str) {
         Ok(c) => c,
-        Err(e) => {
-            let err_msg = map_link_error(&e);
+        Err(err_msg) => {
             let mut lock = shared
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -3220,6 +3383,8 @@ async fn handle_connect(
             lock.is_signing = is_signing;
             lock.is_usb_link = is_usb;
             lock.recording_tlog = recording_tlog_path;
+            lock.reboot_required = None;
+            lock.setup.compass_reboot_required = false;
             lock.last_error = None;
             lock.push_event(
                 EventSeverity::Info,
@@ -4170,5 +4335,170 @@ mod session_auth_tests {
         // 2026-12-16 14:08:56 UTC = 1797430136 s
         let ts = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_430_136);
         assert_eq!(format_tlog_filename(ts), "2026-12-16_14-08-56.tlog");
+    }
+
+    fn make_session_frame(msg: MavMessage, sysid: u8) -> lunar_core::link::Frame {
+        lunar_core::link::Frame {
+            header: lunar_core::link::MavHeader {
+                system_id: u32::from(sysid),
+                component_id: 1,
+                sequence: 0,
+            },
+            message: msg,
+            version: lunar_core::link::MavlinkVersion::V2,
+            signature: lunar_core::link::Signature::None,
+            received_at: Instant::now(),
+        }
+    }
+
+    fn make_statustext(text: &str) -> MavMessage {
+        let mut bytes = [0u8; 50];
+        let src = text.as_bytes();
+        let n = src.len().min(50);
+        bytes[..n].copy_from_slice(&src[..n]);
+        MavMessage::STATUSTEXT(mavlink::dialects::ardupilotmega::STATUSTEXT_DATA {
+            severity: mavlink::dialects::ardupilotmega::MavSeverity::MAV_SEVERITY_CRITICAL,
+            text: bytes.into(),
+            id: 0,
+            chunk_seq: 0,
+        })
+    }
+
+    fn make_system_time(time_boot_ms: u32) -> MavMessage {
+        MavMessage::SYSTEM_TIME(mavlink::dialects::ardupilotmega::SYSTEM_TIME_DATA {
+            time_unix_usec: 0,
+            time_boot_ms,
+        })
+    }
+
+    #[test]
+    fn test_reboot_statustext_matching() {
+        assert!(is_reboot_required_statustext(
+            "PreArm: Accels calibrated requires reboot"
+        ));
+        assert!(is_reboot_required_statustext("REQUIRES REBOOT"));
+        assert!(is_reboot_required_statustext(
+            "PreArm: Compass calibration Reboot Required"
+        ));
+        assert!(is_reboot_required_statustext(
+            "Parameters saved, please Reboot To Take Effect"
+        ));
+        assert!(!is_reboot_required_statustext(
+            "PreArm: Gyros not calibrated"
+        ));
+        assert!(!is_reboot_required_statustext(""));
+    }
+
+    #[test]
+    fn test_reboot_cleared_by_boot_time_reset_and_not_without() {
+        let mut snap = SessionSnapshot::default();
+        snap.telemetry.system_id = Some(1);
+        let mut tracker = BootTimeTracker::default();
+
+        // Initial boot time observed before warning
+        assert!(!apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(make_system_time(10_000), 1)
+        ));
+        assert_eq!(snap.reboot_required, None);
+
+        // Vehicle reports reboot required
+        assert!(apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(
+                make_statustext("PreArm: Accels calibrated requires reboot"),
+                1
+            )
+        ));
+        assert_eq!(
+            snap.reboot_required.as_deref(),
+            Some("PreArm: Accels calibrated requires reboot")
+        );
+
+        // Monotonically increasing boot time or unrelated STATUSTEXT must NOT clear it
+        assert!(!apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(make_system_time(15_000), 1)
+        ));
+        assert!(!apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(make_system_time(15_000), 1)
+        ));
+        assert!(!apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(make_statustext("EKF3 IMU0 is using GPS"), 1)
+        ));
+        assert_eq!(
+            snap.reboot_required.as_deref(),
+            Some("PreArm: Accels calibrated requires reboot")
+        );
+
+        // Boot time going backwards indicates an actual reboot -> clears flag
+        assert!(apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(make_system_time(500), 1)
+        ));
+        assert_eq!(snap.reboot_required, None);
+    }
+
+    #[test]
+    fn test_compass_reboot_flag_sets_reboot_required() {
+        let mut snap = SessionSnapshot::default();
+        snap.setup.handle_calibration_event(
+            &lunar_core::calibration::CalibrationEvent::CompassComplete {
+                success: true,
+                reboot_required: true,
+            },
+        );
+        apply_compass_reboot_flag(&mut snap);
+        assert!(snap.setup.compass_reboot_required);
+        assert!(snap.reboot_required.is_some());
+
+        // Boot-time reset clears both flags
+        let mut tracker = BootTimeTracker::default();
+        apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(make_system_time(20_000), 1),
+        );
+        apply_reboot_message(
+            &mut snap,
+            &mut tracker,
+            &make_session_frame(make_system_time(300), 1),
+        );
+        assert!(!snap.setup.compass_reboot_required);
+        assert_eq!(snap.reboot_required, None);
+    }
+
+    #[test]
+    fn test_resolve_auto_serial_link() {
+        let found = || Some("COM9".to_string());
+        assert_eq!(
+            resolve_auto_serial_link_with("serial:auto", found).unwrap(),
+            "serial:COM9:115200"
+        );
+        assert_eq!(
+            resolve_auto_serial_link_with("serial:auto:57600", found).unwrap(),
+            "serial:COM9:57600"
+        );
+        assert_eq!(
+            resolve_auto_serial_link_with("udp:0.0.0.0:14550", found).unwrap(),
+            "udp:0.0.0.0:14550"
+        );
+        assert_eq!(
+            resolve_auto_serial_link_with("serial:COM5:115200", found).unwrap(),
+            "serial:COM5:115200"
+        );
+        assert!(resolve_auto_serial_link_with("serial:auto:0", found).is_err());
+        assert!(resolve_auto_serial_link_with("serial:auto:abc", found).is_err());
+
+        let err = resolve_auto_serial_link_with("serial:auto", || None).unwrap_err();
+        assert!(err.contains("USB'de uçuş kontrolcüsü bulunamadı"), "{err}");
     }
 }

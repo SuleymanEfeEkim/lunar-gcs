@@ -117,7 +117,9 @@ impl MapState {
     }
 
     pub fn update_telemetry(&mut self, snapshot: &SessionSnapshot) {
-        if let (Some(lat), Some(lon)) = (snapshot.telemetry.lat, snapshot.telemetry.lon) {
+        if let (Some(lat), Some(lon)) = (snapshot.telemetry.lat, snapshot.telemetry.lon)
+            && lunar_app::telemetry::valid_position(lat, lon)
+        {
             let current_pos = lat_lon(lat, lon);
 
             if let Some((t_lat, t_lon, _)) = self.target_pos {
@@ -449,11 +451,15 @@ pub fn render_map(
     state.update_telemetry(snapshot);
 
     let vehicle_pos = match (snapshot.telemetry.lat, snapshot.telemetry.lon) {
-        (Some(lat), Some(lon)) => Some(lat_lon(lat, lon)),
+        (Some(lat), Some(lon)) if lunar_app::telemetry::valid_position(lat, lon) => {
+            Some(lat_lon(lat, lon))
+        }
         _ => None,
     };
     let home_pos = match (snapshot.telemetry.home_lat, snapshot.telemetry.home_lon) {
-        (Some(lat), Some(lon)) => Some(lat_lon(lat, lon)),
+        (Some(lat), Some(lon)) if lunar_app::telemetry::valid_position(lat, lon) => {
+            Some(lat_lon(lat, lon))
+        }
         _ => None,
     };
     let is_lost = snapshot.status == SessionStatus::Lost;

@@ -302,6 +302,7 @@ pub struct LunarGcsApp {
     theme_anim: Option<ThemeTransition>,
     close_confirm_dialog: ConfirmDialogState,
     close_confirmed: bool,
+    reboot_confirm_dialog: ConfirmDialogState,
     armed_since: Option<Instant>,
     first_frame: bool,
     cli: CliArgs,
@@ -311,7 +312,7 @@ pub struct LunarGcsApp {
 }
 
 impl LunarGcsApp {
-    pub fn new(cc: &CreationContext<'_>, cli: CliArgs) -> Self {
+    pub fn new(cc: &CreationContext<'_>, mut cli: CliArgs) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         #[cfg(lunar_has_icon)]
         if let Ok(icon) =
@@ -386,7 +387,11 @@ impl LunarGcsApp {
                         let is_admin =
                             session.current_user().as_ref().map(|u| u.role) == Some(Role::Admin);
                         if is_admin && let Some(link) = pending_connect.take() {
-                            session.connect(&link, None);
+                            let (target, resolved_opt) = resolve_startup_connect_link(&link);
+                            if let Some(resolved) = resolved_opt {
+                                cli.connect = Some(resolved);
+                            }
+                            session.connect(&target, None);
                         }
                     }
                     Err(err) => {
@@ -394,8 +399,12 @@ impl LunarGcsApp {
                     }
                 }
             }
-        } else if let Some(link) = &cli.connect {
-            session.connect(link, None);
+        } else if let Some(link) = cli.connect.clone() {
+            let (target, resolved_opt) = resolve_startup_connect_link(&link);
+            if let Some(resolved) = resolved_opt {
+                cli.connect = Some(resolved);
+            }
+            session.connect(&target, None);
         }
 
         // Draft only: nothing is sent to the vehicle until the user presses Upload.
@@ -502,6 +511,7 @@ impl LunarGcsApp {
             theme_anim: None,
             close_confirm_dialog: ConfirmDialogState::default(),
             close_confirmed: false,
+            reboot_confirm_dialog: ConfirmDialogState::default(),
             armed_since: None,
             first_frame: true,
             cli,
@@ -811,7 +821,11 @@ impl App for LunarGcsApp {
                 let is_admin =
                     self.session.current_user().as_ref().map(|u| u.role) == Some(Role::Admin);
                 if is_admin && let Some(link) = self.pending_connect.take() {
-                    self.session.connect(&link, None);
+                    let (target, resolved_opt) = resolve_startup_connect_link(&link);
+                    if let Some(resolved) = resolved_opt {
+                        self.cli.connect = Some(resolved);
+                    }
+                    self.session.connect(&target, None);
                 }
                 ctx.request_repaint();
             }
@@ -964,6 +978,124 @@ impl App for LunarGcsApp {
                                             } else {
                                                 self.fly_page_state.dismissed_lost = true;
                                             }
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                }
+
+                if let Some(reason) = &snapshot.reboot_required {
+                    ui.add_space(8.0);
+                    let reboot_text = i18n::reboot_required_banner(reason);
+                    let btn_text = i18n::t(Key::RebootNowBtn);
+                    let is_connected = snapshot.status == SessionStatus::Connected;
+                    let is_armed = snapshot.telemetry.armed == Some(true);
+                    let can_reboot = is_connected && !is_armed;
+                    let disabled_tip = if is_armed {
+                        i18n::t(Key::RebootDisarmFirst)
+                    } else {
+                        i18n::t(Key::FlyConnectFirst)
+                    };
+
+                    egui::Frame::NONE
+                        .fill(colors.warn_bg)
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(egui::CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(12, 0))
+                        .show(ui, |ui| {
+                            let full_w = crate::widgets::shared::non_neg(ui.available_width());
+                            ui.set_width(full_w);
+                            ui.set_height(32.0);
+                            ui.horizontal_centered(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
+                                let btn_w = ui
+                                    .painter()
+                                    .layout_no_wrap(
+                                        btn_text.to_string(),
+                                        crate::theme::font_meta(),
+                                        colors.fg,
+                                    )
+                                    .size()
+                                    .x
+                                    + 24.0;
+                                let left_w = (full_w - btn_w - 8.0).max(0.0);
+
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(left_w, 32.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_clip_rect(ui.max_rect());
+                                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
+                                        ui.label(
+                                            egui::RichText::new(crate::icons::WARNING)
+                                                .size(15.0)
+                                                .color(colors.warn),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&reboot_text)
+                                                    .font(crate::theme::font_body())
+                                                    .color(colors.fg),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(&reboot_text);
+                                    },
+                                );
+
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let (fill, hover_fill, stroke, fg) = if can_reboot {
+                                            (
+                                                colors.surface,
+                                                colors.surface_hover,
+                                                egui::Stroke::new(1.0_f32, colors.border),
+                                                colors.fg,
+                                            )
+                                        } else {
+                                            (
+                                                colors.surface.gamma_multiply(0.55),
+                                                colors.surface.gamma_multiply(0.55),
+                                                egui::Stroke::new(
+                                                    1.0_f32,
+                                                    colors.border.gamma_multiply(0.55),
+                                                ),
+                                                colors.fg_muted.gamma_multiply(0.45),
+                                            )
+                                        };
+                                        let mut reboot_resp =
+                                            crate::widgets::shared::animated_button(
+                                                ui,
+                                                btn_text,
+                                                crate::widgets::shared::AnimatedButtonStyle {
+                                                    fill,
+                                                    hover_fill,
+                                                    stroke,
+                                                    hover_stroke: stroke,
+                                                    fg,
+                                                    hover_fg: fg,
+                                                    ripple_color: fg,
+                                                    font: crate::theme::font_meta(),
+                                                    corner_radius_px: 255.0,
+                                                    min_size: egui::vec2(0.0, 22.0),
+                                                    padding: egui::vec2(10.0, 3.0),
+                                                    enabled: can_reboot,
+                                                },
+                                            );
+                                        if !can_reboot {
+                                            reboot_resp = reboot_resp
+                                                .on_disabled_hover_text(disabled_tip)
+                                                .on_hover_text(disabled_tip);
+                                        }
+                                        if reboot_resp.clicked() && can_reboot {
+                                            self.reboot_confirm_dialog.open(
+                                                "reboot_autopilot",
+                                                i18n::t(Key::RebootConfirmTitle),
+                                                i18n::t(Key::RebootConfirmDesc),
+                                                false,
+                                            );
                                         }
                                     },
                                 );
@@ -1135,6 +1267,15 @@ impl App for LunarGcsApp {
             &mut self.close_confirmed,
             &self.current_colors,
         );
+        if let DialogResult::Confirmed {
+            action_id: "reboot_autopilot",
+            ..
+        } = render_confirm_dialog(ctx, &mut self.reboot_confirm_dialog, &self.current_colors)
+            && snapshot.status == SessionStatus::Connected
+            && snapshot.telemetry.armed != Some(true)
+        {
+            self.session.setup_reboot_autopilot();
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1325,6 +1466,19 @@ fn paint_moonlight_background(ctx: &Context, colors: &ThemeColors) {
     painter.rect_filled(rect, egui::CornerRadius::ZERO, colors.bg);
     if let Some(mesh) = build_moonlight_glow_mesh(rect, colors.moon_soft) {
         painter.add(egui::Shape::mesh(Arc::new(mesh)));
+    }
+}
+
+fn resolve_startup_connect_link(link: &str) -> (String, Option<String>) {
+    match lunar_app::session::resolve_auto_serial_link(link) {
+        Ok(resolved) => {
+            if resolved != link {
+                (resolved.clone(), Some(resolved))
+            } else {
+                (resolved, None)
+            }
+        }
+        Err(_) => (link.to_string(), None),
     }
 }
 

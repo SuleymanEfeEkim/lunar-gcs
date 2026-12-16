@@ -1103,6 +1103,15 @@ pub async fn read_compassmot_params(params: &ParamClient) -> Result<Vec<(String,
 }
 
 pub async fn reboot_autopilot(cmd: &CommandClient) -> Result<(), UiError> {
+    if cmd.is_armed_or_arming() {
+        return Err(UiError::new(
+            lunar_core::lang::pick("Yeniden başlatma engellendi", "Reboot blocked"),
+            lunar_core::lang::pick(
+                "Araç arm durumundayken yeniden başlatılamaz. Önce disarm edin.",
+                "Cannot reboot while the vehicle is armed. Disarm first.",
+            ),
+        ));
+    }
     cmd.reboot_autopilot()
         .await
         .map_err(crate::commands::map_cmd_error)?;

@@ -34,6 +34,12 @@ pub fn text(key: Key) -> &'static str {
             "Yer istasyonu kapanırsa telemetri ve komut bağlantısı kesilir. Yine de kapatılsın mı?"
         }
         Key::Disconnected => "Bağlı değil",
+        Key::RebootNowBtn => "Yeniden başlat",
+        Key::RebootDisarmFirst => "Önce disarm edin",
+        Key::RebootConfirmTitle => "Otopilotu yeniden başlat",
+        Key::RebootConfirmDesc => {
+            "Otopilot yeniden başlatılacak. Bu sırada araç bağlantısı kısa süre kesilir ve yapılan değişiklikler etkinleşir."
+        }
 
         // Connection badge
         Key::ConnSignedText => "Bağlı · imzalı",

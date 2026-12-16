@@ -106,6 +106,10 @@ define_keys!(
     CloseGuardTitle,
     CloseGuardConsequence,
     Disconnected,
+    RebootNowBtn,
+    RebootDisarmFirst,
+    RebootConfirmTitle,
+    RebootConfirmDesc,
     // Connection badge
     ConnSignedText,
     ConnSignedHint,
@@ -1279,6 +1283,14 @@ pub fn alert_link_lost(secs: f32) -> String {
     match current_lang() {
         Lang::Tr => format!("Bağlantı koptu ({secs:.0} sn sessiz)"),
         Lang::En => format!("Connection lost ({secs:.0} s silent)"),
+    }
+}
+
+/// App-wide reboot-required banner text with the reason reported by the vehicle.
+pub fn reboot_required_banner(reason: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Araç yeniden başlatılmalı: {reason}"),
+        Lang::En => format!("Vehicle reboot required: {reason}"),
     }
 }
 

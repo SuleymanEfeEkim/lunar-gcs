@@ -1627,6 +1627,13 @@ fn render_compass_step(
                     // Reboot required banner
                     if snapshot.setup.compass_reboot_required {
                         let connected = snapshot.status == SessionStatus::Connected;
+                        let armed = snapshot.telemetry.armed == Some(true);
+                        let can_reboot = connected && !armed;
+                        let disabled_tip = if armed {
+                            i18n::t(Key::RebootDisarmFirst)
+                        } else {
+                            i18n::t(Key::FlyConnectFirst)
+                        };
                         Frame::NONE
                             .fill(colors.warn_bg)
                             .stroke(Stroke::NONE)
@@ -1651,12 +1658,17 @@ fn render_compass_step(
                                             ui,
                                             colors,
                                             i18n::t(Key::SetupCompassRebootBtn),
-                                            connected,
+                                            can_reboot,
                                         )
-                                        .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
+                                        .on_disabled_hover_text(disabled_tip)
                                         .clicked()
                                         {
-                                            session.setup_reboot_autopilot();
+                                            state.confirm_dialog.open(
+                                                "reboot_autopilot",
+                                                i18n::t(Key::RebootConfirmTitle),
+                                                i18n::t(Key::RebootConfirmDesc),
+                                                false,
+                                            );
                                         }
                                     });
                                 });
@@ -4096,6 +4108,13 @@ fn handle_confirm_dialog(
             }
             "compass_accept" => {
                 session.setup_accept_compass();
+            }
+            "reboot_autopilot" => {
+                if snapshot.status == SessionStatus::Connected
+                    && snapshot.telemetry.armed != Some(true)
+                {
+                    session.setup_reboot_autopilot();
+                }
             }
             "compassmot" => {
                 let calib = session.calibration_client();

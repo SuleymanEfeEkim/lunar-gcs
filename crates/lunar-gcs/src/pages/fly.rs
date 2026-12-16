@@ -846,7 +846,12 @@ pub fn render_fly_page(
     if !state.toasts.is_empty() {
         let alert_showing = (snapshot.status == SessionStatus::Lost && !state.dismissed_lost)
             || snapshot.newest_danger_alert.is_some();
-        let toast_y = if alert_showing { 84.0 } else { 52.0 };
+        let reboot_showing = snapshot.reboot_required.is_some();
+        let toast_y = match (alert_showing, reboot_showing) {
+            (true, true) => 124.0,
+            (true, false) | (false, true) => 84.0,
+            (false, false) => 52.0,
+        };
         Area::new(Id::new("toast_notification_layer"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, toast_y))

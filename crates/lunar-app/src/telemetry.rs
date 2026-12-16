@@ -47,6 +47,16 @@ fn strip_prefix(s: &str, prefix: &str) -> String {
     s.strip_prefix(prefix).unwrap_or(s).to_string()
 }
 
+/// Returns `true` when `(lat, lon)` represents a finite geographic coordinate
+/// and not the `(0.0, 0.0)` sentinel sent by ArduPilot before acquiring a fix.
+pub fn valid_position(lat: f64, lon: f64) -> bool {
+    lat.is_finite()
+        && lon.is_finite()
+        && !(lat == 0.0 && lon == 0.0)
+        && (-90.0..=90.0).contains(&lat)
+        && (-180.0..=180.0).contains(&lon)
+}
+
 /// Update the snapshot from one frame. Returns true if anything changed.
 pub fn apply(t: &mut Telemetry, frame: &Frame) -> bool {
     let sysid = u8::try_from(frame.header.system_id).ok();
@@ -67,8 +77,15 @@ pub fn apply(t: &mut Telemetry, frame: &Frame) -> bool {
             t.yaw_deg = Some(a.yaw.to_degrees());
         }
         MavMessage::GLOBAL_POSITION_INT(p) => {
-            t.lat = Some(f64::from(p.lat) / 1e7);
-            t.lon = Some(f64::from(p.lon) / 1e7);
+            let lat = f64::from(p.lat) / 1e7;
+            let lon = f64::from(p.lon) / 1e7;
+            if valid_position(lat, lon) {
+                t.lat = Some(lat);
+                t.lon = Some(lon);
+            } else {
+                t.lat = None;
+                t.lon = None;
+            }
             t.alt_rel_m = Some(p.relative_alt as f32 / 1000.0);
             if p.hdg != u16::MAX {
                 t.heading_deg = Some(f32::from(p.hdg) / 100.0);
@@ -105,9 +122,17 @@ pub fn apply(t: &mut Telemetry, frame: &Frame) -> bool {
             t.ekf_flags = Some(e.flags.bits());
         }
         MavMessage::HOME_POSITION(h) => {
-            t.home_lat = Some(f64::from(h.latitude) / 1e7);
-            t.home_lon = Some(f64::from(h.longitude) / 1e7);
-            t.home_alt_m = Some(h.altitude as f32 / 1000.0);
+            let hlat = f64::from(h.latitude) / 1e7;
+            let hlon = f64::from(h.longitude) / 1e7;
+            if valid_position(hlat, hlon) {
+                t.home_lat = Some(hlat);
+                t.home_lon = Some(hlon);
+                t.home_alt_m = Some(h.altitude as f32 / 1000.0);
+            } else {
+                t.home_lat = None;
+                t.home_lon = None;
+                t.home_alt_m = None;
+            }
         }
         _ => return false,
     }
@@ -308,5 +333,75 @@ mod tests {
         });
         assert!(!apply(&mut t, &make_frame(att, 2)));
         assert_eq!(t.roll_deg, None);
+    }
+
+    #[test]
+    fn test_valid_position() {
+        assert!(!valid_position(0.0, 0.0));
+        assert!(!valid_position(-0.0, 0.0));
+        assert!(!valid_position(f64::NAN, 35.0));
+        assert!(!valid_position(39.0, f64::INFINITY));
+        assert!(!valid_position(39.0, f64::NEG_INFINITY));
+        assert!(!valid_position(91.0, 0.0));
+        assert!(!valid_position(0.0, 181.0));
+
+        assert!(valid_position(39.5, 35.2));
+        assert!(valid_position(0.0, 10.0));
+        assert!(valid_position(-33.8688, 151.2093));
+    }
+
+    #[test]
+    fn test_apply_zero_position_treated_as_none() {
+        let mut t = Telemetry::default();
+        let valid_pos = MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {
+            time_boot_ms: 1000,
+            lat: 395000000,
+            lon: 352000000,
+            alt: 120000,
+            relative_alt: 25000,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            hdg: 9000,
+        });
+        assert!(apply(&mut t, &make_frame(valid_pos, 1)));
+        assert!(t.lat.is_some());
+        assert!(t.lon.is_some());
+
+        // Losing GPS fix causes ArduPilot to send 0,0; must clear lat/lon to None.
+        let zero_pos = MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {
+            time_boot_ms: 2000,
+            lat: 0,
+            lon: 0,
+            alt: 0,
+            relative_alt: 12000,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            hdg: 18000,
+        });
+        assert!(apply(&mut t, &make_frame(zero_pos, 1)));
+        assert_eq!(t.lat, None);
+        assert_eq!(t.lon, None);
+        assert_eq!(t.alt_rel_m, Some(12.0));
+        assert_eq!(t.heading_deg, Some(180.0));
+
+        let zero_home = MavMessage::HOME_POSITION(HOME_POSITION_DATA {
+            latitude: 0,
+            longitude: 0,
+            altitude: 50000,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            q: [0.0; 4],
+            approach_x: 0.0,
+            approach_y: 0.0,
+            approach_z: 0.0,
+            time_usec: 0,
+        });
+        assert!(apply(&mut t, &make_frame(zero_home, 1)));
+        assert_eq!(t.home_lat, None);
+        assert_eq!(t.home_lon, None);
+        assert_eq!(t.home_alt_m, None);
     }
 }

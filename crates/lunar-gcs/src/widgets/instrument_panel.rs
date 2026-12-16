@@ -27,7 +27,9 @@ fn compute_fresh_and_home(snapshot: &SessionSnapshot) -> (Option<u64>, bool, Opt
     let is_fresh = health::fresh(HealthLevel::Ok, age_ms) != HealthLevel::Unknown;
 
     let (home_lat, home_lon) = match (t.home_lat, t.home_lon) {
-        (Some(hlat), Some(hlon)) => (Some(hlat), Some(hlon)),
+        (Some(hlat), Some(hlon)) if lunar_app::telemetry::valid_position(hlat, hlon) => {
+            (Some(hlat), Some(hlon))
+        }
         _ => snapshot
             .mission_on_vehicle
             .as_ref()
@@ -37,14 +39,21 @@ fn compute_fresh_and_home(snapshot: &SessionSnapshot) -> (Option<u64>, bool, Opt
                     .find(|it| it.seq == 0 && (it.x != 0 || it.y != 0))
             })
             .map(|it| (it.x as f64 / 1e7, it.y as f64 / 1e7))
+            .filter(|&(lat, lon)| lunar_app::telemetry::valid_position(lat, lon))
             .unzip(),
     };
 
     let home = match (t.lat, t.lon, home_lat, home_lon) {
-        (Some(lat), Some(lon), Some(hlat), Some(hlon)) if is_fresh => Some((
-            haversine(lat, lon, hlat, hlon),
-            bearing_deg(lat, lon, hlat, hlon),
-        )),
+        (Some(lat), Some(lon), Some(hlat), Some(hlon))
+            if is_fresh
+                && lunar_app::telemetry::valid_position(lat, lon)
+                && lunar_app::telemetry::valid_position(hlat, hlon) =>
+        {
+            Some((
+                haversine(lat, lon, hlat, hlon),
+                bearing_deg(lat, lon, hlat, hlon),
+            ))
+        }
         _ => None,
     };
 

@@ -178,7 +178,9 @@ pub fn render_vehicle_card(
             };
             let pos_text = if is_fresh {
                 match (snapshot.telemetry.lat, snapshot.telemetry.lon) {
-                    (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
+                    (Some(lat), Some(lon)) if lunar_app::telemetry::valid_position(lat, lon) => {
+                        format!("{lat:.6}, {lon:.6}")
+                    }
                     _ => "—".to_string(),
                 }
             } else {
