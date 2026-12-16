@@ -201,8 +201,8 @@ Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı
 **Kaynaktan derleme** (Rust 1.90+):
 
 ```bash
-git clone https://github.com/SuleymanEfeEkim/lunaruav-gcs.git
-cd lunaruav-gcs
+git clone https://github.com/SuleymanEfeEkim/lunar-gcs.git
+cd lunar-gcs
 cargo run --release -p lunar-gcs
 ```
 
@@ -445,8 +445,8 @@ Plugins run as separate processes with a dependency tree, permissions and live l
 **Build from source** (Rust 1.90+):
 
 ```bash
-git clone https://github.com/SuleymanEfeEkim/lunaruav-gcs.git
-cd lunaruav-gcs
+git clone https://github.com/SuleymanEfeEkim/lunar-gcs.git
+cd lunar-gcs
 cargo run --release -p lunar-gcs
 ```
 

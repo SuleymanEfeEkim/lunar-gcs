@@ -9,7 +9,7 @@ rust-version = "1.90"
 authors = ["LUNAR UAV"]
 license = "GPL-3.0-or-later"
 publish = false
-repository = "https://github.com/SuleymanEfeEkim/lunaruav-gcs"
+repository = "https://github.com/SuleymanEfeEkim/lunar-gcs"
 
 [workspace.dependencies]
 lunar-core = { path = "crates/lunar-core" }
