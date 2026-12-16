@@ -69,6 +69,8 @@ pub struct SetupPageState {
     pub frame_class: i32,
     pub frame_type: i32,
     pub frame_initialized: bool,
+    /// Last `(FRAME_CLASS, FRAME_TYPE)` seen from the vehicle.
+    pub frame_last_vehicle: Option<(i32, i32)>,
     pub frame_save_feedback: Option<String>,
 
     // Step 6: RC
@@ -136,6 +138,7 @@ impl Default for SetupPageState {
             frame_class: 1, // Quad
             frame_type: 1,  // X
             frame_initialized: false,
+            frame_last_vehicle: None,
             frame_save_feedback: None,
 
             rc_map_roll: 1,
@@ -2527,13 +2530,25 @@ fn render_motor_test_step(
     snapshot: &SessionSnapshot,
     colors: &ThemeColors,
 ) {
+    // Always the frame the vehicle reports, never the unsaved selection of the frame step.
+    let vehicle = vehicle_frame(snapshot);
+    let (frame_class, frame_type) = vehicle.unwrap_or((state.frame_class, state.frame_type));
+    let motor_count = illustrations::frame_motors(frame_class, frame_type).len() as u8;
+    let frame_supported = vehicle.is_some() && motor_count > 0;
+    if motor_count > 0 && !(1..=motor_count).contains(&state.motor_test_motor) {
+        state.motor_test_motor = 1;
+    }
+    // The session reports the test sequence it sent; show it as the diagram's motor number.
+    let seq_to_num = |seq: u8| -> u8 {
+        illustrations::motor_num_for_test_seq(frame_class, frame_type, seq).unwrap_or(seq)
+    };
     let highlight_motor = match &snapshot.setup.motor_test {
-        MotorTestUiStatus::Testing { motor } => *motor,
+        MotorTestUiStatus::Testing { motor } => seq_to_num(*motor),
         _ => state.motor_test_motor,
     };
     let frame_state = FrameDiagramState {
-        frame_class: state.frame_class,
-        frame_type: state.frame_type,
+        frame_class,
+        frame_type,
         highlight_motor: Some(highlight_motor),
         highlight_frame: false,
     };
@@ -2573,7 +2588,42 @@ fn render_motor_test_step(
                         );
                     }
 
-                    // Motor selection buttons (1..8)
+                    // Frame as reported by the vehicle (FRAME_CLASS / FRAME_TYPE)
+                    match vehicle {
+                        Some((class, ftype)) if motor_count > 0 => {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}: {}  ·  FRAME_CLASS {class}, FRAME_TYPE {ftype}",
+                                    i18n::t(Key::SetupMotorFrameDetected),
+                                    illustrations::frame_short_label(class, ftype),
+                                ))
+                                .size(12.0)
+                                .color(colors.fg_muted),
+                            );
+                        }
+                        Some(_) => {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(i18n::t(Key::SetupMotorFrameUnsupported))
+                                        .size(12.0)
+                                        .color(colors.warn),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        None => {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(i18n::t(Key::SetupMotorFrameWaiting))
+                                        .size(12.0)
+                                        .color(colors.fg_muted),
+                                )
+                                .wrap(),
+                            );
+                        }
+                    }
+
+                    // Motor selection buttons: one per motor on the vehicle's frame
                     ui.label(
                         RichText::new(i18n::t(Key::SetupMotorSelectLabel))
                             .size(13.0)
@@ -2582,8 +2632,12 @@ fn render_motor_test_step(
                     );
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        for m in 1..=8 {
+                        for m in 1..=motor_count {
                             let is_sel = state.motor_test_motor == m;
+                            let seq_letter =
+                                illustrations::motor_test_seq(frame_class, frame_type, m)
+                                    .map(|s| char::from(b'A' + s.saturating_sub(1)))
+                                    .unwrap_or('?');
                             let btn = egui::Button::new(
                                 RichText::new(format!("{m}"))
                                     .font(FontId::new(13.0, theme::mono()))
@@ -2598,7 +2652,14 @@ fn render_motor_test_step(
                             .corner_radius(CornerRadius::same(6))
                             .min_size(vec2(36.0, 32.0));
 
-                            if ui.add(btn).clicked() {
+                            if ui
+                                .add_enabled(frame_supported, btn)
+                                .on_hover_text(format!(
+                                    "{}: {seq_letter}",
+                                    i18n::t(Key::SetupMotorTestOrderHint)
+                                ))
+                                .clicked()
+                            {
                                 state.motor_test_motor = m;
                             }
                         }
@@ -2635,21 +2696,21 @@ fn render_motor_test_step(
                     match &snapshot.setup.motor_test {
                         MotorTestUiStatus::Testing { motor } => {
                             ui.label(
-                                RichText::new(i18n::setup_motor_testing(*motor))
+                                RichText::new(i18n::setup_motor_testing(seq_to_num(*motor)))
                                     .size(12.0)
                                     .color(colors.info),
                             );
                         }
                         MotorTestUiStatus::Completed { motor } => {
                             ui.label(
-                                RichText::new(i18n::setup_motor_completed(*motor))
+                                RichText::new(i18n::setup_motor_completed(seq_to_num(*motor)))
                                     .size(12.0)
                                     .color(colors.ok),
                             );
                         }
                         MotorTestUiStatus::Failed { motor, reason } => {
                             ui.label(
-                                RichText::new(i18n::setup_motor_failed(*motor, reason))
+                                RichText::new(i18n::setup_motor_failed(seq_to_num(*motor), reason))
                                     .size(12.0)
                                     .color(colors.danger),
                             );
@@ -2660,9 +2721,14 @@ fn render_motor_test_step(
                     // Action button with Slide-to-confirm and propeller warning
                     let connected = snapshot.status == SessionStatus::Connected;
                     let start_btn_label = i18n::setup_motor_start_btn(state.motor_test_motor);
-                    if danger_button_enabled(ui, colors, &start_btn_label, connected && !is_armed)
-                        .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
-                        .clicked()
+                    if danger_button_enabled(
+                        ui,
+                        colors,
+                        &start_btn_label,
+                        connected && !is_armed && frame_supported,
+                    )
+                    .on_disabled_hover_text(i18n::t(Key::FlyConnectFirst))
+                    .clicked()
                     {
                         state.confirm_dialog.open(
                             "motor_test",
@@ -2833,18 +2899,30 @@ fn danger_button_enabled(
 // Parameter Syncing Helper
 // ---------------------------------------------------------------------------
 
+/// `(FRAME_CLASS, FRAME_TYPE)` as reported by the connected vehicle, once both are known.
+fn vehicle_frame(snapshot: &SessionSnapshot) -> Option<(i32, i32)> {
+    let get = |name: &str| {
+        snapshot
+            .params
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.value.round() as i32)
+    };
+    Some((get("FRAME_CLASS")?, get("FRAME_TYPE")?))
+}
+
 fn sync_parameters_if_needed(state: &mut SetupPageState, snapshot: &SessionSnapshot) {
     if snapshot.params.is_empty() {
         return;
     }
 
-    if !state.frame_initialized {
-        if let Some(p) = snapshot.params.iter().find(|p| p.name == "FRAME_CLASS") {
-            state.frame_class = p.value.round() as i32;
-        }
-        if let Some(p) = snapshot.params.iter().find(|p| p.name == "FRAME_TYPE") {
-            state.frame_type = p.value.round() as i32;
-        }
+    // Follow the vehicle's frame: initialise once both params arrived, and re-sync whenever
+    // the vehicle reports a different frame (after a write, reboot or another vehicle).
+    if let Some(frame) = vehicle_frame(snapshot)
+        && (!state.frame_initialized || state.frame_last_vehicle != Some(frame))
+    {
+        (state.frame_class, state.frame_type) = frame;
+        state.frame_last_vehicle = Some(frame);
         state.frame_initialized = true;
     }
 
@@ -2973,11 +3051,19 @@ fn handle_confirm_dialog(
     match render_confirm_dialog(ctx, &mut state.confirm_dialog, colors) {
         DialogResult::Confirmed { action_id, .. } => match action_id {
             "motor_test" => {
-                session.setup_motor_test(
-                    state.motor_test_motor,
-                    state.motor_test_throttle,
-                    state.motor_test_duration,
-                );
+                // ArduPilot's MAV_CMD_DO_MOTOR_TEST addresses motors by test sequence
+                // (clockwise from the nose), not by motor number. Map the motor number the
+                // user picked on the diagram through the vehicle's real frame; never send
+                // a test when the frame is unknown.
+                if let Some(seq) = vehicle_frame(snapshot).and_then(|(class, ftype)| {
+                    illustrations::motor_test_seq(class, ftype, state.motor_test_motor)
+                }) {
+                    session.setup_motor_test(
+                        seq,
+                        state.motor_test_throttle,
+                        state.motor_test_duration,
+                    );
+                }
             }
             "esc_cal" => {
                 session.setup_write_esc_calibration();

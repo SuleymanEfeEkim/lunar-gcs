@@ -1129,6 +1129,15 @@ pub fn text(key: Key) -> &'static str {
             "Araç ARM durumunda. Motor testi yapabilmek için önce disarm edin."
         }
         Key::SetupMotorSelectLabel => "Test edilecek motor",
+        Key::SetupMotorFrameDetected => "Araçtan okunan çerçeve",
+        Key::SetupMotorFrameWaiting => {
+            "Çerçeve bilgisi (FRAME_CLASS / FRAME_TYPE) araçtan bekleniyor. Gelene kadar motor testi kapalı."
+        }
+        Key::SetupMotorFrameUnsupported => {
+            "Bu çerçeve türü için motor şeması yok. Yanlış motoru döndürmemek için motor testi kapalı."
+        }
+        Key::SetupMotorTestOrderHint => "ArduPilot test sırası (burundan saat yönünde)",
+        Key::SetupIllNoDiagram => "Bu çerçeve için şema yok",
         Key::SetupMotorThrottleLabel => "Gaz yüzdesi (Maks %20):",
         Key::SetupMotorDurationLabel => "Süre (Maks 5 sn):",
         Key::SetupEscInstr1 => "Pervaneleri mutlaka sökün ve bataryayı çıkarın.",

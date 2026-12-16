@@ -82,8 +82,7 @@ pub fn render_top_bar(
         BarDensity::Tight
     };
 
-    let (full, header_bg_resp) =
-        ui.allocate_exact_size(vec2(avail_w, 44.0), Sense::click_and_drag());
+    let (full, header_bg_resp) = ui.allocate_exact_size(vec2(avail_w, 44.0), Sense::click());
     let mut close_clicked = false;
 
     // 1. Right side controls drawn first using right-to-left layout
@@ -427,14 +426,35 @@ pub fn render_top_bar(
     }
 
     // 4. Empty header area acts as title bar: drag moves window, double-click toggles maximized.
-    // The background response was allocated first, so egui only reports a drag/double-click on
-    // it when no button or field is under the pointer; gaps between controls also drag.
+    // The background senses clicks only. Buttons sit on top of it, so it is "hovered" only
+    // when the pointer is over a real gap. (If it sensed drags, egui would route a
+    // press-and-drag that starts on a click-only button to the background and move the window.)
+    // A drag is armed only when the press itself lands on a gap, and starts once the pointer
+    // has clearly moved, so a click on a control can never move or maximize the window.
     {
+        let ctx = ui.ctx().clone();
+        let armed_id = Id::new("lunar_header_drag_armed");
+        let (pressed, down, dragging) = ui.input(|i| {
+            (
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.is_decidedly_dragging(),
+            )
+        });
+        if pressed {
+            let on_gap = header_bg_resp.hovered();
+            ctx.data_mut(|d| d.insert_temp(armed_id, on_gap));
+        }
+        let armed = ctx.data(|d| d.get_temp::<bool>(armed_id)).unwrap_or(false);
+
         if header_bg_resp.double_clicked() {
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
-        } else if header_bg_resp.drag_started() && ui.input(|i| i.pointer.primary_down()) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
+        } else if armed && down && dragging {
+            ctx.data_mut(|d| d.insert_temp(armed_id, false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        if !down && armed {
+            ctx.data_mut(|d| d.insert_temp(armed_id, false));
         }
     }
 

@@ -1115,6 +1115,15 @@ pub fn text(key: Key) -> &'static str {
         }
         Key::SetupMotorArmedErr => "Vehicle is ARMED. Disarm first before running motor test.",
         Key::SetupMotorSelectLabel => "Motor to test",
+        Key::SetupMotorFrameDetected => "Frame reported by vehicle",
+        Key::SetupMotorFrameWaiting => {
+            "Waiting for the frame (FRAME_CLASS / FRAME_TYPE) from the vehicle. Motor test is disabled until it arrives."
+        }
+        Key::SetupMotorFrameUnsupported => {
+            "No motor diagram for this frame type. Motor test is disabled so the wrong motor is never spun."
+        }
+        Key::SetupMotorTestOrderHint => "ArduPilot test order (clockwise from the nose)",
+        Key::SetupIllNoDiagram => "No diagram for this frame",
         Key::SetupMotorThrottleLabel => "Throttle % (Max 20%):",
         Key::SetupMotorDurationLabel => "Duration (Max 5 s):",
         Key::SetupEscInstr1 => "Remove all propellers and disconnect the battery.",

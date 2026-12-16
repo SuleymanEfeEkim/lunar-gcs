@@ -70,6 +70,8 @@ pub struct CliArgs {
     pub theme: Option<ThemeSetting>,
     /// Language override for this run only (`--lang tr|en`), e.g. for screenshots.
     pub lang: Option<lunar_app::settings::Language>,
+    /// Open the setup page at this wizard step (`--setup-step 1..=11`), e.g. for screenshots.
+    pub setup_step: Option<usize>,
 }
 
 impl Default for CliArgs {
@@ -84,6 +86,7 @@ impl Default for CliArgs {
             video: None,
             theme: None,
             lang: None,
+            setup_step: None,
         }
     }
 }
@@ -143,6 +146,10 @@ where
             }
         } else if let Some(val) = arg_str.strip_prefix("--connect=") {
             result.connect = Some(val.to_string());
+        } else if arg_str == "--setup-step" {
+            if let Some(next) = iter.next() {
+                result.setup_step = next.as_ref().trim().parse::<usize>().ok();
+            }
         } else if arg_str == "--page" {
             if let Some(next) = iter.next() {
                 result.page = Some(parse_page_name(next.as_ref()));
@@ -375,7 +382,17 @@ impl LunarGcsApp {
             map_state,
             fly_page_state: FlyPageState::default(),
             plan_page_state,
-            setup_page_state: SetupPageState::default(),
+            setup_page_state: {
+                let mut s = SetupPageState::default();
+                if let Some(&step) = cli
+                    .setup_step
+                    .and_then(|n| n.checked_sub(1))
+                    .and_then(|i| lunar_app::SetupStep::ALL.get(i))
+                {
+                    s.active_step = step;
+                }
+                s
+            },
             params_page_state: ParametersPageState::default(),
             analysis_page_state: AnalysisPageState::default(),
             simulation_page_state: SimulationPageState::default(),

@@ -1735,14 +1735,7 @@ pub fn render_plan_page(
                             .color(colors.danger),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button(
-                                RichText::new(icons::CLOSE)
-                                    .size(14.0)
-                                    .color(colors.fg_muted),
-                            )
-                            .clicked()
-                        {
+                        if crate::widgets::shared::dialog_close_button(ui, colors).clicked() {
                             state.danger_dialog_open = false;
                         }
                     });
@@ -1824,14 +1817,7 @@ pub fn render_plan_page(
                             .color(colors.warn),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button(
-                                RichText::new(icons::CLOSE)
-                                    .size(14.0)
-                                    .color(colors.fg_muted),
-                            )
-                            .clicked()
-                        {
+                        if crate::widgets::shared::dialog_close_button(ui, colors).clicked() {
                             state.warn_dialog_open = false;
                         }
                     });
@@ -1983,13 +1969,11 @@ pub fn render_plan_page(
                                             .strong()
                                             .color(colors.fg_on_solid),
                                     );
-                                    if ui
-                                        .button(
-                                            RichText::new(icons::CLOSE)
-                                                .size(12.0)
-                                                .color(colors.fg_on_solid),
-                                        )
-                                        .clicked()
+                                    if crate::widgets::shared::toast_close_button(
+                                        ui,
+                                        colors.fg_on_solid,
+                                    )
+                                    .clicked()
                                     {
                                         dismiss_id = Some(toast.id);
                                     }

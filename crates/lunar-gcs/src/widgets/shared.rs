@@ -1468,6 +1468,44 @@ pub fn round_icon_button(
     response
 }
 
+/// Borderless close "×" for solid-colored toasts: transparent at rest, a soft
+/// translucent circle on hover, so no gray default-button box appears on the toast.
+pub fn toast_close_button(ui: &mut Ui, fg: Color32) -> Response {
+    close_x_button(ui, fg, Color32::from_white_alpha(46), 20.0, 12.0)
+}
+
+/// Borderless close "×" for dialog headers: transparent at rest, `surface_hover` circle on hover.
+pub fn dialog_close_button(ui: &mut Ui, colors: &ThemeColors) -> Response {
+    close_x_button(ui, colors.fg_muted, colors.surface_hover, 28.0, 14.0)
+}
+
+fn close_x_button(
+    ui: &mut Ui,
+    fg: Color32,
+    hover_fill: Color32,
+    size: f32,
+    glyph: f32,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if response.hovered() {
+            painter.circle_filled(rect.center(), size / 2.0, hover_fill);
+        }
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            icons::CLOSE,
+            FontId::new(glyph, egui::FontFamily::Proportional),
+            fg,
+        );
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- LUNAR UAV mark (icon form of the LUNAR UAV Aerospace logo):
+       thin crescent outline around a solid crescent, X quad in the opening.
+       Geometry: outline = circle (122,134) r100 minus circle (150,106) r86;
+       solid = circle (122,134) r84 minus circle (150,106) r98. -->
+  <g transform="translate(7 -7)" fill="#EEF2FB" stroke="#EEF2FB" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="none" stroke-width="7"
+          d="M99.15 36.65 A100 100 0 1 0 219.35 156.85 A86 86 0 1 1 99.15 36.65 Z"/>
+    <path stroke="none"
+          d="M54.50 84.00 A84 84 0 0 0 172.00 201.50 A98 98 0 0 1 54.50 84.00 Z"/>
+    <g fill="none">
+      <path stroke-width="11" d="M145 81 L183 119 M183 81 L145 119"/>
+      <circle cx="139" cy="75" r="14.5" stroke-width="6.5"/>
+      <circle cx="189" cy="75" r="14.5" stroke-width="6.5"/>
+      <circle cx="139" cy="125" r="14.5" stroke-width="6.5"/>
+      <circle cx="189" cy="125" r="14.5" stroke-width="6.5"/>
+    </g>
+    <rect x="155" y="91" width="18" height="18" rx="6" stroke="none"/>
+  </g>
+</svg>

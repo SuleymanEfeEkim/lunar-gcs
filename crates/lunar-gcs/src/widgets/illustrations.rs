@@ -146,341 +146,473 @@ pub struct FrameDiagramState {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotorSpec {
+    /// Normalized position; `+x` is right, `-y` is the nose (forward).
     pub x: f32,
     pub y: f32,
+    /// ArduPilot motor number (servo function MotorN), as printed on the frame diagram.
     pub num: u8,
     pub is_ccw: bool,
-    pub coaxial_layer: i8, // 0 = single, 1 = top, -1 = bottom
+    /// 0 = single, 1 = upper of a coaxial pair, -1 = lower of a coaxial pair.
+    pub coaxial_layer: i8,
+    /// ArduPilot motor-test sequence (1 = first motor clockwise from the nose).
+    /// `MAV_CMD_DO_MOTOR_TEST` param1 addresses motors by this number, not by `num`.
+    pub test_seq: u8,
 }
 
-/// Returns ArduPilot motor positions and spin directions for the given frame class and type.
-/// Coordinates are normalized in `-1.0..=1.0` where `-y` points forward (nose).
+// Motor layout tables adapted from ArduPilot `libraries/AP_Motors/AP_MotorsMatrix.cpp`
+// (Copter-4.5, GPL-3.0-or-later). Each entry is listed in motor-number order (index 0 =
+// Motor 1) exactly as ArduPilot defines it: (position, spins CCW, test order).
+// `A(deg)` is an arm angle clockwise from the nose; `R(roll, pitch)` is a raw factor pair
+// (`roll = -sin(angle)`, `pitch = cos(angle)`).
+#[derive(Clone, Copy)]
+enum P {
+    A(f32),
+    R(f32, f32),
+}
+use P::{A, R};
+
+const CCW: bool = true;
+const CW: bool = false;
+
+type Def = (P, bool, u8);
+
+const QUAD_PLUS: &[Def] = &[
+    (A(90.0), CCW, 2),
+    (A(-90.0), CCW, 4),
+    (A(0.0), CW, 1),
+    (A(180.0), CW, 3),
+];
+const QUAD_X: &[Def] = &[
+    (A(45.0), CCW, 1),
+    (A(-135.0), CCW, 3),
+    (A(-45.0), CW, 4),
+    (A(135.0), CW, 2),
+];
+// Quad V: same arm angles as X; the yaw factors (0.7981 / 1.0) keep their sign = spin dir.
+const QUAD_V: &[Def] = QUAD_X;
+const QUAD_H: &[Def] = &[
+    (A(45.0), CW, 1),
+    (A(-135.0), CW, 3),
+    (A(-45.0), CCW, 4),
+    (A(135.0), CCW, 2),
+];
+const QUAD_PLUSREV: &[Def] = &[
+    (A(90.0), CW, 2),
+    (A(-90.0), CW, 4),
+    (A(0.0), CCW, 1),
+    (A(180.0), CCW, 3),
+];
+const QUAD_BF_X: &[Def] = &[
+    (A(135.0), CW, 2),
+    (A(45.0), CCW, 1),
+    (A(-135.0), CCW, 3),
+    (A(-45.0), CW, 4),
+];
+const QUAD_BF_X_REV: &[Def] = &[
+    (A(135.0), CCW, 2),
+    (A(45.0), CW, 1),
+    (A(-135.0), CW, 3),
+    (A(-45.0), CCW, 4),
+];
+const QUAD_DJI_X: &[Def] = &[
+    (A(45.0), CCW, 1),
+    (A(-45.0), CW, 4),
+    (A(-135.0), CCW, 3),
+    (A(135.0), CW, 2),
+];
+const QUAD_CW_X: &[Def] = &[
+    (A(45.0), CCW, 1),
+    (A(135.0), CW, 2),
+    (A(-135.0), CCW, 3),
+    (A(-45.0), CW, 4),
+];
+const QUAD_Y4: &[Def] = &[
+    (R(-1.0, 1.0), CCW, 1),
+    (R(0.0, -1.0), CW, 2),
+    (R(0.0, -1.0), CCW, 3),
+    (R(1.0, 1.0), CW, 4),
+];
+
+const HEXA_PLUS: &[Def] = &[
+    (A(0.0), CW, 1),
+    (A(180.0), CCW, 4),
+    (A(-120.0), CW, 5),
+    (A(60.0), CCW, 2),
+    (A(-60.0), CCW, 6),
+    (A(120.0), CW, 3),
+];
+const HEXA_X: &[Def] = &[
+    (A(90.0), CW, 2),
+    (A(-90.0), CCW, 5),
+    (A(-30.0), CW, 6),
+    (A(150.0), CCW, 3),
+    (A(30.0), CCW, 1),
+    (A(-150.0), CW, 4),
+];
+const HEXA_H: &[Def] = &[
+    (R(-1.0, 0.0), CW, 2),
+    (R(1.0, 0.0), CCW, 5),
+    (R(1.0, 1.0), CW, 6),
+    (R(-1.0, -1.0), CCW, 3),
+    (R(-1.0, 1.0), CCW, 1),
+    (R(1.0, -1.0), CW, 4),
+];
+const HEXA_DJI_X: &[Def] = &[
+    (A(30.0), CCW, 1),
+    (A(-30.0), CW, 6),
+    (A(-90.0), CCW, 5),
+    (A(-150.0), CW, 4),
+    (A(150.0), CCW, 3),
+    (A(90.0), CW, 2),
+];
+const HEXA_CW_X: &[Def] = &[
+    (A(30.0), CCW, 1),
+    (A(90.0), CW, 2),
+    (A(150.0), CCW, 3),
+    (A(-150.0), CW, 4),
+    (A(-90.0), CCW, 5),
+    (A(-30.0), CW, 6),
+];
+
+const OCTA_PLUS: &[Def] = &[
+    (A(0.0), CW, 1),
+    (A(180.0), CW, 5),
+    (A(45.0), CCW, 2),
+    (A(135.0), CCW, 4),
+    (A(-45.0), CCW, 8),
+    (A(-135.0), CCW, 6),
+    (A(-90.0), CW, 7),
+    (A(90.0), CW, 3),
+];
+const OCTA_X: &[Def] = &[
+    (A(22.5), CW, 1),
+    (A(-157.5), CW, 5),
+    (A(67.5), CCW, 2),
+    (A(157.5), CCW, 4),
+    (A(-22.5), CCW, 8),
+    (A(-112.5), CCW, 6),
+    (A(-67.5), CW, 7),
+    (A(112.5), CW, 3),
+];
+const OCTA_V: &[Def] = &[
+    (R(0.83, 0.34), CW, 7),
+    (R(-0.67, -0.32), CW, 3),
+    (R(0.67, -0.32), CCW, 6),
+    (R(-0.50, -1.00), CCW, 4),
+    (R(1.00, 1.00), CCW, 8),
+    (R(-0.83, 0.34), CCW, 2),
+    (R(-1.00, 1.00), CW, 1),
+    (R(0.50, -1.00), CW, 5),
+];
+const OCTA_H: &[Def] = &[
+    (R(-1.0, 1.0), CW, 1),
+    (R(1.0, -1.0), CW, 5),
+    (R(-1.0, 0.333), CCW, 2),
+    (R(-1.0, -1.0), CCW, 4),
+    (R(1.0, 1.0), CCW, 8),
+    (R(1.0, -0.333), CCW, 6),
+    (R(1.0, 0.333), CW, 7),
+    (R(-1.0, -0.333), CW, 3),
+];
+const OCTA_I: &[Def] = &[
+    (R(0.333, -1.0), CW, 5),
+    (R(-0.333, 1.0), CW, 1),
+    (R(1.0, -1.0), CCW, 6),
+    (R(0.333, 1.0), CCW, 8),
+    (R(-0.333, -1.0), CCW, 4),
+    (R(-1.0, 1.0), CCW, 2),
+    (R(-1.0, -1.0), CW, 3),
+    (R(1.0, 1.0), CW, 7),
+];
+const OCTA_DJI_X: &[Def] = &[
+    (A(22.5), CCW, 1),
+    (A(-22.5), CW, 8),
+    (A(-67.5), CCW, 7),
+    (A(-112.5), CW, 6),
+    (A(-157.5), CCW, 5),
+    (A(157.5), CW, 4),
+    (A(112.5), CCW, 3),
+    (A(67.5), CW, 2),
+];
+const OCTA_CW_X: &[Def] = &[
+    (A(22.5), CCW, 1),
+    (A(67.5), CW, 2),
+    (A(112.5), CCW, 3),
+    (A(157.5), CW, 4),
+    (A(-157.5), CCW, 5),
+    (A(-112.5), CW, 6),
+    (A(-67.5), CCW, 7),
+    (A(-22.5), CW, 8),
+];
+
+const OCTAQUAD_PLUS: &[Def] = &[
+    (A(0.0), CCW, 1),
+    (A(-90.0), CW, 7),
+    (A(180.0), CCW, 5),
+    (A(90.0), CW, 3),
+    (A(-90.0), CCW, 8),
+    (A(0.0), CW, 2),
+    (A(90.0), CCW, 4),
+    (A(180.0), CW, 6),
+];
+const OCTAQUAD_X: &[Def] = &[
+    (A(45.0), CCW, 1),
+    (A(-45.0), CW, 7),
+    (A(-135.0), CCW, 5),
+    (A(135.0), CW, 3),
+    (A(-45.0), CCW, 8),
+    (A(45.0), CW, 2),
+    (A(135.0), CCW, 4),
+    (A(-135.0), CW, 6),
+];
+// OctaQuad V: X arm angles; yaw-factor signs give the spin direction.
+const OCTAQUAD_V: &[Def] = OCTAQUAD_X;
+const OCTAQUAD_H: &[Def] = &[
+    (A(45.0), CW, 1),
+    (A(-45.0), CCW, 7),
+    (A(-135.0), CW, 5),
+    (A(135.0), CCW, 3),
+    (A(-45.0), CW, 8),
+    (A(45.0), CCW, 2),
+    (A(135.0), CW, 4),
+    (A(-135.0), CCW, 6),
+];
+const OCTAQUAD_CW_X: &[Def] = &[
+    (A(45.0), CCW, 1),
+    (A(45.0), CW, 2),
+    (A(135.0), CW, 3),
+    (A(135.0), CCW, 4),
+    (A(-135.0), CCW, 5),
+    (A(-135.0), CW, 6),
+    (A(-45.0), CW, 7),
+    (A(-45.0), CCW, 8),
+];
+const OCTAQUAD_BF_X: &[Def] = &[
+    (A(135.0), CW, 3),
+    (A(45.0), CCW, 1),
+    (A(-135.0), CCW, 5),
+    (A(-45.0), CW, 7),
+    (A(135.0), CCW, 4),
+    (A(45.0), CW, 2),
+    (A(-135.0), CW, 6),
+    (A(-45.0), CCW, 8),
+];
+const OCTAQUAD_BF_X_REV: &[Def] = &[
+    (A(135.0), CCW, 3),
+    (A(45.0), CW, 1),
+    (A(-135.0), CW, 5),
+    (A(-45.0), CCW, 7),
+    (A(135.0), CW, 4),
+    (A(45.0), CCW, 2),
+    (A(-135.0), CCW, 6),
+    (A(-45.0), CW, 8),
+];
+
+const Y6_DEFAULT: &[Def] = &[
+    (R(-1.0, 0.666), CCW, 2),
+    (R(1.0, 0.666), CW, 5),
+    (R(1.0, 0.666), CCW, 6),
+    (R(0.0, -1.333), CW, 4),
+    (R(-1.0, 0.666), CW, 1),
+    (R(0.0, -1.333), CCW, 3),
+];
+const Y6_B: &[Def] = &[
+    (R(-1.0, 0.5), CW, 1),
+    (R(-1.0, 0.5), CCW, 2),
+    (R(0.0, -1.0), CW, 3),
+    (R(0.0, -1.0), CCW, 4),
+    (R(1.0, 0.5), CW, 5),
+    (R(1.0, 0.5), CCW, 6),
+];
+const Y6_F: &[Def] = &[
+    (R(0.0, -1.0), CCW, 3),
+    (R(-1.0, 0.5), CCW, 1),
+    (R(1.0, 0.5), CCW, 5),
+    (R(0.0, -1.0), CW, 4),
+    (R(-1.0, 0.5), CW, 2),
+    (R(1.0, 0.5), CW, 6),
+];
+
+const DODECA_PLUS: &[Def] = &[
+    (A(0.0), CCW, 1),
+    (A(0.0), CW, 2),
+    (A(60.0), CW, 3),
+    (A(60.0), CCW, 4),
+    (A(120.0), CCW, 5),
+    (A(120.0), CW, 6),
+    (A(180.0), CW, 7),
+    (A(180.0), CCW, 8),
+    (A(-120.0), CCW, 9),
+    (A(-120.0), CW, 10),
+    (A(-60.0), CW, 11),
+    (A(-60.0), CCW, 12),
+];
+const DODECA_X: &[Def] = &[
+    (A(30.0), CCW, 1),
+    (A(30.0), CW, 2),
+    (A(90.0), CW, 3),
+    (A(90.0), CCW, 4),
+    (A(150.0), CCW, 5),
+    (A(150.0), CW, 6),
+    (A(-150.0), CW, 7),
+    (A(-150.0), CCW, 8),
+    (A(-90.0), CCW, 9),
+    (A(-90.0), CW, 10),
+    (A(-30.0), CW, 11),
+    (A(-30.0), CCW, 12),
+];
+
+const DECA_PLUS: &[Def] = &[
+    (A(0.0), CCW, 1),
+    (A(36.0), CW, 2),
+    (A(72.0), CCW, 3),
+    (A(108.0), CW, 4),
+    (A(144.0), CCW, 5),
+    (A(180.0), CW, 6),
+    (A(-144.0), CCW, 7),
+    (A(-108.0), CW, 8),
+    (A(-72.0), CCW, 9),
+    (A(-36.0), CW, 10),
+];
+const DECA_X: &[Def] = &[
+    (A(18.0), CCW, 1),
+    (A(54.0), CW, 2),
+    (A(90.0), CCW, 3),
+    (A(126.0), CW, 4),
+    (A(162.0), CCW, 5),
+    (A(-162.0), CW, 6),
+    (A(-126.0), CCW, 7),
+    (A(-90.0), CW, 8),
+    (A(-54.0), CCW, 9),
+    (A(-18.0), CW, 10),
+];
+
+/// ArduPilot frame definition for `FRAME_CLASS` / `FRAME_TYPE`, with a display name.
+/// Returns `None` for frames ArduCopter does not build as a motor matrix (heli, tri,
+/// single, coax, scripting...) or class/type pairs ArduPilot itself rejects.
+fn frame_def(frame_class: i32, frame_type: i32) -> Option<(&'static str, &'static [Def])> {
+    Some(match (frame_class, frame_type) {
+        (1, 0) => ("Quad +", QUAD_PLUS),
+        (1, 1) => ("Quad X", QUAD_X),
+        (1, 2) => ("Quad V", QUAD_V),
+        (1, 3) => ("Quad H", QUAD_H),
+        (1, 6) => ("Quad + (rev)", QUAD_PLUSREV),
+        (1, 12) => ("Quad X (BF)", QUAD_BF_X),
+        (1, 13) => ("Quad X (DJI)", QUAD_DJI_X),
+        (1, 14) => ("Quad X (CW)", QUAD_CW_X),
+        (1, 18) => ("Quad X (BF rev)", QUAD_BF_X_REV),
+        (1, 19) => ("Quad Y4", QUAD_Y4),
+        (2, 0) => ("Hexa +", HEXA_PLUS),
+        (2, 1) => ("Hexa X", HEXA_X),
+        (2, 3) => ("Hexa H", HEXA_H),
+        (2, 13) => ("Hexa X (DJI)", HEXA_DJI_X),
+        (2, 14) => ("Hexa X (CW)", HEXA_CW_X),
+        (3, 0) => ("Octa +", OCTA_PLUS),
+        (3, 1) => ("Octa X", OCTA_X),
+        (3, 2) => ("Octa V", OCTA_V),
+        (3, 3) => ("Octa H", OCTA_H),
+        (3, 13) => ("Octa X (DJI)", OCTA_DJI_X),
+        (3, 14) => ("Octa X (CW)", OCTA_CW_X),
+        (3, 15) => ("Octa I", OCTA_I),
+        (4, 0) => ("OctaQuad +", OCTAQUAD_PLUS),
+        (4, 1) => ("OctaQuad X", OCTAQUAD_X),
+        (4, 2) => ("OctaQuad V", OCTAQUAD_V),
+        (4, 3) => ("OctaQuad H", OCTAQUAD_H),
+        (4, 12) => ("OctaQuad X (BF)", OCTAQUAD_BF_X),
+        (4, 14) => ("OctaQuad X (CW)", OCTAQUAD_CW_X),
+        (4, 18) => ("OctaQuad X (BF rev)", OCTAQUAD_BF_X_REV),
+        (5, 10) => ("Y6B", Y6_B),
+        (5, 11) => ("Y6F", Y6_F),
+        (5, _) => ("Y6", Y6_DEFAULT),
+        (12, 0) => ("DodecaHexa +", DODECA_PLUS),
+        (12, 1) => ("DodecaHexa X", DODECA_X),
+        (14, 0) => ("Deca +", DECA_PLUS),
+        (14, 1) | (14, 14) => ("Deca X", DECA_X),
+        _ => return None,
+    })
+}
+
+/// Returns ArduPilot motor positions, spin directions and test order for the given
+/// `FRAME_CLASS` / `FRAME_TYPE`. Coordinates are normalized so the farthest motor sits on
+/// the unit circle, with `-y` pointing forward (nose). Empty for unsupported frames.
 pub fn frame_motors(frame_class: i32, frame_type: i32) -> Vec<MotorSpec> {
-    let deg = |angle_deg: f32| -> (f32, f32) {
-        let r = angle_deg.to_radians();
-        (r.sin(), -r.cos())
+    let Some((_, defs)) = frame_def(frame_class, frame_type) else {
+        return Vec::new();
+    };
+    let raw: Vec<(f32, f32)> = defs
+        .iter()
+        .map(|(p, _, _)| match *p {
+            A(deg) => {
+                let r = deg.to_radians();
+                (r.sin(), -r.cos())
+            }
+            R(roll, pitch) => (-roll, -pitch),
+        })
+        .collect();
+    let max_r = raw
+        .iter()
+        .map(|(x, y)| (x * x + y * y).sqrt())
+        .fold(0.0_f32, f32::max);
+    let scale = if max_r > f32::EPSILON {
+        1.0 / max_r
+    } else {
+        1.0
     };
 
-    match frame_class {
-        // Quad (4 motors)
-        1 => match frame_type {
-            // Quad +: ArduPilot order 1=Right(CCW), 2=Left(CCW), 3=Front(CW), 4=Rear(CW)
-            0 => vec![
-                MotorSpec {
-                    x: 1.0,
-                    y: 0.0,
-                    num: 1,
-                    is_ccw: true,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: -1.0,
-                    y: 0.0,
-                    num: 2,
-                    is_ccw: true,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: 0.0,
-                    y: -1.0,
-                    num: 3,
-                    is_ccw: false,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: 0.0,
-                    y: 1.0,
-                    num: 4,
-                    is_ccw: false,
-                    coaxial_layer: 0,
-                },
-            ],
-            // Quad V
-            2 => vec![
-                MotorSpec {
-                    x: 0.85,
-                    y: -0.58,
-                    num: 1,
-                    is_ccw: true,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: -0.68,
-                    y: 0.78,
-                    num: 2,
-                    is_ccw: true,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: -0.85,
-                    y: -0.58,
-                    num: 3,
-                    is_ccw: false,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: 0.68,
-                    y: 0.78,
-                    num: 4,
-                    is_ccw: false,
-                    coaxial_layer: 0,
-                },
-            ],
-            // Quad H: 1=FR(CW), 2=RL(CW), 3=FL(CCW), 4=RR(CCW)
-            3 => vec![
-                MotorSpec {
-                    x: 0.68,
-                    y: -0.74,
-                    num: 1,
-                    is_ccw: false,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: -0.68,
-                    y: 0.74,
-                    num: 2,
-                    is_ccw: false,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: -0.68,
-                    y: -0.74,
-                    num: 3,
-                    is_ccw: true,
-                    coaxial_layer: 0,
-                },
-                MotorSpec {
-                    x: 0.68,
-                    y: 0.74,
-                    num: 4,
-                    is_ccw: true,
-                    coaxial_layer: 0,
-                },
-            ],
-            // Quad X (default)
-            _ => {
-                let (x1, y1) = deg(45.0);
-                let (x2, y2) = deg(225.0);
-                let (x3, y3) = deg(-45.0);
-                let (x4, y4) = deg(135.0);
-                vec![
-                    MotorSpec {
-                        x: x1,
-                        y: y1,
-                        num: 1,
-                        is_ccw: true,
-                        coaxial_layer: 0,
-                    },
-                    MotorSpec {
-                        x: x2,
-                        y: y2,
-                        num: 2,
-                        is_ccw: true,
-                        coaxial_layer: 0,
-                    },
-                    MotorSpec {
-                        x: x3,
-                        y: y3,
-                        num: 3,
-                        is_ccw: false,
-                        coaxial_layer: 0,
-                    },
-                    MotorSpec {
-                        x: x4,
-                        y: y4,
-                        num: 4,
-                        is_ccw: false,
-                        coaxial_layer: 0,
-                    },
-                ]
-            }
-        },
-        // Hexa (6 motors)
-        2 => {
-            if frame_type == 0 {
-                // Hexa +
-                let pts = [
-                    (0.0, 1, false),
-                    (180.0, 2, true),
-                    (-120.0, 3, false),
-                    (60.0, 4, true),
-                    (-60.0, 5, true),
-                    (120.0, 6, false),
-                ];
-                pts.into_iter()
-                    .map(|(a, num, is_ccw)| {
-                        let (x, y) = deg(a);
-                        MotorSpec {
-                            x,
-                            y,
-                            num,
-                            is_ccw,
-                            coaxial_layer: 0,
-                        }
-                    })
-                    .collect()
-            } else {
-                // Hexa X (ArduPilot order)
-                let pts = [
-                    (90.0, 1, false),
-                    (-90.0, 2, true),
-                    (-30.0, 3, false),
-                    (150.0, 4, true),
-                    (30.0, 5, true),
-                    (-150.0, 6, false),
-                ];
-                pts.into_iter()
-                    .map(|(a, num, is_ccw)| {
-                        let (x, y) = deg(a);
-                        MotorSpec {
-                            x,
-                            y,
-                            num,
-                            is_ccw,
-                            coaxial_layer: 0,
-                        }
-                    })
-                    .collect()
+    let mut out: Vec<MotorSpec> = defs
+        .iter()
+        .zip(raw.iter())
+        .enumerate()
+        .map(|(i, ((_, is_ccw, seq), (x, y)))| MotorSpec {
+            x: x * scale,
+            y: y * scale,
+            num: (i + 1) as u8,
+            is_ccw: *is_ccw,
+            coaxial_layer: 0,
+            test_seq: *seq,
+        })
+        .collect();
+
+    // Coaxial pairs share a position: the lower motor number is drawn as the upper rotor.
+    let n = out.len();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let dx = out[i].x - out[j].x;
+            let dy = out[i].y - out[j].y;
+            if dx * dx + dy * dy < 1e-4 {
+                out[i].coaxial_layer = 1;
+                out[j].coaxial_layer = -1;
             }
         }
-        // Octo (8 motors)
-        3 => {
-            let pts = if frame_type == 0 {
-                // Octo +
-                [
-                    (0.0, 1, false),
-                    (180.0, 2, false),
-                    (45.0, 3, true),
-                    (135.0, 4, true),
-                    (-45.0, 5, true),
-                    (-135.0, 6, true),
-                    (90.0, 7, false),
-                    (-90.0, 8, false),
-                ]
-            } else {
-                // Octo X (ArduPilot order)
-                [
-                    (22.5, 1, false),
-                    (-157.5, 2, false),
-                    (67.5, 3, true),
-                    (157.5, 4, true),
-                    (-22.5, 5, true),
-                    (-112.5, 6, true),
-                    (112.5, 7, false),
-                    (-67.5, 8, false),
-                ]
-            };
-            pts.into_iter()
-                .map(|(a, num, is_ccw)| {
-                    let (x, y) = deg(a);
-                    MotorSpec {
-                        x,
-                        y,
-                        num,
-                        is_ccw,
-                        coaxial_layer: 0,
-                    }
-                })
-                .collect()
-        }
-        // OctaQuad (8 coaxial motors on 4 arms)
-        4 => {
-            let arms = if frame_type == 0 {
-                [(0.0, 1, 5), (90.0, 4, 8), (180.0, 2, 6), (-90.0, 3, 7)]
-            } else {
-                [(45.0, 1, 5), (135.0, 4, 8), (-135.0, 2, 6), (-45.0, 3, 7)]
-            };
-            let mut out = Vec::with_capacity(8);
-            for (a, top_num, bot_num) in arms {
-                let (x, y) = deg(a);
-                out.push(MotorSpec {
-                    x,
-                    y,
-                    num: bot_num,
-                    is_ccw: bot_num % 2 == 0,
-                    coaxial_layer: -1,
-                });
-                out.push(MotorSpec {
-                    x,
-                    y,
-                    num: top_num,
-                    is_ccw: top_num % 2 == 1,
-                    coaxial_layer: 1,
-                });
-            }
-            out
-        }
-        // Y6 (6 coaxial motors on 3 Y arms)
-        5 => {
-            let (fr_x, fr_y) = deg(60.0);
-            let (fl_x, fl_y) = deg(-60.0);
-            let (r_x, r_y) = deg(180.0);
-            vec![
-                // Bottom motors first so top renders above
-                MotorSpec {
-                    x: fr_x,
-                    y: fr_y,
-                    num: 5,
-                    is_ccw: true,
-                    coaxial_layer: -1,
-                },
-                MotorSpec {
-                    x: fl_x,
-                    y: fl_y,
-                    num: 2,
-                    is_ccw: false,
-                    coaxial_layer: -1,
-                },
-                MotorSpec {
-                    x: r_x,
-                    y: r_y,
-                    num: 4,
-                    is_ccw: true,
-                    coaxial_layer: -1,
-                },
-                // Top motors
-                MotorSpec {
-                    x: fr_x,
-                    y: fr_y,
-                    num: 1,
-                    is_ccw: false,
-                    coaxial_layer: 1,
-                },
-                MotorSpec {
-                    x: fl_x,
-                    y: fl_y,
-                    num: 6,
-                    is_ccw: true,
-                    coaxial_layer: 1,
-                },
-                MotorSpec {
-                    x: r_x,
-                    y: r_y,
-                    num: 3,
-                    is_ccw: false,
-                    coaxial_layer: 1,
-                },
-            ]
-        }
-        _ => frame_motors(1, 1),
     }
+    // Draw lower rotors first so upper rotors render on top.
+    out.sort_by_key(|m| (m.coaxial_layer != -1, m.num));
+    out
+}
+
+/// Short display name of an ArduPilot frame, or `None` if it has no motor-matrix diagram.
+pub fn frame_name(frame_class: i32, frame_type: i32) -> Option<&'static str> {
+    frame_def(frame_class, frame_type).map(|(name, _)| name)
 }
 
 pub fn frame_short_label(frame_class: i32, frame_type: i32) -> &'static str {
-    match (frame_class, frame_type) {
-        (1, 0) => "Quad +",
-        (1, 2) => "Quad V",
-        (1, 3) => "Quad H",
-        (1, _) => "Quad X",
-        (2, 0) => "Hexa +",
-        (2, _) => "Hexa X",
-        (3, 0) => "Octo +",
-        (3, _) => "Octo X",
-        (4, 0) => "OctaQuad +",
-        (4, _) => "OctaQuad X",
-        (5, _) => "Y6",
-        _ => "Quad X",
-    }
+    frame_name(frame_class, frame_type).unwrap_or("?")
+}
+
+/// ArduPilot motor-test sequence number for motor `num` on the given frame.
+pub fn motor_test_seq(frame_class: i32, frame_type: i32, num: u8) -> Option<u8> {
+    frame_def(frame_class, frame_type)
+        .and_then(|(_, defs)| defs.get(usize::from(num).checked_sub(1)?))
+        .map(|(_, _, seq)| *seq)
+}
+
+/// Inverse of [`motor_test_seq`]: motor number for a test sequence number.
+pub fn motor_num_for_test_seq(frame_class: i32, frame_type: i32, seq: u8) -> Option<u8> {
+    frame_def(frame_class, frame_type).and_then(|(_, defs)| {
+        defs.iter()
+            .position(|(_, _, s)| *s == seq)
+            .map(|i| (i + 1) as u8)
+    })
 }
 
 /// Top-down airframe diagram showing arms, numbered ArduPilot motors, rotation arcs (CW/CCW),
@@ -501,7 +633,28 @@ pub fn draw_frame_diagram(
     let min_dim = rect.width().min(rect.height() - 20.0).max(60.0);
     let arm_r = min_dim * 0.36;
     let motors = frame_motors(state.frame_class, state.frame_type);
-    let is_octo = motors.len() >= 8 && state.frame_class == 3;
+    if motors.is_empty() {
+        // Never draw a guessed layout: a wrong diagram leads to wrong motor wiring.
+        painter.text(
+            center,
+            Align2::CENTER_CENTER,
+            i18n::t(Key::SetupIllNoDiagram),
+            FontId::new(12.0, theme::semibold()),
+            colors.fg_muted,
+        );
+        painter.text(
+            Pos2::new(center.x, center.y + 18.0),
+            Align2::CENTER_CENTER,
+            format!(
+                "FRAME_CLASS {} · FRAME_TYPE {}",
+                state.frame_class, state.frame_type
+            ),
+            FontId::new(11.0, theme::mono()),
+            colors.fg_muted,
+        );
+        return response;
+    }
+    let is_octo = motors.iter().filter(|m| m.coaxial_layer != -1).count() >= 8;
     let motor_r = if is_octo { 11.0 } else { 13.0 };
 
     let frame_stroke_col = if state.highlight_frame {
@@ -516,8 +669,8 @@ pub fn draw_frame_diagram(
     // Draw arms first (deduplicate coaxial arm endpoints)
     if state.frame_class == 1 && state.frame_type == 3 {
         // Quad H crossbar + vertical rails
-        let rail_x = 0.68 * arm_r;
-        let rail_y = 0.74 * arm_r;
+        let rail_x = std::f32::consts::FRAC_1_SQRT_2 * arm_r;
+        let rail_y = std::f32::consts::FRAC_1_SQRT_2 * arm_r;
         painter.line_segment(
             [
                 Pos2::new(center.x - rail_x, center.y),
@@ -2656,6 +2809,90 @@ mod tests {
         assert_eq!(y6.len(), 6);
         assert_eq!(y6.iter().filter(|m| m.coaxial_layer == 1).count(), 3);
         assert_eq!(y6.iter().filter(|m| m.coaxial_layer == -1).count(), 3);
+    }
+
+    fn by_num(motors: &[MotorSpec], num: u8) -> MotorSpec {
+        *motors.iter().find(|m| m.num == num).expect("motor present")
+    }
+
+    #[test]
+    fn quad_x_matches_ardupilot_layout() {
+        // ArduPilot Quad X: 1 front-right CCW, 2 rear-left CCW, 3 front-left CW, 4 rear-right CW.
+        let m = frame_motors(1, 1);
+        let (m1, m2, m3, m4) = (by_num(&m, 1), by_num(&m, 2), by_num(&m, 3), by_num(&m, 4));
+        assert!(m1.x > 0.5 && m1.y < -0.5 && m1.is_ccw);
+        assert!(m2.x < -0.5 && m2.y > 0.5 && m2.is_ccw);
+        assert!(m3.x < -0.5 && m3.y < -0.5 && !m3.is_ccw);
+        assert!(m4.x > 0.5 && m4.y > 0.5 && !m4.is_ccw);
+    }
+
+    #[test]
+    fn test_sequence_runs_clockwise_from_nose_and_is_a_permutation() {
+        let frames = [
+            (1, 0),
+            (1, 1),
+            (1, 3),
+            (1, 12),
+            (1, 13),
+            (1, 14),
+            (2, 0),
+            (2, 1),
+            (2, 13),
+            (3, 0),
+            (3, 1),
+            (3, 14),
+            (14, 0),
+            (14, 1),
+        ];
+        for (class, ftype) in frames {
+            let m = frame_motors(class, ftype);
+            assert!(!m.is_empty(), "{class}/{ftype}");
+            let mut seqs: Vec<u8> = m.iter().map(|x| x.test_seq).collect();
+            seqs.sort_unstable();
+            let expected: Vec<u8> = (1..=m.len() as u8).collect();
+            assert_eq!(seqs, expected, "{class}/{ftype}");
+            // Single-rotor frames: test order must follow the clockwise bearing from the nose.
+            let mut ordered = m.clone();
+            ordered.sort_by_key(|x| x.test_seq);
+            let bearing = |x: &MotorSpec| x.x.atan2(-x.y).rem_euclid(std::f32::consts::TAU);
+            for w in ordered.windows(2) {
+                assert!(bearing(&w[0]) < bearing(&w[1]), "{class}/{ftype}");
+            }
+            for spec in &m {
+                assert_eq!(motor_test_seq(class, ftype, spec.num), Some(spec.test_seq));
+                assert_eq!(
+                    motor_num_for_test_seq(class, ftype, spec.test_seq),
+                    Some(spec.num)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn quad_plus_test_order_starts_at_front_motor_3() {
+        assert_eq!(motor_test_seq(1, 0, 3), Some(1));
+        assert_eq!(motor_test_seq(1, 0, 1), Some(2));
+        assert_eq!(motor_num_for_test_seq(1, 0, 1), Some(3));
+    }
+
+    #[test]
+    fn octaquad_x_pairs_match_ardupilot() {
+        let m = frame_motors(4, 1);
+        assert_eq!(m.len(), 8);
+        // Front-right arm carries motors 1 (upper) and 6 (lower).
+        let (m1, m6) = (by_num(&m, 1), by_num(&m, 6));
+        assert!((m1.x - m6.x).abs() < 1e-3 && (m1.y - m6.y).abs() < 1e-3);
+        assert!(m1.x > 0.5 && m1.y < -0.5);
+        assert_eq!((m1.coaxial_layer, m6.coaxial_layer), (1, -1));
+        assert!(m1.is_ccw && !m6.is_ccw);
+    }
+
+    #[test]
+    fn unsupported_frames_have_no_guessed_diagram() {
+        assert!(frame_motors(6, 0).is_empty()); // heli
+        assert!(frame_motors(7, 0).is_empty()); // tri
+        assert!(frame_motors(1, 4).is_empty()); // quad V-tail
+        assert!(motor_test_seq(6, 0, 1).is_none());
     }
 
     #[test]
