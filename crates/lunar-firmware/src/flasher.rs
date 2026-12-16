@@ -329,11 +329,26 @@ pub async fn flash_to_port<F>(
 where
     F: FnMut(FirmwareProgress) + Send + Sync,
 {
-    use tokio_serial::SerialPortBuilderExt;
-    let stream = tokio_serial::new(port_name, 115_200)
-        .open_native_async()
-        .map_err(|e| FirmwareError::Serial(e.to_string()))?;
-
-    let client = BootloaderClient::new(stream);
+    let stream = open_bootloader_serial(port_name).await?;
+    let client = BootloaderClient::new(lunar_core::link::ZeroReadRetry::serial(stream));
     flash_firmware(client, apj, progress).await
+}
+
+/// Opens the bootloader's serial port. Windows keeps a just-closed COM handle busy for a
+/// moment ("Access denied" right after the detection probe closed it), so retry for ~3 s.
+pub async fn open_bootloader_serial(
+    port_name: &str,
+) -> Result<tokio_serial::SerialStream, FirmwareError> {
+    use tokio_serial::SerialPortBuilderExt;
+    let mut last_err = String::new();
+    for _ in 0..15 {
+        match tokio_serial::new(port_name, 115_200).open_native_async() {
+            Ok(s) => return Ok(s),
+            Err(e) => {
+                last_err = e.to_string();
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        }
+    }
+    Err(FirmwareError::Serial(format!("{port_name}: {last_err}")))
 }

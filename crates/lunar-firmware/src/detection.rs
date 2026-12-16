@@ -32,7 +32,8 @@ pub async fn detect_bootloader_port(timeout: Duration) -> Result<String, Firmwar
             if p.kind == PortClassification::Autopilot
                 && let Ok(stream) = tokio_serial::new(&p.name, 115_200).open_native_async()
             {
-                let mut client = BootloaderClient::new(stream);
+                let mut client =
+                    BootloaderClient::new(lunar_core::link::ZeroReadRetry::serial(stream));
                 if client.sync().await.is_ok() {
                     tracing::info!(port = %p.name, "detected bootloader via GET_SYNC probe");
                     return Ok(p.name.clone());

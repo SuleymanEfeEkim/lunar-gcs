@@ -13,7 +13,7 @@ pub mod usb_ids;
 pub use codec::{GCS_COMPONENT_ID, GCS_SYSTEM_ID, decode_datagram, encode_v2, encode_v2_signed};
 pub use config::LinkConfig;
 pub use stats::{LinkStats, StatsTracker};
-pub use transport::{Link, LinkOptions, LinkSender};
+pub use transport::{Link, LinkOptions, LinkSender, ZeroReadRetry};
 
 use std::time::Instant;
 

@@ -12,7 +12,9 @@ mod tests;
 
 pub use apj::ApjFile;
 pub use error::FirmwareError;
-pub use flasher::{FirmwareProgress, flash_firmware, flash_to_port, load_apj};
+pub use flasher::{
+    FirmwareProgress, flash_firmware, flash_to_port, load_apj, open_bootloader_serial,
+};
 pub use manifest::{
     FirmwareReleaseType, ManifestFirmware, parse_and_filter_json, parse_and_filter_manifest,
 };

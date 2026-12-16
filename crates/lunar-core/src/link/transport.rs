@@ -298,10 +298,44 @@ fn spawn_udp(
 /// On Windows a USB serial (CDC) read can complete with 0 bytes when nothing is waiting
 /// (mio-serial's COMMTIMEOUTS). For a serial port that is not end-of-file: wait briefly and
 /// read again. A real unplug surfaces as an I/O error, which still closes the link.
-struct ZeroReadRetry<R> {
+pub struct ZeroReadRetry<R> {
     inner: R,
     enabled: bool,
     backoff: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl<R> ZeroReadRetry<R> {
+    /// Wraps a serial stream so 0-byte reads wait and retry instead of looking like EOF
+    /// (also needed by the firmware bootloader client, which uses `read_exact`).
+    pub fn serial(inner: R) -> Self {
+        Self {
+            inner,
+            enabled: true,
+            backoff: None,
+        }
+    }
+}
+
+impl<R: AsyncWrite + Unpin> AsyncWrite for ZeroReadRetry<R> {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
 }
 
 impl<R: AsyncRead + Unpin> AsyncRead for ZeroReadRetry<R> {
