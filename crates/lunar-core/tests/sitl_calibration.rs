@@ -239,12 +239,23 @@ async fn sitl_compassmot_start_throttle_finish() {
         {
             statuses += 1;
             max_thr = max_thr.max(throttle_pct);
-            println!("[SITL] status thr={throttle_pct:.1}% cur={current_a:.1}A int={interference_pct}%");
+            println!(
+                "[SITL] status thr={throttle_pct:.1}% cur={current_a:.1}A int={interference_pct}%"
+            );
         }
     }
-    assert!(statuses >= 5, "expected live COMPASSMOT_STATUS, got {statuses}");
-    assert!(max_thr > 40.0, "throttle never reached the vehicle: {max_thr}");
-    assert!(commands.is_armed_or_arming(), "vehicle should be armed during CompassMot");
+    assert!(
+        statuses >= 5,
+        "expected live COMPASSMOT_STATUS, got {statuses}"
+    );
+    assert!(
+        max_thr > 40.0,
+        "throttle never reached the vehicle: {max_thr}"
+    );
+    assert!(
+        commands.is_armed_or_arming(),
+        "vehicle should be armed during CompassMot"
+    );
 
     // Pilot lowers throttle; motors stay armed until the GCS finishes.
     throttle.store(1000, Ordering::Relaxed);
@@ -269,8 +280,16 @@ async fn sitl_compassmot_start_throttle_finish() {
         .await
         .expect("param pull timeout")
         .expect("param pull");
-    for name in ["COMPASS_MOTCT", "COMPASS_MOT_X", "COMPASS_MOT_Y", "COMPASS_MOT_Z"] {
-        println!("[SITL] {name} = {:?}", params.get(name).await.map(|p| p.value));
+    for name in [
+        "COMPASS_MOTCT",
+        "COMPASS_MOT_X",
+        "COMPASS_MOT_Y",
+        "COMPASS_MOT_Z",
+    ] {
+        println!(
+            "[SITL] {name} = {:?}",
+            params.get(name).await.map(|p| p.value)
+        );
     }
     let motct = params.get("COMPASS_MOTCT").await.map(|p| p.value);
     assert!(
