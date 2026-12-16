@@ -49,6 +49,7 @@ crates/lunar-core/src/link/stats.rs
 crates/lunar-core/src/link/transport.rs
 crates/lunar-core/src/link/usb_ids.rs
 crates/lunar-core/src/logs/assembler.rs
+crates/lunar-core/src/logs/dataflash.rs
 crates/lunar-core/src/logs/mod.rs
 crates/lunar-core/src/mission/geo.rs
 crates/lunar-core/src/mission/mod.rs
