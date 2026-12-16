@@ -162,38 +162,14 @@ impl SessionSnapshot {
     }
 }
 
-/// Maps transport and link errors to friendly Turkish user explanations.
+/// Maps transport and link errors to a one-line user message in the current language.
 pub fn map_link_error(err: &LinkError) -> String {
+    let ui = crate::commands::map_link_error(err);
     match err {
-        LinkError::Io(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            "Bu port başka bir program tarafından kullanılıyor (Mission Planner veya başka bir GCS açık olabilir). Farklı bir port seçin.".to_string()
-        }
-        LinkError::Io(e) => {
-            format!("Giriş/çıkış (I/O) bağlantı hatası: {e}")
-        }
-        LinkError::InvalidAddress(addr) => {
-            format!("Geçersiz bağlantı adresi: {addr}")
-        }
-        LinkError::ConnectTimeout(addr) => {
-            format!("Bağlantı zaman aşımına uğradı: {addr}")
-        }
-        LinkError::Serial(e) => {
-            let lower = e.to_lowercase();
-            if lower.contains("access is denied")
-                || lower.contains("permission denied")
-                || lower.contains("os error 5")
-                || lower.contains("ebusy")
-                || lower.contains("eacces")
-                || lower.contains("device or resource busy")
-            {
-                let port = e.split(':').next().unwrap_or("Port").trim();
-                format!("{port} başka bir program tarafından kullanılıyor (Mission Planner açık olabilir)")
-            } else {
-                format!("Seri port hatası: {e}")
-            }
-        }
-        LinkError::Closed => "Bağlantı koptu veya kapandı".to_string(),
-        LinkError::Encode(e) => format!("Mesaj kodlama hatası: {e}"),
+        // These messages are already complete sentences; the detail would only repeat them.
+        LinkError::Io(e) if e.kind() == std::io::ErrorKind::AddrInUse => ui.message_tr,
+        LinkError::Serial(_) | LinkError::Closed => ui.message_tr,
+        _ => format!("{}: {}", ui.message_tr, ui.detail),
     }
 }
 

@@ -72,6 +72,8 @@ pub struct CliArgs {
     pub lang: Option<lunar_app::settings::Language>,
     /// Open the setup page at this wizard step (`--setup-step 1..=11`), e.g. for screenshots.
     pub setup_step: Option<usize>,
+    /// `--plan FILE`: load a QGC `.plan` into the Plan page draft at startup (not uploaded).
+    pub plan_file: Option<std::path::PathBuf>,
 }
 
 impl Default for CliArgs {
@@ -87,6 +89,7 @@ impl Default for CliArgs {
             theme: None,
             lang: None,
             setup_step: None,
+            plan_file: None,
         }
     }
 }
@@ -146,6 +149,10 @@ where
             }
         } else if let Some(val) = arg_str.strip_prefix("--connect=") {
             result.connect = Some(val.to_string());
+        } else if arg_str == "--plan" {
+            if let Some(next) = iter.next() {
+                result.plan_file = Some(std::path::PathBuf::from(next.as_ref()));
+            }
         } else if arg_str == "--setup-step" {
             if let Some(next) = iter.next() {
                 result.setup_step = next.as_ref().trim().parse::<usize>().ok();
@@ -345,6 +352,19 @@ impl LunarGcsApp {
             }
         } else if let Some(link) = &cli.connect {
             session.connect(link, None);
+        }
+
+        // Draft only: nothing is sent to the vehicle until the user presses Upload.
+        if let Some(path) = &cli.plan_file {
+            match std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|s| lunar_app::mission::parse_plan_json(&s).map_err(|e| e.to_string()))
+            {
+                Ok(draft) => session.set_mission_draft(draft),
+                Err(err) => {
+                    tracing::warn!(%err, path = %path.display(), "Could not load --plan file")
+                }
+            }
         }
 
         let map_state = MapState::new(&cc.egui_ctx);

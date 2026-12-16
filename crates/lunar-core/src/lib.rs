@@ -7,6 +7,7 @@
 pub mod calibration;
 pub mod command;
 pub mod connection;
+pub mod lang;
 pub mod link;
 pub mod logs;
 pub mod mission;

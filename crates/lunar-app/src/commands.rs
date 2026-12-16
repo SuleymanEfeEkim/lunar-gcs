@@ -35,20 +35,31 @@ pub struct CommandOutcome {
     pub result: Result<(), UiError>,
 }
 
-/// Maps transport and link errors to friendly Turkish user explanations.
+/// Maps transport and link errors to friendly user explanations in the current language
+/// (`lunar_core::lang`). OS error texts are replaced by our own wording because Windows
+/// returns them in the system locale, not the UI language.
 pub fn map_link_error(err: &LinkError) -> UiError {
+    use lunar_core::lang::{describe_io_error, pick};
     match err {
         LinkError::Io(e) if e.kind() == std::io::ErrorKind::AddrInUse => UiError::new(
-            "Bu port başka bir program tarafından kullanılıyor (Mission Planner veya başka bir GCS açık olabilir). Farklı bir port seçin.",
-            e.to_string(),
+            pick(
+                "Bu port başka bir program tarafından kullanılıyor (Mission Planner veya başka bir GCS açık olabilir). Farklı bir port seçin.",
+                "This port is already used by another program (Mission Planner or another GCS may be open). Choose a different port.",
+            ),
+            describe_io_error(e),
         ),
-        LinkError::Io(e) => UiError::new("Giriş/çıkış (I/O) bağlantı hatası", e.to_string()),
-        LinkError::InvalidAddress(addr) => {
-            UiError::new("Geçersiz bağlantı adresi", addr.to_string())
-        }
-        LinkError::ConnectTimeout(addr) => {
-            UiError::new("Bağlantı zaman aşımına uğradı", addr.to_string())
-        }
+        LinkError::Io(e) => UiError::new(
+            pick("Bağlantı hatası", "Connection error"),
+            describe_io_error(e),
+        ),
+        LinkError::InvalidAddress(addr) => UiError::new(
+            pick("Geçersiz bağlantı adresi", "Invalid connection address"),
+            addr.to_string(),
+        ),
+        LinkError::ConnectTimeout(addr) => UiError::new(
+            pick("Bağlantı zaman aşımına uğradı", "The connection timed out"),
+            addr.to_string(),
+        ),
         LinkError::Serial(e) => {
             let lower = e.to_lowercase();
             if lower.contains("access is denied")
@@ -60,17 +71,33 @@ pub fn map_link_error(err: &LinkError) -> UiError {
             {
                 let port = e.split(':').next().unwrap_or("Port").trim();
                 UiError::new(
-                    format!(
-                        "{port} başka bir program tarafından kullanılıyor (Mission Planner açık olabilir)"
-                    ),
+                    if lunar_core::lang::is_english() {
+                        format!("{port} is used by another program (Mission Planner may be open)")
+                    } else {
+                        format!(
+                            "{port} başka bir program tarafından kullanılıyor (Mission Planner açık olabilir)"
+                        )
+                    },
                     e.to_string(),
                 )
             } else {
-                UiError::new(format!("Seri port hatası: {e}"), e.to_string())
+                UiError::new(
+                    format!("{}: {e}", pick("Seri port hatası", "Serial port error")),
+                    e.to_string(),
+                )
             }
         }
-        LinkError::Closed => UiError::new("Bağlantı koptu veya kapandı", "link closed".to_string()),
-        LinkError::Encode(e) => UiError::new("Mesaj kodlama hatası", e.to_string()),
+        LinkError::Closed => UiError::new(
+            pick(
+                "Bağlantı koptu veya kapandı",
+                "The connection was lost or closed",
+            ),
+            "link closed".to_string(),
+        ),
+        LinkError::Encode(e) => UiError::new(
+            pick("Mesaj kodlama hatası", "Message encoding error"),
+            e.to_string(),
+        ),
     }
 }
 

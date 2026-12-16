@@ -37,6 +37,8 @@ pub fn set_lang(lang: Lang) {
         Lang::En => 1,
     };
     CURRENT.store(code, Ordering::Relaxed);
+    // Backend messages (link errors, command results...) follow the UI language.
+    lunar_core::lang::set_english(code == 1);
 }
 
 /// Returns the currently active UI language.
