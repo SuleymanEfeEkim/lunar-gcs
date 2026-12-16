@@ -756,6 +756,12 @@ define_keys!(
     AnalysisLogsColAction,
     AnalysisLogsDownloading,
     AnalysisLogsDownload,
+    AnalysisLogsMethodFtp,
+    AnalysisLogsMethodClassic,
+    AnalysisLogsFtpFallbackNote,
+    AnalysisLogsFtpNotSupported,
+    AnalysisLogsFtpNotFound,
+    AnalysisLogsFtpCancelled,
     AnalysisBinOpenBtn,
     AnalysisBinFileFilter,
     AnalysisBinRecentPlaceholder,
@@ -2077,6 +2083,30 @@ pub fn analysis_download_error(err: &str, lang: Lang) -> String {
     match lang {
         Lang::Tr => format!("İndirme hatası: {err}"),
         Lang::En => format!("Download error: {err}"),
+    }
+}
+
+/// Completed MAVFTP log download banner in Analysis logs tab.
+pub fn analysis_logs_ftp_done(file: &str, size: &str, secs: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("İndirildi: {file} ({size}, {secs:.1} s, FTP)"),
+        Lang::En => format!("Downloaded: {file} ({size}, {secs:.1} s, FTP)"),
+    }
+}
+
+/// Localized error text for a [`lunar_app::LogFtpError`].
+pub fn analysis_log_ftp_error(err: &lunar_app::LogFtpError, lang: Lang) -> String {
+    match err {
+        lunar_app::LogFtpError::NotSupported => {
+            t_for(Key::AnalysisLogsFtpNotSupported, lang).to_string()
+        }
+        lunar_app::LogFtpError::NotFound => t_for(Key::AnalysisLogsFtpNotFound, lang).to_string(),
+        lunar_app::LogFtpError::Cancelled => t_for(Key::AnalysisLogsFtpCancelled, lang).to_string(),
+        lunar_app::LogFtpError::Transfer(msg) => msg.clone(),
+        lunar_app::LogFtpError::SizeMismatch { got, want } => match lang {
+            Lang::Tr => format!("Boyut uyuşmuyor (alınan {got} B, beklenen {want} B)"),
+            Lang::En => format!("Size mismatch (got {got} B, expected {want} B)"),
+        },
     }
 }
 

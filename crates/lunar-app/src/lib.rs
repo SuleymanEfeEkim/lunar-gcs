@@ -10,6 +10,7 @@ pub mod ftp;
 pub mod health;
 pub mod keys;
 pub mod layout;
+pub mod log_ftp;
 pub mod mission;
 pub mod params;
 pub mod plugins;
@@ -39,6 +40,9 @@ pub use health::{
 pub use keys::{KeyInfo, create_signing_key, delete_signing_key, list_signing_keys};
 pub use layout::{
     DashboardView, KpiKind, LayoutError, LayoutStore, NormRect, WidgetInstance, WidgetKind,
+};
+pub use log_ftp::{
+    LOG_DIR_CANDIDATES, LogFtpError, LogFtpOutcome, find_log_path, log_number_from_name,
 };
 pub use mission::{
     FenceCircle, FencePolygon, MissionDraft, RallyPoint, StartMissionGuard, UploadError,

@@ -13,8 +13,10 @@ use egui_extras::{Column, TableBuilder};
 use egui_plot::{
     HLine, Legend, Line, LineStyle, Plot, PlotPoint, PlotPoints, Text as PlotText, VLine,
 };
+use lunar_app::ftp::FtpCancelToken;
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 use lunar_app::settings::AppSettings;
+use lunar_app::{LogFtpError, LogFtpOutcome};
 use lunar_core::connection::MessageRateStat;
 use lunar_core::logs::LogEntry;
 use lunar_core::logs::dataflash::DfLog;
@@ -237,9 +239,16 @@ pub struct AnalysisPageState {
     pub logs_error: Option<String>,
     pub dest_folder: PathBuf,
     pub active_download_id: Option<u16>,
+    pub active_download_expected_size: u32,
+    pub active_download_dest: Option<PathBuf>,
+    pub active_ftp_cancel: Option<FtpCancelToken>,
     pub download_error: Option<String>,
+    pub download_fallback_note: Option<String>,
+    pub download_done_banner: Option<String>,
     pub logs_rx: Option<tokio::sync::mpsc::UnboundedReceiver<Result<Vec<LogEntry>, String>>>,
     pub download_rx: Option<tokio::sync::mpsc::UnboundedReceiver<Result<(), String>>>,
+    pub ftp_download_rx:
+        Option<tokio::sync::mpsc::UnboundedReceiver<Result<LogFtpOutcome, LogFtpError>>>,
 
     // Telemetry (.tlog) Replay
     pub replay: ReplayState,
@@ -292,9 +301,15 @@ impl Default for AnalysisPageState {
             logs_error: None,
             dest_folder,
             active_download_id: None,
+            active_download_expected_size: 0,
+            active_download_dest: None,
+            active_ftp_cancel: None,
             download_error: None,
+            download_fallback_note: None,
+            download_done_banner: None,
             logs_rx: None,
             download_rx: None,
+            ftp_download_rx: None,
             replay: ReplayState::default(),
             files: super::files::FilesPageState::default(),
         }
@@ -520,11 +535,97 @@ pub fn render_analysis_page(
     if let Some(rx) = &mut state.download_rx {
         while let Ok(res) = rx.try_recv() {
             state.active_download_id = None;
+            state.active_download_dest = None;
+            state.download_fallback_note = None;
             if let Err(err) = res {
                 state.download_error = Some(err);
             } else {
                 state.download_error = None;
                 state.bin_files_scanned = false;
+            }
+        }
+    }
+
+    let ftp_done = if let Some(rx) = &mut state.ftp_download_rx {
+        match rx.try_recv() {
+            Ok(res) => Some(res),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty) => None,
+            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => Some(Err(
+                LogFtpError::Transfer(i18n::t(Key::AnalysisRuntimeUnavailable).to_string()),
+            )),
+        }
+    } else {
+        None
+    };
+    if let Some(res) = ftp_done {
+        state.ftp_download_rx = None;
+        state.active_ftp_cancel = None;
+        let lang = i18n::current_lang();
+        match res {
+            Ok(outcome) => {
+                let file_name = state
+                    .active_download_dest
+                    .as_ref()
+                    .and_then(|p| p.file_name())
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| {
+                        format!("log_{}.bin", state.active_download_id.unwrap_or(0))
+                    });
+                state.active_download_id = None;
+                state.active_download_dest = None;
+                state.download_error = None;
+                state.download_fallback_note = None;
+                state.bin_files_scanned = false;
+                let size_str = format_bytes_u64(outcome.bytes);
+                state.download_done_banner = Some(i18n::analysis_logs_ftp_done(
+                    &file_name,
+                    &size_str,
+                    outcome.elapsed.as_secs_f32(),
+                ));
+            }
+            Err(LogFtpError::Cancelled) => {
+                state.active_download_id = None;
+                state.active_download_dest = None;
+                state.download_fallback_note = None;
+                state.download_error = None;
+            }
+            Err(err @ LogFtpError::SizeMismatch { .. }) => {
+                state.active_download_id = None;
+                state.active_download_dest = None;
+                state.download_fallback_note = None;
+                state.download_done_banner = None;
+                state.download_error = Some(i18n::analysis_download_error(
+                    &i18n::analysis_log_ftp_error(&err, lang),
+                    lang,
+                ));
+            }
+            Err(err) if err.should_fallback() => {
+                let log_id = state.active_download_id;
+                let log_size = state.active_download_expected_size;
+                let dest_file = state.active_download_dest.clone();
+                state.download_done_banner = None;
+                state.download_error = None;
+                state.download_fallback_note =
+                    Some(i18n::t(Key::AnalysisLogsFtpFallbackNote).to_string());
+                if let (Some(id), Some(dest)) = (log_id, dest_file) {
+                    start_classic_log_download(state, session, id, log_size, dest);
+                } else {
+                    state.active_download_id = None;
+                    state.download_fallback_note = None;
+                    state.download_error = Some(i18n::analysis_download_error(
+                        &i18n::analysis_log_ftp_error(&err, lang),
+                        lang,
+                    ));
+                }
+            }
+            Err(err) => {
+                state.active_download_id = None;
+                state.active_download_dest = None;
+                state.download_fallback_note = None;
+                state.download_error = Some(i18n::analysis_download_error(
+                    &i18n::analysis_log_ftp_error(&err, lang),
+                    lang,
+                ));
             }
         }
     }
@@ -2764,6 +2865,38 @@ fn render_bin_chart_area(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Th
 // Tab 4: DataFlash Log Download
 // ---------------------------------------------------------------------------
 
+fn start_classic_log_download(
+    state: &mut AnalysisPageState,
+    session: &Session,
+    log_id: u16,
+    log_size: u32,
+    dest_file: PathBuf,
+) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    state.download_rx = Some(rx);
+    let lang = i18n::current_lang();
+
+    if let Some(rt) = session.rt_handle() {
+        let log_client = session.log_client();
+        rt.spawn(async move {
+            let res = if let Some(c) = log_client {
+                c.start_download(log_id, log_size, dest_file)
+                    .await
+                    .map_err(|e| i18n::analysis_download_error(&e.to_string(), lang))
+            } else {
+                Err(i18n::t_for(Key::FlyNoVehicleConnected, lang).to_string())
+            };
+            let _ = tx.send(res);
+        });
+    } else {
+        state.active_download_id = None;
+        state.active_download_dest = None;
+        state.download_fallback_note = None;
+        state.download_rx = None;
+        state.download_error = Some(i18n::t(Key::AnalysisRuntimeUnavailable).to_string());
+    }
+}
+
 fn trigger_logs_fetch(state: &mut AnalysisPageState, session: &Session) {
     state.logs_fetching = true;
     state.logs_error = None;
@@ -2869,7 +3002,64 @@ fn render_logs_tab(
         shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
     }
 
-    if let Some(prog) = session.logs_progress() {
+    if state.ftp_download_rx.is_some() {
+        ui.add_space(6.0);
+        let ftp_prog = session.ftp_progress();
+        let log_id = state.active_download_id.unwrap_or(0);
+        let pct = ftp_prog.as_ref().and_then(|p| p.pct()).unwrap_or(0.0);
+        let recv_kb = ftp_prog.as_ref().map(|p| p.done_bytes / 1024).unwrap_or(0);
+        let total_bytes = ftp_prog.as_ref().and_then(|p| p.total_bytes).or_else(|| {
+            (state.active_download_expected_size > 0)
+                .then(|| u64::from(state.active_download_expected_size))
+        });
+
+        shared::card_frame(colors).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(i18n::analysis_log_downloading(log_id, pct))
+                        .font(theme::font_body_semibold())
+                        .color(colors.accent),
+                );
+
+                let size_text = match total_bytes {
+                    Some(total) => format!("({recv_kb} KB / {} KB)", total / 1024),
+                    None => format!("({recv_kb} KB)"),
+                };
+                ui.label(
+                    RichText::new(size_text)
+                        .font(FontId::new(11.5, theme::mono()))
+                        .color(colors.fg_muted),
+                );
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if shared::danger_button(ui, colors, i18n::t(Key::AnalysisLogsCancelDownload))
+                        .clicked()
+                        && let Some(cancel) = &state.active_ftp_cancel
+                    {
+                        cancel.cancel();
+                    }
+                });
+            });
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    shared::status_badge(
+                        ui,
+                        colors,
+                        BadgeTone::Info,
+                        i18n::t(Key::AnalysisLogsMethodFtp),
+                    );
+                    let bar_w = non_neg(ui.available_width() - 8.0);
+                    ui.add(
+                        egui::ProgressBar::new((pct / 100.0).clamp(0.0, 1.0))
+                            .desired_width(bar_w)
+                            .show_percentage(),
+                    );
+                });
+            });
+        });
+    } else if let Some(prog) = session.logs_progress() {
         ui.add_space(6.0);
         shared::card_frame(colors).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -2902,9 +3092,41 @@ fn render_logs_tab(
                 });
             });
 
+            if let Some(note) = &state.download_fallback_note {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(note)
+                        .font(theme::font_meta())
+                        .color(colors.warn),
+                );
+            }
+
             ui.add_space(6.0);
-            ui.add(egui::ProgressBar::new(prog.pct / 100.0).show_percentage());
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    shared::status_badge(
+                        ui,
+                        colors,
+                        BadgeTone::Muted,
+                        i18n::t(Key::AnalysisLogsMethodClassic),
+                    );
+                    let bar_w = non_neg(ui.available_width() - 8.0);
+                    ui.add(
+                        egui::ProgressBar::new((prog.pct / 100.0).clamp(0.0, 1.0))
+                            .desired_width(bar_w)
+                            .show_percentage(),
+                    );
+                });
+            });
         });
+    } else if let Some(note) = &state.download_fallback_note {
+        ui.add_space(6.0);
+        shared::callout(ui, colors, BadgeTone::Info, icons::INFO, note);
+    }
+
+    if let Some(done) = &state.download_done_banner {
+        ui.add_space(6.0);
+        shared::callout(ui, colors, BadgeTone::Ok, icons::CHECK, done);
     }
 
     if let Some(err) = &state.download_error {
@@ -3022,6 +3244,7 @@ fn render_logs_tab(
                         return;
                     };
                     let is_downloading = state.active_download_id == Some(log.id);
+                    let any_downloading = state.active_download_id.is_some();
 
                     let paint_hover = |ui: &mut Ui| {
                         let cell_rect = ui.max_rect();
@@ -3083,7 +3306,7 @@ fn render_logs_tab(
                             } else {
                                 i18n::t(Key::AnalysisLogsDownload)
                             };
-                            let btn_clicked = if is_downloading {
+                            let btn_clicked = if any_downloading {
                                 ui.add_enabled(
                                     false,
                                     egui::Button::new(
@@ -3103,33 +3326,24 @@ fn render_logs_tab(
 
                             if btn_clicked {
                                 state.active_download_id = Some(log.id);
+                                state.active_download_expected_size = log.size;
+                                let dest_file =
+                                    state.dest_folder.join(format!("log_{}.bin", log.id));
+                                state.active_download_dest = Some(dest_file.clone());
                                 state.download_error = None;
-                                let log_id = log.id;
-                                let log_size = log.size;
-                                let dest_file = state.dest_folder.join(format!("log_{log_id}.bin"));
+                                state.download_fallback_note = None;
+                                state.download_done_banner = None;
 
-                                let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-                                state.download_rx = Some(rx);
-                                let lang = i18n::current_lang();
-
-                                if let Some(rt) = session.rt_handle() {
-                                    let log_client = session.log_client();
-                                    rt.spawn(async move {
-                                        let res = if let Some(c) = log_client {
-                                            c.start_download(log_id, log_size, dest_file)
-                                                .await
-                                                .map_err(|e| {
-                                                    i18n::analysis_download_error(
-                                                        &e.to_string(),
-                                                        lang,
-                                                    )
-                                                })
-                                        } else {
-                                            Err(i18n::t_for(Key::FlyNoVehicleConnected, lang)
-                                                .to_string())
-                                        };
-                                        let _ = tx.send(res);
-                                    });
+                                if session.ftp_available() {
+                                    let cancel = FtpCancelToken::new();
+                                    state.active_ftp_cancel = Some(cancel.clone());
+                                    state.ftp_download_rx = Some(session.spawn_log_download_ftp(
+                                        log.id, log.size, dest_file, cancel,
+                                    ));
+                                } else {
+                                    start_classic_log_download(
+                                        state, session, log.id, log.size, dest_file,
+                                    );
                                 }
                             }
 
@@ -3159,6 +3373,10 @@ fn render_logs_tab(
 }
 
 fn format_bytes(bytes: u32) -> String {
+    format_bytes_u64(u64::from(bytes))
+}
+
+fn format_bytes_u64(bytes: u64) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
     } else if bytes < 1024 * 1024 {
