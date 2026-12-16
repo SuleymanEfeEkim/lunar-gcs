@@ -51,6 +51,7 @@ crates/lunar-core/src/link/usb_ids.rs
 crates/lunar-core/src/logs/assembler.rs
 crates/lunar-core/src/logs/dataflash.rs
 crates/lunar-core/src/logs/mod.rs
+crates/lunar-core/src/logs/tlog.rs
 crates/lunar-core/src/mission/geo.rs
 crates/lunar-core/src/mission/mod.rs
 crates/lunar-core/src/mission/plan_file.rs
@@ -127,6 +128,7 @@ crates/lunar-gcs/src/widgets/mod.rs
 crates/lunar-gcs/src/widgets/mode_menu.rs
 crates/lunar-gcs/src/widgets/nav_rail.rs
 crates/lunar-gcs/src/widgets/remote_access.rs
+crates/lunar-gcs/src/widgets/replay_view.rs
 crates/lunar-gcs/src/widgets/shared.rs
 crates/lunar-gcs/src/widgets/slide_to_confirm.rs
 crates/lunar-gcs/src/widgets/tools_strip.rs
@@ -349,6 +351,7 @@ docs/tasks/059-backend-i18n.md
 docs/tasks/060-motion-glass-editor.md
 docs/tasks/061-bin-log-charts.md
 docs/tasks/062-motion-feedback.md
+docs/tasks/063-tlog-record-replay.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
