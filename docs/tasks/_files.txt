@@ -35,6 +35,7 @@ crates/lunar-app/src/settings.rs
 crates/lunar-app/src/setup.rs
 crates/lunar-app/src/sim.rs
 crates/lunar-app/src/sound.rs
+crates/lunar-app/src/survey.rs
 crates/lunar-app/src/telemetry.rs
 crates/lunar-app/tests/sim_e2e.rs
 crates/lunar-app/tests/sitl_smoke.rs
@@ -130,6 +131,7 @@ crates/lunar-gcs/src/pages/simulation.rs
 crates/lunar-gcs/src/pages/tuning.rs
 crates/lunar-gcs/src/theme.rs
 crates/lunar-gcs/src/video.rs
+crates/lunar-gcs/src/widgets/camera_widget.rs
 crates/lunar-gcs/src/widgets/confirm_dialog.rs
 crates/lunar-gcs/src/widgets/connection_bar.rs
 crates/lunar-gcs/src/widgets/dashboard.rs
@@ -381,6 +383,9 @@ docs/tasks/068-offline-map.md
 docs/tasks/069-joystick.md
 docs/tasks/070-lunar-agent.md
 docs/tasks/071-agent-gcs-ui.md
+docs/tasks/072-survey-grid.md
+docs/tasks/073-camera-gimbal.md
+docs/tasks/074-adsb-traffic.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
