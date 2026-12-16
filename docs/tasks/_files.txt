@@ -68,6 +68,7 @@ crates/lunar-core/src/security/monitor.rs
 crates/lunar-core/src/vehicle.rs
 crates/lunar-core/tests/sitl_calibration.rs
 crates/lunar-core/tests/sitl_commands.rs
+crates/lunar-core/tests/sitl_manual_control.rs
 crates/lunar-core/tests/sitl_mission.rs
 crates/lunar-core/tests/sitl_params.rs
 crates/lunar-core/tests/sitl_signing.rs
@@ -103,7 +104,9 @@ crates/lunar-gcs/src/i18n/en.rs
 crates/lunar-gcs/src/i18n/mod.rs
 crates/lunar-gcs/src/i18n/tr.rs
 crates/lunar-gcs/src/icons.rs
+crates/lunar-gcs/src/joystick.rs
 crates/lunar-gcs/src/main.rs
+crates/lunar-gcs/src/offline_tiles.rs
 crates/lunar-gcs/src/pages/analysis.rs
 crates/lunar-gcs/src/pages/fly.rs
 crates/lunar-gcs/src/pages/mod.rs
@@ -363,6 +366,8 @@ docs/tasks/064-pid-tuning.md
 docs/tasks/065-compassmot.md
 docs/tasks/066-bench-test-fixes.md
 docs/tasks/067-toasts-and-splash.md
+docs/tasks/068-offline-map.md
+docs/tasks/069-joystick.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
