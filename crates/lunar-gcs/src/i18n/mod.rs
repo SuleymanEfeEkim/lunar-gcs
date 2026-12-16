@@ -705,6 +705,7 @@ define_keys!(
     AnalysisTabLogCharts,
     AnalysisTabReplay,
     AnalysisTabLogs,
+    AnalysisTabFiles,
     AnalysisSearchPlaceholder,
     AnalysisClearSearch,
     AnalysisSortName,
@@ -1523,6 +1524,47 @@ define_keys!(
     JoystickToastVehicleChanged,
     JoystickToastAxesStale,
     JoystickToastSendFailed,
+    // Parameters pull method
+    ParamsDownloadedViaMavlink,
+    // Analysis - Files (MAVFTP)
+    FilesPathLabel,
+    FilesUpBtn,
+    FilesRefreshBtn,
+    FilesGoBtn,
+    FilesUploadBtn,
+    FilesNewFolderBtn,
+    FilesLuaShortcutBtn,
+    FilesUploadScriptBtn,
+    FilesColName,
+    FilesColType,
+    FilesColSize,
+    FilesColActions,
+    FilesTypeDir,
+    FilesTypeFile,
+    FilesDownloadBtn,
+    FilesDeleteBtn,
+    FilesCancelBtn,
+    FilesDisconnected,
+    FilesLoading,
+    FilesEmptyFolder,
+    FilesArmedWriteDisabled,
+    FilesNoWritePerm,
+    FilesNewFolderTitle,
+    FilesNewFolderLabel,
+    FilesNewFolderPlaceholder,
+    FilesNewFolderConfirm,
+    FilesDeleteConfirmTitle,
+    FilesDeleteConfirmBtn,
+    FilesScriptsMissingTitle,
+    FilesScriptsMissingDesc,
+    FilesScriptsCreateBtn,
+    FilesScriptConfirmTitle,
+    FilesScriptConfirmWarning,
+    FilesScriptScrEnableNote,
+    FilesScriptUploadConfirmBtn,
+    FilesCrcVerified,
+    FilesCrcMismatch,
+    FilesCrcUnavailable,
 );
 
 /// Localized label for a user role.
@@ -2560,6 +2602,14 @@ pub fn params_pulling_progress(received: u16, total: u16) -> String {
     }
 }
 
+/// Small status label shown on the Parameters page when downloaded via MAVFTP.
+pub fn params_downloaded_via_ftp(secs: f32) -> String {
+    match current_lang() {
+        Lang::Tr => format!("FTP ile indirildi ({secs:.1} s)"),
+        Lang::En => format!("Downloaded via FTP ({secs:.1} s)"),
+    }
+}
+
 /// Label for an enum parameter value not present in metadata options.
 pub fn params_unknown_enum(val: &str) -> String {
     match current_lang() {
@@ -3005,6 +3055,80 @@ pub fn rtk_top_bar_tooltip(
             }
             None => format!("RTK: {state_text}\nRate: {rate_text}\nVehicle GPS: {fix_text}"),
         },
+    }
+}
+
+/// Progress banner text for an active MAVFTP upload or download.
+pub fn files_transfer_progress(is_upload: bool, path: &str, pct: Option<f32>) -> String {
+    let pct_str = pct.map(|p| format!(" %{p:.0}")).unwrap_or_default();
+    match (current_lang(), is_upload) {
+        (Lang::Tr, true) => format!("Yükleniyor: {path}{pct_str}"),
+        (Lang::Tr, false) => format!("İndiriliyor: {path}{pct_str}"),
+        (Lang::En, true) => format!("Uploading: {path}{pct_str}"),
+        (Lang::En, false) => format!("Downloading: {path}{pct_str}"),
+    }
+}
+
+/// Delete confirmation modal body naming the selected remote file or folder.
+pub fn files_delete_confirm_desc(remote_path: &str, is_dir: bool) -> String {
+    match (current_lang(), is_dir) {
+        (Lang::Tr, true) => format!(
+            "'{remote_path}' klasörü kalıcı olarak silinecek (boş olmalıdır). Devam edilsin mi?"
+        ),
+        (Lang::Tr, false) => {
+            format!("'{remote_path}' dosyası araçtan kalıcı olarak silinecek. Devam edilsin mi?")
+        }
+        (Lang::En, true) => {
+            format!("Folder '{remote_path}' will be permanently removed (must be empty). Continue?")
+        }
+        (Lang::En, false) => {
+            format!("File '{remote_path}' will be permanently deleted from the vehicle. Continue?")
+        }
+    }
+}
+
+/// Target path summary inside the Lua script upload confirm modal.
+pub fn files_script_target_desc(filename: &str, remote_path: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Dosya: {filename}\nHedef: {remote_path}"),
+        Lang::En => format!("File: {filename}\nDestination: {remote_path}"),
+    }
+}
+
+/// Current SCR_ENABLE parameter readout inside the Lua script upload confirm modal.
+pub fn files_scr_enable_status(val: Option<f64>) -> String {
+    match (current_lang(), val) {
+        (Lang::Tr, Some(v)) => format!("Mevcut SCR_ENABLE değeri: {v:.0}"),
+        (Lang::Tr, None) => "Mevcut SCR_ENABLE değeri: Veri yok".to_string(),
+        (Lang::En, Some(v)) => format!("Current SCR_ENABLE value: {v:.0}"),
+        (Lang::En, None) => "Current SCR_ENABLE value: No data".to_string(),
+    }
+}
+
+/// Toast/status message after an FTP download finishes.
+pub fn files_download_complete(remote_path: &str, bytes: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("İndirildi: {remote_path} ({bytes} bayt)"),
+        Lang::En => format!("Downloaded: {remote_path} ({bytes} bytes)"),
+    }
+}
+
+/// Status text after an FTP upload completes, including CRC32 values if available.
+pub fn files_upload_status(
+    remote_path: &str,
+    bytes: usize,
+    local_crc: u32,
+    remote_crc: Option<u32>,
+) -> String {
+    match (current_lang(), remote_crc) {
+        (Lang::Tr, Some(rc)) => {
+            format!("{remote_path} ({bytes} bayt) — CRC32: 0x{local_crc:08X} / 0x{rc:08X}")
+        }
+        (Lang::Tr, None) => format!("{remote_path} ({bytes} bayt) — CRC32: 0x{local_crc:08X}"),
+        (Lang::En, Some(rc)) => {
+            format!("{remote_path} ({bytes} bytes) — CRC32: 0x{local_crc:08X} / 0x{rc:08X}")
+        }
+        (Lang::En, None) => format!("{remote_path} ({bytes} bytes) — CRC32: 0x{local_crc:08X}"),
     }
 }
 

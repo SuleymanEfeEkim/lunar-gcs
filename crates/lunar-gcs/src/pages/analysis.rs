@@ -39,6 +39,7 @@ pub enum AnalysisTab {
     LogCharts,
     Replay,
     Logs,
+    Files,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -242,6 +243,9 @@ pub struct AnalysisPageState {
 
     // Telemetry (.tlog) Replay
     pub replay: ReplayState,
+
+    // Vehicle Files & Lua scripts (MAVFTP)
+    pub files: super::files::FilesPageState,
 }
 
 impl Default for AnalysisPageState {
@@ -292,6 +296,7 @@ impl Default for AnalysisPageState {
             logs_rx: None,
             download_rx: None,
             replay: ReplayState::default(),
+            files: super::files::FilesPageState::default(),
         }
     }
 }
@@ -616,6 +621,7 @@ pub fn render_analysis_page(
             (AnalysisTab::LogCharts, i18n::t(Key::AnalysisTabLogCharts)),
             (AnalysisTab::Replay, i18n::t(Key::AnalysisTabReplay)),
             (AnalysisTab::Logs, i18n::t(Key::AnalysisTabLogs)),
+            (AnalysisTab::Files, i18n::t(Key::AnalysisTabFiles)),
         ];
         shared::tab_bar(ui, colors, &mut state.active_tab, &tabs);
 
@@ -637,6 +643,9 @@ pub fn render_analysis_page(
             }
             AnalysisTab::Logs => {
                 render_logs_tab(ui, state, session, snapshot, colors);
+            }
+            AnalysisTab::Files => {
+                super::files::render_files_tab(ui, &mut state.files, session, snapshot, colors);
             }
         }
     });

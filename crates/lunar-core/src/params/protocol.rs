@@ -330,6 +330,22 @@ pub enum ParamChangeSource {
     External,
 }
 
+/// Method used to download the parameter list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ParamPullMethod {
+    Ftp,
+    Mavlink,
+}
+
+/// Summary of the most recent completed parameter pull.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamPullInfo {
+    pub method: ParamPullMethod,
+    pub duration_secs: f32,
+}
+
 /// Status of the parameter list pull operation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -406,6 +422,11 @@ pub(crate) enum ParamTaskMsg {
     PullAll {
         reply: oneshot::Sender<Result<(), ParamError>>,
     },
+    ApplyFtpParams {
+        params: Vec<ParamValue>,
+        duration_secs: f32,
+        reply: oneshot::Sender<Result<(), ParamError>>,
+    },
     Set {
         name: String,
         value: f64,
@@ -420,6 +441,11 @@ pub struct ParamClient {
     task_tx: mpsc::Sender<ParamTaskMsg>,
     values: Arc<tokio::sync::RwLock<HashMap<String, ParamValue>>>,
     status: watch::Receiver<ParamPullStatus>,
+    pull_info: watch::Receiver<Option<ParamPullInfo>>,
+    ftp: Option<crate::ftp::FtpClient>,
+    ftp_capable: watch::Receiver<Option<bool>>,
+    ftp_capability_wait: Duration,
+    pull_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ParamClient {
@@ -427,16 +453,79 @@ impl ParamClient {
         task_tx: mpsc::Sender<ParamTaskMsg>,
         values: Arc<tokio::sync::RwLock<HashMap<String, ParamValue>>>,
         status: watch::Receiver<ParamPullStatus>,
+        pull_info: watch::Receiver<Option<ParamPullInfo>>,
+        ftp: Option<crate::ftp::FtpClient>,
+        ftp_capable: watch::Receiver<Option<bool>>,
+        ftp_capability_wait: Duration,
     ) -> Self {
         Self {
             task_tx,
             values,
             status,
+            pull_info,
+            ftp,
+            ftp_capable,
+            ftp_capability_wait,
+            pull_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
-    /// Trigger downloading all parameters via `PARAM_REQUEST_LIST`.
+    /// Download all parameters, trying MAVFTP `@PARAM/param.pck` first when the vehicle
+    /// advertises `MAV_PROTOCOL_CAPABILITY_FTP` and falling back to `PARAM_REQUEST_LIST`
+    /// on any FTP error.
     pub async fn pull_all(&self) -> Result<(), ParamError> {
+        let _pull_guard = self
+            .pull_lock
+            .try_lock()
+            .map_err(|_| ParamError::PullInProgress)?;
+
+        if let Some(ftp) = &self.ftp {
+            let mut cap_rx = self.ftp_capable.clone();
+            // AUTOPILOT_VERSION (capabilities) is requested at connect and can take a
+            // second or more to arrive; the auto pull starts right at connect.
+            if cap_rx.borrow().is_none() {
+                let _ = tokio::time::timeout(
+                    self.ftp_capability_wait,
+                    cap_rx.wait_for(|v| v.is_some()),
+                )
+                .await;
+            }
+            if *cap_rx.borrow() == Some(true) {
+                let started = Instant::now();
+                let cancel = crate::ftp::FtpCancelToken::new();
+                match ftp.read("@PARAM/param.pck", &cancel, |_| {}).await {
+                    Ok(bytes) => match crate::ftp::parse_param_pck(&bytes) {
+                        Ok(pck) => {
+                            let param_values = pck.into_param_values();
+                            let duration_secs = started.elapsed().as_secs_f32();
+                            let (reply_tx, reply_rx) = oneshot::channel();
+                            self.task_tx
+                                .send(ParamTaskMsg::ApplyFtpParams {
+                                    params: param_values,
+                                    duration_secs,
+                                    reply: reply_tx,
+                                })
+                                .await
+                                .map_err(|_| ParamError::LinkClosed)?;
+                            return reply_rx.await.map_err(|_| ParamError::LinkClosed)?;
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                %err,
+                                "failed to parse @PARAM/param.pck; falling back to PARAM_REQUEST_LIST"
+                            );
+                        }
+                    },
+                    Err(err) => {
+                        tracing::warn!(
+                            %err,
+                            "FTP @PARAM/param.pck download failed; falling back to PARAM_REQUEST_LIST"
+                        );
+                    }
+                }
+            }
+        }
+
         let mut status_rx = self.status.clone();
         let (reply_tx, reply_rx) = oneshot::channel();
         self.task_tx
@@ -465,6 +554,11 @@ impl ParamClient {
                 ParamPullStatus::Pulling { .. } => {}
             }
         }
+    }
+
+    /// Method and duration of the most recent completed parameter pull.
+    pub fn last_pull_info(&self) -> Option<ParamPullInfo> {
+        *self.pull_info.borrow()
     }
 
     /// Read a parameter value from the in-memory cache.
@@ -551,6 +645,8 @@ enum PullingState {
 pub struct ParamEngine {
     values: Arc<tokio::sync::RwLock<HashMap<String, ParamValue>>>,
     status_tx: watch::Sender<ParamPullStatus>,
+    pull_info_tx: watch::Sender<Option<ParamPullInfo>>,
+    pull_started_at: Option<Instant>,
     pull_state: PullingState,
     in_flight_set: Option<InFlightSet>,
 }
@@ -559,10 +655,13 @@ impl ParamEngine {
     pub fn new(
         values: Arc<tokio::sync::RwLock<HashMap<String, ParamValue>>>,
         status_tx: watch::Sender<ParamPullStatus>,
+        pull_info_tx: watch::Sender<Option<ParamPullInfo>>,
     ) -> Self {
         Self {
             values,
             status_tx,
+            pull_info_tx,
+            pull_started_at: None,
             pull_state: PullingState::Idle,
             in_flight_set: None,
         }
@@ -672,7 +771,16 @@ impl ParamEngine {
 
         if pull_completed && let PullingState::Pulling { param_count, .. } = self.pull_state {
             let total = param_count.unwrap_or(0);
+            let duration_secs = self
+                .pull_started_at
+                .take()
+                .map(|t| t.elapsed().as_secs_f32())
+                .unwrap_or(0.0);
             self.pull_state = PullingState::Idle;
+            self.pull_info_tx.send_replace(Some(ParamPullInfo {
+                method: ParamPullMethod::Mavlink,
+                duration_secs,
+            }));
             self.status_tx
                 .send_replace(ParamPullStatus::Complete { total });
 
@@ -801,8 +909,17 @@ impl ParamEngine {
         }
 
         if let Some((success, total, missing, sysid)) = transition_to {
+            let duration_secs = self
+                .pull_started_at
+                .take()
+                .map(|t| t.elapsed().as_secs_f32())
+                .unwrap_or(0.0);
             self.pull_state = PullingState::Idle;
             if success {
+                self.pull_info_tx.send_replace(Some(ParamPullInfo {
+                    method: ParamPullMethod::Mavlink,
+                    duration_secs,
+                }));
                 self.status_tx
                     .send_replace(ParamPullStatus::Complete { total });
                 let floats: HashMap<String, f64> = {
@@ -831,6 +948,44 @@ impl ParamEngine {
         }
     }
 
+    /// Populates the parameter store from an FTP `@PARAM/param.pck` download.
+    pub async fn apply_ftp_params(
+        &mut self,
+        params: Vec<ParamValue>,
+        sysid: u8,
+        duration_secs: f32,
+        event_tx: &mpsc::Sender<crate::connection::ConnectionEvent>,
+    ) {
+        let total = params.len() as u16;
+        {
+            let mut lock = self.values.write().await;
+            lock.clear();
+            for p in params {
+                lock.insert(p.name.clone(), p);
+            }
+        }
+        self.pull_state = PullingState::Idle;
+        self.pull_started_at = None;
+        self.pull_info_tx.send_replace(Some(ParamPullInfo {
+            method: ParamPullMethod::Ftp,
+            duration_secs,
+        }));
+        self.status_tx
+            .send_replace(ParamPullStatus::Complete { total });
+
+        let floats: HashMap<String, f64> = {
+            let lock = self.values.read().await;
+            lock.iter().map(|(k, v)| (k.clone(), v.value)).collect()
+        };
+        let _ = save_cache(sysid, &floats);
+
+        let _ = event_tx
+            .send(crate::connection::ConnectionEvent::Param(
+                ParamEvent::PullComplete { total },
+            ))
+            .await;
+    }
+
     /// Initiate `PARAM_REQUEST_LIST` pull.
     pub async fn start_pull(
         &mut self,
@@ -841,6 +996,8 @@ impl ParamEngine {
             return Err(ParamError::PullInProgress);
         }
 
+        self.pull_started_at = Some(Instant::now());
+        self.pull_info_tx.send_replace(None);
         self.pull_state = PullingState::Pulling {
             target: target.clone(),
             param_count: None,

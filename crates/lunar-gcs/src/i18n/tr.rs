@@ -724,6 +724,7 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisTabLogCharts => "Log grafikleri",
         Key::AnalysisTabReplay => "Uçuş tekrarı",
         Key::AnalysisTabLogs => "Uçuş kayıtları",
+        Key::AnalysisTabFiles => "Dosyalar",
         Key::AnalysisSearchPlaceholder => "Mesaj adı veya ID ara…",
         Key::AnalysisClearSearch => "Aramayı temizle",
         Key::AnalysisSortName => "Ad",
@@ -1705,5 +1706,50 @@ pub fn text(key: Key) -> &'static str {
         Key::JoystickToastVehicleChanged => "Araç değişti — joystick kontrolü durduruldu",
         Key::JoystickToastAxesStale => "Joystick veri akışı durdu — kontrol durduruldu",
         Key::JoystickToastSendFailed => "Joystick komutu gönderilemedi — kontrol durduruldu",
+        // Parameters pull method
+        Key::ParamsDownloadedViaMavlink => "MAVLink ile indirildi",
+        // Analysis - Files (MAVFTP)
+        Key::FilesPathLabel => "Yol",
+        Key::FilesUpBtn => "Üst",
+        Key::FilesRefreshBtn => "Yenile",
+        Key::FilesGoBtn => "Git",
+        Key::FilesUploadBtn => "Yükle",
+        Key::FilesNewFolderBtn => "Yeni klasör",
+        Key::FilesLuaShortcutBtn => "Lua scriptleri",
+        Key::FilesUploadScriptBtn => "Script yükle",
+        Key::FilesColName => "Ad",
+        Key::FilesColType => "Tür",
+        Key::FilesColSize => "Boyut",
+        Key::FilesColActions => "İşlemler",
+        Key::FilesTypeDir => "Klasör",
+        Key::FilesTypeFile => "Dosya",
+        Key::FilesDownloadBtn => "İndir",
+        Key::FilesDeleteBtn => "Sil",
+        Key::FilesCancelBtn => "İptal",
+        Key::FilesDisconnected => "Araç bağlı değil. Dosyaları görmek için bir araca bağlanın.",
+        Key::FilesLoading => "Klasör listeleniyor…",
+        Key::FilesEmptyFolder => "Bu klasör boş.",
+        Key::FilesArmedWriteDisabled => "Araç arm durumundayken yazma ve silme kilitlidir.",
+        Key::FilesNoWritePerm => "Dosya yazma veya silme yetkiniz yok.",
+        Key::FilesNewFolderTitle => "Yeni klasör oluştur",
+        Key::FilesNewFolderLabel => "Klasör adı:",
+        Key::FilesNewFolderPlaceholder => "ör. scripts",
+        Key::FilesNewFolderConfirm => "Oluştur",
+        Key::FilesDeleteConfirmTitle => "Silmeyi onayla",
+        Key::FilesDeleteConfirmBtn => "Kalıcı olarak sil",
+        Key::FilesScriptsMissingTitle => "Lua script klasörü bulunamadı",
+        Key::FilesScriptsMissingDesc => "Araçta /APM/scripts klasörü henüz yok. Oluşturulsun mu?",
+        Key::FilesScriptsCreateBtn => "Klasör oluştur",
+        Key::FilesScriptConfirmTitle => "Lua script yüklemesini onayla",
+        Key::FilesScriptConfirmWarning => {
+            "Bu script yeniden başlatma sonrasında uçuş kontrolcüsünde çalışacak ve araç davranışını değiştirebilir."
+        }
+        Key::FilesScriptScrEnableNote => {
+            "Lua scriptlerin çalışması için araçta SCR_ENABLE=1 olmalıdır (bu işlem parametreyi otomatik değiştirmez)."
+        }
+        Key::FilesScriptUploadConfirmBtn => "Scripti yükle",
+        Key::FilesCrcVerified => "CRC32 doğrulandı",
+        Key::FilesCrcMismatch => "CRC32 doğrulaması uyuşmadı",
+        Key::FilesCrcUnavailable => "Yüklendi (CRC32 doğrulanamadı)",
     }
 }

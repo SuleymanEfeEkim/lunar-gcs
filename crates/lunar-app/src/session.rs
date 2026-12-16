@@ -319,6 +319,7 @@ pub struct SessionSnapshot {
     pub events: VecDeque<EventItem>,
     pub params: Vec<crate::params::UiParam>,
     pub param_pull_status: lunar_core::params::ParamPullStatus,
+    pub param_pull_info: Option<lunar_core::params::ParamPullInfo>,
     pub failsafe_issues: Vec<lunar_core::params::FailsafeIssue>,
     pub alerts: Vec<crate::alerts::SecurityAlertItem>,
     pub danger_alerts_count: usize,
@@ -352,6 +353,7 @@ impl Default for SessionSnapshot {
             events: VecDeque::new(),
             params: Vec::new(),
             param_pull_status: lunar_core::params::ParamPullStatus::Idle,
+            param_pull_info: None,
             failsafe_issues: Vec::new(),
             alerts: Vec::new(),
             danger_alerts_count: 0,
@@ -450,7 +452,7 @@ impl RemoteCommand {
 enum SessionCmd {
     Connect {
         link: String,
-        options: Option<ConnectionOptions>,
+        options: Option<Box<ConnectionOptions>>,
         key_name: Option<String>,
     },
     Disconnect,
@@ -476,6 +478,8 @@ pub struct Session {
     calibrations: Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     logs: Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
     inspector: Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
+    ftp: Arc<std::sync::RwLock<Option<lunar_core::ftp::FtpClient>>>,
+    ftp_progress: Arc<std::sync::RwLock<Option<crate::ftp::FtpTransferProgress>>>,
     sound: crate::sound::SoundManager,
     outcome_tx: tokio::sync::mpsc::UnboundedSender<CommandOutcome>,
     outcome_rx: Arc<std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<CommandOutcome>>>,
@@ -528,6 +532,9 @@ impl Session {
         let logs_clone = Arc::clone(&logs);
         let inspector = Arc::new(std::sync::RwLock::new(None));
         let inspector_clone = Arc::clone(&inspector);
+        let ftp = Arc::new(std::sync::RwLock::new(None));
+        let ftp_clone = Arc::clone(&ftp);
+        let ftp_progress = Arc::new(std::sync::RwLock::new(None));
         let sound = crate::sound::SoundManager::new();
         let sound_clone = sound.clone();
         let (outcome_tx, outcome_rx) = tokio::sync::mpsc::unbounded_channel::<CommandOutcome>();
@@ -594,6 +601,7 @@ impl Session {
                         &calibrations_clone,
                         &logs_clone,
                         &inspector_clone,
+                        &ftp_clone,
                         repaint_for_thread,
                         custom_opts,
                         sound_clone,
@@ -620,6 +628,8 @@ impl Session {
             calibrations,
             logs,
             inspector,
+            ftp,
+            ftp_progress,
             sound,
             outcome_tx,
             outcome_rx,
@@ -3050,7 +3060,7 @@ impl Session {
         }
         let _ = self.cmd_tx.send(SessionCmd::Connect {
             link: link.to_string(),
-            options: Some(options),
+            options: Some(Box::new(options)),
             key_name: key_name.map(str::to_string),
         });
     }
@@ -3121,6 +3131,331 @@ impl Session {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         client.and_then(|c| (*c.progress().borrow()).clone())
+    }
+
+    /// Returns current active MAVFTP transfer progress, if any.
+    pub fn ftp_progress(&self) -> Option<crate::ftp::FtpTransferProgress> {
+        self.ftp_progress
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn is_ftp_armed(&self) -> bool {
+        let snap_armed = self
+            .shared
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .telemetry
+            .armed
+            == Some(true);
+        let client_armed = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(lunar_core::ftp::FtpClient::is_armed);
+        snap_armed || client_armed
+    }
+
+    fn has_ftp_perm(&self, perm: Permission) -> bool {
+        self.actor()
+            .map(|(_, role)| allows(role, perm))
+            .unwrap_or(false)
+    }
+
+    /// Returns true if the current user can perform mutating MAVFTP operations now.
+    pub fn can_ftp_write(&self) -> bool {
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some();
+        let armed = self.is_ftp_armed();
+        crate::ftp::check_ftp_write_allowed(
+            client,
+            armed,
+            self.has_ftp_perm(Permission::VehicleConfig),
+        )
+        .is_ok()
+    }
+
+    /// Lists entries in a directory on the vehicle via MAVFTP (folders first).
+    pub async fn ftp_list(&self, path: &str) -> Result<Vec<crate::ftp::Entry>, String> {
+        let action = lunar_core::lang::pick("FTP Dizin Listele", "FTP List Directory");
+        let has_perm = self.authorize(Permission::ViewTelemetry, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        run_ftp_list(client, has_perm, path).await
+    }
+
+    /// Spawns [`Self::ftp_list`] on the session runtime and returns a one-shot receiver.
+    pub fn spawn_ftp_list(
+        &self,
+        path: String,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Result<Vec<crate::ftp::Entry>, String>> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let action = lunar_core::lang::pick("FTP Dizin Listele", "FTP List Directory");
+        let has_perm = self.authorize(Permission::ViewTelemetry, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(rt) = self.rt_handle() {
+            rt.spawn(async move {
+                let res = run_ftp_list(client, has_perm, &path).await;
+                let _ = tx.send(res);
+                repaint();
+            });
+        } else {
+            let _ = tx.send(Err(lunar_core::lang::pick(
+                "Arka plan çalışma zamanı başlatılamadı",
+                "Background runtime unavailable",
+            )
+            .to_string()));
+        }
+        rx
+    }
+
+    /// Downloads a remote file via MAVFTP to `dest`. Returns byte count written.
+    pub async fn ftp_download(
+        &self,
+        remote_path: &str,
+        dest: std::path::PathBuf,
+        cancel: crate::ftp::FtpCancelToken,
+    ) -> Result<usize, String> {
+        let action = lunar_core::lang::pick("FTP Dosya İndir", "FTP Download File");
+        let has_perm = self.authorize(Permission::ViewTelemetry, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let progress_slot = Arc::clone(&self.ftp_progress);
+        let repaint = Arc::clone(&self.repaint);
+        run_ftp_download(
+            client,
+            has_perm,
+            progress_slot,
+            repaint,
+            remote_path,
+            dest,
+            cancel,
+        )
+        .await
+    }
+
+    /// Spawns [`Self::ftp_download`] on the session runtime and returns a one-shot receiver.
+    pub fn spawn_ftp_download(
+        &self,
+        remote_path: String,
+        dest: std::path::PathBuf,
+        cancel: crate::ftp::FtpCancelToken,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Result<usize, String>> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let action = lunar_core::lang::pick("FTP Dosya İndir", "FTP Download File");
+        let has_perm = self.authorize(Permission::ViewTelemetry, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let progress_slot = Arc::clone(&self.ftp_progress);
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(rt) = self.rt_handle() {
+            rt.spawn(async move {
+                let res = run_ftp_download(
+                    client,
+                    has_perm,
+                    progress_slot,
+                    Arc::clone(&repaint),
+                    &remote_path,
+                    dest,
+                    cancel,
+                )
+                .await;
+                let _ = tx.send(res);
+                repaint();
+            });
+        } else {
+            let _ = tx.send(Err(lunar_core::lang::pick(
+                "Arka plan çalışma zamanı başlatılamadı",
+                "Background runtime unavailable",
+            )
+            .to_string()));
+        }
+        rx
+    }
+
+    /// Uploads a local file via MAVFTP to `remote_path` and verifies CRC32.
+    /// Refused while armed or without `Permission::VehicleConfig`.
+    pub async fn ftp_upload(
+        &self,
+        src: std::path::PathBuf,
+        remote_path: &str,
+        cancel: crate::ftp::FtpCancelToken,
+    ) -> Result<crate::ftp::FtpUploadResult, String> {
+        let action = lunar_core::lang::pick("FTP Dosya Yükle", "FTP Upload File");
+        let has_perm = self.authorize(Permission::VehicleConfig, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let armed = self.is_ftp_armed();
+        let progress_slot = Arc::clone(&self.ftp_progress);
+        let repaint = Arc::clone(&self.repaint);
+        run_ftp_upload(
+            client,
+            armed,
+            has_perm,
+            progress_slot,
+            repaint,
+            src,
+            remote_path,
+            cancel,
+        )
+        .await
+    }
+
+    /// Spawns [`Self::ftp_upload`] on the session runtime and returns a one-shot receiver.
+    pub fn spawn_ftp_upload(
+        &self,
+        src: std::path::PathBuf,
+        remote_path: String,
+        cancel: crate::ftp::FtpCancelToken,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Result<crate::ftp::FtpUploadResult, String>> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let action = lunar_core::lang::pick("FTP Dosya Yükle", "FTP Upload File");
+        let has_perm = self.authorize(Permission::VehicleConfig, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let armed = self.is_ftp_armed();
+        let progress_slot = Arc::clone(&self.ftp_progress);
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(rt) = self.rt_handle() {
+            rt.spawn(async move {
+                let res = run_ftp_upload(
+                    client,
+                    armed,
+                    has_perm,
+                    progress_slot,
+                    Arc::clone(&repaint),
+                    src,
+                    &remote_path,
+                    cancel,
+                )
+                .await;
+                let _ = tx.send(res);
+                repaint();
+            });
+        } else {
+            let _ = tx.send(Err(lunar_core::lang::pick(
+                "Arka plan çalışma zamanı başlatılamadı",
+                "Background runtime unavailable",
+            )
+            .to_string()));
+        }
+        rx
+    }
+
+    /// Deletes a remote file or empty directory via MAVFTP.
+    /// Refused while armed or without `Permission::VehicleConfig`.
+    pub async fn ftp_delete(&self, remote_path: &str, is_dir: bool) -> Result<(), String> {
+        let action = lunar_core::lang::pick("FTP Dosya Sil", "FTP Delete");
+        let has_perm = self.authorize(Permission::VehicleConfig, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let armed = self.is_ftp_armed();
+        run_ftp_delete(client, armed, has_perm, remote_path, is_dir).await
+    }
+
+    /// Spawns [`Self::ftp_delete`] on the session runtime and returns a one-shot receiver.
+    pub fn spawn_ftp_delete(
+        &self,
+        remote_path: String,
+        is_dir: bool,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Result<(), String>> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let action = lunar_core::lang::pick("FTP Dosya Sil", "FTP Delete");
+        let has_perm = self.authorize(Permission::VehicleConfig, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let armed = self.is_ftp_armed();
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(rt) = self.rt_handle() {
+            rt.spawn(async move {
+                let res = run_ftp_delete(client, armed, has_perm, &remote_path, is_dir).await;
+                let _ = tx.send(res);
+                repaint();
+            });
+        } else {
+            let _ = tx.send(Err(lunar_core::lang::pick(
+                "Arka plan çalışma zamanı başlatılamadı",
+                "Background runtime unavailable",
+            )
+            .to_string()));
+        }
+        rx
+    }
+
+    /// Creates a remote directory via MAVFTP.
+    /// Refused while armed or without `Permission::VehicleConfig`.
+    pub async fn ftp_mkdir(&self, remote_path: &str) -> Result<(), String> {
+        let action = lunar_core::lang::pick("FTP Klasör Oluştur", "FTP Create Folder");
+        let has_perm = self.authorize(Permission::VehicleConfig, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let armed = self.is_ftp_armed();
+        run_ftp_mkdir(client, armed, has_perm, remote_path).await
+    }
+
+    /// Spawns [`Self::ftp_mkdir`] on the session runtime and returns a one-shot receiver.
+    pub fn spawn_ftp_mkdir(
+        &self,
+        remote_path: String,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Result<(), String>> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let action = lunar_core::lang::pick("FTP Klasör Oluştur", "FTP Create Folder");
+        let has_perm = self.authorize(Permission::VehicleConfig, action);
+        let client = self
+            .ftp
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let armed = self.is_ftp_armed();
+        let repaint = Arc::clone(&self.repaint);
+        if let Some(rt) = self.rt_handle() {
+            rt.spawn(async move {
+                let res = run_ftp_mkdir(client, armed, has_perm, &remote_path).await;
+                let _ = tx.send(res);
+                repaint();
+            });
+        } else {
+            let _ = tx.send(Err(lunar_core::lang::pick(
+                "Arka plan çalışma zamanı başlatılamadı",
+                "Background runtime unavailable",
+            )
+            .to_string()));
+        }
+        rx
     }
 
     /// Returns a handle to the background Tokio runtime if available.
@@ -3222,6 +3557,7 @@ async fn run_session_worker(
     calibrations: &Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     logs: &Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
     inspector: &Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
+    ftp: &Arc<std::sync::RwLock<Option<lunar_core::ftp::FtpClient>>>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     default_custom_opts: Option<ConnectionOptions>,
     sound_mgr: crate::sound::SoundManager,
@@ -3268,6 +3604,7 @@ async fn run_session_worker(
                             *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *ftp.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             {
                                 let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 lock.setup.reset_transient();
@@ -3282,7 +3619,7 @@ async fn run_session_worker(
                                 alert_mgr.clear_adsb_alerts();
                                 sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             }
-                            handle_connect(&link, key_name, options.or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled).await;
+                            handle_connect(&link, key_name, options.map(|o| *o).or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, ftp, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled).await;
                         }
                         SessionCmd::Disconnect => {
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
@@ -3297,8 +3634,10 @@ async fn run_session_worker(
                             *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *ftp.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
+                            lock.param_pull_info = None;
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
@@ -3331,6 +3670,7 @@ async fn run_session_worker(
                             *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *ftp.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             break;
                         }
                         SessionCmd::DismissAlert(id) => {
@@ -3505,6 +3845,7 @@ async fn run_session_worker(
                                 lunar_core::params::ParamEvent::Progress { received, total } => {
                                     let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                                     lock.param_pull_status = lunar_core::params::ParamPullStatus::Pulling { received, total };
+                                    lock.param_pull_info = None;
                                     dirty = true;
                                 }
                                 lunar_core::params::ParamEvent::PullComplete { total } => {
@@ -3512,6 +3853,7 @@ async fn run_session_worker(
                                     if let Some(pc) = pc {
                                         let all = pc.get_all().await;
                                         let issues = pc.failsafe_issues().await;
+                                        let pull_info = pc.last_pull_info();
                                         let mut ui_params: Vec<crate::params::UiParam> = all
                                             .values()
                                             .map(crate::params::UiParam::from_param_value)
@@ -3520,6 +3862,7 @@ async fn run_session_worker(
 
                                         let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                                         lock.param_pull_status = lunar_core::params::ParamPullStatus::Complete { total };
+                                        lock.param_pull_info = pull_info;
                                         lock.params = ui_params;
                                         lock.failsafe_issues = issues;
                                         dirty = true;
@@ -3530,6 +3873,7 @@ async fn run_session_worker(
                                     if let Some(pc) = pc {
                                         let all = pc.get_all().await;
                                         let issues = pc.failsafe_issues().await;
+                                        let pull_info = pc.last_pull_info();
                                         let mut ui_params: Vec<crate::params::UiParam> = all
                                             .values()
                                             .map(crate::params::UiParam::from_param_value)
@@ -3543,6 +3887,7 @@ async fn run_session_worker(
                                             total: rec + missing.len() as u16,
                                             missing,
                                         };
+                                        lock.param_pull_info = pull_info;
                                         lock.params = ui_params;
                                         lock.failsafe_issues = issues;
                                         dirty = true;
@@ -3625,8 +3970,10 @@ async fn run_session_worker(
                             *calibrations.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *logs.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *inspector.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                            *ftp.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                             lock.status = SessionStatus::Idle;
+                            lock.param_pull_info = None;
                             lock.mission_on_vehicle = None;
                             lock.mission_is_reading = false;
                             lock.mission_read_error = None;
@@ -3770,7 +4117,7 @@ async fn run_session_worker(
                     handle_connect(
                         &link,
                         key_name,
-                        options.or(default_custom_opts.clone()),
+                        options.map(|o| *o).or(default_custom_opts.clone()),
                         shared,
                         commands,
                         params,
@@ -3778,6 +4125,7 @@ async fn run_session_worker(
                         calibrations,
                         logs,
                         inspector,
+                        ftp,
                         &repaint,
                         &mut current_conn,
                         &mut calib_rx,
@@ -3805,12 +4153,15 @@ async fn run_session_worker(
                     *inspector
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *ftp.write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     calib_rx = None;
                     boot_tracker.reset();
                     let mut lock = shared
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     lock.status = SessionStatus::Idle;
+                    lock.param_pull_info = None;
                     lock.mission_on_vehicle = None;
                     lock.mission_is_reading = false;
                     lock.mission_read_error = None;
@@ -3847,6 +4198,8 @@ async fn run_session_worker(
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     *inspector
                         .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    *ftp.write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     break;
                 }
@@ -4066,6 +4419,7 @@ async fn handle_connect(
     calibrations: &Arc<std::sync::RwLock<Option<lunar_core::calibration::CalibrationClient>>>,
     logs: &Arc<std::sync::RwLock<Option<lunar_core::logs::LogClient>>>,
     inspector: &Arc<std::sync::RwLock<Option<lunar_core::connection::InspectorClient>>>,
+    ftp: &Arc<std::sync::RwLock<Option<lunar_core::ftp::FtpClient>>>,
     repaint: &Arc<dyn Fn() + Send + Sync>,
     conn_out: &mut Option<Connection>,
     calib_rx_out: &mut Option<
@@ -4183,6 +4537,7 @@ async fn handle_connect(
             let calib_client = c.calibrations();
             let log_client = c.logs();
             let insp_client = c.inspector();
+            let ftp_client = c.ftp();
             *calib_rx_out = Some(calib_client.subscribe());
             *conn_out = Some(c);
             *commands
@@ -4203,6 +4558,8 @@ async fn handle_connect(
             *inspector
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(insp_client);
+            *ftp.write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ftp_client);
 
             let is_usb = match &config {
                 LinkConfig::Serial { port, .. } => {
@@ -4255,6 +4612,8 @@ async fn handle_connect(
             *inspector
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *ftp.write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             *calib_rx_out = None;
             if let Some(p) = recording_tlog_path
                 && std::fs::metadata(&p).is_ok_and(|m| m.len() == 0)
@@ -4272,6 +4631,216 @@ async fn handle_connect(
             repaint();
         }
     }
+}
+
+async fn run_ftp_list(
+    client: Option<lunar_core::ftp::FtpClient>,
+    has_perm: bool,
+    path: &str,
+) -> Result<Vec<crate::ftp::Entry>, String> {
+    crate::ftp::check_ftp_read_allowed(client.is_some(), has_perm)?;
+    let Some(c) = client else {
+        return Err(lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string());
+    };
+    let norm = crate::ftp::normalize_ftp_path(path);
+    let cancel = crate::ftp::FtpCancelToken::new();
+    c.list(&norm, &cancel)
+        .await
+        .map(crate::ftp::sort_ftp_entries)
+        .map_err(|e| crate::ftp::map_ftp_error(&e))
+}
+
+async fn run_ftp_download(
+    client: Option<lunar_core::ftp::FtpClient>,
+    has_perm: bool,
+    progress_slot: Arc<std::sync::RwLock<Option<crate::ftp::FtpTransferProgress>>>,
+    repaint: Arc<dyn Fn() + Send + Sync>,
+    remote_path: &str,
+    dest: std::path::PathBuf,
+    cancel: crate::ftp::FtpCancelToken,
+) -> Result<usize, String> {
+    crate::ftp::check_ftp_read_allowed(client.is_some(), has_perm)?;
+    let Some(c) = client else {
+        return Err(lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string());
+    };
+
+    let norm = crate::ftp::normalize_ftp_path(remote_path);
+    {
+        let mut lock = progress_slot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *lock = Some(crate::ftp::FtpTransferProgress {
+            kind: crate::ftp::FtpTransferKind::Download,
+            remote_path: norm.clone(),
+            done_bytes: 0,
+            total_bytes: None,
+        });
+    }
+    repaint();
+
+    let slot_clone = Arc::clone(&progress_slot);
+    let repaint_clone = Arc::clone(&repaint);
+    let path_for_task = norm.clone();
+    let read_res = c
+        .read(&norm, &cancel, |p| {
+            {
+                let mut lock = slot_clone
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *lock = Some(crate::ftp::FtpTransferProgress {
+                    kind: crate::ftp::FtpTransferKind::Download,
+                    remote_path: path_for_task.clone(),
+                    done_bytes: p.done_bytes,
+                    total_bytes: p.total_bytes,
+                });
+            }
+            repaint_clone();
+        })
+        .await;
+
+    {
+        let mut lock = progress_slot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *lock = None;
+    }
+    repaint();
+
+    let bytes = read_res.map_err(|e| crate::ftp::map_ftp_error(&e))?;
+    let len = bytes.len();
+    tokio::fs::write(&dest, &bytes).await.map_err(|e| {
+        if lunar_core::lang::is_english() {
+            format!("Could not save file: {e}")
+        } else {
+            format!("Dosya kaydedilemedi: {e}")
+        }
+    })?;
+    Ok(len)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_ftp_upload(
+    client: Option<lunar_core::ftp::FtpClient>,
+    armed: bool,
+    has_perm: bool,
+    progress_slot: Arc<std::sync::RwLock<Option<crate::ftp::FtpTransferProgress>>>,
+    repaint: Arc<dyn Fn() + Send + Sync>,
+    src: std::path::PathBuf,
+    remote_path: &str,
+    cancel: crate::ftp::FtpCancelToken,
+) -> Result<crate::ftp::FtpUploadResult, String> {
+    crate::ftp::check_ftp_write_allowed(client.is_some(), armed, has_perm)?;
+    let Some(c) = client else {
+        return Err(lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string());
+    };
+
+    let data = tokio::fs::read(&src).await.map_err(|e| {
+        if lunar_core::lang::is_english() {
+            format!("Could not read local file: {e}")
+        } else {
+            format!("Yerel dosya okunamadı: {e}")
+        }
+    })?;
+    let local_crc32 = crate::ftp::crc32(&data);
+    let norm = crate::ftp::normalize_ftp_path(remote_path);
+    let total = Some(data.len() as u64);
+
+    {
+        let mut lock = progress_slot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *lock = Some(crate::ftp::FtpTransferProgress {
+            kind: crate::ftp::FtpTransferKind::Upload,
+            remote_path: norm.clone(),
+            done_bytes: 0,
+            total_bytes: total,
+        });
+    }
+    repaint();
+
+    let slot_clone = Arc::clone(&progress_slot);
+    let repaint_clone = Arc::clone(&repaint);
+    let path_for_task = norm.clone();
+    let write_res = c
+        .write(&norm, &data, &cancel, |p| {
+            {
+                let mut lock = slot_clone
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *lock = Some(crate::ftp::FtpTransferProgress {
+                    kind: crate::ftp::FtpTransferKind::Upload,
+                    remote_path: path_for_task.clone(),
+                    done_bytes: p.done_bytes,
+                    total_bytes: p.total_bytes,
+                });
+            }
+            repaint_clone();
+        })
+        .await;
+
+    {
+        let mut lock = progress_slot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *lock = None;
+    }
+    repaint();
+
+    write_res.map_err(|e| crate::ftp::map_ftp_error(&e))?;
+
+    let (remote_crc32, crc_verified) = match c.crc32(&norm, &cancel).await {
+        Ok(rcrc) => (Some(rcrc), rcrc == local_crc32),
+        Err(e) => {
+            tracing::warn!(path = %norm, error = %e, "Post-upload FTP CRC32 check failed");
+            (None, false)
+        }
+    };
+
+    Ok(crate::ftp::FtpUploadResult {
+        remote_path: norm,
+        bytes_written: data.len(),
+        local_crc32,
+        remote_crc32,
+        crc_verified,
+    })
+}
+
+async fn run_ftp_delete(
+    client: Option<lunar_core::ftp::FtpClient>,
+    armed: bool,
+    has_perm: bool,
+    remote_path: &str,
+    is_dir: bool,
+) -> Result<(), String> {
+    crate::ftp::check_ftp_write_allowed(client.is_some(), armed, has_perm)?;
+    let Some(c) = client else {
+        return Err(lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string());
+    };
+    let norm = crate::ftp::normalize_ftp_path(remote_path);
+    let cancel = crate::ftp::FtpCancelToken::new();
+    let res = if is_dir {
+        c.rmdir(&norm, &cancel).await
+    } else {
+        c.remove(&norm, &cancel).await
+    };
+    res.map_err(|e| crate::ftp::map_ftp_error(&e))
+}
+
+async fn run_ftp_mkdir(
+    client: Option<lunar_core::ftp::FtpClient>,
+    armed: bool,
+    has_perm: bool,
+    remote_path: &str,
+) -> Result<(), String> {
+    crate::ftp::check_ftp_write_allowed(client.is_some(), armed, has_perm)?;
+    let Some(c) = client else {
+        return Err(lunar_core::lang::pick("Bağlı araç yok", "No vehicle connected").to_string());
+    };
+    let norm = crate::ftp::normalize_ftp_path(remote_path);
+    let cancel = crate::ftp::FtpCancelToken::new();
+    c.mkdir(&norm, &cancel)
+        .await
+        .map_err(|e| crate::ftp::map_ftp_error(&e))
 }
 
 #[cfg(test)]
@@ -4804,7 +5373,8 @@ mod tests {
         // Stop updating axes: stale-axes watchdog (> 90 ms) must stop sending automatically.
         let stop_deadline = Instant::now() + Duration::from_secs(1);
         while Instant::now() < stop_deadline {
-            if !session.is_manual_control_active() {
+            // The snapshot flag is published a moment after the coordinator stops.
+            if !session.is_manual_control_active() && !session.snapshot().manual_control_active {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
@@ -5866,6 +6436,91 @@ mod session_auth_tests {
         assert!(
             err_mod.contains("yetkiniz yok") || err_mod.contains("permission"),
             "{err_mod}"
+        );
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_ftp_permissions_and_armed_refusal() {
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_ftp_perm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("users.json");
+        let mut store = UserStore::empty(path.clone());
+        store
+            .create_user("admin", Role::Admin, "adminpass123")
+            .unwrap();
+        store
+            .create_user("mod1", Role::Moderator, "modpass12345")
+            .unwrap();
+        store
+            .create_user("view1", Role::Viewer, "viewpass1234")
+            .unwrap();
+
+        let session = Session::new(|| ());
+        let dummy_src = dir.join("test.lua");
+        let dummy_dest = dir.join("out.bin");
+
+        // Armed refusal even without auth
+        {
+            let mut lock = session
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.telemetry.armed = Some(true);
+        }
+        assert!(!session.can_ftp_write());
+
+        // Auth checks: Viewer has ViewTelemetry (gets "no vehicle" on list/download)
+        // but lacks VehicleConfig on upload/delete/mkdir.
+        session.set_auth_required(true, &store).unwrap();
+        session.login(&mut store, "view1", "viewpass1234").unwrap();
+
+        let list_err = session.ftp_list("/").await.unwrap_err();
+        assert!(
+            list_err.contains("Bağlı araç yok") || list_err.contains("No vehicle"),
+            "{list_err}"
+        );
+        let dl_err = session
+            .ftp_download("/a.txt", dummy_dest, crate::ftp::FtpCancelToken::new())
+            .await
+            .unwrap_err();
+        assert!(
+            dl_err.contains("Bağlı araç yok") || dl_err.contains("No vehicle"),
+            "{dl_err}"
+        );
+
+        let ul_err = session
+            .ftp_upload(
+                dummy_src.clone(),
+                "/APM/scripts/a.lua",
+                crate::ftp::FtpCancelToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            ul_err.contains("yetkiniz yok") || ul_err.contains("permission"),
+            "{ul_err}"
+        );
+
+        // Moderator also lacks VehicleConfig
+        session.login(&mut store, "mod1", "modpass12345").unwrap();
+        let del_err = session.ftp_delete("/a.txt", false).await.unwrap_err();
+        assert!(
+            del_err.contains("yetkiniz yok") || del_err.contains("permission"),
+            "{del_err}"
+        );
+        let mkdir_err = session.ftp_mkdir("/APM/scripts").await.unwrap_err();
+        assert!(
+            mkdir_err.contains("yetkiniz yok") || mkdir_err.contains("permission"),
+            "{mkdir_err}"
         );
 
         let _ = std::fs::remove_file(&path);

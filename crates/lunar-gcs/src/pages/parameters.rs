@@ -689,6 +689,21 @@ fn render_toolbar(
                 }
             }
         }
+
+        if let Some(info) = &snapshot.param_pull_info {
+            let (label, tone) = match info.method {
+                lunar_core::params::ParamPullMethod::Ftp => (
+                    i18n::params_downloaded_via_ftp(info.duration_secs),
+                    BadgeTone::Ok,
+                ),
+                lunar_core::params::ParamPullMethod::Mavlink => (
+                    i18n::t(Key::ParamsDownloadedViaMavlink).to_string(),
+                    BadgeTone::Info,
+                ),
+            };
+            ui.add_space(6.0);
+            shared::status_badge(ui, colors, tone, &label);
+        }
     });
 }
 

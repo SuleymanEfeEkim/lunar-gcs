@@ -6,6 +6,7 @@ pub mod alerts;
 pub mod auth;
 pub mod commands;
 pub mod conn_state;
+pub mod ftp;
 pub mod health;
 pub mod keys;
 pub mod layout;
@@ -26,6 +27,10 @@ pub use alerts::{AlertManager, AlertSeverity, HealthAlertKind, SecurityAlertItem
 pub use auth::{AuthError, Permission, Role, User, UserStore, allows};
 pub use commands::{CommandOutcome, UiError, map_cmd_error};
 pub use conn_state::{ConnectionState, Tone, connection_state};
+pub use ftp::{
+    Entry as FtpEntry, EntryKind as FtpEntryKind, FtpCancelToken, FtpTransferKind,
+    FtpTransferProgress, FtpUploadResult,
+};
 pub use health::{
     BatteryParams, HealthAudioAction, HealthLevel, HealthMonitorState, battery_level, ekf_level,
     fresh, gps_level, link_level, worst,

@@ -1,6 +1,7 @@
 //! Page modules and high-level routing enum.
 
 pub mod analysis;
+pub mod files;
 pub mod fly;
 pub mod parameters;
 pub mod plan;

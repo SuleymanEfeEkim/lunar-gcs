@@ -712,6 +712,7 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisTabLogCharts => "Log charts",
         Key::AnalysisTabReplay => "Replay",
         Key::AnalysisTabLogs => "Flight logs",
+        Key::AnalysisTabFiles => "Files",
         Key::AnalysisSearchPlaceholder => "Search message name or ID…",
         Key::AnalysisClearSearch => "Clear search",
         Key::AnalysisSortName => "Name",
@@ -1677,5 +1678,52 @@ pub fn text(key: Key) -> &'static str {
         Key::JoystickToastVehicleChanged => "Vehicle changed — joystick control stopped",
         Key::JoystickToastAxesStale => "Joystick input stalled — control stopped",
         Key::JoystickToastSendFailed => "Failed to send joystick command — control stopped",
+        // Parameters pull method
+        Key::ParamsDownloadedViaMavlink => "Downloaded via MAVLink",
+        // Analysis - Files (MAVFTP)
+        Key::FilesPathLabel => "Path",
+        Key::FilesUpBtn => "Up",
+        Key::FilesRefreshBtn => "Refresh",
+        Key::FilesGoBtn => "Go",
+        Key::FilesUploadBtn => "Upload",
+        Key::FilesNewFolderBtn => "New folder",
+        Key::FilesLuaShortcutBtn => "Lua scripts",
+        Key::FilesUploadScriptBtn => "Upload script",
+        Key::FilesColName => "Name",
+        Key::FilesColType => "Type",
+        Key::FilesColSize => "Size",
+        Key::FilesColActions => "Actions",
+        Key::FilesTypeDir => "Folder",
+        Key::FilesTypeFile => "File",
+        Key::FilesDownloadBtn => "Download",
+        Key::FilesDeleteBtn => "Delete",
+        Key::FilesCancelBtn => "Cancel",
+        Key::FilesDisconnected => "Vehicle not connected. Connect to a vehicle to browse files.",
+        Key::FilesLoading => "Listing folder…",
+        Key::FilesEmptyFolder => "This folder is empty.",
+        Key::FilesArmedWriteDisabled => "Write and delete actions are locked while armed.",
+        Key::FilesNoWritePerm => "You do not have permission to write or delete files.",
+        Key::FilesNewFolderTitle => "Create new folder",
+        Key::FilesNewFolderLabel => "Folder name:",
+        Key::FilesNewFolderPlaceholder => "e.g. scripts",
+        Key::FilesNewFolderConfirm => "Create",
+        Key::FilesDeleteConfirmTitle => "Confirm delete",
+        Key::FilesDeleteConfirmBtn => "Delete permanently",
+        Key::FilesScriptsMissingTitle => "Lua scripts folder not found",
+        Key::FilesScriptsMissingDesc => {
+            "/APM/scripts does not exist on the vehicle yet. Create it?"
+        }
+        Key::FilesScriptsCreateBtn => "Create folder",
+        Key::FilesScriptConfirmTitle => "Confirm Lua script upload",
+        Key::FilesScriptConfirmWarning => {
+            "This script will run on the flight controller after reboot and can change vehicle behaviour."
+        }
+        Key::FilesScriptScrEnableNote => {
+            "Lua scripting requires SCR_ENABLE=1 on the vehicle (this upload does not modify parameters automatically)."
+        }
+        Key::FilesScriptUploadConfirmBtn => "Upload script",
+        Key::FilesCrcVerified => "CRC32 verified",
+        Key::FilesCrcMismatch => "CRC32 verification mismatch",
+        Key::FilesCrcUnavailable => "Uploaded (CRC32 unavailable)",
     }
 }

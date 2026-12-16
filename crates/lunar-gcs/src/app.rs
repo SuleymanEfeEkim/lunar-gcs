@@ -96,6 +96,8 @@ pub struct CliArgs {
     pub setup_step: Option<usize>,
     /// `--settings-tab map|joystick|...`: open Settings on that tab (screenshots).
     pub settings_tab: Option<crate::pages::settings::SettingsTab>,
+    /// `--analysis-tab inspector|plot|log-charts|replay|logs|files`: open Analysis on that tab.
+    pub analysis_tab: Option<crate::pages::analysis::AnalysisTab>,
     /// `--plan FILE`: load a QGC `.plan` into the Plan page draft at startup (not uploaded).
     pub plan_file: Option<std::path::PathBuf>,
     /// `--edit-layout`: open the Fly page screen editor at startup, e.g. for screenshots.
@@ -122,6 +124,7 @@ impl Default for CliArgs {
             lang: None,
             setup_step: None,
             settings_tab: None,
+            analysis_tab: None,
             edit_layout: false,
             tuning: false,
             log_file: None,
@@ -169,6 +172,19 @@ pub fn parse_page_name(name: &str) -> Page {
     }
 }
 
+fn parse_analysis_tab_arg(name: &str) -> Option<crate::pages::analysis::AnalysisTab> {
+    use crate::pages::analysis::AnalysisTab;
+    match name.trim().to_ascii_lowercase().as_str() {
+        "inspector" => Some(AnalysisTab::Inspector),
+        "plot" => Some(AnalysisTab::Plot),
+        "log-charts" | "logcharts" | "charts" => Some(AnalysisTab::LogCharts),
+        "replay" => Some(AnalysisTab::Replay),
+        "logs" => Some(AnalysisTab::Logs),
+        "files" => Some(AnalysisTab::Files),
+        _ => None,
+    }
+}
+
 /// Parse command-line arguments into `CliArgs`.
 pub fn parse_cli_args<I, S>(args: I) -> CliArgs
 where
@@ -200,6 +216,14 @@ where
             result.page.get_or_insert(Page::Parameters);
         } else if arg_str == "--edit-layout" {
             result.edit_layout = true;
+        } else if arg_str == "--analysis-tab" {
+            if let Some(next) = iter.next() {
+                result.analysis_tab = parse_analysis_tab_arg(next.as_ref());
+                result.page.get_or_insert(Page::Analysis);
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--analysis-tab=") {
+            result.analysis_tab = parse_analysis_tab_arg(val);
+            result.page.get_or_insert(Page::Analysis);
         } else if arg_str == "--settings-tab" {
             if let Some(next) = iter.next() {
                 use crate::pages::settings::SettingsTab;
@@ -521,6 +545,9 @@ impl LunarGcsApp {
             },
             analysis_page_state: {
                 let mut s = AnalysisPageState::default();
+                if let Some(tab) = cli.analysis_tab {
+                    s.active_tab = tab;
+                }
                 s.pending_open = cli.log_file.clone();
                 s
             },
@@ -1932,6 +1959,23 @@ mod tests {
         assert_eq!(
             parse_cli_args(["--setup-step=esc"]).setup_step,
             Some(lunar_app::SetupStep::Esc.index() + 1)
+        );
+    }
+
+    #[test]
+    fn test_parse_cli_args_analysis_tab() {
+        let parsed = parse_cli_args(["--analysis-tab", "files"]);
+        assert_eq!(parsed.page, Some(Page::Analysis));
+        assert_eq!(
+            parsed.analysis_tab,
+            Some(crate::pages::analysis::AnalysisTab::Files)
+        );
+
+        let parsed_eq = parse_cli_args(["--analysis-tab=logs"]);
+        assert_eq!(parsed_eq.page, Some(Page::Analysis));
+        assert_eq!(
+            parsed_eq.analysis_tab,
+            Some(crate::pages::analysis::AnalysisTab::Logs)
         );
     }
 }

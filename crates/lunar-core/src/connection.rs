@@ -5,8 +5,8 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use mavlink::dialects::ardupilotmega::{
-    COMMAND_LONG_DATA, HEARTBEAT_DATA, MavAutopilot, MavCmd, MavModeFlag, MavResult, MavState,
-    MavType,
+    COMMAND_LONG_DATA, FILE_TRANSFER_PROTOCOL_DATA, HEARTBEAT_DATA, MavAutopilot, MavCmd,
+    MavModeFlag, MavProtocolCapability, MavResult, MavState, MavType,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -37,6 +37,9 @@ pub struct ConnectionOptions {
     pub auto_param_pull: bool,
     /// Optional `.tlog` sink for recording accepted incoming MAVLink packets.
     pub tlog: Option<crate::logs::tlog::TlogSink>,
+    /// How long a parameter pull waits for AUTOPILOT_VERSION to learn whether MAVFTP is
+    /// supported before falling back to PARAM_REQUEST_LIST. Default 3 s.
+    pub ftp_capability_wait: Duration,
 }
 
 impl Default for ConnectionOptions {
@@ -51,6 +54,7 @@ impl Default for ConnectionOptions {
             allow_blocked_arm: false,
             auto_param_pull: false,
             tlog: None,
+            ftp_capability_wait: Duration::from_secs(3),
         }
     }
 }
@@ -262,6 +266,7 @@ pub struct Connection {
     missions: crate::mission::MissionClient,
     calibrations: crate::calibration::CalibrationClient,
     logs: crate::logs::LogClient,
+    ftp: crate::ftp::FtpClient,
     inspector: std::sync::Arc<std::sync::Mutex<InspectorTracker>>,
     task: JoinHandle<()>,
 }
@@ -301,12 +306,31 @@ impl Connection {
         });
         let commands = CommandClient::new(cmd_tx, live_state_rx.clone(), sender.clone());
 
+        let (ftp_target_tx, ftp_target_rx) = watch::channel::<Option<VehicleIdentity>>(None);
+        let (ftp_armed_tx, ftp_armed_rx) = watch::channel(false);
+        let (ftp_capable_tx, ftp_capable_rx) = watch::channel::<Option<bool>>(None);
+        let (ftp_rx_tx, _) = tokio::sync::broadcast::channel::<FILE_TRANSFER_PROTOCOL_DATA>(256);
+        let ftp = crate::ftp::FtpClient::new(
+            sender.clone(),
+            ftp_target_rx,
+            ftp_armed_rx,
+            ftp_rx_tx.clone(),
+        );
+
         let (param_tx, param_rx) = mpsc::channel(64);
         let (param_status_tx, param_status_rx) =
             watch::channel(crate::params::ParamPullStatus::Idle);
+        let (param_pull_info_tx, param_pull_info_rx) = watch::channel(None);
         let param_store = std::sync::Arc::new(tokio::sync::RwLock::new(HashMap::new()));
-        let params =
-            crate::params::ParamClient::new(param_tx, param_store.clone(), param_status_rx);
+        let params = crate::params::ParamClient::new(
+            param_tx,
+            param_store.clone(),
+            param_status_rx,
+            param_pull_info_rx,
+            Some(ftp.clone()),
+            ftp_capable_rx,
+            options.ftp_capability_wait,
+        );
 
         let (mission_tx, mission_rx) = mpsc::channel(32);
         let (mission_current_tx, mission_current_rx) = watch::channel(None);
@@ -343,6 +367,8 @@ impl Connection {
             param_rx,
             param_store,
             param_status_tx,
+            param_pull_info_tx,
+            params.clone(),
             mission_rx,
             mission_current_tx,
             mission_reached_tx,
@@ -351,6 +377,10 @@ impl Connection {
             calib_event_tx,
             log_rx,
             log_progress_tx,
+            ftp_target_tx,
+            ftp_armed_tx,
+            ftp_capable_tx,
+            ftp_rx_tx,
             inspector.clone(),
         ));
         Self {
@@ -364,6 +394,7 @@ impl Connection {
             missions,
             calibrations,
             logs,
+            ftp,
             inspector,
             task,
         }
@@ -409,6 +440,11 @@ impl Connection {
     /// DataFlash log download client handle.
     pub fn logs(&self) -> crate::logs::LogClient {
         self.logs.clone()
+    }
+
+    /// MAVFTP file transfer client handle.
+    pub fn ftp(&self) -> crate::ftp::FtpClient {
+        self.ftp.clone()
     }
 
     /// Latest inspector message rate statistics.
@@ -586,6 +622,8 @@ async fn run(
     mut param_rx: mpsc::Receiver<crate::params::protocol::ParamTaskMsg>,
     param_store: std::sync::Arc<tokio::sync::RwLock<HashMap<String, crate::params::ParamValue>>>,
     param_status_tx: watch::Sender<crate::params::ParamPullStatus>,
+    param_pull_info_tx: watch::Sender<Option<crate::params::ParamPullInfo>>,
+    auto_param_client: crate::params::ParamClient,
     mut mission_rx: mpsc::Receiver<crate::mission::protocol::MissionTaskMsg>,
     mission_current_tx: watch::Sender<Option<u16>>,
     mission_reached_tx: watch::Sender<Option<u16>>,
@@ -594,6 +632,10 @@ async fn run(
     calib_event_tx: tokio::sync::broadcast::Sender<crate::calibration::CalibrationEvent>,
     mut log_rx: mpsc::Receiver<crate::logs::LogTaskMsg>,
     log_progress_tx: watch::Sender<Option<crate::logs::LogDownloadProgress>>,
+    ftp_target_tx: watch::Sender<Option<VehicleIdentity>>,
+    ftp_armed_tx: watch::Sender<bool>,
+    ftp_capable_tx: watch::Sender<Option<bool>>,
+    ftp_rx_tx: tokio::sync::broadcast::Sender<FILE_TRANSFER_PROTOCOL_DATA>,
     inspector: std::sync::Arc<std::sync::Mutex<InspectorTracker>>,
 ) {
     let sender = link.sender();
@@ -602,7 +644,8 @@ async fn run(
     let mut vehicle: Option<VehicleTrack> = None;
     let mut alerts = AlertThrottle::default();
     let mut monitor = crate::security::SecurityMonitor::new(options.monitor.clone());
-    let mut param_engine = crate::params::ParamEngine::new(param_store, param_status_tx);
+    let mut param_engine =
+        crate::params::ParamEngine::new(param_store, param_status_tx, param_pull_info_tx);
     let mut mission_engine = crate::mission::protocol::MissionEngine::new(
         mission_current_tx,
         mission_reached_tx,
@@ -610,6 +653,7 @@ async fn run(
     );
     let mut calib_engine = crate::calibration::CalibrationEngine::new(calib_event_tx);
     let mut log_engine = crate::logs::LogEngine::new(log_progress_tx);
+    let mut pending_auto_pull_at: Option<Instant> = None;
 
     let mut in_flight: HashMap<u16, InFlightCommand> = HashMap::new();
     let mut statustext_log: VecDeque<(Instant, String)> = VecDeque::new();
@@ -636,6 +680,7 @@ async fn run(
             earliest_cmd_deadline,
             earliest_param_deadline,
             earliest_mission_deadline,
+            pending_auto_pull_at,
         ]
         .into_iter()
         .flatten()
@@ -722,6 +767,8 @@ async fn run(
                         v.identity = identity.clone();
                         v.attitude_seen = false;
                         v.stream_retries = 0;
+                        ftp_target_tx.send_replace(Some(identity.clone()));
+                        ftp_capable_tx.send_replace(None);
                         tracing::info!(sysid = frame_sysid, ?identity.mav_type, "vehicle connected");
                         if events.send(ConnectionEvent::VehicleConnected(identity)).await.is_err() {
                             return;
@@ -730,16 +777,20 @@ async fn run(
                             request_streams(&sender, &v.identity).await;
                             v.streams_requested_at = Some(now);
                         }
-                        if options.auto_param_pull
-                            && let Err(e) =
+                        if options.auto_param_pull {
+                            if options.request_streams {
+                                pending_auto_pull_at = Some(now + Duration::from_millis(300));
+                            } else if let Err(e) =
                                 param_engine.start_pull(v.identity.clone(), &sender).await
-                        {
-                            tracing::warn!(error = %e, "automatic parameter pull failed to start");
+                            {
+                                tracing::warn!(error = %e, "automatic parameter pull failed to start");
+                            }
                         }
                     }
 
                     if vehicle.as_ref().is_some_and(|v| v.identity.system_id == frame_sysid) {
                         armed = hb.base_mode.bits() & 0x80 != 0;
+                        ftp_armed_tx.send_replace(armed);
                         custom_mode = hb.custom_mode;
                         last_sig = frame.signature;
                         update_live_state(
@@ -813,11 +864,37 @@ async fn run(
                                     }
                                 }
                             }
+                            MavMessage::AUTOPILOT_VERSION(av) => {
+                                let has_ftp = av
+                                    .capabilities
+                                    .contains(MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_FTP);
+                                ftp_capable_tx.send_replace(Some(has_ftp));
+                                if pending_auto_pull_at.take().is_some() {
+                                    let pc = auto_param_client.clone();
+                                    tokio::spawn(async move {
+                                        if let Err(e) = pc.pull_all().await {
+                                            tracing::warn!(
+                                                error = %e,
+                                                "automatic parameter pull failed"
+                                            );
+                                        }
+                                    });
+                                }
+                            }
+                            MavMessage::FILE_TRANSFER_PROTOCOL(ftp_data) => {
+                                let _ = ftp_rx_tx.send(ftp_data.clone());
+                            }
                             _ => {}
                         }
                     }
 
                 if let MavMessage::PARAM_VALUE(pv) = &frame.message {
+                    if pending_auto_pull_at.take().is_some()
+                        && let Some(v) = vehicle.as_ref().filter(|v| v.connected)
+                        && let Err(e) = param_engine.start_pull(v.identity.clone(), &sender).await
+                    {
+                        tracing::warn!(error = %e, "automatic parameter pull failed to start");
+                    }
                     param_engine.on_param_value(pv, &sender, &events).await;
                     params_loaded = param_engine.is_complete();
                     failsafe_danger = param_engine.failsafe_danger().await;
@@ -921,6 +998,14 @@ async fn run(
                 }
             } => {
                 let now = Instant::now();
+                if pending_auto_pull_at.is_some_and(|d| d <= now) {
+                    pending_auto_pull_at = None;
+                    if let Some(v) = vehicle.as_ref().filter(|v| v.connected)
+                        && let Err(e) = param_engine.start_pull(v.identity.clone(), &sender).await
+                    {
+                        tracing::warn!(error = %e, "automatic parameter pull failed to start");
+                    }
+                }
                 param_engine.check_deadlines(now, &sender, &events).await;
                 mission_engine.check_deadlines(now, &sender).await;
                 params_loaded = param_engine.is_complete();
@@ -1083,6 +1168,38 @@ async fn run(
                         let res = param_engine.start_pull(target, &sender).await;
                         let _ = reply.send(res);
                     }
+                    crate::params::protocol::ParamTaskMsg::ApplyFtpParams {
+                        params,
+                        duration_secs,
+                        reply,
+                    } => {
+                        let target = match &vehicle {
+                            Some(v) if v.connected => v.identity.clone(),
+                            _ => {
+                                let _ = reply.send(Err(crate::params::ParamError::NoVehicle));
+                                continue;
+                            }
+                        };
+                        param_engine
+                            .apply_ftp_params(params, target.system_id, duration_secs, &events)
+                            .await;
+                        params_loaded = param_engine.is_complete();
+                        failsafe_danger = param_engine.failsafe_danger().await;
+                        update_live_state(
+                            &live_state_tx,
+                            &vehicle,
+                            armed,
+                            custom_mode,
+                            last_sig,
+                            mavlink1_seen,
+                            foreign_seen_at,
+                            link_degraded,
+                            allow_blocked_arm,
+                            params_loaded,
+                            failsafe_danger,
+                        );
+                        let _ = reply.send(Ok(()));
+                    }
                     crate::params::protocol::ParamTaskMsg::Set {
                         name,
                         value,
@@ -1219,6 +1336,10 @@ async fn run(
                 });
                 if let Some((lost_sysid, silent_for)) = lost {
                     tracing::warn!(sysid = lost_sysid, ?silent_for, "vehicle lost");
+                    ftp_target_tx.send_replace(None);
+                    ftp_armed_tx.send_replace(false);
+                    ftp_capable_tx.send_replace(None);
+                    pending_auto_pull_at = None;
                     update_live_state(
                         &live_state_tx,
                         &vehicle,
@@ -1274,6 +1395,7 @@ mod tests {
             allow_blocked_arm: false,
             auto_param_pull: false,
             tlog: None,
+            ftp_capability_wait: Duration::ZERO,
         }
     }
 

@@ -16,6 +16,6 @@ pub use file::{
 pub use metadata::{MetadataError, ParamMetadata, embedded_pdef_xml, metadata, parse_pdef_xml};
 pub use protocol::{
     FailsafeIssue, FailsafeSeverity, PROTECTED_PREFIXES, ParamChangeSource, ParamClient,
-    ParamEngine, ParamError, ParamEvent, ParamPullStatus, ParamValue, failsafe_issues,
-    floats_equal, is_protected, param_id_to_str, str_to_param_id,
+    ParamEngine, ParamError, ParamEvent, ParamPullInfo, ParamPullMethod, ParamPullStatus,
+    ParamValue, failsafe_issues, floats_equal, is_protected, param_id_to_str, str_to_param_id,
 };
