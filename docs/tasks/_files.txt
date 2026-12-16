@@ -133,6 +133,7 @@ crates/lunar-gcs/src/widgets/remote_access.rs
 crates/lunar-gcs/src/widgets/replay_view.rs
 crates/lunar-gcs/src/widgets/shared.rs
 crates/lunar-gcs/src/widgets/slide_to_confirm.rs
+crates/lunar-gcs/src/widgets/splash.rs
 crates/lunar-gcs/src/widgets/tools_strip.rs
 crates/lunar-gcs/src/widgets/top_bar.rs
 crates/lunar-gcs/src/window_corners.rs
@@ -228,6 +229,8 @@ docs/media/plan-dark-en.png
 docs/media/plan-dark-tr.png
 docs/media/plugins-dark-en.png
 docs/media/plugins-dark-tr.png
+docs/media/replay-dark-en.png
+docs/media/replay-dark-tr.png
 docs/media/settings-dark-en.png
 docs/media/settings-dark-tr.png
 docs/media/setup-dark-en.png
@@ -240,6 +243,8 @@ docs/media/theme-en.gif
 docs/media/theme-tr.gif
 docs/media/tour-en.gif
 docs/media/tour-tr.gif
+docs/media/tuning-dark-en.png
+docs/media/tuning-dark-tr.png
 docs/tasks/001-app-shell.md
 docs/tasks/002-live-demo-panels.md
 docs/tasks/003-security-monitor.md
@@ -357,6 +362,7 @@ docs/tasks/063-tlog-record-replay.md
 docs/tasks/064-pid-tuning.md
 docs/tasks/065-compassmot.md
 docs/tasks/066-bench-test-fixes.md
+docs/tasks/067-toasts-and-splash.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
