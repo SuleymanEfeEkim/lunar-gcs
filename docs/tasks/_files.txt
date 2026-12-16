@@ -80,6 +80,7 @@ crates/lunar-firmware/src/lib.rs
 crates/lunar-firmware/src/manifest.rs
 crates/lunar-firmware/src/protocol.rs
 crates/lunar-firmware/src/tests.rs
+crates/lunar-firmware/tests/bootloader_probe.rs
 crates/lunar-firmware/tests/real_manifest.rs
 crates/lunar-gcs/Cargo.toml
 crates/lunar-gcs/assets/brand/lunar-uav-ikon-beyaz.svg
@@ -355,6 +356,7 @@ docs/tasks/062-motion-feedback.md
 docs/tasks/063-tlog-record-replay.md
 docs/tasks/064-pid-tuning.md
 docs/tasks/065-compassmot.md
+docs/tasks/066-bench-test-fixes.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
