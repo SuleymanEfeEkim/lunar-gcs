@@ -1013,6 +1013,74 @@ pub fn text(key: Key) -> &'static str {
         Key::ParamsDiffMissingValue => "Yok",
         Key::ParamsDiffConfirmCritical => "Kritik parametreleri yazmayı onayla",
         Key::ParamsDiffAppliedToast => "Seçilen parametreler taslak olarak eklendi",
+        Key::ParamsTabList => "Liste",
+        Key::ParamsTabTuning => "Ayar",
+
+        // PID Tuning
+        Key::TuningEmptyNoParams => {
+            "Parametreler araçtan indirildiğinde ayar ekranı burada görünür."
+        }
+        Key::TuningNoSupportedParams => {
+            "Bu araçta desteklenen ArduCopter ayar parametresi bulunamadı."
+        }
+        Key::TuningCardRollPitch => "Roll / Pitch hız kontrolcüsü",
+        Key::TuningLinkRollPitch => "Roll ve Pitch'i birlikte ayarla",
+        Key::TuningCardYaw => "Yaw hız kontrolcüsü",
+        Key::TuningCardAngle => "Açı (stabilize) kontrolcüsü",
+        Key::TuningCardFeel => "Hissiyat ve tepki",
+        Key::TuningCardReadOnly => "Salt okunur bilgi",
+        Key::TuningReadOnlyNote => "Parametreler sayfasından değiştirilir",
+        Key::TuningCardAutoTune => "AUTOTUNE rehberi",
+        Key::TuningAutoTuneStep1 => "1. Sakin rüzgar ve açık bir alan seçin.",
+        Key::TuningAutoTuneStep2 => "2. Aracı AltHold modunda havada tutun (hover).",
+        Key::TuningAutoTuneStep3 => "3. Uçuş modunu AUTOTUNE'a geçirin.",
+        Key::TuningAutoTuneStep4 => "4. \"AutoTune: Success\" mesajını bekleyin.",
+        Key::TuningAutoTuneStep5 => {
+            "5. Ayarları kaydetmek için AUTOTUNE modundayken inin ve disarm edin."
+        }
+        Key::TuningAutoTuneAxesLabel => "Ayarlanacak eksenler (AUTOTUNE_AXES)",
+        Key::TuningAutoTuneAxisRoll => "Roll",
+        Key::TuningAutoTuneAxisPitch => "Pitch",
+        Key::TuningAutoTuneAxisYaw => "Yaw",
+        Key::TuningAutoTuneAxisYawD => "Yaw D",
+        Key::TuningAutoTuneAggrLabel => "Agresiflik (AUTOTUNE_AGGR)",
+        Key::TuningAutoTuneLogsTitle => "Son AutoTune mesajları",
+        Key::TuningAutoTuneNoLogs => "Veri yok",
+        Key::TuningParamInputTc => "Tepki yumuşaklığı (düşük = daha keskin)",
+        Key::TuningParamAccelR => "Roll maks açısal ivme",
+        Key::TuningParamAccelP => "Pitch maks açısal ivme",
+        Key::TuningParamAccelY => "Yaw maks açısal ivme",
+        Key::TuningUnitCdegS2 => "deg/s² x100",
+        Key::TuningGainP => "Oransal kazanç (P)",
+        Key::TuningGainI => "İntegral kazanç (I)",
+        Key::TuningGainD => "Türev kazanç (D)",
+        Key::TuningGainFf => "İleri besleme (FF)",
+        Key::TuningRollLabel => "Roll",
+        Key::TuningPitchLabel => "Pitch",
+        Key::TuningYawLabel => "Yaw",
+        Key::TuningRevertBtn => "Geri al",
+        Key::TuningRestoreBackupBtn => "Yedeğe dön",
+        Key::TuningDisarmFirst => "Disarm edin",
+        Key::TuningArmedWarning => {
+            "Araç armed durumda: parametre yazma devre dışı (önce disarm edin)."
+        }
+        Key::TuningStatusPending => "Bekliyor…",
+        Key::TuningStatusWritten => "Yazıldı",
+        Key::TuningConfirmTitle => "Ayar değişikliklerini araca yaz",
+        Key::TuningLargeChangeBadge => "Büyük değişiklik",
+        Key::TuningLargeChangeNote => {
+            "Bazı değişiklikler araç değerinin 2 katından büyük veya yarısından küçük."
+        }
+        Key::TuningProtectedRefused => "Korumalı parametre bu ekrandan yazılamaz",
+        Key::TuningBackupModalTitle => "Ayar yedeğini yükle",
+        Key::TuningBackupEmpty => "Henüz kayıtlı ayar yedeği bulunmuyor.",
+        Key::TuningBackupHint => {
+            "Seçilen yedek taslak olarak yüklenir; araca yazmak için 'Araca yaz' butonuna basın."
+        }
+        Key::TuningBackupLoadBtn => "Yükle",
+        Key::TuningBackupLoadedToast => "Yedek taslak olarak yüklendi",
+        Key::TuningWriteStartedToast => "Değişiklikler sırayla araca yazılıyor…",
+        Key::TuningWriteAllOkToast => "Tüm ayar değişiklikleri doğrulandı",
 
         // Setup & Illustrations
         Key::SetupStepTitleFirmware => "Firmware",

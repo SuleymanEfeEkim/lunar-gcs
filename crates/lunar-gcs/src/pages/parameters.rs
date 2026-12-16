@@ -18,11 +18,20 @@ use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
 
 use crate::i18n::{self, Key};
 use crate::icons;
+use crate::pages::tuning::TuningPageState;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::shared::{self, BadgeTone, ModalResult, ModalSpec, ModalTone, non_neg};
 
 const ROW_HEIGHT: f32 = 34.0;
 const SIDEBAR_WIDTH: f32 = 200.0;
+
+/// Active sub-view on the Parameters page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParametersView {
+    #[default]
+    List,
+    Tuning,
+}
 
 /// Sidebar selection for the Parameters page.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -45,6 +54,8 @@ pub struct DiffDialogState {
 
 /// Persistent state of the Parameters page across frames.
 pub struct ParametersPageState {
+    pub view: ParametersView,
+    pub tuning: TuningPageState,
     pub search_query: String,
     pub selection: ParamSidebarSelection,
     pub favorites: HashSet<String>,
@@ -66,6 +77,8 @@ pub struct ParametersPageState {
 impl Default for ParametersPageState {
     fn default() -> Self {
         Self {
+            view: ParametersView::List,
+            tuning: TuningPageState::default(),
             search_query: String::new(),
             selection: ParamSidebarSelection::All,
             favorites: HashSet::new(),
@@ -236,7 +249,16 @@ pub fn render_parameters_page(
         state.highlighted_param = None;
     }
 
-    // 1. Top Header + Compact Failsafe Callout + Ghost Toolbar
+    // 1. Top Header + View Switcher
+    render_header_row(ui, state, colors);
+    ui.add_space(6.0);
+
+    if state.view == ParametersView::Tuning {
+        crate::pages::tuning::render_tuning_page(ui, &mut state.tuning, session, snapshot, colors);
+        return;
+    }
+
+    // List view: Failsafe Callout + Ghost Toolbar
     render_top_section(ui, state, session, snapshot, colors);
     ui.add_space(6.0);
 
@@ -291,6 +313,48 @@ pub fn render_parameters_page(
     }
 }
 
+fn render_header_row(ui: &mut Ui, state: &mut ParametersPageState, colors: &ThemeColors) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new(i18n::t(Key::ParamsTitle))
+                    .font(theme::font_page_title())
+                    .color(colors.fg),
+            );
+            ui.label(
+                RichText::new(i18n::t(Key::ParamsSubtitle))
+                    .font(theme::font_body())
+                    .color(colors.fg_muted),
+            );
+        });
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+            shared::segmented_control(
+                ui,
+                colors,
+                &mut state.view,
+                // Right-to-left layout reverses the order: Tuning listed first shows as "List | Tuning".
+                &[
+                    (ParametersView::Tuning, i18n::t(Key::ParamsTabTuning)),
+                    (ParametersView::List, i18n::t(Key::ParamsTabList)),
+                ],
+            );
+
+            if state.view == ParametersView::List
+                && let Some((msg, is_err, _)) = &state.status_toast
+            {
+                let tone = if *is_err {
+                    BadgeTone::Danger
+                } else {
+                    BadgeTone::Ok
+                };
+                shared::status_badge(ui, colors, tone, msg);
+            }
+        });
+    });
+}
+
 fn render_top_section(
     ui: &mut Ui,
     state: &mut ParametersPageState,
@@ -300,33 +364,6 @@ fn render_top_section(
 ) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-
-        // Title + Toast
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(i18n::t(Key::ParamsTitle))
-                        .font(theme::font_page_title())
-                        .color(colors.fg),
-                );
-                ui.label(
-                    RichText::new(i18n::t(Key::ParamsSubtitle))
-                        .font(theme::font_body())
-                        .color(colors.fg_muted),
-                );
-            });
-
-            if let Some((msg, is_err, _)) = &state.status_toast {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let tone = if *is_err {
-                        BadgeTone::Danger
-                    } else {
-                        BadgeTone::Ok
-                    };
-                    shared::status_badge(ui, colors, tone, msg);
-                });
-            }
-        });
 
         // Failsafe Compact Callout
         render_failsafe_panel(ui, state, snapshot, colors);

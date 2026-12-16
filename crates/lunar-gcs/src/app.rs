@@ -96,6 +96,8 @@ pub struct CliArgs {
     pub plan_file: Option<std::path::PathBuf>,
     /// `--edit-layout`: open the Fly page screen editor at startup, e.g. for screenshots.
     pub edit_layout: bool,
+    /// `--tuning`: open Parameters in the PID Tuning view at startup, e.g. for screenshots.
+    pub tuning: bool,
     /// `--log FILE`: open a `.bin` log (Log charts) or a `.tlog` (Replay) in Analysis at startup.
     pub log_file: Option<std::path::PathBuf>,
 }
@@ -114,6 +116,7 @@ impl Default for CliArgs {
             lang: None,
             setup_step: None,
             edit_layout: false,
+            tuning: false,
             log_file: None,
             plan_file: None,
         }
@@ -184,6 +187,9 @@ where
                 result.log_file = Some(std::path::PathBuf::from(next.as_ref()));
                 result.page.get_or_insert(Page::Analysis);
             }
+        } else if arg_str == "--tuning" {
+            result.tuning = true;
+            result.page.get_or_insert(Page::Parameters);
         } else if arg_str == "--edit-layout" {
             result.edit_layout = true;
         } else if arg_str == "--setup-step" {
@@ -463,7 +469,14 @@ impl LunarGcsApp {
                 }
                 s
             },
-            params_page_state: ParametersPageState::default(),
+            params_page_state: ParametersPageState {
+                view: if cli.tuning {
+                    crate::pages::parameters::ParametersView::Tuning
+                } else {
+                    crate::pages::parameters::ParametersView::List
+                },
+                ..ParametersPageState::default()
+            },
             analysis_page_state: {
                 let mut s = AnalysisPageState::default();
                 s.pending_open = cli.log_file.clone();

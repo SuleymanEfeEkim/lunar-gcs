@@ -960,6 +960,61 @@ define_keys!(
     ParamsDiffMissingValue,
     ParamsDiffConfirmCritical,
     ParamsDiffAppliedToast,
+    ParamsTabList,
+    ParamsTabTuning,
+    // PID Tuning
+    TuningEmptyNoParams,
+    TuningNoSupportedParams,
+    TuningCardRollPitch,
+    TuningLinkRollPitch,
+    TuningCardYaw,
+    TuningCardAngle,
+    TuningCardFeel,
+    TuningCardReadOnly,
+    TuningReadOnlyNote,
+    TuningCardAutoTune,
+    TuningAutoTuneStep1,
+    TuningAutoTuneStep2,
+    TuningAutoTuneStep3,
+    TuningAutoTuneStep4,
+    TuningAutoTuneStep5,
+    TuningAutoTuneAxesLabel,
+    TuningAutoTuneAxisRoll,
+    TuningAutoTuneAxisPitch,
+    TuningAutoTuneAxisYaw,
+    TuningAutoTuneAxisYawD,
+    TuningAutoTuneAggrLabel,
+    TuningAutoTuneLogsTitle,
+    TuningAutoTuneNoLogs,
+    TuningParamInputTc,
+    TuningParamAccelR,
+    TuningParamAccelP,
+    TuningParamAccelY,
+    TuningUnitCdegS2,
+    TuningGainP,
+    TuningGainI,
+    TuningGainD,
+    TuningGainFf,
+    TuningRollLabel,
+    TuningPitchLabel,
+    TuningYawLabel,
+    TuningRevertBtn,
+    TuningRestoreBackupBtn,
+    TuningDisarmFirst,
+    TuningArmedWarning,
+    TuningStatusPending,
+    TuningStatusWritten,
+    TuningConfirmTitle,
+    TuningLargeChangeBadge,
+    TuningLargeChangeNote,
+    TuningProtectedRefused,
+    TuningBackupModalTitle,
+    TuningBackupEmpty,
+    TuningBackupHint,
+    TuningBackupLoadBtn,
+    TuningBackupLoadedToast,
+    TuningWriteStartedToast,
+    TuningWriteAllOkToast,
     // Setup & Illustrations
     SetupStepTitleFirmware,
     SetupStepTitleFrame,
@@ -2098,6 +2153,66 @@ pub fn params_diff_apply_btn(count: usize) -> String {
     match current_lang() {
         Lang::Tr => format!("Seçilenleri uygula ({count})"),
         Lang::En => format!("Apply selected ({count})"),
+    }
+}
+
+/// Pending change counter in the PID tuning bottom bar.
+pub fn tuning_changes_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} değişiklik"),
+        Lang::En => {
+            if count == 1 {
+                "1 change".to_string()
+            } else {
+                format!("{count} changes")
+            }
+        }
+    }
+}
+
+/// Vehicle current value label in muted text on tuning rows.
+pub fn tuning_vehicle_value(val: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Araç: {val}"),
+        Lang::En => format!("Vehicle: {val}"),
+    }
+}
+
+/// Parameter count badge in the tuning backup list modal.
+pub fn tuning_backup_param_count(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{count} parametre"),
+        Lang::En => {
+            if count == 1 {
+                "1 parameter".to_string()
+            } else {
+                format!("{count} parameters")
+            }
+        }
+    }
+}
+
+/// Summary toast when some tuning parameter writes failed.
+pub fn tuning_write_partial_err(ok: usize, failed: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{ok} yazıldı, {failed} hata"),
+        Lang::En => format!("{ok} written, {failed} failed"),
+    }
+}
+
+/// Error message when pre-write tuning backup saving fails.
+pub fn tuning_backup_save_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Ayar yedeği kaydedilemedi: {err}"),
+        Lang::En => format!("Failed to save tuning backup: {err}"),
+    }
+}
+
+/// Error message when loading a tuning backup file fails.
+pub fn tuning_backup_load_err(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Yedek okunamadı: {err}"),
+        Lang::En => format!("Failed to read backup: {err}"),
     }
 }
 

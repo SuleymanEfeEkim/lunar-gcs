@@ -995,6 +995,72 @@ pub fn text(key: Key) -> &'static str {
         Key::ParamsDiffMissingValue => "None",
         Key::ParamsDiffConfirmCritical => "Confirm writing critical parameters",
         Key::ParamsDiffAppliedToast => "Selected parameters added as drafts",
+        Key::ParamsTabList => "List",
+        Key::ParamsTabTuning => "Tuning",
+
+        // PID Tuning
+        Key::TuningEmptyNoParams => {
+            "Tuning controls will appear once parameters are downloaded from the vehicle."
+        }
+        Key::TuningNoSupportedParams => {
+            "No supported ArduCopter tuning parameters were found on this vehicle."
+        }
+        Key::TuningCardRollPitch => "Roll / Pitch rate controller",
+        Key::TuningLinkRollPitch => "Link roll and pitch",
+        Key::TuningCardYaw => "Yaw rate controller",
+        Key::TuningCardAngle => "Angle (stabilize) controller",
+        Key::TuningCardFeel => "Feel and response",
+        Key::TuningCardReadOnly => "Read-only info",
+        Key::TuningReadOnlyNote => "Change in the parameter list",
+        Key::TuningCardAutoTune => "AUTOTUNE guide",
+        Key::TuningAutoTuneStep1 => "1. Choose calm wind and an open area.",
+        Key::TuningAutoTuneStep2 => "2. Hover the vehicle in AltHold mode.",
+        Key::TuningAutoTuneStep3 => "3. Switch flight mode to AUTOTUNE.",
+        Key::TuningAutoTuneStep4 => "4. Wait for the \"AutoTune: Success\" message.",
+        Key::TuningAutoTuneStep5 => "5. Land and disarm in AUTOTUNE mode to save.",
+        Key::TuningAutoTuneAxesLabel => "Axes to tune (AUTOTUNE_AXES)",
+        Key::TuningAutoTuneAxisRoll => "Roll",
+        Key::TuningAutoTuneAxisPitch => "Pitch",
+        Key::TuningAutoTuneAxisYaw => "Yaw",
+        Key::TuningAutoTuneAxisYawD => "Yaw D",
+        Key::TuningAutoTuneAggrLabel => "Aggressiveness (AUTOTUNE_AGGR)",
+        Key::TuningAutoTuneLogsTitle => "Recent AutoTune messages",
+        Key::TuningAutoTuneNoLogs => "No data",
+        Key::TuningParamInputTc => "Input smoothing (lower = sharper)",
+        Key::TuningParamAccelR => "Roll max angular acceleration",
+        Key::TuningParamAccelP => "Pitch max angular acceleration",
+        Key::TuningParamAccelY => "Yaw max angular acceleration",
+        Key::TuningUnitCdegS2 => "deg/s² x100",
+        Key::TuningGainP => "Proportional gain (P)",
+        Key::TuningGainI => "Integral gain (I)",
+        Key::TuningGainD => "Derivative gain (D)",
+        Key::TuningGainFf => "Feed-forward (FF)",
+        Key::TuningRollLabel => "Roll",
+        Key::TuningPitchLabel => "Pitch",
+        Key::TuningYawLabel => "Yaw",
+        Key::TuningRevertBtn => "Revert",
+        Key::TuningRestoreBackupBtn => "Restore backup",
+        Key::TuningDisarmFirst => "Disarm first",
+        Key::TuningArmedWarning => {
+            "Vehicle is armed: parameter writing is disabled (disarm first)."
+        }
+        Key::TuningStatusPending => "Pending…",
+        Key::TuningStatusWritten => "Written",
+        Key::TuningConfirmTitle => "Write tuning changes to vehicle",
+        Key::TuningLargeChangeBadge => "Large change",
+        Key::TuningLargeChangeNote => {
+            "Some changes are more than 2x or less than 0.5x the vehicle value."
+        }
+        Key::TuningProtectedRefused => "Protected parameter cannot be written from this view",
+        Key::TuningBackupModalTitle => "Restore tuning backup",
+        Key::TuningBackupEmpty => "No saved tuning backups found yet.",
+        Key::TuningBackupHint => {
+            "The selected backup loads as drafts; press 'Write to vehicle' to apply."
+        }
+        Key::TuningBackupLoadBtn => "Load",
+        Key::TuningBackupLoadedToast => "Backup loaded as drafts",
+        Key::TuningWriteStartedToast => "Writing changes to vehicle…",
+        Key::TuningWriteAllOkToast => "All tuning changes verified",
 
         // Setup & Illustrations
         Key::SetupStepTitleFirmware => "Firmware",

@@ -8,6 +8,7 @@ pub mod plugins;
 pub mod settings;
 pub mod setup;
 pub mod simulation;
+pub mod tuning;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Page {
