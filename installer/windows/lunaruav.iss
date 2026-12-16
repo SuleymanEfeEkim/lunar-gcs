@@ -7,7 +7,7 @@
 
 #define AppName "Lunar GCS"
 #define AppPublisher "LUNAR UAV"
-#define AppURL "https://github.com/SuleymanEfeEkim/lunaruav-gcs"
+#define AppURL "https://github.com/SuleymanEfeEkim/lunar-gcs"
 #define AppExeName "lunaruav-gcs-native.exe"
 
 #ifexist "..\..\crates\lunar-gcs\assets\icon.ico"
