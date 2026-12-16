@@ -1352,8 +1352,8 @@ pub fn sim_frame_label(frame: SimFrame) -> &'static str {
     match frame {
         SimFrame::QuadPlus => "Quad +",
         SimFrame::QuadX => "Quad X",
-        SimFrame::Hexa => "Hexa",
-        SimFrame::Octa => "Octa",
+        SimFrame::Hexa => "Hexa X",
+        SimFrame::Octa => "Octa +",
         SimFrame::Heli => "Heli",
     }
 }

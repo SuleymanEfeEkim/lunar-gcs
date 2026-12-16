@@ -618,7 +618,7 @@ fn render_setup_card(
                 }
 
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    let has_eeprom = has_instance_eeprom(state.config.instance);
+                    let has_eeprom = has_instance_eeprom(state.config.instance, state.config.frame);
                     let can_reset = is_idle && has_eeprom;
                     let reset_resp = shared::ghost_button_enabled(
                         ui,
@@ -641,7 +641,7 @@ fn render_setup_card(
                             .on_hover_text(i18n::t(Key::SimResetEepromTooltip));
                     }
                     if reset_resp.clicked() && can_reset {
-                        match sim.reset_eeprom(state.config.instance) {
+                        match sim.reset_eeprom(state.config.instance, state.config.frame) {
                             Ok(()) => {
                                 state.action_error = None;
                                 state.action_notice = Some((

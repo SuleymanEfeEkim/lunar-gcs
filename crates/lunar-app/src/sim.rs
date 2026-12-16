@@ -121,13 +121,13 @@ pub enum SimFrame {
 }
 
 impl SimFrame {
-    /// All selectable Copter frame presets in UI order.
-    pub const ALL: [SimFrame; 5] = [
+    /// All selectable Copter frame presets in UI order. `Heli` is not offered: it needs the
+    /// separate `arducopter-heli` firmware, which the simulation does not download yet.
+    pub const ALL: [SimFrame; 4] = [
         SimFrame::QuadPlus,
         SimFrame::QuadX,
         SimFrame::Hexa,
         SimFrame::Octa,
-        SimFrame::Heli,
     ];
 
     /// Turkish display label.
@@ -135,30 +135,57 @@ impl SimFrame {
         match self {
             Self::QuadPlus => "Quad +",
             Self::QuadX => "Quad X",
-            Self::Hexa => "Hexa",
-            Self::Octa => "Octa",
+            Self::Hexa => "Hexa X",
+            Self::Octa => "Octa +",
             Self::Heli => "Heli",
         }
     }
 
-    /// ArduPilot SITL `-M<frame>` model argument.
+    /// Whether this frame can be simulated with the downloaded ArduCopter SITL binary.
+    pub const fn is_supported(self) -> bool {
+        !matches!(self, Self::Heli)
+    }
+
+    /// ArduPilot SITL `-M<frame>` physics model (names from `libraries/SITL/SIM_Frame.cpp`;
+    /// `quad` would be the plus frame, so Quad X must use `x`).
     pub const fn model_arg(self) -> &'static str {
         match self {
-            Self::QuadPlus | Self::QuadX => "quad",
-            Self::Hexa => "hexa",
+            Self::QuadPlus => "+",
+            Self::QuadX => "x",
+            Self::Hexa => "hexax",
             Self::Octa => "octa",
+            Self::Heli => "heli",
+        }
+    }
+
+    /// `(FRAME_CLASS, FRAME_TYPE)` the firmware must use so it matches the physics model
+    /// (as `Tools/autotest/pysim/vehicleinfo.py` + `default_params/copter-*.parm` set them).
+    pub const fn frame_params(self) -> Option<(u8, u8)> {
+        match self {
+            Self::QuadPlus => Some((1, 0)),
+            Self::QuadX => Some((1, 1)),
+            Self::Hexa => Some((2, 1)),
+            Self::Octa => Some((3, 0)),
+            Self::Heli => None,
+        }
+    }
+
+    /// Per-frame working directory name, so each frame keeps its own EEPROM.
+    pub const fn dir_name(self) -> &'static str {
+        match self {
+            Self::QuadPlus => "quad-plus",
+            Self::QuadX => "quad-x",
+            Self::Hexa => "hexa-x",
+            Self::Octa => "octa-plus",
             Self::Heli => "heli",
         }
     }
 
     /// ArduPilot `(FRAME_CLASS, FRAME_TYPE)` pair for diagram rendering, if multicopter.
     pub const fn diagram_class_type(self) -> Option<(i32, i32)> {
-        match self {
-            Self::QuadPlus => Some((1, 0)),
-            Self::QuadX => Some((1, 1)),
-            Self::Hexa => Some((2, 1)),
-            Self::Octa => Some((3, 1)),
-            Self::Heli => None,
+        match self.frame_params() {
+            Some((class, ftype)) => Some((class as i32, ftype as i32)),
+            None => None,
         }
     }
 }
@@ -247,6 +274,11 @@ pub fn validate_config(cfg: &SimConfig) -> Result<(), SimError> {
     if !cfg.vehicle_type.is_supported() {
         return Err(SimError::InvalidConfig(
             "Şimdilik yalnızca Copter simülasyonu destekleniyor".to_string(),
+        ));
+    }
+    if !cfg.frame.is_supported() {
+        return Err(SimError::InvalidConfig(
+            "Heli simülasyonu ayrı bir firmware gerektiriyor; şimdilik desteklenmiyor".to_string(),
         ));
     }
     if !cfg.home.lat.is_finite() || !(-90.0..=90.0).contains(&cfg.home.lat) {
@@ -346,7 +378,13 @@ pub fn sitl_file_url(channel: SimChannel, os: TargetOs, filename: &str) -> Strin
 }
 
 /// Builds the CLI arguments passed to the SITL binary.
-pub fn build_sitl_args(config: &SimConfig, defaults_path: &Path) -> Vec<String> {
+/// `defaults` are passed comma-separated to `--defaults` (later files override earlier ones).
+pub fn build_sitl_args(config: &SimConfig, defaults: &[PathBuf]) -> Vec<String> {
+    let defaults = defaults
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect::<Vec<_>>()
+        .join(",");
     vec![
         format!("-M{}", config.frame.model_arg()),
         format!(
@@ -357,7 +395,7 @@ pub fn build_sitl_args(config: &SimConfig, defaults_path: &Path) -> Vec<String> 
         "--serial0".to_string(),
         "tcp:0".to_string(),
         "--defaults".to_string(),
-        defaults_path.to_string_lossy().to_string(),
+        defaults,
         "--instance".to_string(),
         config.instance.to_string(),
     ]
@@ -478,9 +516,14 @@ pub fn is_sitl_cached(channel: SimChannel, os: TargetOs) -> bool {
     true
 }
 
-/// Returns true if an `eeprom.bin` exists for the given instance.
-pub fn has_instance_eeprom(instance: u16) -> bool {
-    sitl_instance_dir(instance).join("eeprom.bin").exists()
+/// Per-frame SITL working directory inside an instance (holds that frame's `eeprom.bin`).
+pub fn sitl_frame_dir(instance: u16, frame: SimFrame) -> PathBuf {
+    sitl_instance_dir(instance).join(frame.dir_name())
+}
+
+/// Returns true if an `eeprom.bin` exists for the given instance and frame.
+pub fn has_instance_eeprom(instance: u16, frame: SimFrame) -> bool {
+    sitl_frame_dir(instance, frame).join("eeprom.bin").exists()
 }
 
 /// Collects non-loopback, non-link-local IPv4 addresses on this machine for LAN sharing chips.
@@ -868,8 +911,8 @@ impl SimManager {
         }
     }
 
-    /// Deletes the persisted EEPROM (`eeprom.bin` and instance working state) for `instance`.
-    pub fn reset_eeprom(&self, instance: u16) -> Result<(), SimError> {
+    /// Deletes the persisted EEPROM (`eeprom.bin` and working state) of `frame` in `instance`.
+    pub fn reset_eeprom(&self, instance: u16, frame: SimFrame) -> Result<(), SimError> {
         {
             let guard = self
                 .inner
@@ -882,10 +925,10 @@ impl SimManager {
             }
         }
 
-        let dir = sitl_instance_dir(instance);
+        let dir = sitl_frame_dir(instance, frame);
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
-            tracing::info!(path = %dir.display(), instance, "SITL instance EEPROM reset");
+            tracing::info!(path = %dir.display(), instance, ?frame, "SITL EEPROM reset");
         }
         Ok(())
     }
@@ -923,7 +966,9 @@ async fn run_sim_lifecycle(
 ) -> Result<(), SimError> {
     let os = TargetOs::current();
     let channel_dir = sitl_channel_dir(config.channel);
-    let instance_dir = sitl_instance_dir(config.instance);
+    // Each frame runs in its own directory so its eeprom.bin never carries another frame's
+    // FRAME_CLASS/FRAME_TYPE or tuning.
+    let instance_dir = sitl_frame_dir(config.instance, config.frame);
     let defaults_path = default_params_path();
 
     tokio::fs::create_dir_all(&channel_dir).await?;
@@ -965,7 +1010,18 @@ async fn run_sim_lifecycle(
 
     // 3. Spawn SITL process with hidden window on Windows and kill_on_drop.
     let bin_path = channel_dir.join(binary_local_name(os));
-    let args = build_sitl_args(&config, &defaults_path);
+    // Frame defaults are layered on top of copter.parm so the firmware matches the model.
+    let mut defaults = vec![defaults_path.clone()];
+    if let Some((class, ftype)) = config.frame.frame_params() {
+        let frame_parm = instance_dir.join("frame.parm");
+        tokio::fs::write(
+            &frame_parm,
+            format!("FRAME_CLASS {class}\nFRAME_TYPE {ftype}\n"),
+        )
+        .await?;
+        defaults.push(frame_parm);
+    }
+    let args = build_sitl_args(&config, &defaults);
     tracing::info!(bin = %bin_path.display(), ?args, cwd = %instance_dir.display(), "Launching ArduPilot SITL");
 
     {
@@ -1625,16 +1681,20 @@ mod tests {
 
     #[test]
     fn test_frame_mapping() {
-        assert_eq!(SimFrame::QuadPlus.model_arg(), "quad");
-        assert_eq!(SimFrame::QuadX.model_arg(), "quad");
-        assert_eq!(SimFrame::Hexa.model_arg(), "hexa");
+        // SITL "quad" is the plus frame; Quad X must use the "x" model.
+        assert_eq!(SimFrame::QuadPlus.model_arg(), "+");
+        assert_eq!(SimFrame::QuadX.model_arg(), "x");
+        assert_eq!(SimFrame::Hexa.model_arg(), "hexax");
         assert_eq!(SimFrame::Octa.model_arg(), "octa");
         assert_eq!(SimFrame::Heli.model_arg(), "heli");
 
         assert_eq!(SimFrame::QuadPlus.diagram_class_type(), Some((1, 0)));
         assert_eq!(SimFrame::QuadX.diagram_class_type(), Some((1, 1)));
         assert_eq!(SimFrame::Hexa.diagram_class_type(), Some((2, 1)));
-        assert_eq!(SimFrame::Octa.diagram_class_type(), Some((3, 1)));
+        assert_eq!(SimFrame::Octa.diagram_class_type(), Some((3, 0)));
+        assert_eq!(SimFrame::Hexa.frame_params(), Some((2, 1)));
+        assert!(!SimFrame::ALL.contains(&SimFrame::Heli));
+        assert!(!SimFrame::Heli.is_supported());
         assert_eq!(SimFrame::Heli.diagram_class_type(), None);
     }
 
@@ -1655,17 +1715,20 @@ mod tests {
             lan_share: false,
             udp_port: 14550,
         };
-        let args = build_sitl_args(&cfg, Path::new("copter.parm"));
+        let args = build_sitl_args(
+            &cfg,
+            &[PathBuf::from("copter.parm"), PathBuf::from("frame.parm")],
+        );
         assert_eq!(
             args,
             vec![
-                "-Mhexa",
+                "-Mhexax",
                 "-O40.976900,28.814600,50.0,90",
                 "-s2",
                 "--serial0",
                 "tcp:0",
                 "--defaults",
-                "copter.parm",
+                "copter.parm,frame.parm",
                 "--instance",
                 "1",
             ]
