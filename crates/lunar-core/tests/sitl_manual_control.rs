@@ -20,7 +20,7 @@ fn link() -> String {
 async fn sitl_manual_control_becomes_rc_override() {
     let mut conn = Connection::open_with(
         link().parse().unwrap(),
-        LinkOptions { signer: None },
+        LinkOptions::default(),
         ConnectionOptions {
             request_streams: true,
             ..ConnectionOptions::default()

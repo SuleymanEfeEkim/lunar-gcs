@@ -9,8 +9,9 @@ use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::codec::{self, GCS_COMPONENT_ID, GCS_SYSTEM_ID};
+use super::codec;
 use super::{Incoming, LinkConfig, LinkError, LinkStats, MavMessage, RejectedFrame, StatsTracker};
+use crate::identity::SourceIdentity;
 use crate::security::{self, Signer};
 
 const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -32,6 +33,8 @@ fn with_stats<T>(stats: &SharedStats, f: impl FnOnce(&mut StatsTracker) -> T) ->
 pub struct LinkOptions {
     /// `Some` ⇒ sign everything we send and reject anything not signed with this key.
     pub signer: Option<Signer>,
+    /// MAVLink source identity (system ID, component ID, HEARTBEAT type). Defaults to GCS.
+    pub source: SourceIdentity,
 }
 
 /// An open MAVLink transport. Dropping it stops its background tasks.
@@ -46,20 +49,21 @@ pub struct Link {
     tasks: Vec<JoinHandle<()>>,
 }
 
-/// Cheap, cloneable handle for sending messages as the GCS (sysid 255 / compid 190).
+/// Cheap, cloneable handle for sending messages with the link's [`SourceIdentity`].
 /// All clones share one sequence counter, as MAVLink requires per sender.
 #[derive(Debug, Clone)]
 pub struct LinkSender {
     outgoing: mpsc::Sender<Vec<u8>>,
     sequence: Arc<AtomicU8>,
     signer: Option<Signer>,
+    source: SourceIdentity,
 }
 
 impl LinkSender {
     pub async fn send(&self, message: &MavMessage) -> Result<(), LinkError> {
         let header = MavHeader {
-            system_id: u32::from(GCS_SYSTEM_ID),
-            component_id: GCS_COMPONENT_ID,
+            system_id: u32::from(self.source.system_id),
+            component_id: self.source.component_id,
             sequence: self.sequence.fetch_add(1, Ordering::Relaxed),
         };
         let bytes = match &self.signer {
@@ -75,6 +79,11 @@ impl LinkSender {
     /// Whether outgoing packets are signed.
     pub fn is_signing(&self) -> bool {
         self.signer.is_some()
+    }
+
+    /// Configured source identity for outgoing frames.
+    pub fn source(&self) -> SourceIdentity {
+        self.source
     }
 }
 
@@ -185,6 +194,7 @@ impl Link {
                 outgoing,
                 sequence: Arc::new(AtomicU8::new(0)),
                 signer: options.signer,
+                source: options.source,
             },
             stats,
             signing,

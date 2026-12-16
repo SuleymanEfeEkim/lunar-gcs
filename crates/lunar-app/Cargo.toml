@@ -7,6 +7,7 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+lunar-agent = { path = "../lunar-agent" }
 lunar-core = { workspace = true }
 lunar-firmware = { workspace = true }
 lunar-plugin-host = { workspace = true }

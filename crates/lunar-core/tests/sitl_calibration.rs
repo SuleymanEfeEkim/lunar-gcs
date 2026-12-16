@@ -26,7 +26,7 @@ fn spawn_drain(mut conn: Connection) -> tokio::task::JoinHandle<()> {
 async fn open_sitl() -> (Connection, VehicleIdentity) {
     let mut conn = Connection::open_with(
         link().parse().unwrap(),
-        LinkOptions { signer: None },
+        LinkOptions::default(),
         ConnectionOptions {
             request_streams: true,
             allow_blocked_arm: true,

@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
 use crate::command::{CmdOpts, CommandClient, CommandError, CommandTaskMsg, LiveVehicleState};
+use crate::identity::SourceIdentity;
 use crate::link::{
     Frame, Incoming, Link, LinkConfig, LinkError, LinkOptions, LinkSender, LinkStats, MavMessage,
     MavlinkVersion, RejectReason, RejectedFrame, Signature,
@@ -444,15 +445,21 @@ fn is_autopilot_heartbeat(hb: &HEARTBEAT_DATA) -> bool {
         )
 }
 
-pub fn gcs_heartbeat() -> MavMessage {
+/// Build a HEARTBEAT message for the given [`SourceIdentity`].
+pub fn heartbeat_for(source: SourceIdentity) -> MavMessage {
     MavMessage::HEARTBEAT(HEARTBEAT_DATA {
         custom_mode: 0,
-        mavtype: MavType::MAV_TYPE_GCS,
+        mavtype: source.mav_type,
         autopilot: MavAutopilot::MAV_AUTOPILOT_INVALID,
         base_mode: MavModeFlag::empty(),
         system_status: MavState::MAV_STATE_ACTIVE,
         mavlink_version: 3,
     })
+}
+
+/// Build the default GCS HEARTBEAT message.
+pub fn gcs_heartbeat() -> MavMessage {
+    heartbeat_for(SourceIdentity::gcs())
 }
 
 /// `MAV_CMD_SET_MESSAGE_INTERVAL` for one message at `hz` (0 ⇒ disable).
@@ -1153,8 +1160,8 @@ async fn run(
             }
 
             _ = heartbeat.tick() => {
-                if let Err(err) = sender.send(&gcs_heartbeat()).await {
-                    tracing::warn!(%err, "failed to queue GCS heartbeat");
+                if let Err(err) = sender.send(&heartbeat_for(sender.source())).await {
+                    tracing::warn!(%err, "failed to queue heartbeat");
                 }
                 let target = vehicle.as_ref().filter(|v| v.connected).map(|v| &v.identity);
                 log_engine.tick(target, &sender).await;
@@ -1512,6 +1519,7 @@ mod tests {
             "udp:127.0.0.1:0".parse().unwrap(),
             LinkOptions {
                 signer: Some(Signer::new(&key, 0)),
+                ..Default::default()
             },
             fast_options(),
         )
@@ -2575,6 +2583,56 @@ mod tests {
         let res = dl_task.await.unwrap();
         assert!(res.is_ok());
         assert_eq!(res.unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn companion_identity_heartbeat_and_header() {
+        let link = Link::open_with(
+            "udp:127.0.0.1:0".parse().unwrap(),
+            LinkOptions {
+                source: SourceIdentity::companion(7),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let addr = link.local_addr().unwrap();
+        let _conn = Connection::start(
+            link,
+            ConnectionOptions {
+                request_streams: false,
+                auto_param_pull: false,
+                ..fast_options()
+            },
+        );
+        let mut vehicle = FakeVehicle::new(addr).await;
+        vehicle.send(&vehicle_heartbeat()).await;
+
+        let mut buf = vec![0u8; 2048];
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let mut matched = false;
+        while let Ok(Ok((n, _))) =
+            tokio::time::timeout_at(deadline, vehicle.socket.recv_from(&mut buf)).await
+        {
+            for (hdr, frame) in decode_datagram(&buf[..n], std::time::Instant::now()) {
+                if let Some(frame) = frame
+                    && let MavMessage::HEARTBEAT(hb) = frame.message
+                {
+                    assert_eq!(hdr.system_id, 7);
+                    assert_eq!(hdr.component_id, 191);
+                    assert_eq!(hb.mavtype, MavType::MAV_TYPE_ONBOARD_CONTROLLER);
+                    matched = true;
+                    break;
+                }
+            }
+            if matched {
+                break;
+            }
+        }
+        assert!(
+            matched,
+            "expected companion heartbeat with sysid=7, compid=191"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

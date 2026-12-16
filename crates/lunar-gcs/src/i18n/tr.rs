@@ -919,6 +919,41 @@ pub fn text(key: Key) -> &'static str {
         }
         Key::RemoteServerTaskClosed => "Uzaktan erişim başlatılamadı: sunucu görevi kapandı",
 
+        // Drone (Lunar Agent)
+        Key::PluginsSectionGcs => "Bu GCS",
+        Key::PluginsSectionDroneAgent => "Drone (Lunar Agent)",
+        Key::AgentAddressLabel => "Ajan adresi",
+        Key::AgentAddressPlaceholder => "192.168.x.x:5800",
+        Key::AgentPasswordLabel => "Şifre",
+        Key::AgentConnectBtn => "Bağlan",
+        Key::AgentReconnectBtn => "Yeniden bağlan",
+        Key::AgentConnectingBtn => "Bağlanıyor…",
+        Key::AgentStatusConnected => "Bağlı",
+        Key::AgentStatusDisconnected => "Bağlı değil",
+        Key::AgentRefreshBtn => "Yenile",
+        Key::AgentFieldVersion => "Ajan sürümü",
+        Key::AgentFieldUptime => "Çalışma süresi",
+        Key::AgentFieldVehicle => "Araç",
+        Key::AgentFieldPluginsDir => "Eklenti dizini",
+        Key::AgentDisconnectedTitle => "Lunar Agent bağlı değil",
+        Key::AgentDisconnectedHint => {
+            "Görev bilgisayarındaki ajan adresini (host:5800) ve şifreyi girip bağlanın."
+        }
+        Key::AgentColName => "Ad",
+        Key::AgentColVersion => "Sürüm",
+        Key::AgentColState => "Durum",
+        Key::AgentColActions => "Eylemler",
+        Key::AgentCompanionTag => "Görev bilgisayarı",
+        Key::AgentModAdminOnly => "Yalnız Moderatör veya Yönetici",
+        Key::AgentReadOnlyBadge => "Salt okunur",
+        Key::AgentPermissionDenied => "Bu işlem için Moderatör veya Yönetici yetkisi gerekir",
+        Key::AgentLoading => "Yükleniyor…",
+        Key::AgentPluginStarted => "Başlatıldı",
+        Key::AgentPluginStopped => "Durduruldu",
+        Key::AgentPluginEnabled => "Etkinleştirildi",
+        Key::AgentPluginDisabled => "Devre dışı bırakıldı",
+        Key::AgentActionRejected => "Ajan işlemi reddetti",
+
         // Plan
         Key::PlanCmdWaypoint => "Hedef Nokta (WAYPOINT)",
         Key::PlanCmdTakeoff => "Kalkış (TAKEOFF)",

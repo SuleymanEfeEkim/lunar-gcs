@@ -867,6 +867,38 @@ define_keys!(
     RemoteNoRuntime,
     RemoteStoppedAuthDisabled,
     RemoteServerTaskClosed,
+    // Drone (Lunar Agent)
+    PluginsSectionGcs,
+    PluginsSectionDroneAgent,
+    AgentAddressLabel,
+    AgentAddressPlaceholder,
+    AgentPasswordLabel,
+    AgentConnectBtn,
+    AgentReconnectBtn,
+    AgentConnectingBtn,
+    AgentStatusConnected,
+    AgentStatusDisconnected,
+    AgentRefreshBtn,
+    AgentFieldVersion,
+    AgentFieldUptime,
+    AgentFieldVehicle,
+    AgentFieldPluginsDir,
+    AgentDisconnectedTitle,
+    AgentDisconnectedHint,
+    AgentColName,
+    AgentColVersion,
+    AgentColState,
+    AgentColActions,
+    AgentCompanionTag,
+    AgentModAdminOnly,
+    AgentReadOnlyBadge,
+    AgentPermissionDenied,
+    AgentLoading,
+    AgentPluginStarted,
+    AgentPluginStopped,
+    AgentPluginEnabled,
+    AgentPluginDisabled,
+    AgentActionRejected,
     // Plan
     PlanCmdWaypoint,
     PlanCmdTakeoff,
@@ -2002,6 +2034,64 @@ pub fn remote_start_failed(err: &str) -> String {
     match current_lang() {
         Lang::Tr => format!("Uzaktan erişim başlatılamadı: {err}"),
         Lang::En => format!("Failed to start remote access: {err}"),
+    }
+}
+
+/// Formats Lunar Agent uptime in seconds cleanly.
+pub fn agent_uptime(secs: u64) -> String {
+    let hours = secs / 3600;
+    let mins = (secs % 3600) / 60;
+    let rem_s = secs % 60;
+    match current_lang() {
+        Lang::Tr => {
+            if hours > 0 {
+                format!("{hours} sa {mins} dk")
+            } else if mins > 0 {
+                format!("{mins} dk {rem_s} sn")
+            } else {
+                format!("{rem_s} sn")
+            }
+        }
+        Lang::En => {
+            if hours > 0 {
+                format!("{hours}h {mins}m")
+            } else if mins > 0 {
+                format!("{mins}m {rem_s}s")
+            } else {
+                format!("{rem_s} s")
+            }
+        }
+    }
+}
+
+/// Formats agent logs panel title with plugin ID.
+pub fn agent_logs_title(plugin_id: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Günlük · {plugin_id} (son 200 satır)"),
+        Lang::En => format!("Logs · {plugin_id} (last 200 lines)"),
+    }
+}
+
+/// Formats agent plugin action confirmation toast.
+pub fn agent_action_ok(plugin_id: &str, verb: &str) -> String {
+    format!("{plugin_id}: {verb}")
+}
+
+/// Formats agent plugin enable/disable result toast including affected dependents if any.
+pub fn agent_enable_result(plugin_id: &str, enabled: bool, dependents: &[String]) -> String {
+    let verb = if enabled {
+        t(Key::AgentPluginEnabled)
+    } else {
+        t(Key::AgentPluginDisabled)
+    };
+    if dependents.is_empty() {
+        format!("{plugin_id}: {verb}")
+    } else {
+        let joined = dependents.join(", ");
+        match current_lang() {
+            Lang::Tr => format!("{plugin_id}: {verb} (etkilenenler: {joined})"),
+            Lang::En => format!("{plugin_id}: {verb} (affected: {joined})"),
+        }
     }
 }
 

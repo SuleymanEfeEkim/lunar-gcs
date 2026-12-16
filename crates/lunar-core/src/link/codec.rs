@@ -3,12 +3,8 @@ use std::time::Instant;
 use mavlink::{MAVLinkMessageRaw, MavHeader, MavlinkReader, MavlinkVersion, Message};
 
 use super::{Frame, LinkError, MavMessage};
+pub use crate::identity::{GCS_COMPONENT_ID, GCS_SYSTEM_ID};
 use crate::security::{self, Signature, Signer};
-
-/// GCS identity (SPEC 2.1).
-pub const GCS_SYSTEM_ID: u8 = 255;
-/// `MAV_COMP_ID_MISSIONPLANNER` — what ArduPilot expects from a GCS.
-pub const GCS_COMPONENT_ID: u8 = 190;
 
 /// Serialise one message as an unsigned MAVLink 2 frame.
 pub fn encode_v2(header: MavHeader, message: &MavMessage) -> Result<Vec<u8>, LinkError> {

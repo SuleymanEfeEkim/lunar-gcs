@@ -286,6 +286,8 @@ pub struct AppSettings {
     pub joystick_mappings: BTreeMap<String, JoystickDeviceMapping>,
     #[serde(default)]
     pub joystick_selected_device: Option<String>,
+    #[serde(default)]
+    pub agent_address: String,
 }
 
 impl Default for AppSettings {
@@ -324,6 +326,7 @@ impl Default for AppSettings {
             tlog_enabled: true,
             joystick_mappings: BTreeMap::new(),
             joystick_selected_device: None,
+            agent_address: String::new(),
         }
     }
 }
@@ -610,5 +613,16 @@ mod tests {
         assert!((clamp_joystick_deadband(f32::NAN) - DEFAULT_JOYSTICK_DEADBAND).abs() < 1e-6);
         assert!((clamp_joystick_deadband(-0.5) - JOYSTICK_DEADBAND_MIN).abs() < 1e-6);
         assert!((clamp_joystick_deadband(2.0) - JOYSTICK_DEADBAND_MAX).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_agent_address_default_and_roundtrip() {
+        let mut settings = AppSettings::default();
+        assert!(settings.agent_address.is_empty());
+
+        settings.agent_address = "192.168.1.42:5800".to_string();
+        let json = serde_json::to_string(&settings).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.agent_address, "192.168.1.42:5800");
     }
 }

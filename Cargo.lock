@@ -3046,12 +3046,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lunar-agent"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "getrandom 0.4.3",
+ "lunar-core",
+ "lunar-plugin-host",
+ "mavlink",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 0.8.2",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "lunar-app"
 version = "0.1.0"
 dependencies = [
  "argon2",
  "directories",
  "if-addrs",
+ "lunar-agent",
  "lunar-core",
  "lunar-firmware",
  "lunar-plugin-host",

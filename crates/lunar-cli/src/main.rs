@@ -225,7 +225,10 @@ async fn execute_vehicle_command(
     let signer = load_signer(key_args)?;
     let mut conn = Connection::open_with(
         config.clone(),
-        LinkOptions { signer },
+        LinkOptions {
+            signer,
+            ..Default::default()
+        },
         ConnectionOptions {
             allow_blocked_arm,
             ..ConnectionOptions::default()
@@ -334,7 +337,10 @@ async fn execute_param_command(
     let signer = load_signer(key_args)?;
     let mut conn = Connection::open_with(
         config.clone(),
-        LinkOptions { signer },
+        LinkOptions {
+            signer,
+            ..Default::default()
+        },
         ConnectionOptions::default(),
     )
     .await
@@ -492,7 +498,10 @@ async fn execute_mission_command(
     let signer = load_signer(key_args)?;
     let mut conn = Connection::open_with(
         config.clone(),
-        LinkOptions { signer },
+        LinkOptions {
+            signer,
+            ..Default::default()
+        },
         ConnectionOptions::default(),
     )
     .await
@@ -671,7 +680,10 @@ async fn monitor(config: LinkConfig, signer: Option<Signer>) -> anyhow::Result<(
     );
     let mut conn = Connection::open_with(
         config.clone(),
-        LinkOptions { signer },
+        LinkOptions {
+            signer,
+            ..Default::default()
+        },
         ConnectionOptions::default(),
     )
     .await
@@ -848,6 +860,7 @@ async fn install_key(config: LinkConfig, key: &SigningKey) -> anyhow::Result<()>
         config.clone(),
         LinkOptions {
             signer: Some(signer),
+            ..Default::default()
         },
         ConnectionOptions::default(),
     )
@@ -872,6 +885,7 @@ async fn remove_key(config: LinkConfig, signer: Signer) -> anyhow::Result<()> {
             config.clone(),
             LinkOptions {
                 signer: Some(signer),
+                ..Default::default()
             },
             ConnectionOptions::default(),
         )

@@ -1505,6 +1505,8 @@ impl LunarGcsApp {
                     &self.session,
                     &mut self.remote,
                     &self.user_store,
+                    &mut self.settings,
+                    &mut self.fly_page_state.toasts,
                     colors,
                 );
             }

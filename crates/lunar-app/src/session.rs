@@ -3664,7 +3664,10 @@ async fn handle_connect(
         None => None,
     };
 
-    let link_opts = lunar_core::link::LinkOptions { signer };
+    let link_opts = lunar_core::link::LinkOptions {
+        signer,
+        ..Default::default()
+    };
 
     match Connection::open_with(config.clone(), link_opts, opts).await {
         Ok(c) => {

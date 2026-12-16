@@ -901,6 +901,41 @@ pub fn text(key: Key) -> &'static str {
         Key::RemoteStoppedAuthDisabled => "Remote access stopped because user login was disabled",
         Key::RemoteServerTaskClosed => "Failed to start remote access: server task closed",
 
+        // Drone (Lunar Agent)
+        Key::PluginsSectionGcs => "This GCS",
+        Key::PluginsSectionDroneAgent => "Drone (Lunar Agent)",
+        Key::AgentAddressLabel => "Agent address",
+        Key::AgentAddressPlaceholder => "192.168.x.x:5800",
+        Key::AgentPasswordLabel => "Password",
+        Key::AgentConnectBtn => "Connect",
+        Key::AgentReconnectBtn => "Reconnect",
+        Key::AgentConnectingBtn => "Connecting…",
+        Key::AgentStatusConnected => "Connected",
+        Key::AgentStatusDisconnected => "Not connected",
+        Key::AgentRefreshBtn => "Refresh",
+        Key::AgentFieldVersion => "Agent version",
+        Key::AgentFieldUptime => "Uptime",
+        Key::AgentFieldVehicle => "Vehicle",
+        Key::AgentFieldPluginsDir => "Plugins dir",
+        Key::AgentDisconnectedTitle => "Not connected to Lunar Agent",
+        Key::AgentDisconnectedHint => {
+            "Enter the companion computer agent address (host:5800) and password to connect."
+        }
+        Key::AgentColName => "Name",
+        Key::AgentColVersion => "Version",
+        Key::AgentColState => "State",
+        Key::AgentColActions => "Actions",
+        Key::AgentCompanionTag => "Companion",
+        Key::AgentModAdminOnly => "Moderator or Admin only",
+        Key::AgentReadOnlyBadge => "Read-only",
+        Key::AgentPermissionDenied => "Moderator or Admin permission required for this action",
+        Key::AgentLoading => "Loading…",
+        Key::AgentPluginStarted => "Started",
+        Key::AgentPluginStopped => "Stopped",
+        Key::AgentPluginEnabled => "Enabled",
+        Key::AgentPluginDisabled => "Disabled",
+        Key::AgentActionRejected => "Agent rejected the action",
+
         // Plan
         Key::PlanCmdWaypoint => "Waypoint (WAYPOINT)",
         Key::PlanCmdTakeoff => "Takeoff (TAKEOFF)",

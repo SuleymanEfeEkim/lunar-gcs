@@ -1,7 +1,7 @@
 //! Eklentiler (Plugins) page: master/detail plugin manager with built-in Remote Access,
 //! status filters, initials avatars, permissions risk tags, dependencies, and logs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,8 +9,14 @@ use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, RichText,
     Sense, Stroke, Ui, vec2,
 };
+use egui_extras::{Column, TableBuilder};
+use lunar_app::agent_client::{
+    AgentClient, AgentError, AgentPluginInfo, AgentPluginState, StatusResult,
+};
+use lunar_app::auth::Role;
 use lunar_app::plugins::{PluginDetail, PluginManager, PluginState};
 use lunar_app::session::Session;
+use lunar_app::settings::AppSettings;
 
 use crate::i18n::{self, Key, Lang};
 use crate::icons;
@@ -22,6 +28,21 @@ use crate::widgets::shared::{self, BadgeTone, non_neg};
 const LIST_WIDTH: f32 = 360.0;
 const LIST_ROW_HEIGHT: f32 = 64.0;
 const REMOTE_ACCESS_TILE_ID: &str = "__remote_access__";
+const AGENT_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+const AGENT_LOGS_TAIL_LINES: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PluginsSection {
+    #[default]
+    Gcs,
+    DroneAgent,
+}
+
+/// Checks whether a role may start, stop, or enable/disable Lunar Agent plugins.
+/// Only Moderator and Admin roles are permitted; Viewer is read-only.
+pub fn can_manage_agent_plugins(role: Option<Role>) -> bool {
+    matches!(role, Some(Role::Admin | Role::Moderator))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PluginFilter {
@@ -137,7 +158,440 @@ pub fn matches_filter(state: &PluginState, has_action_error: bool, filter: Plugi
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentActionKind {
+    Start,
+    Stop,
+    Enable(bool),
+}
+
+enum AgentUiEvent {
+    Connected {
+        seq: u64,
+        addr: String,
+        result: Result<AgentClient, AgentError>,
+    },
+    Refreshed {
+        seq: u64,
+        status: Result<StatusResult, AgentError>,
+        plugins: Option<Result<Vec<AgentPluginInfo>, AgentError>>,
+    },
+    ActionFinished {
+        seq: u64,
+        plugin_id: String,
+        kind: AgentActionKind,
+        result: Result<Vec<String>, AgentError>,
+    },
+    LogsLoaded {
+        seq: u64,
+        plugin_id: String,
+        result: Result<Vec<String>, AgentError>,
+    },
+}
+
+/// Session-only state for managing a remote `lunar-agent` instance.
+/// Intentionally does not implement `Debug` so the typed password is never logged.
+pub struct DroneAgentState {
+    pub address: String,
+    pub address_initialized: bool,
+    pub password: String,
+    pub show_password: bool,
+    pub client: Option<AgentClient>,
+    pub connecting: bool,
+    pub connect_error: Option<String>,
+    pub conn_seq: u64,
+
+    pub status: Option<StatusResult>,
+    pub plugins: Vec<AgentPluginInfo>,
+    pub last_refresh: Option<Instant>,
+    pub refresh_in_flight: bool,
+
+    pub pending_actions: HashSet<String>,
+
+    pub logs_plugin_id: Option<String>,
+    pub logs_lines: Vec<String>,
+    pub logs_loading: bool,
+    pub logs_last_refresh: Option<Instant>,
+    pub logs_auto_scroll: bool,
+
+    events_tx: tokio::sync::mpsc::UnboundedSender<AgentUiEvent>,
+    events_rx: tokio::sync::mpsc::UnboundedReceiver<AgentUiEvent>,
+}
+
+impl Default for DroneAgentState {
+    fn default() -> Self {
+        let (events_tx, events_rx) = tokio::sync::mpsc::unbounded_channel();
+        Self {
+            address: String::new(),
+            address_initialized: false,
+            password: String::new(),
+            show_password: false,
+            client: None,
+            connecting: false,
+            connect_error: None,
+            conn_seq: 0,
+            status: None,
+            plugins: Vec::new(),
+            last_refresh: None,
+            refresh_in_flight: false,
+            pending_actions: HashSet::new(),
+            logs_plugin_id: None,
+            logs_lines: Vec::new(),
+            logs_loading: false,
+            logs_last_refresh: None,
+            logs_auto_scroll: true,
+            events_tx,
+            events_rx,
+        }
+    }
+}
+
+impl DroneAgentState {
+    fn clear_connected_data(&mut self) {
+        self.client = None;
+        self.status = None;
+        self.plugins.clear();
+        self.last_refresh = None;
+        self.refresh_in_flight = false;
+        self.pending_actions.clear();
+        self.logs_plugin_id = None;
+        self.logs_lines.clear();
+        self.logs_loading = false;
+        self.logs_last_refresh = None;
+    }
+
+    fn disconnect(&mut self, session: &Session) {
+        self.conn_seq = self.conn_seq.wrapping_add(1);
+        self.connecting = false;
+        self.connect_error = None;
+        if let Some(client) = self.client.take()
+            && let Some(rt) = session
+                .runtime_handle()
+                .or_else(|| tokio::runtime::Handle::try_current().ok())
+        {
+            rt.spawn(async move {
+                client.disconnect().await;
+            });
+        }
+        self.clear_connected_data();
+    }
+
+    fn start_connect(
+        &mut self,
+        session: &Session,
+        settings: &mut AppSettings,
+        ctx: &egui::Context,
+    ) {
+        let trimmed = self.address.trim().to_string();
+        self.address = trimmed.clone();
+        settings.agent_address = trimmed.clone();
+        let _ = settings.save();
+
+        let Some(rt) = session
+            .runtime_handle()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+        else {
+            self.connecting = false;
+            self.connect_error = Some(i18n::t(Key::RemoteNoRuntime).to_string());
+            return;
+        };
+
+        self.conn_seq = self.conn_seq.wrapping_add(1);
+        let seq = self.conn_seq;
+        self.connecting = true;
+        self.connect_error = None;
+        let password = self.password.clone();
+        let tx = self.events_tx.clone();
+        let ctx_clone = ctx.clone();
+
+        rt.spawn(async move {
+            let result = AgentClient::connect(&trimmed, &password).await;
+            let _ = tx.send(AgentUiEvent::Connected {
+                seq,
+                addr: trimmed,
+                result,
+            });
+            ctx_clone.request_repaint();
+        });
+    }
+
+    fn spawn_refresh(&mut self, session: &Session, ctx: &egui::Context) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if self.refresh_in_flight {
+            return;
+        }
+        let Some(rt) = session
+            .runtime_handle()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+        else {
+            return;
+        };
+
+        self.refresh_in_flight = true;
+        self.last_refresh = Some(Instant::now());
+        let seq = self.conn_seq;
+        let tx = self.events_tx.clone();
+        let ctx_clone = ctx.clone();
+
+        rt.spawn(async move {
+            let status = client.status().await;
+            let plugins = if status.is_ok() {
+                Some(client.plugins_list().await)
+            } else {
+                None
+            };
+            let _ = tx.send(AgentUiEvent::Refreshed {
+                seq,
+                status,
+                plugins,
+            });
+            ctx_clone.request_repaint();
+        });
+    }
+
+    fn spawn_logs_fetch(&mut self, plugin_id: &str, session: &Session, ctx: &egui::Context) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let Some(rt) = session
+            .runtime_handle()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+        else {
+            return;
+        };
+
+        self.logs_loading = true;
+        self.logs_last_refresh = Some(Instant::now());
+        let seq = self.conn_seq;
+        let pid = plugin_id.to_owned();
+        let tx = self.events_tx.clone();
+        let ctx_clone = ctx.clone();
+
+        rt.spawn(async move {
+            let result = client
+                .plugin_logs(&pid, AGENT_LOGS_TAIL_LINES)
+                .await
+                .map(|res| res.lines);
+            let _ = tx.send(AgentUiEvent::LogsLoaded {
+                seq,
+                plugin_id: pid,
+                result,
+            });
+            ctx_clone.request_repaint();
+        });
+    }
+
+    fn spawn_plugin_action(
+        &mut self,
+        plugin_id: &str,
+        kind: AgentActionKind,
+        session: &Session,
+        ctx: &egui::Context,
+        toasts: &mut shared::ToastQueue,
+    ) {
+        if !can_manage_agent_plugins(session.actor().map(|(_, r)| r)) {
+            toasts.push(true, i18n::t(Key::AgentPermissionDenied));
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let Some(rt) = session
+            .runtime_handle()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+        else {
+            toasts.push(true, i18n::t(Key::RemoteNoRuntime));
+            return;
+        };
+
+        self.pending_actions.insert(plugin_id.to_owned());
+        let seq = self.conn_seq;
+        let pid = plugin_id.to_owned();
+        let tx = self.events_tx.clone();
+        let ctx_clone = ctx.clone();
+
+        rt.spawn(async move {
+            let result = match kind {
+                AgentActionKind::Start => match client.plugin_start(&pid).await {
+                    Ok(res) if res.ok => Ok(Vec::new()),
+                    Ok(_) => Err(AgentError::Rpc {
+                        code: lunar_app::agent_client::ERR_PLUGIN_ACTION,
+                        message: i18n::t(Key::AgentActionRejected).to_string(),
+                    }),
+                    Err(e) => Err(e),
+                },
+                AgentActionKind::Stop => match client.plugin_stop(&pid).await {
+                    Ok(res) if res.ok => Ok(Vec::new()),
+                    Ok(_) => Err(AgentError::Rpc {
+                        code: lunar_app::agent_client::ERR_PLUGIN_ACTION,
+                        message: i18n::t(Key::AgentActionRejected).to_string(),
+                    }),
+                    Err(e) => Err(e),
+                },
+                AgentActionKind::Enable(enabled) => match client.plugin_enable(&pid, enabled).await
+                {
+                    Ok(res) if res.ok => Ok(res.affected_dependents),
+                    Ok(_) => Err(AgentError::Rpc {
+                        code: lunar_app::agent_client::ERR_PLUGIN_ACTION,
+                        message: i18n::t(Key::AgentActionRejected).to_string(),
+                    }),
+                    Err(e) => Err(e),
+                },
+            };
+            let _ = tx.send(AgentUiEvent::ActionFinished {
+                seq,
+                plugin_id: pid,
+                kind,
+                result,
+            });
+            ctx_clone.request_repaint();
+        });
+    }
+
+    fn poll(&mut self, session: &Session, ctx: &egui::Context, toasts: &mut shared::ToastQueue) {
+        let mut need_immediate_refresh = false;
+
+        while let Ok(ev) = self.events_rx.try_recv() {
+            match ev {
+                AgentUiEvent::Connected { seq, addr, result } => {
+                    if seq != self.conn_seq {
+                        continue;
+                    }
+                    self.connecting = false;
+                    match result {
+                        Ok(client) => {
+                            self.address = client.addr().to_owned();
+                            self.client = Some(client);
+                            self.connect_error = None;
+                            need_immediate_refresh = true;
+                        }
+                        Err(err) => {
+                            let msg = err.to_string();
+                            tracing::warn!(%addr, error = %msg, "Lunar Agent connection failed");
+                            self.clear_connected_data();
+                            self.connect_error = Some(msg);
+                        }
+                    }
+                }
+                AgentUiEvent::Refreshed {
+                    seq,
+                    status,
+                    plugins,
+                } => {
+                    if seq != self.conn_seq {
+                        continue;
+                    }
+                    self.refresh_in_flight = false;
+                    match status {
+                        Ok(st) => {
+                            self.status = Some(st);
+                        }
+                        Err(err) => {
+                            let msg = err.to_string();
+                            toasts.push(true, msg.clone());
+                            if err.is_connection_lost() {
+                                self.clear_connected_data();
+                                self.connect_error = Some(msg);
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(plugins_res) = plugins {
+                        match plugins_res {
+                            Ok(list) => {
+                                self.plugins = list;
+                            }
+                            Err(err) => {
+                                let msg = err.to_string();
+                                toasts.push(true, msg.clone());
+                                if err.is_connection_lost() {
+                                    self.clear_connected_data();
+                                    self.connect_error = Some(msg);
+                                }
+                            }
+                        }
+                    }
+                }
+                AgentUiEvent::ActionFinished {
+                    seq,
+                    plugin_id,
+                    kind,
+                    result,
+                } => {
+                    if seq != self.conn_seq {
+                        continue;
+                    }
+                    self.pending_actions.remove(&plugin_id);
+                    match result {
+                        Ok(affected) => {
+                            let msg = match kind {
+                                AgentActionKind::Start => i18n::agent_action_ok(
+                                    &plugin_id,
+                                    i18n::t(Key::AgentPluginStarted),
+                                ),
+                                AgentActionKind::Stop => i18n::agent_action_ok(
+                                    &plugin_id,
+                                    i18n::t(Key::AgentPluginStopped),
+                                ),
+                                AgentActionKind::Enable(enabled) => {
+                                    i18n::agent_enable_result(&plugin_id, enabled, &affected)
+                                }
+                            };
+                            toasts.push(false, msg);
+                            need_immediate_refresh = true;
+                        }
+                        Err(err) => {
+                            let msg = err.to_string();
+                            toasts.push(true, msg.clone());
+                            if err.is_connection_lost() {
+                                self.clear_connected_data();
+                                self.connect_error = Some(msg);
+                            } else {
+                                need_immediate_refresh = true;
+                            }
+                        }
+                    }
+                }
+                AgentUiEvent::LogsLoaded {
+                    seq,
+                    plugin_id,
+                    result,
+                } => {
+                    if seq != self.conn_seq {
+                        continue;
+                    }
+                    if self.logs_plugin_id.as_deref() != Some(plugin_id.as_str()) {
+                        continue;
+                    }
+                    self.logs_loading = false;
+                    match result {
+                        Ok(lines) => {
+                            self.logs_lines = lines;
+                        }
+                        Err(err) => {
+                            let msg = err.to_string();
+                            toasts.push(true, msg.clone());
+                            if err.is_connection_lost() {
+                                self.clear_connected_data();
+                                self.connect_error = Some(msg);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if need_immediate_refresh && self.client.is_some() {
+            self.last_refresh = None;
+            self.spawn_refresh(session, ctx);
+        }
+    }
+}
+
 pub struct PluginsPageState {
+    pub section: PluginsSection,
     pub plugins: Vec<PluginDetail>,
     pub selected_plugin_id: Option<String>,
     pub selected_remote: bool,
@@ -152,11 +606,13 @@ pub struct PluginsPageState {
     pub states: HashMap<String, PluginState>,
     pub last_states_refresh: Option<Instant>,
     pub action_errors: HashMap<String, String>,
+    pub drone_agent: DroneAgentState,
 }
 
 impl Default for PluginsPageState {
     fn default() -> Self {
         Self {
+            section: PluginsSection::Gcs,
             plugins: Vec::new(),
             selected_plugin_id: None,
             selected_remote: false,
@@ -171,6 +627,7 @@ impl Default for PluginsPageState {
             states: HashMap::new(),
             last_states_refresh: None,
             action_errors: HashMap::new(),
+            drone_agent: DroneAgentState::default(),
         }
     }
 }
@@ -442,6 +899,7 @@ fn render_list_row(
     response
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_plugins_page(
     ui: &mut Ui,
     state: &mut PluginsPageState,
@@ -449,6 +907,8 @@ pub fn render_plugins_page(
     session: &Arc<Session>,
     remote: &mut RemoteAccess,
     user_store: &Arc<std::sync::Mutex<lunar_app::UserStore>>,
+    settings: &mut AppSettings,
+    toasts: &mut shared::ToastQueue,
     colors: &ThemeColors,
 ) {
     if !state.initialized {
@@ -456,16 +916,12 @@ pub fn render_plugins_page(
         state.initialized = true;
     }
 
-    // Refresh states at most twice per second (every 500 ms)
-    let now = Instant::now();
-    let should_refresh = match state.last_states_refresh {
-        Some(last) => now.duration_since(last) >= Duration::from_millis(500),
-        None => true,
-    };
-    if should_refresh {
-        state.states = manager.states();
-        state.last_states_refresh = Some(now);
+    if !state.drone_agent.address_initialized {
+        state.drone_agent.address = settings.agent_address.clone();
+        state.drone_agent.address_initialized = true;
     }
+
+    state.drone_agent.poll(session, ui.ctx(), toasts);
 
     if let Some((_, at)) = &state.copied_toast
         && at.elapsed().as_secs_f32() >= 2.5
@@ -476,7 +932,7 @@ pub fn render_plugins_page(
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
 
-        // Header: title + one-line purpose on left; filter segmented + search on right
+        // Header: title + one-line purpose on left; section switcher on right
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
@@ -492,9 +948,54 @@ pub fn render_plugins_page(
             });
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                shared::segmented_control(
+                    ui,
+                    colors,
+                    &mut state.section,
+                    &[
+                        (PluginsSection::Gcs, i18n::t(Key::PluginsSectionGcs)),
+                        (
+                            PluginsSection::DroneAgent,
+                            i18n::t(Key::PluginsSectionDroneAgent),
+                        ),
+                    ],
+                );
+            });
+        });
 
-                // Search Box
+        if state.section == PluginsSection::DroneAgent {
+            render_drone_agent_section(ui, state, session, settings, toasts, colors);
+            return;
+        }
+
+        // Refresh local GCS plugin states at most twice per second (every 500 ms)
+        let now = Instant::now();
+        let should_refresh = match state.last_states_refresh {
+            Some(last) => now.duration_since(last) >= Duration::from_millis(500),
+            None => true,
+        };
+        if should_refresh {
+            state.states = manager.states();
+            state.last_states_refresh = Some(now);
+        }
+
+        // GCS toolbar: segmented filter + search box
+        ui.horizontal(|ui| {
+            ui.set_width(non_neg(ui.available_width()));
+
+            shared::segmented_control(
+                ui,
+                colors,
+                &mut state.filter,
+                &[
+                    (PluginFilter::All, i18n::t(Key::MessagesFilterAll)),
+                    (PluginFilter::Running, i18n::t(Key::PluginsFilterRunning)),
+                    (PluginFilter::Error, i18n::t(Key::PluginsFilterError)),
+                    (PluginFilter::Stopped, i18n::t(Key::PluginsFilterStopped)),
+                ],
+            );
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 Frame::NONE
                     .fill(colors.surface2)
                     .stroke(Stroke::NONE)
@@ -512,7 +1013,7 @@ pub fn render_plugins_page(
                             ui.add(
                                 egui::TextEdit::singleline(&mut state.search)
                                     .frame(false)
-                                    .desired_width(150.0)
+                                    .desired_width(170.0)
                                     .hint_text(
                                         RichText::new(i18n::t(Key::PluginsSearchHint))
                                             .font(theme::font_body())
@@ -522,19 +1023,6 @@ pub fn render_plugins_page(
                             );
                         });
                     });
-
-                // Segmented filter: Tümü / Çalışan / Hata / Durdurulmuş
-                shared::segmented_control(
-                    ui,
-                    colors,
-                    &mut state.filter,
-                    &[
-                        (PluginFilter::All, i18n::t(Key::MessagesFilterAll)),
-                        (PluginFilter::Running, i18n::t(Key::PluginsFilterRunning)),
-                        (PluginFilter::Error, i18n::t(Key::PluginsFilterError)),
-                        (PluginFilter::Stopped, i18n::t(Key::PluginsFilterStopped)),
-                    ],
-                );
             });
         });
 
@@ -802,11 +1290,12 @@ pub fn render_plugins_page(
         });
     });
 
-    // Handle Confirm Dialog for disabling plugin with dependents
-    if let DialogResult::Confirmed {
-        action_id: "disable_plugin",
-        ..
-    } = render_confirm_dialog(ui.ctx(), &mut state.confirm_dialog, colors)
+    // Handle Confirm Dialog for disabling plugin with dependents (GCS section)
+    if state.section == PluginsSection::Gcs
+        && let DialogResult::Confirmed {
+            action_id: "disable_plugin",
+            ..
+        } = render_confirm_dialog(ui.ctx(), &mut state.confirm_dialog, colors)
         && let Some((pid, _)) = state.pending_toggle.take()
     {
         match manager.toggle_enable(session, &pid, false) {
@@ -818,6 +1307,779 @@ pub fn render_plugins_page(
                 state.action_errors.insert(pid, err);
             }
         }
+    }
+}
+
+fn agent_plugin_state_badge(state: AgentPluginState) -> (&'static str, BadgeTone) {
+    match state {
+        AgentPluginState::Running => (i18n::t(Key::PluginStateRunning), BadgeTone::Ok),
+        AgentPluginState::Starting | AgentPluginState::Waiting => {
+            (i18n::t(Key::PluginStateStarting), BadgeTone::Warn)
+        }
+        AgentPluginState::Ready => (i18n::t(Key::PluginStateReady), BadgeTone::Muted),
+        AgentPluginState::Crashed => (i18n::t(Key::PluginStateCrashed), BadgeTone::Danger),
+        AgentPluginState::Error => (i18n::t(Key::PluginStateError), BadgeTone::Danger),
+        AgentPluginState::Disabled => (i18n::t(Key::PluginStateDisabled), BadgeTone::Muted),
+        AgentPluginState::MissingDeps => (i18n::t(Key::PluginStateMissingDeps), BadgeTone::Warn),
+    }
+}
+
+fn render_agent_input_box(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    width: f32,
+    value: &mut String,
+    hint: &str,
+    password: Option<&mut bool>,
+    enabled: bool,
+) -> (egui::Response, bool) {
+    let is_masked = password.as_ref().is_some_and(|show| !**show);
+    let mut submitted = false;
+    let frame_resp = Frame::NONE
+        .fill(colors.surface2)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(8, 0))
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.set_height(32.0);
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+                let text_w = if password.is_some() {
+                    non_neg(width - 30.0)
+                } else {
+                    width
+                };
+                let mut edit = egui::TextEdit::singleline(value)
+                    .frame(false)
+                    .desired_width(text_w)
+                    .hint_text(
+                        RichText::new(hint)
+                            .font(theme::font_body())
+                            .color(colors.fg_muted),
+                    )
+                    .vertical_align(Align::Center);
+                if password.is_some() {
+                    edit = edit.password(is_masked);
+                }
+                let edit_resp = ui.add_enabled(enabled, edit);
+                if edit_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    submitted = true;
+                }
+
+                if let Some(show_pw) = password {
+                    let eye_icon = if *show_pw {
+                        icons::EYE_SLASH
+                    } else {
+                        icons::EYE
+                    };
+                    let eye_tip = if *show_pw {
+                        i18n::t(Key::LoginHidePassword)
+                    } else {
+                        i18n::t(Key::LoginShowPassword)
+                    };
+                    let eye_btn = egui::Button::new(
+                        RichText::new(eye_icon).size(15.0).color(colors.fg_muted),
+                    )
+                    .frame(false);
+                    if ui
+                        .add_enabled(enabled, eye_btn)
+                        .on_hover_text(eye_tip)
+                        .clicked()
+                    {
+                        *show_pw = !*show_pw;
+                    }
+                }
+                edit_resp
+            })
+            .inner
+        });
+
+    let edit_resp = frame_resp.inner;
+    if edit_resp.has_focus() {
+        ui.painter().rect_stroke(
+            frame_resp.response.rect,
+            CornerRadius::same(6),
+            Stroke::new(2.0_f32, colors.moon),
+            egui::StrokeKind::Inside,
+        );
+    }
+    (edit_resp, submitted)
+}
+
+fn render_drone_agent_section(
+    ui: &mut Ui,
+    state: &mut PluginsPageState,
+    session: &Arc<Session>,
+    settings: &mut AppSettings,
+    toasts: &mut shared::ToastQueue,
+    colors: &ThemeColors,
+) {
+    let can_manage = can_manage_agent_plugins(session.actor().map(|(_, r)| r));
+
+    // Periodic 2 s refresh for status + plugins list while this section is visible.
+    if state.drone_agent.client.is_some() {
+        ui.ctx().request_repaint_after(AGENT_REFRESH_INTERVAL);
+        let due = state
+            .drone_agent
+            .last_refresh
+            .is_none_or(|last| last.elapsed() >= AGENT_REFRESH_INTERVAL);
+        if due {
+            state.drone_agent.spawn_refresh(session, ui.ctx());
+        }
+
+        if let Some(log_pid) = state.drone_agent.logs_plugin_id.clone() {
+            let logs_due = !state.drone_agent.logs_loading
+                && state
+                    .drone_agent
+                    .logs_last_refresh
+                    .is_none_or(|last| last.elapsed() >= AGENT_REFRESH_INTERVAL);
+            if logs_due {
+                state
+                    .drone_agent
+                    .spawn_logs_fetch(&log_pid, session, ui.ctx());
+            }
+        }
+    }
+
+    // 1. Connect Form / Connection Bar
+    shared::card_frame(colors)
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+
+            if let Some(client) = state.drone_agent.client.clone() {
+                ui.horizontal(|ui| {
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                    shared::status_badge(
+                        ui,
+                        colors,
+                        BadgeTone::Ok,
+                        i18n::t(Key::AgentStatusConnected),
+                    );
+                    ui.label(
+                        RichText::new(client.addr())
+                            .font(theme::font_value_small())
+                            .color(colors.fg),
+                    );
+
+                    if !can_manage {
+                        shared::status_badge(
+                            ui,
+                            colors,
+                            BadgeTone::Info,
+                            i18n::t(Key::AgentReadOnlyBadge),
+                        );
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                        if shared::secondary_button(
+                            ui,
+                            colors,
+                            format!("{} {}", icons::DISCONNECT, i18n::t(Key::ConnDisconnect)),
+                        )
+                        .clicked()
+                        {
+                            state.drone_agent.disconnect(session);
+                        }
+
+                        if shared::ghost_button_enabled(
+                            ui,
+                            colors,
+                            icons::REFRESH,
+                            i18n::t(Key::AgentRefreshBtn),
+                            !state.drone_agent.refresh_in_flight,
+                        )
+                        .clicked()
+                        {
+                            state.drone_agent.last_refresh = None;
+                            state.drone_agent.spawn_refresh(session, ui.ctx());
+                        }
+                    });
+                });
+            } else {
+                let mut submit = false;
+                let connecting = state.drone_agent.connecting;
+
+                ui.horizontal(|ui| {
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                    ui.label(
+                        RichText::new(i18n::t(Key::AgentAddressLabel))
+                            .font(theme::font_body_semibold())
+                            .color(colors.fg_muted),
+                    );
+                    let mut addr_tmp = state.drone_agent.address.clone();
+                    let (addr_resp, addr_enter) = render_agent_input_box(
+                        ui,
+                        colors,
+                        195.0,
+                        &mut addr_tmp,
+                        i18n::t(Key::AgentAddressPlaceholder),
+                        None,
+                        !connecting,
+                    );
+                    if addr_tmp != state.drone_agent.address {
+                        state.drone_agent.address = addr_tmp;
+                    }
+                    if addr_resp.lost_focus() {
+                        settings.agent_address = state.drone_agent.address.trim().to_string();
+                        let _ = settings.save();
+                    }
+                    if addr_enter {
+                        submit = true;
+                    }
+
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(i18n::t(Key::AgentPasswordLabel))
+                            .font(theme::font_body_semibold())
+                            .color(colors.fg_muted),
+                    );
+                    let mut pw_tmp = state.drone_agent.password.clone();
+                    let mut show_pw = state.drone_agent.show_password;
+                    let (_, pw_enter) = render_agent_input_box(
+                        ui,
+                        colors,
+                        165.0,
+                        &mut pw_tmp,
+                        "••••••••",
+                        Some(&mut show_pw),
+                        !connecting,
+                    );
+                    state.drone_agent.password = pw_tmp;
+                    state.drone_agent.show_password = show_pw;
+                    if pw_enter {
+                        submit = true;
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let btn_label = if connecting {
+                            format!("{} {}", icons::CONNECT, i18n::t(Key::AgentConnectingBtn))
+                        } else if state.drone_agent.connect_error.is_some() {
+                            format!("{} {}", icons::REFRESH, i18n::t(Key::AgentReconnectBtn))
+                        } else {
+                            format!("{} {}", icons::CONNECT, i18n::t(Key::AgentConnectBtn))
+                        };
+                        let resp = ui
+                            .add_enabled_ui(!connecting, |ui| {
+                                shared::primary_button(ui, colors, btn_label)
+                            })
+                            .inner;
+                        if resp.clicked() && !connecting {
+                            submit = true;
+                        }
+                    });
+                });
+
+                if submit && !connecting {
+                    state.drone_agent.start_connect(session, settings, ui.ctx());
+                }
+
+                if let Some(err) = &state.drone_agent.connect_error {
+                    ui.add_space(8.0);
+                    shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+                }
+            }
+        });
+
+    if state.drone_agent.client.is_none() {
+        shared::card_frame(colors).show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.set_height(non_neg(ui.available_height()));
+            shared::empty_state(
+                ui,
+                colors,
+                Some(icons::PLUGINS),
+                i18n::t(Key::AgentDisconnectedTitle),
+                Some(i18n::t(Key::AgentDisconnectedHint)),
+                None,
+            );
+        });
+        return;
+    }
+
+    // 2. Status Card (version, uptime, vehicle connected + sysid, plugins dir)
+    shared::card_frame(colors)
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            let st_opt = state.drone_agent.status.as_ref();
+
+            ui.columns(4, |cols| {
+                // Version
+                cols[0].vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+                    ui.label(
+                        RichText::new(i18n::t(Key::AgentFieldVersion))
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                    let ver_text = match st_opt {
+                        Some(s) => format!("v{}", s.version),
+                        None => i18n::t(Key::NoData).to_string(),
+                    };
+                    ui.label(
+                        RichText::new(ver_text)
+                            .font(theme::font_value_small())
+                            .color(colors.fg),
+                    );
+                });
+
+                // Uptime
+                cols[1].vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+                    ui.label(
+                        RichText::new(i18n::t(Key::AgentFieldUptime))
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                    let up_text = match st_opt {
+                        Some(s) => i18n::agent_uptime(s.uptime_s),
+                        None => i18n::t(Key::NoData).to_string(),
+                    };
+                    ui.label(
+                        RichText::new(up_text)
+                            .font(theme::font_value_small())
+                            .color(colors.fg),
+                    );
+                });
+
+                // Vehicle connected yes/no + sysid
+                cols[2].vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+                    ui.label(
+                        RichText::new(i18n::t(Key::AgentFieldVehicle))
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                    match st_opt {
+                        Some(s) => {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                let (v_lbl, v_tone) = if s.vehicle.connected {
+                                    (i18n::t(Key::AgentStatusConnected), BadgeTone::Ok)
+                                } else {
+                                    (i18n::t(Key::AgentStatusDisconnected), BadgeTone::Muted)
+                                };
+                                shared::status_badge(ui, colors, v_tone, v_lbl);
+                                if let Some(sysid) = s.vehicle.system_id {
+                                    ui.label(
+                                        RichText::new(format!("sysid {sysid}"))
+                                            .font(theme::font_value_small())
+                                            .color(colors.fg_muted),
+                                    );
+                                }
+                            });
+                        }
+                        None => {
+                            ui.label(
+                                RichText::new(i18n::t(Key::NoData))
+                                    .font(theme::font_value_small())
+                                    .color(colors.fg_muted),
+                            );
+                        }
+                    }
+                });
+
+                // Plugins dir
+                cols[3].vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+                    ui.label(
+                        RichText::new(i18n::t(Key::AgentFieldPluginsDir))
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                    match st_opt {
+                        Some(s) => {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&s.plugins_dir)
+                                        .font(FontId::new(12.0, theme::mono()))
+                                        .color(colors.fg),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&s.plugins_dir);
+                        }
+                        None => {
+                            ui.label(
+                                RichText::new(i18n::t(Key::NoData))
+                                    .font(theme::font_value_small())
+                                    .color(colors.fg_muted),
+                            );
+                        }
+                    }
+                });
+            });
+        });
+
+    // 3. Plugin Table + optional Logs Panel
+    let logs_open = state.drone_agent.logs_plugin_id.is_some();
+    let avail_h = non_neg(ui.available_height());
+    let table_card_h = if logs_open {
+        (avail_h * 0.52).max(130.0).min(non_neg(avail_h - 110.0))
+    } else {
+        avail_h
+    };
+
+    let mut action_to_run: Option<(String, AgentActionKind)> = None;
+    let mut logs_to_toggle: Option<String> = None;
+    let plugins_snapshot = state.drone_agent.plugins.clone();
+    let active_log_pid = state.drone_agent.logs_plugin_id.clone();
+
+    ui.allocate_ui(vec2(non_neg(ui.available_width()), table_card_h), |ui| {
+        shared::card_frame(colors)
+            .inner_margin(Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.set_width(non_neg(ui.available_width()));
+                ui.set_height(non_neg(ui.available_height()));
+
+                if plugins_snapshot.is_empty() {
+                    let msg = if state.drone_agent.status.is_none() {
+                        i18n::t(Key::AgentLoading)
+                    } else {
+                        i18n::t(Key::PluginsNoneInstalled)
+                    };
+                    shared::empty_state(ui, colors, Some(icons::PLUGINS), msg, None, None);
+                    return;
+                }
+
+                let header_font = FontId::new(12.0, theme::semibold());
+                TableBuilder::new(ui)
+                    .id_salt("drone_agent_plugins_table")
+                    .striped(false)
+                    .resizable(false)
+                    .auto_shrink([false, false])
+                    .cell_layout(Layout::left_to_right(Align::Center))
+                    .column(Column::exact(120.0))
+                    .column(Column::remainder().at_least(140.0))
+                    .column(Column::exact(72.0))
+                    .column(Column::exact(116.0))
+                    .column(Column::exact(68.0))
+                    .column(Column::exact(204.0))
+                    .header(28.0, |mut header| {
+                        let draw_border = |ui: &mut Ui| {
+                            let rect = ui.max_rect();
+                            ui.painter().line_segment(
+                                [
+                                    Pos2::new(rect.min.x, rect.max.y),
+                                    Pos2::new(rect.max.x, rect.max.y),
+                                ],
+                                Stroke::new(1.0_f32, colors.border),
+                            );
+                        };
+                        for title_key in [
+                            Key::PluginsFieldId,
+                            Key::AgentColName,
+                            Key::AgentColVersion,
+                            Key::AgentColState,
+                            Key::PluginsFieldEnabled,
+                            Key::AgentColActions,
+                        ] {
+                            header.col(|ui| {
+                                draw_border(ui);
+                                ui.label(
+                                    RichText::new(i18n::t(title_key))
+                                        .font(header_font.clone())
+                                        .color(colors.fg_muted),
+                                );
+                            });
+                        }
+                    })
+                    .body(|body| {
+                        body.rows(42.0, plugins_snapshot.len(), |mut row| {
+                            let Some(plugin) = plugins_snapshot.get(row.index()) else {
+                                return;
+                            };
+                            let is_pending = state.drone_agent.pending_actions.contains(&plugin.id);
+
+                            // ID
+                            row.col(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&plugin.id)
+                                            .font(theme::font_value_small())
+                                            .color(colors.fg),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(&plugin.id);
+                            });
+
+                            // Name + companion tag + error indicator
+                            row.col(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&plugin.name)
+                                                .font(theme::font_body_semibold())
+                                                .color(colors.fg),
+                                        )
+                                        .truncate(),
+                                    );
+                                    if plugin.requires_companion {
+                                        shared::status_badge(
+                                            ui,
+                                            colors,
+                                            BadgeTone::Info,
+                                            i18n::t(Key::AgentCompanionTag),
+                                        );
+                                    }
+                                    if let Some(err) = &plugin.error {
+                                        ui.label(
+                                            RichText::new(icons::WARNING)
+                                                .size(14.0)
+                                                .color(colors.warn),
+                                        )
+                                        .on_hover_text(err);
+                                    }
+                                });
+                            });
+
+                            // Version
+                            row.col(|ui| {
+                                ui.label(
+                                    RichText::new(format!("v{}", plugin.version))
+                                        .font(FontId::new(12.0, theme::mono()))
+                                        .color(colors.fg_muted),
+                                );
+                            });
+
+                            // State badge
+                            row.col(|ui| {
+                                let (lbl, tone) = agent_plugin_state_badge(plugin.state);
+                                let badge = shared::status_badge(ui, colors, tone, lbl);
+                                if let Some(err) = &plugin.error {
+                                    badge.on_hover_text(err);
+                                }
+                            });
+
+                            // Enabled toggle (no optimistic UI: reads real plugin.enabled)
+                            row.col(|ui| {
+                                let mut toggled = plugin.enabled;
+                                let resp = ui
+                                    .add_enabled_ui(can_manage && !is_pending, |ui| {
+                                        shared::toggle_switch(ui, colors, &mut toggled)
+                                    })
+                                    .inner;
+                                if !can_manage {
+                                    resp.clone().on_hover_text(i18n::t(Key::AgentModAdminOnly));
+                                }
+                                if resp.changed() && can_manage && !is_pending {
+                                    action_to_run =
+                                        Some((plugin.id.clone(), AgentActionKind::Enable(toggled)));
+                                }
+                            });
+
+                            // Actions: Start/Stop + Logs
+                            row.col(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                                let is_running_like = matches!(
+                                    plugin.state,
+                                    AgentPluginState::Running
+                                        | AgentPluginState::Starting
+                                        | AgentPluginState::Waiting
+                                );
+
+                                if is_running_like {
+                                    let btn = ui
+                                        .add_enabled_ui(can_manage && !is_pending, |ui| {
+                                            shared::danger_button(
+                                                ui,
+                                                colors,
+                                                format!(
+                                                    "{} {}",
+                                                    icons::STOP,
+                                                    i18n::t(Key::PluginsStopBtn)
+                                                ),
+                                            )
+                                        })
+                                        .inner;
+                                    if !can_manage {
+                                        btn.clone().on_hover_text(i18n::t(Key::AgentModAdminOnly));
+                                    }
+                                    if btn.clicked() && can_manage && !is_pending {
+                                        action_to_run =
+                                            Some((plugin.id.clone(), AgentActionKind::Stop));
+                                    }
+                                } else {
+                                    let start_allowed = can_manage
+                                        && !is_pending
+                                        && plugin.enabled
+                                        && plugin.state != AgentPluginState::MissingDeps;
+                                    let btn = ui
+                                        .add_enabled_ui(start_allowed, |ui| {
+                                            shared::primary_button(
+                                                ui,
+                                                colors,
+                                                format!(
+                                                    "{} {}",
+                                                    icons::PLAY,
+                                                    i18n::t(Key::PluginsStartBtn)
+                                                ),
+                                            )
+                                        })
+                                        .inner;
+                                    if !can_manage {
+                                        btn.clone().on_hover_text(i18n::t(Key::AgentModAdminOnly));
+                                    } else if !plugin.enabled {
+                                        btn.clone()
+                                            .on_hover_text(i18n::t(Key::PluginsDisabledReason));
+                                    } else if plugin.state == AgentPluginState::MissingDeps {
+                                        btn.clone()
+                                            .on_hover_text(i18n::t(Key::PluginsMissingDepsReason));
+                                    }
+                                    if btn.clicked() && start_allowed {
+                                        action_to_run =
+                                            Some((plugin.id.clone(), AgentActionKind::Start));
+                                    }
+                                }
+
+                                let is_log_open =
+                                    active_log_pid.as_deref() == Some(plugin.id.as_str());
+                                let logs_lbl = format!(
+                                    "{} {}",
+                                    icons::FILE_TEXT,
+                                    i18n::t(Key::PluginsTabLogs)
+                                );
+                                let logs_btn = if is_log_open {
+                                    shared::primary_button(ui, colors, logs_lbl)
+                                } else {
+                                    shared::secondary_button(ui, colors, logs_lbl)
+                                };
+                                if logs_btn.clicked() {
+                                    logs_to_toggle = Some(plugin.id.clone());
+                                }
+                            });
+                        });
+                    });
+            });
+    });
+
+    if let Some((pid, kind)) = action_to_run {
+        state
+            .drone_agent
+            .spawn_plugin_action(&pid, kind, session, ui.ctx(), toasts);
+    }
+
+    if let Some(pid) = logs_to_toggle {
+        if state.drone_agent.logs_plugin_id.as_deref() == Some(pid.as_str()) {
+            state.drone_agent.logs_plugin_id = None;
+            state.drone_agent.logs_lines.clear();
+            state.drone_agent.logs_loading = false;
+            state.drone_agent.logs_last_refresh = None;
+        } else {
+            state.drone_agent.logs_plugin_id = Some(pid.clone());
+            state.drone_agent.logs_lines.clear();
+            state.drone_agent.spawn_logs_fetch(&pid, session, ui.ctx());
+        }
+    }
+
+    // 4. Logs Panel (last 200 stderr lines, refreshed every 2 s while open)
+    if let Some(log_pid) = state.drone_agent.logs_plugin_id.clone() {
+        let rem_h = non_neg(ui.available_height());
+        ui.allocate_ui(vec2(non_neg(ui.available_width()), rem_h), |ui| {
+            shared::card_frame(colors)
+                .inner_margin(Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(non_neg(ui.available_width()));
+                    ui.set_height(non_neg(ui.available_height()));
+
+                    let log_text = state.drone_agent.logs_lines.join("\n");
+                    let mut close_logs = false;
+
+                    ui.horizontal(|ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        ui.label(
+                            RichText::new(i18n::agent_logs_title(&log_pid))
+                                .font(theme::font_body_semibold())
+                                .color(colors.fg),
+                        );
+
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+
+                            if shared::ghost_close_button(ui, colors).clicked() {
+                                close_logs = true;
+                            }
+
+                            let copy_key = format!("agent_log:{log_pid}");
+                            let is_copied = state
+                                .copied_toast
+                                .as_ref()
+                                .is_some_and(|(k, _)| k == &copy_key);
+                            let copy_lbl = if is_copied {
+                                i18n::t(Key::MessagesCopied)
+                            } else {
+                                i18n::t(Key::MessagesCopy)
+                            };
+                            if shared::ghost_button(ui, colors, icons::COPY, copy_lbl).clicked() {
+                                ui.ctx().copy_text(log_text.clone());
+                                state.copied_toast = Some((copy_key, Instant::now()));
+                            }
+
+                            ui.checkbox(
+                                &mut state.drone_agent.logs_auto_scroll,
+                                i18n::t(Key::PluginsLogsAutoScroll),
+                            );
+                        });
+                    });
+                    ui.add_space(6.0);
+
+                    Frame::NONE
+                        .fill(colors.surface2)
+                        .stroke(Stroke::new(1.0_f32, colors.border))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.set_width(non_neg(ui.available_width()));
+                            ui.set_height(non_neg(ui.available_height()));
+
+                            egui::ScrollArea::vertical()
+                                .id_salt(("drone_agent_log_scroll", &log_pid))
+                                .auto_shrink([false, false])
+                                .stick_to_bottom(state.drone_agent.logs_auto_scroll)
+                                .show(ui, |ui| {
+                                    ui.set_width(non_neg(ui.available_width()));
+                                    if log_text.trim().is_empty() {
+                                        let empty_lbl = if state.drone_agent.logs_loading {
+                                            i18n::t(Key::AgentLoading)
+                                        } else {
+                                            i18n::t(Key::PluginsLogsEmpty)
+                                        };
+                                        ui.label(
+                                            RichText::new(empty_lbl)
+                                                .font(theme::font_body())
+                                                .color(colors.fg_muted),
+                                        );
+                                    } else {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&log_text)
+                                                    .font(FontId::new(12.0, theme::mono()))
+                                                    .color(colors.fg),
+                                            )
+                                            .selectable(true)
+                                            .wrap(),
+                                        );
+                                    }
+                                });
+                        });
+
+                    if close_logs {
+                        state.drone_agent.logs_plugin_id = None;
+                        state.drone_agent.logs_lines.clear();
+                        state.drone_agent.logs_loading = false;
+                        state.drone_agent.logs_last_refresh = None;
+                    }
+                });
+        });
     }
 }
 
@@ -1676,5 +2938,50 @@ mod tests {
             false,
             PluginFilter::Stopped
         ));
+    }
+
+    #[test]
+    fn test_can_manage_agent_plugins_roles() {
+        assert!(can_manage_agent_plugins(Some(Role::Admin)));
+        assert!(can_manage_agent_plugins(Some(Role::Moderator)));
+        assert!(!can_manage_agent_plugins(Some(Role::Viewer)));
+        assert!(!can_manage_agent_plugins(None));
+    }
+
+    #[test]
+    fn test_agent_plugin_state_badge_mapping() {
+        i18n::set_lang(Lang::Tr);
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::Running).1,
+            BadgeTone::Ok
+        );
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::Starting).1,
+            BadgeTone::Warn
+        );
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::Waiting).1,
+            BadgeTone::Warn
+        );
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::MissingDeps).1,
+            BadgeTone::Warn
+        );
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::Ready).1,
+            BadgeTone::Muted
+        );
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::Disabled).1,
+            BadgeTone::Muted
+        );
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::Crashed).1,
+            BadgeTone::Danger
+        );
+        assert_eq!(
+            agent_plugin_state_badge(AgentPluginState::Error).1,
+            BadgeTone::Danger
+        );
     }
 }

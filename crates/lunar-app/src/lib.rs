@@ -1,6 +1,7 @@
 //! UI-independent application logic for Lunar GCS: telemetry snapshots,
 //! health thresholds, connection states, and background sessions.
 
+pub mod agent_client;
 pub mod alerts;
 pub mod auth;
 pub mod commands;
@@ -18,6 +19,7 @@ pub mod sim;
 pub mod sound;
 pub mod telemetry;
 
+pub use agent_client::{AGENT_CALL_TIMEOUT, AgentClient, AgentError};
 pub use alerts::{AlertManager, AlertSeverity, HealthAlertKind, SecurityAlertItem};
 pub use auth::{AuthError, Permission, Role, User, UserStore, allows};
 pub use commands::{CommandOutcome, UiError, map_cmd_error};

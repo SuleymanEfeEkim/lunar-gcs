@@ -35,7 +35,10 @@ async fn open(signed: bool) -> (Connection, VehicleIdentity) {
     });
     let mut conn = Connection::open_with(
         link().parse().unwrap(),
-        LinkOptions { signer },
+        LinkOptions {
+            signer,
+            ..Default::default()
+        },
         ConnectionOptions {
             request_streams: false,
             ..ConnectionOptions::default()
