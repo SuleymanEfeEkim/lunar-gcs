@@ -28,6 +28,7 @@ pub enum ConfigError {
     Validation(String),
 }
 
+#[cfg(not(target_os = "linux"))]
 fn lunaruav_home_dir() -> PathBuf {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
