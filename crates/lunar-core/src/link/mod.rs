@@ -11,7 +11,10 @@ mod transport;
 pub mod usb_ids;
 
 pub use crate::identity::SourceIdentity;
-pub use codec::{GCS_COMPONENT_ID, GCS_SYSTEM_ID, decode_datagram, encode_v2, encode_v2_signed};
+pub use codec::{
+    DecodedPacket, GCS_COMPONENT_ID, GCS_SYSTEM_ID, decode_datagram, decode_datagram_raw,
+    encode_v2, encode_v2_signed,
+};
 pub use config::LinkConfig;
 pub use stats::{LinkStats, StatsTracker};
 pub use transport::{Link, LinkOptions, LinkSender, ZeroReadRetry};

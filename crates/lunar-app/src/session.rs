@@ -340,6 +340,7 @@ pub struct SessionSnapshot {
     pub rtk_status: lunar_core::rtk::RtkStatus,
     pub vehicles: Vec<lunar_core::connection::VehicleSummary>,
     pub active_vehicle_id: Option<u8>,
+    pub share: crate::share::ShareSnapshot,
 }
 
 impl Default for SessionSnapshot {
@@ -376,6 +377,7 @@ impl Default for SessionSnapshot {
             rtk_status: lunar_core::rtk::RtkStatus::default(),
             vehicles: Vec::new(),
             active_vehicle_id: None,
+            share: crate::share::ShareSnapshot::default(),
         }
     }
 }
@@ -467,6 +469,8 @@ enum SessionCmd {
         sysid: u8,
         reply: std::sync::mpsc::SyncSender<Result<(), String>>,
     },
+    UpdateShareConfig(crate::share::ShareConfig),
+    KickShareClient(std::net::SocketAddr),
 }
 
 struct AuthState {
@@ -507,6 +511,7 @@ pub struct Session {
     >,
     rtk_handle: Arc<std::sync::Mutex<Option<lunar_core::rtk::RtkHandle>>>,
     rtk_pos_rx: tokio::sync::watch::Receiver<Option<lunar_core::rtk::RtkPosition>>,
+    share_config: Arc<std::sync::RwLock<crate::share::ShareConfig>>,
     rt_handle: Option<tokio::runtime::Handle>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     _bg_thread: Option<std::thread::JoinHandle<()>>,
@@ -582,6 +587,8 @@ impl Session {
         let rtk_handle = Arc::new(std::sync::Mutex::new(None));
         let rtk_handle_clone = Arc::clone(&rtk_handle);
         let (rtk_pos_tx, rtk_pos_rx) = tokio::sync::watch::channel(None);
+        let share_config = Arc::new(std::sync::RwLock::new(crate::share::ShareConfig::default()));
+        let share_config_clone = Arc::clone(&share_config);
 
         let (handle_tx, handle_rx) = std::sync::mpsc::sync_channel::<tokio::runtime::Handle>(1);
 
@@ -622,6 +629,7 @@ impl Session {
                         rtk_target_clone,
                         rtk_handle_clone,
                         rtk_pos_tx,
+                        share_config_clone,
                     )
                     .await;
                 });
@@ -653,6 +661,7 @@ impl Session {
             rtk_target,
             rtk_handle,
             rtk_pos_rx,
+            share_config,
             rt_handle,
             repaint: repaint_box,
             _bg_thread: bg_thread,
@@ -2632,6 +2641,85 @@ impl Session {
             .is_some_and(|(_, role)| allows(role, Permission::FlightControl))
     }
 
+    /// Returns `true` if the current user's role allows vehicle/sharing configuration.
+    pub fn can_vehicle_config(&self) -> bool {
+        self.actor()
+            .is_some_and(|(_, role)| allows(role, Permission::VehicleConfig))
+    }
+
+    /// Initializes the sharing configuration at startup without triggering auth error toasts.
+    pub fn init_share_config(&self, config: crate::share::ShareConfig) {
+        *self
+            .share_config
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = config.clone();
+        let _ = self.cmd_tx.send(SessionCmd::UpdateShareConfig(config));
+    }
+
+    /// Updates the MAVLink network sharing configuration, enforcing permissions and armed safety.
+    pub fn set_share_config(&self, config: crate::share::ShareConfig) -> Result<(), String> {
+        let action = lunar_core::lang::pick("Ağ paylaşımı ayarları", "Network sharing settings");
+        if !self.authorize(Permission::VehicleConfig, action) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
+        }
+
+        let prev = self
+            .share_config
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+
+        let enabling_full_control = config.mode == crate::share::ShareMode::FullControl
+            && (prev.mode != crate::share::ShareMode::FullControl
+                || (!prev.enabled && config.enabled));
+        if enabling_full_control {
+            if !self.authorize(
+                Permission::FlightControl,
+                lunar_core::lang::pick("Paylaşım tam kontrol modu", "Sharing full control mode"),
+            ) {
+                return Err(lunar_core::lang::pick(
+                    "Tam kontrol modu için Uçuş Kontrolü yetkisi gerekir",
+                    "Flight Control permission is required for Full Control mode",
+                )
+                .to_string());
+            }
+            let snap = self.snapshot();
+            let is_armed = snap.telemetry.armed == Some(true)
+                || self
+                    .raw_command_client()
+                    .is_some_and(|c| c.is_armed_or_arming());
+            if is_armed {
+                return Err(lunar_core::lang::pick(
+                    "Araç arm durumundayken Tam Kontrol açılamaz. Önce disarm edin.",
+                    "Cannot enable Full Control while the vehicle is armed. Disarm first.",
+                )
+                .to_string());
+            }
+        }
+
+        *self
+            .share_config
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = config.clone();
+        let _ = self.cmd_tx.send(SessionCmd::UpdateShareConfig(config));
+        Ok(())
+    }
+
+    /// Kicks a connected sharing peer and ignores its packets for 60 seconds.
+    pub fn kick_share_client(&self, addr: std::net::SocketAddr) {
+        if !self.authorize(
+            Permission::VehicleConfig,
+            lunar_core::lang::pick("Paylaşım istemcisini çıkar", "Kick sharing client"),
+        ) {
+            return;
+        }
+        let _ = self.cmd_tx.send(SessionCmd::KickShareClient(addr));
+    }
+
     /// Returns `true` while the 20 Hz `MANUAL_CONTROL` sender task is active.
     pub fn is_manual_control_active(&self) -> bool {
         self.manual.is_active()
@@ -3788,6 +3876,7 @@ async fn run_session_worker(
     >,
     rtk_handle: Arc<std::sync::Mutex<Option<lunar_core::rtk::RtkHandle>>>,
     rtk_pos_tx: tokio::sync::watch::Sender<Option<lunar_core::rtk::RtkPosition>>,
+    share_config_slot: Arc<std::sync::RwLock<crate::share::ShareConfig>>,
 ) {
     let mut current_conn: Option<Connection> = None;
     let mut vehicles_rx: Option<
@@ -3798,12 +3887,29 @@ async fn run_session_worker(
     let mut calib_rx: Option<
         tokio::sync::broadcast::Receiver<lunar_core::calibration::CalibrationEvent>,
     > = None;
+    let (raw_tap_tx, _) = tokio::sync::broadcast::channel::<Arc<[u8]>>(512);
+    let mut share_config = share_config_slot
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let mut share_server: Option<crate::share::ShareServer> = None;
     let mut last_repaint = Instant::now();
     let mut ticker = tokio::time::interval(Duration::from_millis(100));
     let mut alert_mgr = crate::alerts::AlertManager::new();
     let mut health_monitor = crate::health::HealthMonitorState::new();
     let mut boot_tracker = BootTimeTracker::default();
     let mut active_vehicle_sysid: Option<u8> = None;
+
+    sync_share_server(
+        None,
+        &share_config,
+        active_vehicle_sysid,
+        &raw_tap_tx,
+        &mut share_server,
+        shared,
+        &repaint,
+    )
+    .await;
 
     loop {
         if let Some(conn) = current_conn.as_mut() {
@@ -3842,14 +3948,16 @@ async fn run_session_worker(
                                 alert_mgr.clear_adsb_alerts();
                                 sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             }
-                            handle_connect(&link, key_name, options.map(|o| *o).or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, ftp, ftp_capable, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled).await;
+                            handle_connect(&link, key_name, options.map(|o| *o).or(default_custom_opts.clone()), shared, commands, params, missions, calibrations, logs, inspector, ftp, ftp_capable, &repaint, &mut current_conn, &mut calib_rx, &tlog_enabled, &raw_tap_tx, share_config.gcs_system_id).await;
                             vehicles_rx = current_conn.as_ref().map(|c| c.vehicles_receiver());
+                            sync_share_server(current_conn.as_ref(), &share_config, active_vehicle_sysid, &raw_tap_tx, &mut share_server, shared, &repaint).await;
                         }
                         SessionCmd::Disconnect => {
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
                             stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             active_vehicle_sysid = None;
                             current_conn = None;
+                            sync_share_server(None, &share_config, None, &raw_tap_tx, &mut share_server, shared, &repaint).await;
                             vehicles_rx = None;
                             calib_rx = None;
                             boot_tracker.reset();
@@ -3890,6 +3998,9 @@ async fn run_session_worker(
                             repaint();
                         }
                         SessionCmd::Shutdown => {
+                            if let Some(s) = share_server.take() {
+                                s.stop();
+                            }
                             manual.stop_with_reason(ManualControlStopReason::Disconnected);
                             stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -3968,11 +4079,39 @@ async fn run_session_worker(
                                     }
                                     repaint();
                                     let _ = reply.send(Ok(()));
+                                    sync_share_server(
+                                        Some(conn),
+                                        &share_config,
+                                        active_vehicle_sysid,
+                                        &raw_tap_tx,
+                                        &mut share_server,
+                                        shared,
+                                        &repaint,
+                                    )
+                                    .await;
                                 }
                                 Err(err) => {
                                     let ui_err = crate::commands::map_cmd_error(err);
                                     let _ = reply.send(Err(ui_err.message_tr));
                                 }
+                            }
+                        }
+                        SessionCmd::UpdateShareConfig(cfg) => {
+                            share_config = cfg;
+                            sync_share_server(
+                                Some(conn),
+                                &share_config,
+                                active_vehicle_sysid,
+                                &raw_tap_tx,
+                                &mut share_server,
+                                shared,
+                                &repaint,
+                            )
+                            .await;
+                        }
+                        SessionCmd::KickShareClient(addr) => {
+                            if let Some(srv) = share_server.as_ref() {
+                                srv.kick(addr);
                             }
                         }
                     }
@@ -3995,26 +4134,38 @@ async fn run_session_worker(
                                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                                 Some((conn.sender(), v.clone()));
                             let vehicles_list: Vec<_> = conn.vehicles().into_values().collect();
-                            let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-                            if lock.status == SessionStatus::Lost {
-                                lock.reboot_required = None;
-                                lock.setup.compass_reboot_required = false;
-                                boot_tracker.reset();
+                            {
+                                let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                if lock.status == SessionStatus::Lost {
+                                    lock.reboot_required = None;
+                                    lock.setup.compass_reboot_required = false;
+                                    boot_tracker.reset();
+                                }
+                                lock.status = SessionStatus::Connected;
+                                lock.active_vehicle_id = Some(v.system_id);
+                                lock.vehicles = vehicles_list;
+                                lock.lost_silent_for_s = None;
+                                lock.mission_is_reading = true;
+                                lock.mission_read_error = None;
+                                let text = if lunar_core::lang::is_english() {
+                                    format!("Vehicle connected (System ID: {})", v.system_id)
+                                } else {
+                                    format!("Araç bağlandı (Sistem ID: {})", v.system_id)
+                                };
+                                lock.push_event(EventSeverity::Info, text, EventSource::Gcs);
                             }
-                            lock.status = SessionStatus::Connected;
-                            lock.active_vehicle_id = Some(v.system_id);
-                            lock.vehicles = vehicles_list;
-                            lock.lost_silent_for_s = None;
-                            lock.mission_is_reading = true;
-                            lock.mission_read_error = None;
-                            let text = if lunar_core::lang::is_english() {
-                                format!("Vehicle connected (System ID: {})", v.system_id)
-                            } else {
-                                format!("Araç bağlandı (Sistem ID: {})", v.system_id)
-                            };
-                            lock.push_event(EventSeverity::Info, text, EventSource::Gcs);
                             dirty = true;
-                            drop(lock);
+
+                            sync_share_server(
+                                Some(conn),
+                                &share_config,
+                                active_vehicle_sysid,
+                                &raw_tap_tx,
+                                &mut share_server,
+                                shared,
+                                &repaint,
+                            )
+                            .await;
 
                             let mc = conn.missions();
                             let shared_download = Arc::clone(shared);
@@ -4266,6 +4417,16 @@ async fn run_session_worker(
                             current_conn = None;
                             vehicles_rx = None;
                             calib_rx = None;
+                            sync_share_server(
+                                None,
+                                &share_config,
+                                None,
+                                &raw_tap_tx,
+                                &mut share_server,
+                                shared,
+                                &repaint,
+                            )
+                            .await;
                             *commands.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *params.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                             *missions.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -4456,12 +4617,34 @@ async fn run_session_worker(
                         &mut current_conn,
                         &mut calib_rx,
                         &tlog_enabled,
+                        &raw_tap_tx,
+                        share_config.gcs_system_id,
                     )
                     .await;
                     vehicles_rx = current_conn.as_ref().map(|c| c.vehicles_receiver());
+                    sync_share_server(
+                        current_conn.as_ref(),
+                        &share_config,
+                        active_vehicle_sysid,
+                        &raw_tap_tx,
+                        &mut share_server,
+                        shared,
+                        &repaint,
+                    )
+                    .await;
                 }
                 SessionCmd::Disconnect => {
                     stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
+                    sync_share_server(
+                        None,
+                        &share_config,
+                        None,
+                        &raw_tap_tx,
+                        &mut share_server,
+                        shared,
+                        &repaint,
+                    )
+                    .await;
                     *commands
                         .write()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -4510,6 +4693,9 @@ async fn run_session_worker(
                     repaint();
                 }
                 SessionCmd::Shutdown => {
+                    if let Some(s) = share_server.take() {
+                        s.stop();
+                    }
                     stop_active_rtk(&rtk_target, &rtk_handle, &rtk_pos_tx, shared);
                     *commands
                         .write()
@@ -4565,7 +4751,144 @@ async fn run_session_worker(
                     )
                     .to_string()));
                 }
+                SessionCmd::UpdateShareConfig(cfg) => {
+                    share_config = cfg;
+                    sync_share_server(
+                        None,
+                        &share_config,
+                        None,
+                        &raw_tap_tx,
+                        &mut share_server,
+                        shared,
+                        &repaint,
+                    )
+                    .await;
+                }
+                SessionCmd::KickShareClient(_) => {}
             }
+        }
+    }
+}
+
+async fn sync_share_server(
+    conn: Option<&Connection>,
+    share_config: &crate::share::ShareConfig,
+    vehicle_sysid: Option<u8>,
+    raw_tap_tx: &tokio::sync::broadcast::Sender<Arc<[u8]>>,
+    share_server: &mut Option<crate::share::ShareServer>,
+    shared: &Arc<std::sync::RwLock<SessionSnapshot>>,
+    repaint: &Arc<dyn Fn() + Send + Sync>,
+) {
+    let Some(conn) = conn else {
+        if let Some(s) = share_server.take() {
+            s.stop();
+        }
+        {
+            let mut lock = shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.share = crate::share::ShareSnapshot {
+                enabled: share_config.enabled,
+                running: false,
+                bound_port: None,
+                mode: share_config.mode,
+                link_is_signing: false,
+                error: None,
+                clients: Vec::new(),
+            };
+        }
+        repaint();
+        return;
+    };
+
+    if !share_config.enabled {
+        if let Some(s) = share_server.take() {
+            s.stop();
+        }
+        {
+            let mut lock = shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.share = crate::share::ShareSnapshot {
+                enabled: false,
+                running: false,
+                bound_port: None,
+                mode: share_config.mode,
+                link_is_signing: conn.is_signing(),
+                error: None,
+                clients: Vec::new(),
+            };
+        }
+        repaint();
+        return;
+    }
+
+    let own_udp_listen_port = match conn.config() {
+        LinkConfig::Udp { bind } => Some(bind.port()),
+        _ => None,
+    };
+    let live = crate::share::ShareLiveParams {
+        mode: share_config.mode,
+        targets: crate::share::parse_targets(&share_config.targets),
+        vehicle_sysid,
+        own_gcs_sysid: conn.sender().source().system_id,
+    };
+
+    if let Some(srv) = share_server.as_ref()
+        && srv.port() == share_config.port
+        && own_udp_listen_port != Some(share_config.port)
+    {
+        srv.update_live(live);
+        return;
+    }
+
+    if let Some(s) = share_server.take() {
+        s.stop();
+    }
+
+    let shared_cb = Arc::clone(shared);
+    let repaint_cb = Arc::clone(repaint);
+    let on_snapshot: Arc<dyn Fn(crate::share::ShareSnapshot) + Send + Sync> =
+        Arc::new(move |snap| {
+            {
+                let mut lock = shared_cb
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                lock.share = snap;
+            }
+            repaint_cb();
+        });
+
+    match crate::share::ShareServer::start(
+        share_config.port,
+        own_udp_listen_port,
+        live,
+        raw_tap_tx.subscribe(),
+        conn.sender(),
+        on_snapshot,
+    )
+    .await
+    {
+        Ok(srv) => {
+            *share_server = Some(srv);
+        }
+        Err(err) => {
+            {
+                let mut lock = shared
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                lock.share = crate::share::ShareSnapshot {
+                    enabled: true,
+                    running: false,
+                    bound_port: None,
+                    mode: share_config.mode,
+                    link_is_signing: conn.is_signing(),
+                    error: Some(err.clone()),
+                    clients: Vec::new(),
+                };
+                lock.push_event(EventSeverity::Warning, err, EventSource::Gcs);
+            }
+            repaint();
         }
     }
 }
@@ -4767,6 +5090,8 @@ async fn handle_connect(
         tokio::sync::broadcast::Receiver<lunar_core::calibration::CalibrationEvent>,
     >,
     tlog_enabled: &Arc<AtomicBool>,
+    raw_tap_tx: &tokio::sync::broadcast::Sender<Arc<[u8]>>,
+    gcs_system_id: u8,
 ) {
     *ftp_capable
         .write()
@@ -4869,7 +5194,15 @@ async fn handle_connect(
 
     let link_opts = lunar_core::link::LinkOptions {
         signer,
-        ..Default::default()
+        raw_tap: Some(raw_tap_tx.clone()),
+        source: lunar_core::identity::SourceIdentity {
+            system_id: if gcs_system_id == 0 {
+                lunar_core::link::GCS_SYSTEM_ID
+            } else {
+                gcs_system_id
+            },
+            ..lunar_core::identity::SourceIdentity::gcs()
+        },
     };
 
     match Connection::open_with(config.clone(), link_opts, opts).await {
@@ -7455,6 +7788,148 @@ mod session_auth_tests {
             "{mkdir_err}"
         );
 
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_share_permissions_armed_guard_and_udp_port_collision() {
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_share_perm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("users.json");
+        let mut store = UserStore::empty(path.clone());
+        store
+            .create_user("admin", Role::Admin, "adminpass123")
+            .unwrap();
+        store
+            .create_user("mod1", Role::Moderator, "modpass12345")
+            .unwrap();
+        store
+            .create_user("view1", Role::Viewer, "viewpass1234")
+            .unwrap();
+
+        let session = Session::new(|| ());
+
+        // 1. Auth off (local Admin): cannot enable FullControl while armed.
+        {
+            let mut lock = session
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.telemetry.armed = Some(true);
+        }
+        let err_armed = session
+            .set_share_config(crate::share::ShareConfig {
+                enabled: true,
+                port: 14551,
+                targets: Vec::new(),
+                mode: crate::share::ShareMode::FullControl,
+                gcs_system_id: 255,
+            })
+            .unwrap_err();
+        assert!(
+            err_armed.contains("arm") || err_armed.contains("Disarm"),
+            "{err_armed}"
+        );
+
+        // Disarmed: FullControl allowed, and switching back to ReadOnly while armed is always allowed.
+        {
+            let mut lock = session
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.telemetry.armed = Some(false);
+        }
+        session
+            .set_share_config(crate::share::ShareConfig {
+                enabled: true,
+                port: 14551,
+                targets: Vec::new(),
+                mode: crate::share::ShareMode::FullControl,
+                gcs_system_id: 255,
+            })
+            .unwrap();
+        {
+            let mut lock = session
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.telemetry.armed = Some(true);
+        }
+        session
+            .set_share_config(crate::share::ShareConfig {
+                enabled: true,
+                port: 14551,
+                targets: Vec::new(),
+                mode: crate::share::ShareMode::ReadOnly,
+                gcs_system_id: 255,
+            })
+            .unwrap();
+
+        // 2. Auth enabled: Viewer and Moderator lack VehicleConfig.
+        {
+            let mut lock = session
+                .shared
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lock.telemetry.armed = Some(false);
+        }
+        session.set_auth_required(true, &store).unwrap();
+        for (user, pass) in [("view1", "viewpass1234"), ("mod1", "modpass12345")] {
+            session.login(&mut store, user, pass).unwrap();
+            let err = session
+                .set_share_config(crate::share::ShareConfig {
+                    enabled: true,
+                    port: 14551,
+                    targets: Vec::new(),
+                    mode: crate::share::ShareMode::ReadOnly,
+                    gcs_system_id: 255,
+                })
+                .unwrap_err();
+            assert!(
+                err.contains("yetkiniz yok") || err.contains("permission"),
+                "{err}"
+            );
+        }
+
+        // 3. Same UDP listen port as session's own UDP link must be refused cleanly.
+        session.login(&mut store, "admin", "adminpass123").unwrap();
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let listen_port = probe.local_addr().unwrap().port();
+        drop(probe);
+        session
+            .set_share_config(crate::share::ShareConfig {
+                enabled: true,
+                port: listen_port,
+                targets: Vec::new(),
+                mode: crate::share::ShareMode::ReadOnly,
+                gcs_system_id: 255,
+            })
+            .unwrap();
+        session.connect(&format!("udp:127.0.0.1:{listen_port}"), None);
+
+        let mut got_err = None;
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            let snap = session.snapshot();
+            if let Some(e) = snap.share.error {
+                got_err = Some(e);
+                assert!(!snap.share.running);
+                break;
+            }
+        }
+        assert!(
+            got_err.is_some(),
+            "sharing on session's own UDP listen port must produce an error"
+        );
+
+        session.disconnect();
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
     }

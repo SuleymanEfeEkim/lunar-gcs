@@ -189,6 +189,55 @@ fn default_rtk_serial_baud() -> u32 {
     115_200
 }
 
+/// Default UDP port for MAVLink network sharing.
+pub const DEFAULT_SHARE_PORT: u16 = 14551;
+
+fn default_share_port() -> u16 {
+    DEFAULT_SHARE_PORT
+}
+
+/// Access control mode for network MAVLink sharing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareMode {
+    #[default]
+    ReadOnly,
+    FullControl,
+}
+
+/// Persisted MAVLink network sharing configuration.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShareConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_share_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub targets: Vec<String>,
+    #[serde(default)]
+    pub mode: ShareMode,
+    /// MAVLink system id this station uses (255 = main GCS). A second station that
+    /// connects through another PC's share port must use a different id, e.g. 254.
+    #[serde(default = "default_gcs_system_id")]
+    pub gcs_system_id: u8,
+}
+
+fn default_gcs_system_id() -> u8 {
+    lunar_core::link::GCS_SYSTEM_ID
+}
+
+impl Default for ShareConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: DEFAULT_SHARE_PORT,
+            targets: Vec::new(),
+            mode: ShareMode::ReadOnly,
+            gcs_system_id: default_gcs_system_id(),
+        }
+    }
+}
+
 /// RTK correction source kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -361,6 +410,8 @@ pub struct AppSettings {
     pub last_update_check: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped_update_version: Option<String>,
+    #[serde(default)]
+    pub share: ShareConfig,
 }
 
 impl Default for AppSettings {
@@ -406,6 +457,7 @@ impl Default for AppSettings {
             include_prereleases: true,
             last_update_check: None,
             skipped_update_version: None,
+            share: ShareConfig::default(),
         }
     }
 }
@@ -444,6 +496,9 @@ impl AppSettings {
             }
             if settings.rtk.serial_baud == 0 {
                 settings.rtk.serial_baud = default_rtk_serial_baud();
+            }
+            if settings.share.port == 0 {
+                settings.share.port = DEFAULT_SHARE_PORT;
             }
             return settings;
         }
@@ -801,6 +856,10 @@ mod tests {
         assert!(loaded.include_prereleases);
         assert_eq!(loaded.last_update_check, None);
         assert_eq!(loaded.skipped_update_version, None);
+        assert!(!loaded.share.enabled);
+        assert_eq!(loaded.share.port, DEFAULT_SHARE_PORT);
+        assert_eq!(loaded.share.mode, ShareMode::ReadOnly);
+        assert!(loaded.share.targets.is_empty());
 
         let custom = AppSettings {
             check_updates: false,
@@ -816,5 +875,18 @@ mod tests {
         assert!(!parsed.include_prereleases);
         assert_eq!(parsed.last_update_check, Some(1_700_000_000));
         assert_eq!(parsed.skipped_update_version.as_deref(), Some("0.2.0"));
+    }
+
+    #[test]
+    fn test_share_config_roundtrip() {
+        let mut settings = AppSettings::default();
+        settings.share.enabled = true;
+        settings.share.port = 14555;
+        settings.share.targets = vec!["192.168.1.50:14550".to_string()];
+        settings.share.mode = ShareMode::FullControl;
+
+        let json = serde_json::to_string(&settings).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.share, settings.share);
     }
 }

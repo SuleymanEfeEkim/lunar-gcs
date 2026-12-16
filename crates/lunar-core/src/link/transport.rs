@@ -35,6 +35,9 @@ pub struct LinkOptions {
     pub signer: Option<Signer>,
     /// MAVLink source identity (system ID, component ID, HEARTBEAT type). Defaults to GCS.
     pub source: SourceIdentity,
+    /// Optional non-blocking tap receiving exact wire bytes for every incoming packet
+    /// that passed the security check.
+    pub raw_tap: Option<tokio::sync::broadcast::Sender<Arc<[u8]>>>,
 }
 
 /// An open MAVLink transport. Dropping it stops its background tasks.
@@ -76,6 +79,18 @@ impl LinkSender {
             .map_err(|_| LinkError::Closed)
     }
 
+    /// Sends pre-encoded MAVLink wire bytes without modification.
+    ///
+    /// **Never re-signs and never rewrites sequence or system ID**: forwarded packets
+    /// keep the client's original identity and signature, because re-signing would hand
+    /// our signing key to anyone on the network.
+    pub async fn send_raw(&self, bytes: Vec<u8>) -> Result<(), LinkError> {
+        self.outgoing
+            .send(bytes)
+            .await
+            .map_err(|_| LinkError::Closed)
+    }
+
     /// Whether outgoing packets are signed.
     pub fn is_signing(&self) -> bool {
         self.signer.is_some()
@@ -93,6 +108,7 @@ struct RxContext {
     in_tx: mpsc::Sender<Incoming>,
     stats: SharedStats,
     signer: Option<Signer>,
+    raw_tap: Option<tokio::sync::broadcast::Sender<Arc<[u8]>>>,
 }
 
 impl RxContext {
@@ -108,10 +124,17 @@ impl RxContext {
             );
         });
         let item = match security::check(raw, self.signer.as_ref()) {
-            Ok(signature) => match codec::frame_from_raw(raw, signature, now) {
-                Some(frame) => Incoming::Frame(Box::new(frame)),
-                None => return true, // unknown/malformed payload: counted, not delivered
-            },
+            Ok(signature) => {
+                if let Some(tap) = &self.raw_tap
+                    && tap.receiver_count() > 0
+                {
+                    let _ = tap.send(Arc::from(codec::raw_bytes(raw)));
+                }
+                match codec::frame_from_raw(raw, signature, now) {
+                    Some(frame) => Incoming::Frame(Box::new(frame)),
+                    None => return true, // unknown/malformed payload: counted, not delivered
+                }
+            }
             Err(reason) => {
                 with_stats(&self.stats, |s| s.on_rejected(reason));
                 Incoming::Rejected(RejectedFrame {
@@ -140,6 +163,7 @@ impl Link {
             in_tx,
             stats: stats.clone(),
             signer: options.signer.clone(),
+            raw_tap: options.raw_tap,
         };
 
         let (local_addr, tasks) = match &config {
@@ -513,5 +537,134 @@ mod udp_peer_tests {
             note_udp_peer(&mut peers, addr, t0 + Duration::from_millis(u64::from(i)));
         }
         assert_eq!(peers.len(), UDP_MAX_PEERS);
+    }
+
+    #[tokio::test]
+    async fn raw_tap_receives_accepted_packets_and_skips_rejected() {
+        use crate::security::{Signer, SigningKey};
+        use mavlink::dialects::ardupilotmega::{
+            HEARTBEAT_DATA, MavAutopilot, MavModeFlag, MavState, MavType,
+        };
+
+        let key = SigningKey::from_passphrase("tap-secret").unwrap();
+        let wrong_key = SigningKey::from_passphrase("wrong-secret").unwrap();
+        let link_signer = Signer::new(&key, 0);
+        let peer_signer = Signer::new(&key, 1);
+        let wrong_signer = Signer::new(&wrong_key, 2);
+
+        let (tap_tx, mut tap_rx) = tokio::sync::broadcast::channel::<Arc<[u8]>>(16);
+        let mut link = Link::open_with(
+            LinkConfig::Udp {
+                bind: "127.0.0.1:0".parse().unwrap(),
+            },
+            LinkOptions {
+                signer: Some(link_signer),
+                raw_tap: Some(tap_tx),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let link_addr = link.local_addr().unwrap();
+
+        let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let hb = MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            custom_mode: 4,
+            mavtype: MavType::MAV_TYPE_QUADROTOR,
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+            base_mode: MavModeFlag::empty(),
+            system_status: MavState::MAV_STATE_STANDBY,
+            mavlink_version: 3,
+        });
+        let header = MavHeader {
+            system_id: 1,
+            component_id: 1,
+            sequence: 9,
+        };
+
+        let unsigned_bytes = codec::encode_v2(header, &hb).unwrap();
+        let accepted_bytes = codec::encode_v2_signed(
+            MavHeader {
+                sequence: 10,
+                ..header
+            },
+            &hb,
+            &peer_signer,
+        )
+        .unwrap();
+        let bad_sig_bytes = codec::encode_v2_signed(
+            MavHeader {
+                sequence: 11,
+                ..header
+            },
+            &hb,
+            &wrong_signer,
+        )
+        .unwrap();
+
+        peer.send_to(&unsigned_bytes, link_addr).await.unwrap();
+        peer.send_to(&accepted_bytes, link_addr).await.unwrap();
+        peer.send_to(&bad_sig_bytes, link_addr).await.unwrap();
+
+        assert!(matches!(link.recv().await, Some(Incoming::Rejected(_))));
+        assert!(matches!(link.recv().await, Some(Incoming::Frame(_))));
+        assert!(matches!(link.recv().await, Some(Incoming::Rejected(_))));
+
+        let tapped = tap_rx.try_recv().expect("accepted packet should be tapped");
+        assert_eq!(tapped.as_ref(), accepted_bytes.as_slice());
+        assert!(
+            tap_rx.try_recv().is_err(),
+            "rejected packets must not reach raw_tap"
+        );
+    }
+
+    #[tokio::test]
+    async fn send_raw_bytes_arrive_unchanged_on_udp_peer() {
+        use crate::security::{Signer, SigningKey};
+        use mavlink::dialects::ardupilotmega::{
+            HEARTBEAT_DATA, MavAutopilot, MavModeFlag, MavState, MavType,
+        };
+
+        let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let peer_addr = peer.local_addr().unwrap();
+
+        let key = SigningKey::from_passphrase("link-own-key").unwrap();
+        let link = Link::open_with(
+            LinkConfig::UdpClient { remote: peer_addr },
+            LinkOptions {
+                signer: Some(Signer::new(&key, 0)),
+                source: SourceIdentity::gcs(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        // Craft an unsigned packet from a different GCS sysid (254) and sequence (77).
+        let raw_bytes = codec::encode_v2(
+            MavHeader {
+                system_id: 254,
+                component_id: 190,
+                sequence: 77,
+            },
+            &MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+                custom_mode: 0,
+                mavtype: MavType::MAV_TYPE_GCS,
+                autopilot: MavAutopilot::MAV_AUTOPILOT_INVALID,
+                base_mode: MavModeFlag::empty(),
+                system_status: MavState::MAV_STATE_ACTIVE,
+                mavlink_version: 3,
+            }),
+        )
+        .unwrap();
+
+        link.sender().send_raw(raw_bytes.clone()).await.unwrap();
+
+        let mut buf = [0u8; 512];
+        let (len, _) = tokio::time::timeout(Duration::from_secs(2), peer.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&buf[..len], raw_bytes.as_slice());
     }
 }

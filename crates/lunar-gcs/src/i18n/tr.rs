@@ -253,6 +253,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsTabVideo => "Video",
         Key::SettingsTabJoystick => "Joystick",
         Key::SettingsTabRtk => "RTK",
+        Key::SettingsTabShare => "Paylaşım",
         Key::SettingsTabUsers => "Kullanıcılar",
         Key::SettingsGeneralTitle => "Genel ayarlar",
         Key::SettingsGeneralSubtitle => {
@@ -1780,5 +1781,62 @@ pub fn text(key: Key) -> &'static str {
         // Multi-vehicle
         Key::MultiVehicleHeader => "Araçlar",
         Key::MultiVehicleChipTooltip => "Aktif aracı değiştir",
+
+        // MAVLink sharing
+        Key::ShareSubtitle => {
+            "Araç bağlantısını yerel ağdaki diğer istasyonlarla UDP üzerinden paylaşın"
+        }
+        Key::ShareGroupConfig => "Paylaşım ayarları",
+        Key::ShareEnableLabel => "Ağ paylaşımını aç",
+        Key::ShareEnableDesc => "Araç bağlıyken UDP üzerinden MAVLink trafiğini paylaşır",
+        Key::SharePortLabel => "UDP portu",
+        Key::SharePortDesc => "Varsayılan 14551 (oturumun kendi UDP portuyla aynı olamaz)",
+        Key::ShareGcsSysidLabel => "Bu istasyonun GCS kimliği",
+        Key::ShareGcsSysidDesc => {
+            "Ana istasyon 255. Başka bir PC'nin paylaşımına bağlanan istasyon 254 kullanmalı. Yeniden bağlanınca geçerli olur."
+        }
+        Key::SharePortInvalid => "Port 1 ile 65535 arasında geçerli bir sayı olmalı",
+        Key::ShareModeLabel => "Erişim modu",
+        Key::ShareModeDesc => "Salt okunur mod yalnızca telemetri ve okuma isteklerine izin verir",
+        Key::ShareModeReadOnly => "Salt okunur",
+        Key::ShareModeFullControl => "Tam kontrol",
+        Key::ShareModeArmedTooltip => "Tam kontrol modu yalnızca araç disarm iken açılabilir",
+        Key::ShareModeNoPermTooltip => "Bu işlem için Uçuş Kontrolü yetkisi gerekir",
+        Key::ShareFullControlConfirmTitle => "Tam kontrol modu açılsın mı?",
+        Key::ShareFullControlConfirmDesc => {
+            "Dikkat: Tam kontrol modunda ağdaki diğer cihazlar aracı arm edebilir, uçuş modunu değiştirebilir ve uçurabilir."
+        }
+        Key::ShareReadOnlySysidNotice => {
+            "Salt okunur modda diğer istasyona farklı bir GCS sistem kimliği verin (ör. 254). Kendi sistem kimliğimizle (255) gelen paketler çakışmayı önlemek için düşürülür."
+        }
+        Key::ShareSigningNotice => {
+            "Bu bağlantı MAVLink2 imzalama kullanıyor. Komutların kabul edilmesi için diğer cihazların da kendi imzalama anahtarına sahip olması gerekir; paketler yeniden imzalanmaz."
+        }
+        Key::ShareWaitingConnectNotice => {
+            "Paylaşım açık — bir araca bağlanıldığında UDP sunucusu otomatik başlatılır."
+        }
+        Key::ShareGroupAddresses => "Yerel ağ adresleri ve yardım",
+        Key::ShareLanIpsLabel => "Bu bilgisayarın IPv4 adresleri",
+        Key::ShareNoLanIp => "Yerel ağ IPv4 adresi bulunamadı",
+        Key::ShareHelpText => {
+            "Telefonda QGroundControl: Bağlantı ekle > UDP > sunucu <ip>:<port>. Başka Lunar GCS: udpout:<ip>:<port>"
+        }
+        Key::ShareGroupTargets => "Ek hedefler (ip:port)",
+        Key::ShareTargetHint => "ör. 192.168.1.50:14550",
+        Key::ShareTargetAddBtn => "Ekle",
+        Key::ShareTargetRemoveBtn => "Kaldır",
+        Key::ShareTargetEmpty => {
+            "Henüz sabit hedef eklenmedi. Konuşmadan önce paket göndermek istediğiniz adresleri ekleyebilirsiniz."
+        }
+        Key::ShareGroupClients => "Bağlı istemciler",
+        Key::ShareClientsColAddr => "Adres",
+        Key::ShareClientsColSysid => "SysID",
+        Key::ShareClientsColInOut => "Gelen / Giden",
+        Key::ShareClientsColDropped => "Düşürülen",
+        Key::ShareClientsColLastSeen => "Son görülme",
+        Key::ShareClientsColAction => "İşlem",
+        Key::ShareKickBtn => "Çıkar",
+        Key::ShareClientsEmpty => "Henüz bağlı istemci yok.",
+        Key::ShareClientsDisabled => "Paylaşım kapalı.",
     }
 }

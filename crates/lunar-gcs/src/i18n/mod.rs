@@ -306,6 +306,7 @@ define_keys!(
     SettingsTabVideo,
     SettingsTabJoystick,
     SettingsTabRtk,
+    SettingsTabShare,
     SettingsTabUsers,
     SettingsGeneralTitle,
     SettingsGeneralSubtitle,
@@ -1588,6 +1589,46 @@ define_keys!(
     // Multi-vehicle
     MultiVehicleHeader,
     MultiVehicleChipTooltip,
+    // MAVLink sharing
+    ShareSubtitle,
+    ShareGroupConfig,
+    ShareEnableLabel,
+    ShareEnableDesc,
+    SharePortLabel,
+    SharePortDesc,
+    ShareGcsSysidLabel,
+    ShareGcsSysidDesc,
+    SharePortInvalid,
+    ShareModeLabel,
+    ShareModeDesc,
+    ShareModeReadOnly,
+    ShareModeFullControl,
+    ShareModeArmedTooltip,
+    ShareModeNoPermTooltip,
+    ShareFullControlConfirmTitle,
+    ShareFullControlConfirmDesc,
+    ShareReadOnlySysidNotice,
+    ShareSigningNotice,
+    ShareWaitingConnectNotice,
+    ShareGroupAddresses,
+    ShareLanIpsLabel,
+    ShareNoLanIp,
+    ShareHelpText,
+    ShareGroupTargets,
+    ShareTargetHint,
+    ShareTargetAddBtn,
+    ShareTargetRemoveBtn,
+    ShareTargetEmpty,
+    ShareGroupClients,
+    ShareClientsColAddr,
+    ShareClientsColSysid,
+    ShareClientsColInOut,
+    ShareClientsColDropped,
+    ShareClientsColLastSeen,
+    ShareClientsColAction,
+    ShareKickBtn,
+    ShareClientsEmpty,
+    ShareClientsDisabled,
 );
 
 /// Localized label for a user role.
@@ -3258,6 +3299,35 @@ pub fn vehicle_map_tooltip(sysid: u8, mode: &str, battery: Option<i8>, armed: bo
     match current_lang() {
         Lang::Tr => format!("{summary}\nAktif araç yapmak için tıklayın"),
         Lang::En => format!("{summary}\nClick to select active vehicle"),
+    }
+}
+
+/// Top bar sharing badge text (`Paylaşım N` / `Sharing N`).
+pub fn share_top_bar_badge(count: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Paylaşım {count}"),
+        Lang::En => format!("Sharing {count}"),
+    }
+}
+
+/// Hover tooltip for the top bar sharing badge.
+pub fn share_top_bar_tooltip(port: u16, is_full_control: bool, count: usize) -> String {
+    let mode = if is_full_control {
+        t(Key::ShareModeFullControl)
+    } else {
+        t(Key::ShareModeReadOnly)
+    };
+    match current_lang() {
+        Lang::Tr => format!("MAVLink paylaşımı ({mode}) · 0.0.0.0:{port}\nCanlı istemci: {count}"),
+        Lang::En => format!("MAVLink sharing ({mode}) · 0.0.0.0:{port}\nLive clients: {count}"),
+    }
+}
+
+/// Elapsed seconds label for a connected sharing peer's last seen timestamp.
+pub fn share_last_seen_ago(secs: u64) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{secs} sn önce"),
+        Lang::En => format!("{secs} s ago"),
     }
 }
 

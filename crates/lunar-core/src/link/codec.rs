@@ -59,12 +59,17 @@ pub(crate) fn frame_from_raw(
     })
 }
 
+/// Exact wire bytes of a raw packet.
+pub(crate) fn raw_bytes(raw: &MAVLinkMessageRaw) -> &[u8] {
+    match raw {
+        MAVLinkMessageRaw::V1(m) => m.raw_bytes(),
+        MAVLinkMessageRaw::V2(m) => m.raw_bytes(),
+    }
+}
+
 /// Byte length of a raw packet on the wire (for link statistics).
 pub(crate) fn raw_len(raw: &MAVLinkMessageRaw) -> usize {
-    match raw {
-        MAVLinkMessageRaw::V1(m) => m.raw_bytes().len(),
-        MAVLinkMessageRaw::V2(m) => m.raw_bytes().len(),
-    }
+    raw_bytes(raw).len()
 }
 
 /// Every CRC-valid packet in one datagram. Garbage between packets is skipped.
@@ -77,6 +82,15 @@ pub(crate) fn raw_packets(buf: &[u8]) -> Vec<MAVLinkMessageRaw> {
     out
 }
 
+/// One CRC-valid MAVLink packet parsed from a datagram along with its exact wire bytes.
+#[derive(Debug, Clone)]
+pub struct DecodedPacket {
+    pub header: MavHeader,
+    pub message_id: u32,
+    pub frame: Option<Frame>,
+    pub raw_bytes: Vec<u8>,
+}
+
 /// Decode a datagram without any signing policy (tools and tests).
 /// Each entry is the packet header plus the frame if its payload parsed.
 pub fn decode_datagram(buf: &[u8], received_at: Instant) -> Vec<(MavHeader, Option<Frame>)> {
@@ -85,6 +99,22 @@ pub fn decode_datagram(buf: &[u8], received_at: Instant) -> Vec<(MavHeader, Opti
         .map(|raw| {
             let signature = security::check(raw, None).unwrap_or(Signature::None);
             (header_of(raw), frame_from_raw(raw, signature, received_at))
+        })
+        .collect()
+}
+
+/// Decode every CRC-valid packet in one datagram without signing enforcement, preserving raw bytes.
+pub fn decode_datagram_raw(buf: &[u8], received_at: Instant) -> Vec<DecodedPacket> {
+    raw_packets(buf)
+        .iter()
+        .map(|raw| {
+            let signature = security::check(raw, None).unwrap_or(Signature::None);
+            DecodedPacket {
+                header: header_of(raw),
+                message_id: raw.message_id(),
+                frame: frame_from_raw(raw, signature, received_at),
+                raw_bytes: raw_bytes(raw).to_vec(),
+            }
         })
         .collect()
 }

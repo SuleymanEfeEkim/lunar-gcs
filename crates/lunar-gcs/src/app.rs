@@ -234,6 +234,7 @@ where
                     "keys" => Some(SettingsTab::Keys),
                     "profiles" => Some(SettingsTab::Profiles),
                     "rtk" => Some(SettingsTab::Rtk),
+                    "share" | "sharing" => Some(SettingsTab::Share),
                     "about" => Some(SettingsTab::About),
                     _ => Some(SettingsTab::General),
                 };
@@ -404,6 +405,7 @@ impl LunarGcsApp {
         session.sound().set_volume(settings.alert_volume);
         // The library default is off (tests must not write into ~/.lunaruav/tlogs); the app opts in.
         session.set_tlog_enabled(settings.tlog_enabled);
+        session.init_share_config(settings.share.clone());
 
         let default_user_path = UserStore::default_path();
         let audit_path = default_user_path.parent().map(|p| p.join("audit.log"));
@@ -2154,6 +2156,13 @@ mod tests {
         assert_eq!(
             args_rtk.settings_tab,
             Some(crate::pages::settings::SettingsTab::Rtk)
+        );
+
+        let args_share = parse_cli_args(["--settings-tab", "share"]);
+        assert_eq!(args_share.page, Some(Page::Settings));
+        assert_eq!(
+            args_share.settings_tab,
+            Some(crate::pages::settings::SettingsTab::Share)
         );
     }
 

@@ -8,7 +8,7 @@ use egui::{
 use lunar_app::health::{self, BatteryParams, HealthLevel};
 use lunar_app::layout::KpiKind;
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
-use lunar_app::settings::{AppSettings, FlyLayoutProfile, ThemeSetting};
+use lunar_app::settings::{AppSettings, FlyLayoutProfile, ShareMode, ThemeSetting};
 use lunar_app::telemetry::RtkFixStatus;
 use lunar_app::{Tone, connection_state};
 use lunar_core::rtk::RtkState;
@@ -463,6 +463,19 @@ pub fn render_top_bar(
             if snapshot.manual_control_active {
                 shared::status_badge_h(ui, colors, BadgeTone::Ok, "JOYSTICK", 32.0)
                     .on_hover_text(i18n::t(Key::JoystickActiveBadgeTooltip));
+            }
+
+            if snapshot.share.running {
+                let is_full = snapshot.share.mode == ShareMode::FullControl;
+                let tone = if is_full {
+                    BadgeTone::Danger
+                } else {
+                    BadgeTone::Info
+                };
+                let badge_text = i18n::share_top_bar_badge(snapshot.share.clients.len());
+                let port = snapshot.share.bound_port.unwrap_or(settings.share.port);
+                let tip = i18n::share_top_bar_tooltip(port, is_full, snapshot.share.clients.len());
+                shared::status_badge_h(ui, colors, tone, &badge_text, 32.0).on_hover_text(tip);
             }
 
             if snapshot.rtk_active {

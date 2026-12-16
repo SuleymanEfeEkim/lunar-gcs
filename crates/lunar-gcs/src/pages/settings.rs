@@ -11,9 +11,11 @@ use lunar_app::auth::{Role, UserStore};
 use lunar_app::keys::{KeyInfo, create_signing_key, delete_signing_key, list_signing_keys};
 use lunar_app::session::{Session, SessionStatus};
 use lunar_app::settings::{
-    AltUnit, AppSettings, ConnectionProfile, Language, MapLayerSetting, RtkSourceKind, SpeedUnit,
-    ThemeSetting,
+    AltUnit, AppSettings, ConnectionProfile, Language, MapLayerSetting, RtkSourceKind, ShareMode,
+    SpeedUnit, ThemeSetting,
 };
+use lunar_app::share::parse_target_addr;
+use lunar_app::sim::collect_lan_ipv4_addrs;
 use lunar_app::telemetry::RtkFixStatus;
 use lunar_core::link::usb_ids::{SerialPortDescriptor, list_serial_ports};
 use lunar_core::rtk::{MountpointEntry, RtkSource, RtkState, fetch_sourcetable};
@@ -41,6 +43,7 @@ pub enum SettingsTab {
     Video,
     Joystick,
     Rtk,
+    Share,
     Users,
     About,
     ChangePassword,
@@ -122,6 +125,17 @@ pub struct SettingsPageState {
     pub rtk_action_error: Option<String>,
     pub rtk_serial_ports: Vec<SerialPortDescriptor>,
     pub rtk_ports_loaded: bool,
+
+    // Share tab
+    pub share_port_text: String,
+    pub share_port_synced: bool,
+    pub share_port_error: Option<String>,
+    pub share_target_input: String,
+    pub share_target_error: Option<String>,
+    pub share_action_error: Option<String>,
+    pub share_lan_ips: Vec<std::net::Ipv4Addr>,
+    pub share_ips_loaded: bool,
+    pub share_copied_chip: Option<(String, Instant)>,
 }
 
 impl Default for SettingsPageState {
@@ -179,6 +193,15 @@ impl Default for SettingsPageState {
             rtk_action_error: None,
             rtk_serial_ports: Vec::new(),
             rtk_ports_loaded: false,
+            share_port_text: lunar_app::settings::DEFAULT_SHARE_PORT.to_string(),
+            share_port_synced: false,
+            share_port_error: None,
+            share_target_input: String::new(),
+            share_target_error: None,
+            share_action_error: None,
+            share_lan_ips: Vec::new(),
+            share_ips_loaded: false,
+            share_copied_chip: None,
         }
     }
 }
@@ -330,6 +353,11 @@ pub fn render_settings_page(
                                 ),
                                 (SettingsTab::Rtk, i18n::t(Key::SettingsTabRtk), icons::GPS),
                                 (
+                                    SettingsTab::Share,
+                                    i18n::t(Key::SettingsTabShare),
+                                    icons::LINK,
+                                ),
+                                (
                                     SettingsTab::Users,
                                     i18n::t(Key::SettingsTabUsers),
                                     icons::USER,
@@ -459,6 +487,11 @@ pub fn render_settings_page(
                                 SettingsTab::Rtk if !is_mod_or_viewer => {
                                     render_rtk_tab(ui, state, settings, session, toasts, colors);
                                 }
+                                SettingsTab::Share if !is_mod_or_viewer => {
+                                    render_share_tab(
+                                        ui, state, settings, session, is_armed, toasts, colors,
+                                    );
+                                }
                                 SettingsTab::Users if !is_mod_or_viewer => {
                                     render_users_tab(
                                         ui, state, settings, session, user_store, colors,
@@ -524,6 +557,24 @@ pub fn render_settings_page(
             offline_tiles::bump_tile_generation();
             state.refresh_offline_size(ui.ctx());
             state.offline_deleted_toast = Some(Instant::now());
+        }
+        DialogResult::Confirmed {
+            action_id: "enable_share_full_control",
+            ..
+        } => {
+            let mut next = settings.share.clone();
+            next.mode = ShareMode::FullControl;
+            match session.set_share_config(next.clone()) {
+                Ok(()) => {
+                    settings.share = next;
+                    let _ = settings.save();
+                    state.share_action_error = None;
+                }
+                Err(err) => {
+                    state.share_action_error = Some(err.clone());
+                    toasts.push(true, err);
+                }
+            }
         }
         _ => {}
     }
@@ -3560,5 +3611,510 @@ fn render_change_password_tab(
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tab: MAVLink Network Sharing
+// ---------------------------------------------------------------------------
+
+fn render_share_tab(
+    ui: &mut Ui,
+    state: &mut SettingsPageState,
+    settings: &mut AppSettings,
+    session: &Session,
+    is_armed: bool,
+    toasts: &mut shared::ToastQueue,
+    colors: &ThemeColors,
+) {
+    if !state.share_port_synced {
+        state.share_port_text = settings.share.port.to_string();
+        state.share_port_synced = true;
+    }
+    if !state.share_ips_loaded {
+        state.share_lan_ips = collect_lan_ipv4_addrs();
+        state.share_ips_loaded = true;
+    }
+    if let Some((_, at)) = &state.share_copied_chip
+        && at.elapsed().as_secs_f32() >= 2.0
+    {
+        state.share_copied_chip = None;
+    }
+
+    let snapshot = session.snapshot();
+    if snapshot.share.running {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs(1));
+    }
+
+    render_section_header(
+        ui,
+        colors,
+        i18n::t(Key::SettingsTabShare),
+        i18n::t(Key::ShareSubtitle),
+    );
+
+    if let Some(err) = &snapshot.share.error {
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+        ui.add_space(8.0);
+    }
+    if let Some(err) = &state.share_action_error {
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+        ui.add_space(8.0);
+    }
+    if settings.share.enabled && !snapshot.share.running && snapshot.share.error.is_none() {
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Info,
+            icons::INFO,
+            i18n::t(Key::ShareWaitingConnectNotice),
+        );
+        ui.add_space(8.0);
+    }
+    if snapshot.is_signing {
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Info,
+            icons::LOCK,
+            i18n::t(Key::ShareSigningNotice),
+        );
+        ui.add_space(8.0);
+    }
+    if settings.share.mode == ShareMode::ReadOnly {
+        shared::callout(
+            ui,
+            colors,
+            BadgeTone::Info,
+            icons::INFO,
+            i18n::t(Key::ShareReadOnlySysidNotice),
+        );
+        ui.add_space(12.0);
+    }
+
+    // Group 1: Sharing config
+    shared::setting_group_label(ui, colors, i18n::t(Key::ShareGroupConfig));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    let can_config = session.can_vehicle_config();
+    let can_flight = session.can_flight_control();
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::ShareEnableLabel),
+        i18n::t(Key::ShareEnableDesc),
+        |ui| {
+            ui.add_enabled_ui(can_config, |ui| {
+                let mut enabled = settings.share.enabled;
+                if shared::toggle_switch(ui, colors, &mut enabled).changed() {
+                    let mut next = settings.share.clone();
+                    next.enabled = enabled;
+                    match session.set_share_config(next.clone()) {
+                        Ok(()) => {
+                            settings.share = next;
+                            let _ = settings.save();
+                            state.share_action_error = None;
+                        }
+                        Err(err) => {
+                            state.share_action_error = Some(err.clone());
+                            toasts.push(true, err);
+                        }
+                    }
+                }
+            });
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SharePortLabel),
+        i18n::t(Key::SharePortDesc),
+        |ui| {
+            ui.add_enabled_ui(can_config, |ui| {
+                let edit = egui::TextEdit::singleline(&mut state.share_port_text)
+                    .font(FontId::new(13.0, theme::mono()))
+                    .desired_width(90.0);
+                if ui.add(edit).changed() {
+                    match state.share_port_text.trim().parse::<u16>() {
+                        Ok(p) if p > 0 => {
+                            state.share_port_error = None;
+                            if p != settings.share.port {
+                                let mut next = settings.share.clone();
+                                next.port = p;
+                                match session.set_share_config(next.clone()) {
+                                    Ok(()) => {
+                                        settings.share = next;
+                                        let _ = settings.save();
+                                        state.share_action_error = None;
+                                    }
+                                    Err(err) => {
+                                        state.share_action_error = Some(err);
+                                    }
+                                }
+                            }
+                        }
+                        _ => {
+                            state.share_port_error =
+                                Some(i18n::t(Key::SharePortInvalid).to_string());
+                        }
+                    }
+                }
+            });
+        },
+    );
+    if let Some(err) = &state.share_port_error {
+        ui.add_space(6.0);
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+    }
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::ShareGcsSysidLabel),
+        i18n::t(Key::ShareGcsSysidDesc),
+        |ui| {
+            ui.add_enabled_ui(can_config, |ui| {
+                let mut sysid = settings.share.gcs_system_id.max(1);
+                let resp = ui.add(egui::DragValue::new(&mut sysid).range(1..=255));
+                if resp.changed() && sysid != settings.share.gcs_system_id {
+                    let mut next = settings.share.clone();
+                    next.gcs_system_id = sysid;
+                    match session.set_share_config(next.clone()) {
+                        Ok(()) => {
+                            settings.share = next;
+                            let _ = settings.save();
+                            state.share_action_error = None;
+                        }
+                        Err(err) => state.share_action_error = Some(err),
+                    }
+                }
+            });
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::ShareModeLabel),
+        i18n::t(Key::ShareModeDesc),
+        |ui| {
+            ui.add_enabled_ui(can_config, |ui| {
+                let mut ui_mode = settings.share.mode;
+                shared::segmented_control(
+                    ui,
+                    colors,
+                    &mut ui_mode,
+                    &[
+                        (ShareMode::ReadOnly, i18n::t(Key::ShareModeReadOnly)),
+                        (ShareMode::FullControl, i18n::t(Key::ShareModeFullControl)),
+                    ],
+                );
+                if ui_mode != settings.share.mode {
+                    match ui_mode {
+                        ShareMode::ReadOnly => {
+                            // Switching back to ReadOnly is always allowed instantly.
+                            let mut next = settings.share.clone();
+                            next.mode = ShareMode::ReadOnly;
+                            match session.set_share_config(next.clone()) {
+                                Ok(()) => {
+                                    settings.share = next;
+                                    let _ = settings.save();
+                                    state.share_action_error = None;
+                                }
+                                Err(err) => {
+                                    state.share_action_error = Some(err);
+                                }
+                            }
+                        }
+                        ShareMode::FullControl => {
+                            if !can_flight {
+                                let msg = i18n::t(Key::ShareModeNoPermTooltip).to_string();
+                                state.share_action_error = Some(msg.clone());
+                                toasts.push(true, msg);
+                            } else if is_armed {
+                                let msg = i18n::t(Key::ShareModeArmedTooltip).to_string();
+                                state.share_action_error = Some(msg.clone());
+                                toasts.push(true, msg);
+                            } else {
+                                state.confirm_dialog.open(
+                                    "enable_share_full_control",
+                                    i18n::t(Key::ShareFullControlConfirmTitle),
+                                    i18n::t(Key::ShareFullControlConfirmDesc),
+                                    false,
+                                );
+                                state.confirm_dialog.propeller_warning = true;
+                            }
+                        }
+                    }
+                }
+            });
+        },
+    );
+
+    ui.add_space(16.0);
+
+    // Group 2: LAN IPv4 addresses & help
+    shared::setting_group_label(ui, colors, i18n::t(Key::ShareGroupAddresses));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    let active_port = snapshot.share.bound_port.unwrap_or(settings.share.port);
+    shared::setting_row(ui, colors, i18n::t(Key::ShareLanIpsLabel), "", |ui| {
+        if shared::icon_button(ui, colors, icons::REFRESH).clicked() {
+            state.share_lan_ips = collect_lan_ipv4_addrs();
+        }
+        if state.share_lan_ips.is_empty() {
+            ui.label(
+                RichText::new(i18n::t(Key::ShareNoLanIp))
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            );
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for ip in state.share_lan_ips.clone() {
+                    let udp_label = format!("udp {ip}:{active_port}");
+                    let copy_val = format!("{ip}:{active_port}");
+                    render_share_copy_chip(ui, colors, state, &udp_label, &copy_val);
+                    let lunar_uri = format!("udpout:{ip}:{active_port}");
+                    render_share_copy_chip(ui, colors, state, &lunar_uri, &lunar_uri);
+                }
+            });
+        }
+    });
+
+    ui.add_space(8.0);
+    shared::callout(
+        ui,
+        colors,
+        BadgeTone::Info,
+        icons::INFO,
+        i18n::t(Key::ShareHelpText),
+    );
+
+    ui.add_space(16.0);
+
+    // Group 3: Extra push targets (ip:port)
+    shared::setting_group_label(ui, colors, i18n::t(Key::ShareGroupTargets));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+    ui.add_space(8.0);
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+        ui.add_enabled_ui(can_config, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut state.share_target_input)
+                    .hint_text(i18n::t(Key::ShareTargetHint))
+                    .font(FontId::new(13.0, theme::mono()))
+                    .desired_width(220.0),
+            );
+            if shared::secondary_button(ui, colors, i18n::t(Key::ShareTargetAddBtn)).clicked() {
+                match parse_target_addr(&state.share_target_input) {
+                    Ok(addr) => {
+                        state.share_target_error = None;
+                        let canonical = addr.to_string();
+                        if !settings.share.targets.contains(&canonical) {
+                            let mut next = settings.share.clone();
+                            next.targets.push(canonical);
+                            match session.set_share_config(next.clone()) {
+                                Ok(()) => {
+                                    settings.share = next;
+                                    let _ = settings.save();
+                                    state.share_target_input.clear();
+                                    state.share_action_error = None;
+                                }
+                                Err(err) => {
+                                    state.share_action_error = Some(err);
+                                }
+                            }
+                        } else {
+                            state.share_target_input.clear();
+                        }
+                    }
+                    Err(err) => {
+                        state.share_target_error = Some(err);
+                    }
+                }
+            }
+        });
+    });
+
+    if let Some(err) = &state.share_target_error {
+        ui.add_space(6.0);
+        shared::callout(ui, colors, BadgeTone::Danger, icons::WARNING, err);
+    }
+
+    ui.add_space(8.0);
+    if settings.share.targets.is_empty() {
+        ui.label(
+            RichText::new(i18n::t(Key::ShareTargetEmpty))
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        );
+    } else {
+        let mut remove_idx = None;
+        for (idx, target) in settings.share.targets.iter().enumerate() {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.set_width(non_neg(ui.available_width()));
+                ui.label(
+                    RichText::new(target)
+                        .font(FontId::new(13.0, theme::mono()))
+                        .color(colors.fg),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(can_config, |ui| {
+                        if shared::danger_button(ui, colors, i18n::t(Key::ShareTargetRemoveBtn))
+                            .clicked()
+                        {
+                            remove_idx = Some(idx);
+                        }
+                    });
+                });
+            });
+            ui.add_space(6.0);
+            shared::hairline_divider(ui, colors);
+        }
+        if let Some(idx) = remove_idx {
+            let mut next = settings.share.clone();
+            if idx < next.targets.len() {
+                next.targets.remove(idx);
+                match session.set_share_config(next.clone()) {
+                    Ok(()) => {
+                        settings.share = next;
+                        let _ = settings.save();
+                        state.share_action_error = None;
+                    }
+                    Err(err) => {
+                        state.share_action_error = Some(err);
+                    }
+                }
+            }
+        }
+    }
+
+    ui.add_space(16.0);
+
+    // Group 4: Connected clients table with Kick
+    let client_count_str = format!("{}", snapshot.share.clients.len());
+    shared::section_card_with_meta(
+        ui,
+        colors,
+        Some(i18n::t(Key::ShareGroupClients)),
+        Some(&client_count_str),
+        |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            if !settings.share.enabled {
+                ui.label(
+                    RichText::new(i18n::t(Key::ShareClientsDisabled))
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
+                );
+            } else if snapshot.share.clients.is_empty() {
+                ui.label(
+                    RichText::new(i18n::t(Key::ShareClientsEmpty))
+                        .font(theme::font_body())
+                        .color(colors.fg_muted),
+                );
+            } else {
+                egui::Grid::new("share_clients_table")
+                    .num_columns(6)
+                    .spacing([14.0, 6.0])
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for col_key in [
+                            Key::ShareClientsColAddr,
+                            Key::ShareClientsColSysid,
+                            Key::ShareClientsColInOut,
+                            Key::ShareClientsColDropped,
+                            Key::ShareClientsColLastSeen,
+                            Key::ShareClientsColAction,
+                        ] {
+                            ui.label(
+                                RichText::new(i18n::t(col_key))
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
+                            );
+                        }
+                        ui.end_row();
+
+                        for client in &snapshot.share.clients {
+                            ui.label(
+                                RichText::new(client.addr.to_string())
+                                    .font(FontId::new(12.5, theme::mono()))
+                                    .color(colors.fg),
+                            );
+                            let sysid_str = client
+                                .sysid
+                                .map(|id| format!("#{id}"))
+                                .unwrap_or_else(|| "—".to_string());
+                            ui.label(
+                                RichText::new(sysid_str)
+                                    .font(FontId::new(12.5, theme::mono()))
+                                    .color(colors.fg),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} / {}",
+                                    client.packets_in, client.packets_out
+                                ))
+                                .font(FontId::new(12.5, theme::mono()))
+                                .color(colors.fg),
+                            );
+                            ui.label(
+                                RichText::new(format!("{}", client.dropped_count))
+                                    .font(FontId::new(12.5, theme::mono()))
+                                    .color(if client.dropped_count > 0 {
+                                        colors.warn
+                                    } else {
+                                        colors.fg
+                                    }),
+                            );
+                            let secs = client.last_seen.elapsed().as_secs();
+                            ui.label(
+                                RichText::new(i18n::share_last_seen_ago(secs))
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
+                            );
+                            ui.add_enabled_ui(can_config, |ui| {
+                                if shared::danger_button(ui, colors, i18n::t(Key::ShareKickBtn))
+                                    .clicked()
+                                {
+                                    session.kick_share_client(client.addr);
+                                }
+                            });
+                            ui.end_row();
+                        }
+                    });
+            }
+        },
+    );
+}
+
+fn render_share_copy_chip(
+    ui: &mut Ui,
+    colors: &ThemeColors,
+    state: &mut SettingsPageState,
+    label: &str,
+    copy_value: &str,
+) {
+    let is_copied = state
+        .share_copied_chip
+        .as_ref()
+        .is_some_and(|(v, _)| v == copy_value);
+    let text = if is_copied {
+        format!("{} {label}", icons::CHECK)
+    } else {
+        format!("{} {label}", icons::COPY)
+    };
+    let resp = shared::secondary_button(ui, colors, text);
+    if resp.clicked() {
+        ui.ctx().copy_text(copy_value.to_string());
+        state.share_copied_chip = Some((copy_value.to_string(), Instant::now()));
     }
 }

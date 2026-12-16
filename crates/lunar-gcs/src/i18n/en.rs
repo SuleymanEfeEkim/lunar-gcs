@@ -255,6 +255,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsTabVideo => "Video",
         Key::SettingsTabJoystick => "Joystick",
         Key::SettingsTabRtk => "RTK",
+        Key::SettingsTabShare => "Sharing",
         Key::SettingsTabUsers => "Users",
         Key::SettingsGeneralTitle => "General settings",
         Key::SettingsGeneralSubtitle => {
@@ -1752,5 +1753,64 @@ pub fn text(key: Key) -> &'static str {
         // Multi-vehicle
         Key::MultiVehicleHeader => "Vehicles",
         Key::MultiVehicleChipTooltip => "Switch active vehicle",
+
+        // MAVLink sharing
+        Key::ShareSubtitle => {
+            "Share the vehicle link over UDP with other ground stations on the local network"
+        }
+        Key::ShareGroupConfig => "Sharing settings",
+        Key::ShareEnableLabel => "Enable network sharing",
+        Key::ShareEnableDesc => "Forwards MAVLink traffic over UDP while connected to a vehicle",
+        Key::SharePortLabel => "UDP port",
+        Key::SharePortDesc => "Default 14551 (cannot match the session's own UDP port)",
+        Key::ShareGcsSysidLabel => "This station's GCS id",
+        Key::ShareGcsSysidDesc => {
+            "Main station 255. A station connecting through another PC's share should use 254. Applies on reconnect."
+        }
+        Key::SharePortInvalid => "Port must be a valid number between 1 and 65535",
+        Key::ShareModeLabel => "Access mode",
+        Key::ShareModeDesc => "Read-only mode permits telemetry and read requests only",
+        Key::ShareModeReadOnly => "Read-only",
+        Key::ShareModeFullControl => "Full control",
+        Key::ShareModeArmedTooltip => {
+            "Full control mode can only be enabled while the vehicle is disarmed"
+        }
+        Key::ShareModeNoPermTooltip => "Flight Control permission is required",
+        Key::ShareFullControlConfirmTitle => "Enable full control mode?",
+        Key::ShareFullControlConfirmDesc => {
+            "Warning: In Full Control mode, other devices on the network can arm, change flight mode, and fly the vehicle."
+        }
+        Key::ShareReadOnlySysidNotice => {
+            "In Read-Only mode, give the other station a different GCS system ID (e.g. 254). Packets with our own system ID (255) are dropped to prevent collision."
+        }
+        Key::ShareSigningNotice => {
+            "This link uses MAVLink2 signing. Clients need their own signing key for commands to be accepted; forwarded packets are not re-signed."
+        }
+        Key::ShareWaitingConnectNotice => {
+            "Sharing is enabled — the UDP server will start automatically once connected to a vehicle."
+        }
+        Key::ShareGroupAddresses => "LAN addresses and help",
+        Key::ShareLanIpsLabel => "This PC's IPv4 addresses",
+        Key::ShareNoLanIp => "No LAN IPv4 address found",
+        Key::ShareHelpText => {
+            "QGroundControl on phone: Add link > UDP > server <ip>:<port>. Another Lunar GCS: udpout:<ip>:<port>"
+        }
+        Key::ShareGroupTargets => "Extra targets (ip:port)",
+        Key::ShareTargetHint => "e.g. 192.168.1.50:14550",
+        Key::ShareTargetAddBtn => "Add",
+        Key::ShareTargetRemoveBtn => "Remove",
+        Key::ShareTargetEmpty => {
+            "No extra targets yet. Add addresses to push packets to even before they speak."
+        }
+        Key::ShareGroupClients => "Connected clients",
+        Key::ShareClientsColAddr => "Address",
+        Key::ShareClientsColSysid => "SysID",
+        Key::ShareClientsColInOut => "In / Out",
+        Key::ShareClientsColDropped => "Dropped",
+        Key::ShareClientsColLastSeen => "Last seen",
+        Key::ShareClientsColAction => "Action",
+        Key::ShareKickBtn => "Kick",
+        Key::ShareClientsEmpty => "No connected clients yet.",
+        Key::ShareClientsDisabled => "Sharing is disabled.",
     }
 }

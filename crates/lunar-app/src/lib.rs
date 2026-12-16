@@ -18,6 +18,7 @@ pub mod servo_functions;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod share;
 pub mod sim;
 pub mod sound;
 pub mod survey;
@@ -60,14 +61,19 @@ pub use session::{
     SessionStatus,
 };
 pub use settings::{
-    AltUnit, AppSettings, ConnectionProfile, FlyLayoutProfile, LastConnectionSetting,
-    MapLayerSetting, SpeedUnit, ThemeSetting,
+    AltUnit, AppSettings, ConnectionProfile, DEFAULT_SHARE_PORT, FlyLayoutProfile,
+    LastConnectionSetting, MapLayerSetting, ShareConfig, ShareMode, SpeedUnit, ThemeSetting,
 };
 pub use setup::{
     CalibStatus, CompassCalUiStatus, CompassProgressUi, CompassReportUi, DetectedBoardInfo,
     FlashProgressUi, FlashStage, MotorTestUiStatus, RelayInfo, ServoOutputConfig, ServoParamWrite,
     ServoRowWriteStatus, ServoWriteUpdate, SetupSnapshot, SetupStep, board_id_name,
     calculate_volt_mult, compute_active_slot,
+};
+pub use share::{
+    FilterDecision, SHARE_KICK_BAN_DURATION, SHARE_MAX_PEERS, SHARE_PEER_TTL, ShareClientInfo,
+    ShareLiveParams, SharePeerTable, ShareServer, ShareSnapshot, filter_client_packet,
+    is_readonly_allowed, parse_target_addr, parse_targets,
 };
 pub use sim::{
     SimChannel, SimConfig, SimError, SimFrame, SimHome, SimManager, SimSnapshot, SimStatus,
