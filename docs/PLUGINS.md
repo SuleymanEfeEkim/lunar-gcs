@@ -101,6 +101,18 @@ Eklentinin çalıştırılma yöntemi ve giriş noktaları.
 | `main_py` | String | `None` | Python giriş dosyası yolu. Örn: `"main.py"` |
 | `ui` | String | `None` | Ayrılmış alan; yerel masaüstü arayüzünde özel eklenti panelleri henüz desteklenmemektedir. |
 
+#### `[settings]` Tablosu (Opsiyonel)
+Eklentinin `data_dir` klasörü içindeki hangi TOML ayar dosyalarının GCS arayüzünden düzenlenebileceğini bildirir.
+
+| Alan | Tip | Varsayılan | Açıklama |
+|---|---|---|---|
+| `files` | Array of String | `[]` | Eklentinin `data_dir` klasörüne göre yalın göreli `.toml` dosya adları (örn. `["ayarlar.toml"]`). Güvenlik gereği `/`, `\`, `..`, mutlak yol ve `.toml` dışı uzantılar uyarıyla elenir. |
+
+```toml
+[settings]
+files = ["ayarlar.toml"]
+```
+
 ### Örnek `plugin.toml`
 
 ```toml
@@ -820,10 +832,16 @@ fn main() -> std::process::ExitCode {
 2. **`uyari-kurallari` (`plugins/uyari-kurallari/plugin.toml` — Uyarı Kuralları)**
    - `<data_dir>/kurallar.toml` dosyasından özel eşik kurallarını okur (dosya yoksa aktif dilde açıklamalı varsayılanları yazar; 120 m yasal irtifa sınırı, düşük uydu, düşük batarya, yüksek HDOP, evden uzaklaşma).
    - Yükselen kenarda tetiklenir, `tekrar_sn` aralığıyla yinelenir ve 2 ardışık yanlış örnekle yeniden kurulur. Dosya değiştiğinde otomatik yeniden yükler; `kurallar.listele` isteğine aktif kuralları döner.
+   - GCS içinde **Eklentiler → Uyarı Kuralları → Kurallar** sekmesinden form ile düzenlenebilir (ekleme, silme, sıralama, varsayılanlara dönme; ayrıştırma hatasında ham TOML düzenleyici açılır). Dosya değiştiğinde eklenti yeniden başlatmaya gerek kalmadan ~5 sn içinde yeni kuralları yükler.
 
 3. **`telemetri-kaydedici` (`plugins/telemetri-kaydedici/plugin.toml` — Telemetri Kaydedici)**
    - Ayarları `<data_dir>/ayarlar.toml` dosyasında saklar (`hz`, `her_zaman`, `en_fazla_dosya`, `udp_hedef`).
    - Kayıtları `<data_dir>/kayitlar/<UTC-zaman>.csv` dosyalarına yazar, limit aşımında en eski dosyaları temizler ve istenirse her örneği UDP üzerinden tek satır JSON olarak yayınlar.
+   - `[settings] files = ["ayarlar.toml"]` tanımı sayesinde **Eklentiler → Telemetri Kaydedici → Ayarlar** sekmesinden canlı TOML sözdizimi denetimi ile düzenlenip **Kaydet** veya **Kaydet ve yeniden başlat** ile uygulanabilir.
+
+### Uygulama İçi Ayar Düzenleyiciler
+- **Kurallar sekmesi (`uyari-kurallari`):** Alan, karşılaştırma operatörü (`> ≥ < ≤`), eşik değeri, bildirim seviyesi (`Bilgi`/`Uyarı`/`Hata`), mesaj metni, `Sadece havada` ve `Tekrar (sn)` alanlarını satır satır düzenler; atomik yazım yapar ve kaydedilmemiş değişiklikleri sekmeler arasında korur.
+- **Ayarlar sekmesi (`[settings].files` bildiren tüm eklentiler):** Her dosya için ayrı alt sekme, eşzamanlı TOML sözdizimi denetimi (satır/sütun hatası), atomik **Kaydet** ve **Kaydet ve yeniden başlat** eylemleri sunar. Dosya henüz oluşturulmamışsa bunu belirtir; bilinen resmî eklenti dosyaları için **Varsayılanı oluştur** seçeneği sunar.
 
 ### Derleme ve Kurulum
 

@@ -950,6 +950,52 @@ pub fn text(key: Key) -> &'static str {
         Key::PluginsTabPermissions => "Permissions",
         Key::PluginsTabDependencies => "Dependencies",
         Key::PluginsTabLogs => "Logs",
+        Key::PluginsTabRules => "Rules",
+        Key::PluginsTabSettings => "Settings",
+        Key::PluginSettingsUnsaved => "Unsaved changes",
+        Key::PluginSettingsReloadBtn => "Reload",
+        Key::PluginSettingsCreateDefaultBtn => "Create default",
+        Key::PluginSettingsMissingFile => {
+            "File does not exist yet; the plugin creates it on first run."
+        }
+        Key::PluginSettingsValidToml => "Valid TOML",
+        Key::PluginSettingsSaveAndRestartBtn => "Save & restart",
+        Key::PluginSettingsSavedNote => "Saved",
+        Key::PluginSettingsAndroidNoRestart => "Plugin process cannot be restarted on Android",
+        Key::PluginRulesAddBtn => "+ Add rule",
+        Key::PluginRulesResetBtn => "Reset to defaults",
+        Key::PluginRulesResetConfirmTitle => "Reset to default rules?",
+        Key::PluginRulesResetConfirmDesc => {
+            "Current rules will be replaced and kurallar.toml will be overwritten with the default rules."
+        }
+        Key::PluginRulesAutoReloadHint => {
+            "Saved rules are automatically reloaded by the plugin within ~5 s"
+        }
+        Key::PluginRulesEmpty => "No rules yet. Click '+ Add rule' to add one.",
+        Key::PluginRulesParseFallbackHint => {
+            "Could not parse rules file; showing raw text editor to prevent data loss:"
+        }
+        Key::PluginRulesArmedOnly => "Armed only",
+        Key::PluginRulesRepeatLabel => "Repeat",
+        Key::PluginRulesMessageHint => "Alert message…",
+        Key::PluginRulesNewDefaultMsg => "Altitude limit exceeded",
+        Key::PluginRulesMoveUpTip => "Move up",
+        Key::PluginRulesMoveDownTip => "Move down",
+        Key::PluginRulesDeleteTip => "Delete rule",
+        Key::PluginRulesLevelInfo => "Info",
+        Key::PluginRulesLevelWarning => "Warning",
+        Key::PluginRulesLevelError => "Error",
+        Key::PluginRulesFieldAlt => "Altitude (m)",
+        Key::PluginRulesFieldAltMsl => "MSL Altitude (m)",
+        Key::PluginRulesFieldDistHome => "Distance from home (m)",
+        Key::PluginRulesFieldGroundspeed => "Groundspeed (m/s)",
+        Key::PluginRulesFieldClimb => "Climb rate (m/s)",
+        Key::PluginRulesFieldSatellites => "Satellite count",
+        Key::PluginRulesFieldHdop => "GPS HDOP",
+        Key::PluginRulesFieldBatteryPct => "Battery (%)",
+        Key::PluginRulesFieldBatteryVolt => "Battery voltage (V)",
+        Key::PluginRulesFieldBatteryCurr => "Battery current (A)",
+        Key::PluginRulesFieldEkf => "EKF variance",
         Key::PluginsStopBtn => "Stop",
         Key::PluginsStartBtn => "Start",
         Key::PluginsDisabledReason => "Plugin disabled",

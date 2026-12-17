@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 lunar-app = { workspace = true }
 lunar-core = { workspace = true }
+lunar-plugins-official = { path = "../lunar-plugins-official" }
 lunar-remote = { workspace = true }
 lunar-video = { workspace = true }
 openh264 = "0.9.10"

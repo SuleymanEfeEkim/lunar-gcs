@@ -970,6 +970,50 @@ pub fn text(key: Key) -> &'static str {
         Key::PluginsTabPermissions => "İzinler",
         Key::PluginsTabDependencies => "Bağımlılıklar",
         Key::PluginsTabLogs => "Günlük",
+        Key::PluginsTabRules => "Kurallar",
+        Key::PluginsTabSettings => "Ayarlar",
+        Key::PluginSettingsUnsaved => "Kaydedilmemiş değişiklikler",
+        Key::PluginSettingsReloadBtn => "Yeniden yükle",
+        Key::PluginSettingsCreateDefaultBtn => "Varsayılanı oluştur",
+        Key::PluginSettingsMissingFile => "Dosya henüz yok; eklenti ilk çalıştığında oluşturur.",
+        Key::PluginSettingsValidToml => "Geçerli TOML",
+        Key::PluginSettingsSaveAndRestartBtn => "Kaydet ve yeniden başlat",
+        Key::PluginSettingsSavedNote => "Kaydedildi",
+        Key::PluginSettingsAndroidNoRestart => "Android'de eklenti süreci yeniden başlatılamaz",
+        Key::PluginRulesAddBtn => "+ Kural ekle",
+        Key::PluginRulesResetBtn => "Varsayılanlara dön",
+        Key::PluginRulesResetConfirmTitle => "Varsayılan kurallara dönülsün mü?",
+        Key::PluginRulesResetConfirmDesc => {
+            "Mevcut kurallar silinecek ve kurallar.toml varsayılan kurallarla üzerine yazılacak."
+        }
+        Key::PluginRulesAutoReloadHint => {
+            "Kaydedilen kurallar eklenti tarafından ~5 sn içinde otomatik yüklenir"
+        }
+        Key::PluginRulesEmpty => "Henüz kural yok. Eklemek için '+ Kural ekle'ye basın.",
+        Key::PluginRulesParseFallbackHint => {
+            "Dosya ayrıştırılamadı; veri kaybını önlemek için ham metin düzenleyicisi açıldı:"
+        }
+        Key::PluginRulesArmedOnly => "Sadece havada",
+        Key::PluginRulesRepeatLabel => "Tekrar",
+        Key::PluginRulesMessageHint => "Uyarı mesajı…",
+        Key::PluginRulesNewDefaultMsg => "İrtifa sınırı aşıldı",
+        Key::PluginRulesMoveUpTip => "Yukarı taşı",
+        Key::PluginRulesMoveDownTip => "Aşağı taşı",
+        Key::PluginRulesDeleteTip => "Kuralı sil",
+        Key::PluginRulesLevelInfo => "Bilgi",
+        Key::PluginRulesLevelWarning => "Uyarı",
+        Key::PluginRulesLevelError => "Hata",
+        Key::PluginRulesFieldAlt => "İrtifa (m)",
+        Key::PluginRulesFieldAltMsl => "MSL İrtifa (m)",
+        Key::PluginRulesFieldDistHome => "Eve uzaklık (m)",
+        Key::PluginRulesFieldGroundspeed => "Yer hızı (m/s)",
+        Key::PluginRulesFieldClimb => "Tırmanma hızı (m/s)",
+        Key::PluginRulesFieldSatellites => "Uydu sayısı",
+        Key::PluginRulesFieldHdop => "GPS HDOP",
+        Key::PluginRulesFieldBatteryPct => "Batarya (%)",
+        Key::PluginRulesFieldBatteryVolt => "Batarya gerilimi (V)",
+        Key::PluginRulesFieldBatteryCurr => "Batarya akımı (A)",
+        Key::PluginRulesFieldEkf => "EKF varyansı",
         Key::PluginsStopBtn => "Durdur",
         Key::PluginsStartBtn => "Başlat",
         Key::PluginsDisabledReason => "Eklenti devre dışı",

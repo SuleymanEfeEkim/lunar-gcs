@@ -5,6 +5,7 @@ pub mod files;
 pub mod fly;
 pub mod parameters;
 pub mod plan;
+pub mod plugin_settings;
 pub mod plugins;
 pub mod settings;
 pub mod setup;

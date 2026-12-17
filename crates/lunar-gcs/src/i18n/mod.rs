@@ -917,6 +917,44 @@ define_keys!(
     PluginsTabPermissions,
     PluginsTabDependencies,
     PluginsTabLogs,
+    PluginsTabRules,
+    PluginsTabSettings,
+    PluginSettingsUnsaved,
+    PluginSettingsReloadBtn,
+    PluginSettingsCreateDefaultBtn,
+    PluginSettingsMissingFile,
+    PluginSettingsValidToml,
+    PluginSettingsSaveAndRestartBtn,
+    PluginSettingsSavedNote,
+    PluginSettingsAndroidNoRestart,
+    PluginRulesAddBtn,
+    PluginRulesResetBtn,
+    PluginRulesResetConfirmTitle,
+    PluginRulesResetConfirmDesc,
+    PluginRulesAutoReloadHint,
+    PluginRulesEmpty,
+    PluginRulesParseFallbackHint,
+    PluginRulesArmedOnly,
+    PluginRulesRepeatLabel,
+    PluginRulesMessageHint,
+    PluginRulesNewDefaultMsg,
+    PluginRulesMoveUpTip,
+    PluginRulesMoveDownTip,
+    PluginRulesDeleteTip,
+    PluginRulesLevelInfo,
+    PluginRulesLevelWarning,
+    PluginRulesLevelError,
+    PluginRulesFieldAlt,
+    PluginRulesFieldAltMsl,
+    PluginRulesFieldDistHome,
+    PluginRulesFieldGroundspeed,
+    PluginRulesFieldClimb,
+    PluginRulesFieldSatellites,
+    PluginRulesFieldHdop,
+    PluginRulesFieldBatteryPct,
+    PluginRulesFieldBatteryVolt,
+    PluginRulesFieldBatteryCurr,
+    PluginRulesFieldEkf,
     PluginsStopBtn,
     PluginsStartBtn,
     PluginsDisabledReason,
@@ -3650,6 +3688,40 @@ pub fn plan_airspace_more_for(extra: usize, lang: Lang) -> String {
     match lang {
         Lang::Tr => format!("+{extra} daha"),
         Lang::En => format!("+{extra} more"),
+    }
+}
+
+/// Formats a TOML syntax error with optional 1-based line and column for the plugin settings editor.
+pub fn plugin_settings_toml_error(
+    line: Option<usize>,
+    column: Option<usize>,
+    message: &str,
+) -> String {
+    match (current_lang(), line, column) {
+        (Lang::Tr, Some(l), Some(c)) => {
+            format!("TOML sözdizimi hatası (satır {l}, sütun {c}): {message}")
+        }
+        (Lang::En, Some(l), Some(c)) => {
+            format!("TOML syntax error (line {l}, column {c}): {message}")
+        }
+        (Lang::Tr, _, _) => format!("TOML sözdizimi hatası: {message}"),
+        (Lang::En, _, _) => format!("TOML syntax error: {message}"),
+    }
+}
+
+/// Formats a file read error for the plugin settings editor.
+pub fn plugin_settings_read_error(filename: &str, err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{filename} okunamadı: {err}"),
+        Lang::En => format!("Could not read {filename}: {err}"),
+    }
+}
+
+/// Formats a file write error for the plugin settings editor.
+pub fn plugin_settings_write_error(filename: &str, err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{filename} kaydedilemedi: {err}"),
+        Lang::En => format!("Could not save {filename}: {err}"),
     }
 }
 

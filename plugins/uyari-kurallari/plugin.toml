@@ -9,3 +9,6 @@ permissions = ["telemetry_read"]
 
 [entrypoint]
 bin = "bin/uyari-kurallari"
+
+[settings]
+files = ["kurallar.toml"]

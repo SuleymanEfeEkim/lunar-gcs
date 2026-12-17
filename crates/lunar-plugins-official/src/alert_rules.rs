@@ -30,6 +30,20 @@ pub enum RuleField {
 }
 
 impl RuleField {
+    pub const ALL: [Self; 11] = [
+        Self::Alt,
+        Self::AltMsl,
+        Self::DistHomeM,
+        Self::Groundspeed,
+        Self::Climb,
+        Self::Satellites,
+        Self::Hdop,
+        Self::BatteryPercent,
+        Self::BatteryVoltage,
+        Self::BatteryCurrent,
+        Self::EkfVarianceMax,
+    ];
+
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim() {
             "alt" => Some(Self::Alt),
@@ -94,6 +108,8 @@ pub enum RuleOp {
 }
 
 impl RuleOp {
+    pub const ALL: [Self; 4] = [Self::Gt, Self::Ge, Self::Lt, Self::Le];
+
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim() {
             ">" => Some(Self::Gt),
@@ -101,6 +117,15 @@ impl RuleOp {
             "<" => Some(Self::Lt),
             "<=" => Some(Self::Le),
             _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gt => ">",
+            Self::Ge => ">=",
+            Self::Lt => "<",
+            Self::Le => "<=",
         }
     }
 
@@ -123,6 +148,8 @@ pub enum RuleLevel {
 }
 
 impl RuleLevel {
+    pub const ALL: [Self; 3] = [Self::Info, Self::Warning, Self::Error];
+
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim() {
             "info" => Some(Self::Info),
@@ -362,6 +389,43 @@ pub fn parse_rules_toml(content: &str, en: bool) -> Result<ParsedRules, String> 
     }
 
     Ok(ParsedRules { rules, rule_errors })
+}
+
+/// Serializes `rules` into a valid `kurallar.toml` document with a short header comment
+/// and one `[[kural]]` block per rule using the exact keys parsed by [`parse_rules_toml`].
+pub fn rules_to_toml(rules: &[AlertRule], en: bool) -> String {
+    let mut out = if en {
+        String::from(
+            "# LunarUAV Custom Alert Rules\n\
+             # Edited in GCS (changes reload automatically)\n",
+        )
+    } else {
+        String::from(
+            "# LunarUAV Özel Uyarı Kuralları\n\
+             # GCS üzerinden düzenlendi (değişiklikler otomatik yüklenir)\n",
+        )
+    };
+
+    for rule in rules {
+        let val = if rule.deger.is_finite() {
+            rule.deger
+        } else {
+            0.0
+        };
+        let deger_str = toml::Value::Float(val).to_string();
+        let mesaj_str = toml::Value::String(rule.mesaj.clone()).to_string();
+        out.push('\n');
+        out.push_str("[[kural]]\n");
+        out.push_str(&format!("alan = \"{}\"\n", rule.alan.as_str()));
+        out.push_str(&format!("kosul = \"{}\"\n", rule.kosul.as_str()));
+        out.push_str(&format!("deger = {deger_str}\n"));
+        out.push_str(&format!("seviye = \"{}\"\n", rule.seviye.as_str()));
+        out.push_str(&format!("mesaj = {mesaj_str}\n"));
+        out.push_str(&format!("sadece_havada = {}\n", rule.sadece_havada));
+        out.push_str(&format!("tekrar_sn = {}\n", rule.tekrar_sn));
+    }
+
+    out
 }
 
 #[derive(Debug, Clone, Default)]
@@ -785,5 +849,50 @@ mesaj = "Bad level"
         // Armed again -> fires again
         let n2 = engine.evaluate(&armed, 503_000);
         assert_eq!(n2.len(), 1);
+    }
+
+    #[test]
+    fn test_rules_to_toml_round_trip_defaults_and_edge_cases() {
+        for en in [false, true] {
+            let defaults = parse_rules_toml(&default_rules_toml(en), en).expect("parse defaults");
+            let serialized = rules_to_toml(&defaults.rules, en);
+            let reparsed = parse_rules_toml(&serialized, en).expect("reparse serialized defaults");
+            assert!(reparsed.rule_errors.is_empty());
+            assert_eq!(reparsed.rules, defaults.rules);
+        }
+
+        let edge_rules = vec![
+            AlertRule {
+                alan: RuleField::DistHomeM,
+                kosul: RuleOp::Ge,
+                deger: 0.0,
+                seviye: RuleLevel::Error,
+                mesaj: "Türkçe karakterler: ğüşıöç ĞÜŞİÖÇ \"tırnak\" \\ ters bölü\nikinci satır"
+                    .to_string(),
+                sadece_havada: true,
+                tekrar_sn: 0,
+            },
+            AlertRule {
+                alan: RuleField::Climb,
+                kosul: RuleOp::Le,
+                deger: -4.25,
+                seviye: RuleLevel::Info,
+                mesaj: "Satır 1\r\nSekme\tve 'tek tırnak'".to_string(),
+                sadece_havada: false,
+                tekrar_sn: 120,
+            },
+        ];
+
+        for en in [false, true] {
+            let serialized = rules_to_toml(&edge_rules, en);
+            let reparsed = parse_rules_toml(&serialized, en).expect("reparse edge rules");
+            assert!(reparsed.rule_errors.is_empty());
+            assert_eq!(reparsed.rules, edge_rules);
+        }
+
+        let empty_toml = rules_to_toml(&[], false);
+        let empty_parsed = parse_rules_toml(&empty_toml, false).expect("empty rules parse");
+        assert!(empty_parsed.rules.is_empty());
+        assert!(empty_parsed.rule_errors.is_empty());
     }
 }

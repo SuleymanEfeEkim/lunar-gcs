@@ -9,3 +9,6 @@ permissions = ["telemetry_read"]
 
 [entrypoint]
 bin = "bin/telemetri-kaydedici"
+
+[settings]
+files = ["ayarlar.toml"]

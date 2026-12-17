@@ -103,6 +103,115 @@ pub struct PluginEntrypoint {
     pub ui: Option<String>,
 }
 
+/// Optional `[settings]` manifest table declaring editable TOML files in the plugin's `data_dir`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginSettings {
+    #[serde(default, deserialize_with = "deserialize_settings_files")]
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ManifestSettingsOnly {
+    #[serde(default)]
+    settings: PluginSettings,
+}
+
+impl PluginSettings {
+    /// Parses only the optional `[settings]` table from a `plugin.toml` string,
+    /// validating and dropping invalid filenames with `tracing::warn!`.
+    pub fn from_manifest_toml(content: &str) -> Result<Self, ManifestError> {
+        let parsed: ManifestSettingsOnly = toml::from_str(content)?;
+        Ok(parsed.settings)
+    }
+
+    /// Loads and validates the optional `[settings]` table from a `plugin.toml` file path.
+    pub fn load_manifest_file(path: impl AsRef<Path>) -> Result<Self, ManifestError> {
+        let text = std::fs::read_to_string(path)?;
+        Self::from_manifest_toml(&text)
+    }
+}
+
+/// Returns `true` if `entry` is a plain relative `.toml` filename without path separators or traversal.
+pub fn is_valid_settings_filename(entry: &str) -> bool {
+    if entry.is_empty() || entry != entry.trim() || entry == "." {
+        return false;
+    }
+    if entry.chars().any(char::is_control) {
+        return false;
+    }
+    if entry.contains('/') || entry.contains('\\') || entry.contains("..") || entry.contains(':') {
+        return false;
+    }
+    if Path::new(entry).is_absolute() {
+        return false;
+    }
+    entry.len() > ".toml".len() && entry.ends_with(".toml")
+}
+
+fn deserialize_settings_files<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<String>::deserialize(deserializer)?;
+    let mut valid = Vec::with_capacity(raw.len());
+    for entry in raw {
+        if !is_valid_settings_filename(&entry) {
+            tracing::warn!(
+                file = %entry,
+                "Dropping invalid [settings].files entry from plugin manifest"
+            );
+            continue;
+        }
+        if !valid.contains(&entry) {
+            valid.push(entry);
+        }
+    }
+    Ok(valid)
+}
+
+/// Syntax error returned by [`validate_toml_syntax`], including 1-based line and column when available.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TomlSyntaxError {
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+    pub message: String,
+}
+
+fn offset_to_line_col(content: &str, byte_offset: usize) -> (usize, usize) {
+    let mut end = byte_offset.min(content.len());
+    while end > 0 && !content.is_char_boundary(end) {
+        end -= 1;
+    }
+    let prefix = &content[..end];
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let col = match prefix.rfind('\n') {
+        Some(idx) => prefix[idx + 1..].chars().count() + 1,
+        None => prefix.chars().count() + 1,
+    };
+    (line, col)
+}
+
+/// Parses `content` as a generic TOML table/value to check syntax before saving settings files.
+pub fn validate_toml_syntax(content: &str) -> Result<(), TomlSyntaxError> {
+    match toml::from_str::<toml::Value>(content) {
+        Ok(_) => Ok(()),
+        Err(err) => {
+            let (line, column) = match err.span() {
+                Some(span) => {
+                    let (l, c) = offset_to_line_col(content, span.start);
+                    (Some(l), Some(c))
+                }
+                None => (None, None),
+            };
+            Err(TomlSyntaxError {
+                line,
+                column,
+                message: err.message().to_string(),
+            })
+        }
+    }
+}
+
 /// A plugin discovered on disk.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiscoveredPlugin {
@@ -261,5 +370,64 @@ mod tests {
             PluginManifest::from_toml(toml),
             Err(ManifestError::InvalidVersion(_, _))
         ));
+    }
+
+    #[test]
+    fn test_settings_files_validation() {
+        let toml = r#"
+            [plugin]
+            id = "test-settings"
+            name = "Test Settings"
+            version = "1.0.0"
+
+            [settings]
+            files = [
+                "ayarlar.toml",
+                "kurallar.toml",
+                "ayarlar.toml",
+                "../escape.toml",
+                "sub/nested.toml",
+                "sub\\win.toml",
+                "/etc/passwd.toml",
+                "C:\\secret.toml",
+                "C:drive.toml",
+                "notes.txt",
+                "noext",
+                ".toml",
+                "",
+                " spaced.toml "
+            ]
+        "#;
+        let m =
+            PluginManifest::from_toml(toml).expect("manifest parses with invalid entries dropped");
+        assert_eq!(m.plugin.id, "test-settings");
+        let s = PluginSettings::from_manifest_toml(toml)
+            .expect("settings parse with invalid entries dropped");
+        assert_eq!(s.files, vec!["ayarlar.toml", "kurallar.toml"]);
+
+        assert!(is_valid_settings_filename("a.toml"));
+        assert!(!is_valid_settings_filename(".."));
+        assert!(!is_valid_settings_filename("a..b.toml"));
+        assert!(!is_valid_settings_filename("/abs.toml"));
+        assert!(!is_valid_settings_filename("dir/file.toml"));
+        assert!(!is_valid_settings_filename("dir\\file.toml"));
+        assert!(!is_valid_settings_filename("file.json"));
+    }
+
+    #[test]
+    fn test_validate_toml_syntax_reports_line_and_column() {
+        assert_eq!(
+            validate_toml_syntax("hz = 2.0\nher_zaman = false\n"),
+            Ok(())
+        );
+
+        let err = validate_toml_syntax("hz = 2.0\nbad_key = =\n").expect_err("invalid toml");
+        assert_eq!(err.line, Some(2));
+        assert_eq!(err.column, Some(11));
+        assert!(!err.message.is_empty());
+
+        let eof_err = validate_toml_syntax("bad = [1, 2").expect_err("unclosed array");
+        assert_eq!(eof_err.line, Some(1));
+        assert!(eof_err.column.is_some());
     }
 }

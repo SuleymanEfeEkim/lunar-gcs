@@ -3164,6 +3164,7 @@ dependencies = [
  "jni 0.21.1",
  "lunar-app",
  "lunar-core",
+ "lunar-plugins-official",
  "lunar-remote",
  "lunar-video",
  "ndk-context",

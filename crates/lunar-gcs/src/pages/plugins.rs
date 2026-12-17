@@ -60,6 +60,8 @@ pub enum PluginDetailTab {
     Permissions,
     Dependencies,
     Logs,
+    Rules,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -606,6 +608,8 @@ pub struct PluginsPageState {
     pub states: HashMap<String, PluginState>,
     pub last_states_refresh: Option<Instant>,
     pub action_errors: HashMap<String, String>,
+    pub settings_files: HashMap<String, Vec<String>>,
+    pub plugin_settings: super::plugin_settings::PluginSettingsState,
     pub drone_agent: DroneAgentState,
 }
 
@@ -627,6 +631,8 @@ impl Default for PluginsPageState {
             states: HashMap::new(),
             last_states_refresh: None,
             action_errors: HashMap::new(),
+            settings_files: HashMap::new(),
+            plugin_settings: super::plugin_settings::PluginSettingsState::default(),
             drone_agent: DroneAgentState::default(),
         }
     }
@@ -636,6 +642,7 @@ impl PluginsPageState {
     pub fn reload(&mut self, manager: &PluginManager) {
         self.plugins = manager.list();
         self.states = manager.states();
+        self.settings_files = manager.settings_files_map();
         self.last_states_refresh = Some(Instant::now());
         if !self.selected_remote && self.selected_plugin_id.is_none() {
             if let Some(first) = self.plugins.first() {
@@ -647,16 +654,19 @@ impl PluginsPageState {
     }
 }
 
-struct PluginStateInfo {
-    badge_text: &'static str,
-    tone: BadgeTone,
-    detail_text: Option<String>,
-    is_error: bool,
-    can_start: bool,
-    can_stop: bool,
+pub(super) struct PluginStateInfo {
+    pub(super) badge_text: &'static str,
+    pub(super) tone: BadgeTone,
+    pub(super) detail_text: Option<String>,
+    pub(super) is_error: bool,
+    pub(super) can_start: bool,
+    pub(super) can_stop: bool,
 }
 
-fn resolve_plugin_state_info(state_opt: Option<&PluginState>, is_enabled: bool) -> PluginStateInfo {
+pub(super) fn resolve_plugin_state_info(
+    state_opt: Option<&PluginState>,
+    is_enabled: bool,
+) -> PluginStateInfo {
     match state_opt {
         Some(PluginState::Running) => PluginStateInfo {
             badge_text: i18n::t(Key::PluginStateRunning),
@@ -2478,24 +2488,39 @@ fn render_plugin_details(
         ui.add_space(10.0);
     }
 
-    // 2. Segmented tabs: Genel / İzinler / Bağımlılıklar / Günlük
-    shared::tab_bar(
-        ui,
-        colors,
-        &mut state.detail_tab,
-        &[
-            (PluginDetailTab::General, i18n::t(Key::SettingsTabGeneral)),
-            (
-                PluginDetailTab::Permissions,
-                i18n::t(Key::PluginsTabPermissions),
-            ),
-            (
-                PluginDetailTab::Dependencies,
-                i18n::t(Key::PluginsTabDependencies),
-            ),
-            (PluginDetailTab::Logs, i18n::t(Key::PluginsTabLogs)),
-        ],
-    );
+    let files = state
+        .settings_files
+        .get(&plugin.id)
+        .cloned()
+        .unwrap_or_default();
+    let is_alert_rules = plugin.id == super::plugin_settings::ALERT_RULES_PLUGIN_ID;
+
+    if (state.detail_tab == PluginDetailTab::Rules && !is_alert_rules)
+        || (state.detail_tab == PluginDetailTab::Settings && files.is_empty())
+    {
+        state.detail_tab = PluginDetailTab::General;
+    }
+
+    // 2. Segmented tabs: Genel / İzinler / Bağımlılıklar / Günlük [/ Kurallar] [/ Ayarlar]
+    let mut tabs = vec![
+        (PluginDetailTab::General, i18n::t(Key::SettingsTabGeneral)),
+        (
+            PluginDetailTab::Permissions,
+            i18n::t(Key::PluginsTabPermissions),
+        ),
+        (
+            PluginDetailTab::Dependencies,
+            i18n::t(Key::PluginsTabDependencies),
+        ),
+        (PluginDetailTab::Logs, i18n::t(Key::PluginsTabLogs)),
+    ];
+    if is_alert_rules {
+        tabs.push((PluginDetailTab::Rules, i18n::t(Key::PluginsTabRules)));
+    }
+    if !files.is_empty() {
+        tabs.push((PluginDetailTab::Settings, i18n::t(Key::PluginsTabSettings)));
+    }
+    shared::tab_bar(ui, colors, &mut state.detail_tab, &tabs);
     ui.add_space(12.0);
 
     // 3. Tab content
@@ -2830,6 +2855,33 @@ fn render_plugin_details(
                             }
                         });
                 });
+        }
+        PluginDetailTab::Rules => {
+            super::plugin_settings::render_rules_tab(
+                ui,
+                &mut state.plugin_settings,
+                &mut state.action_errors,
+                &mut state.states,
+                &mut state.last_states_refresh,
+                plugin,
+                manager,
+                session,
+                colors,
+            );
+        }
+        PluginDetailTab::Settings => {
+            super::plugin_settings::render_settings_tab(
+                ui,
+                &mut state.plugin_settings,
+                &mut state.action_errors,
+                &mut state.states,
+                &mut state.last_states_refresh,
+                plugin,
+                &files,
+                manager,
+                session,
+                colors,
+            );
         }
     }
 }

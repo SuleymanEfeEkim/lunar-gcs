@@ -12,6 +12,7 @@ use lunar_plugin_host::api::plugin_command_allowed;
 /// ArduCopter modes a plugin may switch to: AUTO, GUIDED, LOITER, RTL, LAND,
 /// POSHOLD, BRAKE.
 const PLUGIN_ALLOWED_MODES: [u32; 7] = [3, 4, 5, 6, 9, 16, 17];
+pub use lunar_plugin_host::manifest::{PluginSettings, TomlSyntaxError, validate_toml_syntax};
 use lunar_plugin_host::rpc;
 pub use lunar_plugin_host::{
     DiscoveredPlugin, HostCall, PluginDetail, PluginHost, PluginRuntime, PluginState,
@@ -310,6 +311,81 @@ impl PluginManager {
             .to_string());
         }
         self.runtime.stop(id).map_err(|e| e.to_string())
+    }
+
+    /// Restarts a plugin process (stops if running, then starts).
+    pub fn restart(&self, session: &Session, id: &str) -> Result<(), String> {
+        if !session.authorize(
+            Permission::AppAdmin,
+            lunar_core::lang::pick("Eklenti yeniden başlat", "Restart plugin"),
+        ) {
+            return Err(lunar_core::lang::pick(
+                "Bu işlem için yetkiniz yok",
+                "You do not have permission for this action",
+            )
+            .to_string());
+        }
+        let host = self
+            .host
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let details = host.list_plugins();
+        if let Some(detail) = details.iter().find(|p| p.id == id) {
+            if !detail.enabled {
+                return Err(lunar_core::lang::pick(
+                    "Devre dışı eklenti yeniden başlatılamaz",
+                    "Disabled plugin cannot be restarted",
+                )
+                .to_string());
+            }
+            if matches!(detail.state, PluginState::MissingDeps(_)) {
+                return Err(lunar_core::lang::pick(
+                    "Eksik bağımlılıklar nedeniyle yeniden başlatılamaz",
+                    "Cannot restart due to missing dependencies",
+                )
+                .to_string());
+            }
+        }
+        self.runtime.restart(id, &host).map_err(|e| e.to_string())
+    }
+
+    /// Returns the per-plugin persistent data directory (`<storage_dir>/<id>/files`)
+    /// matching the `data_dir` sent to the plugin in `initialize`.
+    pub fn data_dir(&self, id: &str) -> std::path::PathBuf {
+        self.runtime.data_dir(id)
+    }
+
+    /// Returns the editable TOML settings filenames declared in `[settings]` for `id`.
+    pub fn settings_files(&self, id: &str) -> Vec<String> {
+        let host = self
+            .host
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        host.discovered()
+            .get(id)
+            .and_then(|d| {
+                PluginSettings::load_manifest_file(d.path.join("plugin.toml"))
+                    .ok()
+                    .map(|s| s.files)
+            })
+            .unwrap_or_default()
+    }
+
+    /// Returns a map from plugin ID to declared `[settings].files` for all discovered plugins.
+    pub fn settings_files_map(&self) -> HashMap<String, Vec<String>> {
+        let host = self
+            .host
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        host.discovered()
+            .iter()
+            .map(|(id, disc)| {
+                let files = PluginSettings::load_manifest_file(disc.path.join("plugin.toml"))
+                    .map(|s| s.files)
+                    .unwrap_or_default();
+                (id.clone(), files)
+            })
+            .collect()
     }
 
     /// Returns active plugins that depend on `id`.
@@ -1542,5 +1618,51 @@ version = "0.1.0"
                 speak: true
             }
         );
+    }
+
+    #[test]
+    fn test_plugin_manager_data_dir_and_settings_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_plugin_mgr_settings_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let plugin_dir = dir.join("cfg-plugin");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(
+            plugin_dir.join("plugin.toml"),
+            r#"
+[plugin]
+id = "cfg-plugin"
+name = "Config Plugin"
+version = "0.1.0"
+
+[settings]
+files = ["ayarlar.toml", "../bad.toml"]
+"#,
+        )
+        .unwrap();
+
+        let manager = PluginManager::new();
+        manager.host.lock().unwrap().add_search_path(&dir);
+
+        assert_eq!(
+            manager.settings_files("cfg-plugin"),
+            vec!["ayarlar.toml".to_string()]
+        );
+        assert_eq!(
+            manager.settings_files_map().get("cfg-plugin"),
+            Some(&vec!["ayarlar.toml".to_string()])
+        );
+
+        let data_dir = manager.data_dir("cfg-plugin");
+        assert!(data_dir.ends_with(std::path::Path::new("cfg-plugin").join("files")));
+
+        let session = Session::new(|| ());
+        assert!(manager.restart(&session, "nonexistent-plugin").is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

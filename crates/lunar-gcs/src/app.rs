@@ -98,6 +98,10 @@ pub struct CliArgs {
     pub setup_step: Option<usize>,
     /// `--settings-tab map|joystick|...`: open Settings on that tab (screenshots).
     pub settings_tab: Option<crate::pages::settings::SettingsTab>,
+    /// `--plugin <id>`: open the Plugins page with this plugin selected (screenshots).
+    pub plugin: Option<String>,
+    /// `--plugin-tab general|rules|settings|logs`: detail tab for `--plugin`.
+    pub plugin_tab: Option<crate::pages::plugins::PluginDetailTab>,
     /// `--analysis-tab inspector|plot|log-charts|replay|logs|files`: open Analysis on that tab.
     pub analysis_tab: Option<crate::pages::analysis::AnalysisTab>,
     /// `--plan FILE`: load a QGC `.plan` into the Plan page draft at startup (not uploaded).
@@ -139,6 +143,8 @@ impl Default for CliArgs {
             lang: None,
             setup_step: None,
             settings_tab: None,
+            plugin: None,
+            plugin_tab: None,
             analysis_tab: None,
             edit_layout: false,
             tuning: false,
@@ -262,6 +268,23 @@ where
                     _ => Some(SettingsTab::General),
                 };
                 result.page.get_or_insert(Page::Settings);
+            }
+        } else if arg_str == "--plugin" {
+            if let Some(next) = iter.next() {
+                result.plugin = Some(next.as_ref().trim().to_string());
+                result.page.get_or_insert(Page::Plugins);
+            }
+        } else if arg_str == "--plugin-tab" {
+            if let Some(next) = iter.next() {
+                use crate::pages::plugins::PluginDetailTab;
+                result.plugin_tab = match next.as_ref().trim().to_ascii_lowercase().as_str() {
+                    "rules" => Some(PluginDetailTab::Rules),
+                    "settings" => Some(PluginDetailTab::Settings),
+                    "logs" => Some(PluginDetailTab::Logs),
+                    "permissions" => Some(PluginDetailTab::Permissions),
+                    "dependencies" => Some(PluginDetailTab::Dependencies),
+                    _ => Some(PluginDetailTab::General),
+                };
             }
         } else if arg_str == "--setup-step" {
             if let Some(next) = iter.next() {
@@ -691,7 +714,11 @@ impl LunarGcsApp {
                 s
             },
             simulation_page_state: SimulationPageState::default(),
-            plugins_page_state: PluginsPageState::default(),
+            plugins_page_state: PluginsPageState {
+                selected_plugin_id: cli.plugin.clone(),
+                detail_tab: cli.plugin_tab.unwrap_or_default(),
+                ..PluginsPageState::default()
+            },
             settings_page_state: SettingsPageState {
                 active_tab: cli.settings_tab.unwrap_or_default(),
                 ..SettingsPageState::default()

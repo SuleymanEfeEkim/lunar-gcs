@@ -220,6 +220,52 @@ impl PluginRuntime {
         self.inner.stop_one(plugin_id).await
     }
 
+    /// Synchronously restarts a single plugin process (stops then starts sequentially in background).
+    pub fn restart(&self, plugin_id: &str, host: &PluginHost) -> Result<(), String> {
+        let inner = Arc::clone(&self.inner);
+        inner.sync_from_host(host);
+        let id = plugin_id.to_string();
+
+        {
+            let regs = inner
+                .registrations
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            if !regs.contains_key(&id) {
+                return Err(if lunar_core::lang::is_english() {
+                    format!("Plugin not found: {id}")
+                } else {
+                    format!("Eklenti bulunamadı: {id}")
+                });
+            }
+        }
+
+        {
+            let mut states = inner.states.write().unwrap_or_else(|e| e.into_inner());
+            states.insert(id.clone(), PluginState::Starting);
+        }
+
+        self.inner.handle.spawn(async move {
+            let _ = inner.stop_one(&id).await;
+            let _ = inner.start_one(&id).await;
+        });
+
+        Ok(())
+    }
+
+    /// Asynchronously restarts a single plugin process (stops then starts sequentially).
+    pub async fn restart_async(&self, plugin_id: &str, host: &PluginHost) -> Result<(), String> {
+        let inner = Arc::clone(&self.inner);
+        inner.sync_from_host(host);
+        inner.stop_one(plugin_id).await?;
+        inner.start_one(plugin_id).await
+    }
+
+    /// Returns the persistent per-plugin data directory passed to the plugin in `initialize`.
+    pub fn data_dir(&self, plugin_id: &str) -> PathBuf {
+        plugin_data_dir(&self.inner.config, plugin_id)
+    }
+
     /// Synchronously stops all running plugins in reverse start order.
     pub fn stop_all(&self) {
         let inner = Arc::clone(&self.inner);
@@ -873,7 +919,8 @@ impl PluginRuntimeInner {
     }
 }
 
-fn plugin_data_dir(config: &RuntimeConfig, plugin_id: &str) -> PathBuf {
+/// Computes the persistent per-plugin data directory (`<storage_dir>/<sanitized_id>/files`).
+pub fn plugin_data_dir(config: &RuntimeConfig, plugin_id: &str) -> PathBuf {
     let raw = get_storage_dir(config)
         .join(sanitize_plugin_id(plugin_id))
         .join("files");
@@ -2104,5 +2151,16 @@ version = "1.0.0"
             build_initialize_params(&config, "ornek/test", &reg)
         });
         assert_eq!(en_params["lang"], "en");
+
+        let rt = PluginRuntime::with_config(
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("rt")
+                .handle()
+                .clone(),
+            config.clone(),
+        );
+        assert_eq!(rt.data_dir("ornek/test"), data_dir);
+        assert_eq!(plugin_data_dir(&config, "ornek/test"), data_dir);
     }
 }
