@@ -34,7 +34,9 @@ crates/lunar-agent/src/plugins.rs
 crates/lunar-agent/src/protocol.rs
 crates/lunar-agent/src/runner.rs
 crates/lunar-app/Cargo.toml
+crates/lunar-app/assets/country_bbox.json
 crates/lunar-app/src/agent_client.rs
+crates/lunar-app/src/airspace.rs
 crates/lunar-app/src/alerts.rs
 crates/lunar-app/src/auth.rs
 crates/lunar-app/src/commands.rs
@@ -58,6 +60,13 @@ crates/lunar-app/src/sound.rs
 crates/lunar-app/src/survey.rs
 crates/lunar-app/src/telemetry.rs
 crates/lunar-app/src/updates.rs
+crates/lunar-app/src/wx.rs
+crates/lunar-app/tests/fixtures/gnss_gps.tle
+crates/lunar-app/tests/fixtures/met_norway.json
+crates/lunar-app/tests/fixtures/noaa_kp_arrays.json
+crates/lunar-app/tests/fixtures/noaa_kp_objects.json
+crates/lunar-app/tests/fixtures/open_meteo.json
+crates/lunar-app/tests/fixtures/openaip_sample.geojson
 crates/lunar-app/tests/sim_e2e.rs
 crates/lunar-app/tests/sitl_smoke.rs
 crates/lunar-cli/Cargo.toml
@@ -167,6 +176,7 @@ crates/lunar-gcs/src/pages/settings.rs
 crates/lunar-gcs/src/pages/setup.rs
 crates/lunar-gcs/src/pages/simulation.rs
 crates/lunar-gcs/src/pages/tuning.rs
+crates/lunar-gcs/src/pages/weather.rs
 crates/lunar-gcs/src/theme.rs
 crates/lunar-gcs/src/video.rs
 crates/lunar-gcs/src/widgets/camera_widget.rs
@@ -436,6 +446,9 @@ docs/tasks/081-mavlink-share.md
 docs/tasks/082-android-app.md
 docs/tasks/083-android-usb-tts.md
 docs/tasks/084-demo-recording.md
+docs/tasks/085a-flight-weather-airspace-core.md
+docs/tasks/085b-flight-weather-airspace-ui.md
+docs/tasks/085c-airspace-review-fixes.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -459,4 +472,3 @@ scripts/linux/build-deb.sh
 scripts/linux/lunar-gcs.desktop
 scripts/macos/Info.plist
 scripts/macos/build-dmg.sh
-crates/lunar-app/assets/country_bbox.json
