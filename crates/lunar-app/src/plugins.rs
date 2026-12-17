@@ -3,8 +3,9 @@
 //! Exposes thread-safe listing of installed plugins, dependency analysis,
 //! persistent enabling/disabling, process lifecycle control, and host call draining (041e).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use lunar_plugin_host::api::plugin_command_allowed;
 
@@ -65,11 +66,135 @@ pub(crate) fn plugin_telemetry_json(snapshot: &SessionSnapshot) -> Value {
     })
 }
 
+/// Maximum number of pending plugin UI notices queued before dropping the oldest.
+pub const MAX_UI_NOTICES: usize = 50;
+const MAX_NOTICE_CHARS: usize = 200;
+const PLUGIN_TOAST_COOLDOWN: Duration = Duration::from_secs(2);
+const PLUGIN_SPEAK_COOLDOWN: Duration = Duration::from_secs(6);
+const GLOBAL_SPEAK_COOLDOWN: Duration = Duration::from_secs(3);
+const PHRASE_SPEAK_COOLDOWN: Duration = Duration::from_secs(30);
+
+/// Severity level for a plugin UI notification (`ui.notify`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeLevel {
+    Info,
+    Warning,
+    Error,
+}
+
+impl NoticeLevel {
+    /// Parses a notification level string (`"info"`, `"warning"`, `"error"`).
+    /// Unknown strings fall back to [`NoticeLevel::Info`].
+    pub fn from_level_str(level: &str) -> Self {
+        match level.trim().to_ascii_lowercase().as_str() {
+            "error" => Self::Error,
+            "warning" => Self::Warning,
+            _ => Self::Info,
+        }
+    }
+
+    /// Maps this notice level to a session [`EventSeverity`].
+    pub const fn to_event_severity(self) -> EventSeverity {
+        match self {
+            Self::Info => EventSeverity::Info,
+            Self::Warning => EventSeverity::Warning,
+            Self::Error => EventSeverity::Error,
+        }
+    }
+}
+
+/// Sanitized plugin notification queued for on-screen toast and voice delivery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginNotice {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub level: NoticeLevel,
+    pub text: String,
+}
+
+/// Rate-limiter admission decision for a single [`PluginNotice`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlertDecision {
+    pub toast: bool,
+    pub speak: bool,
+}
+
+/// Per-plugin and global rate limiter for plugin toast and voice alerts.
+#[derive(Debug, Default)]
+pub struct PluginAlertLimiter {
+    last_toast_by_plugin: HashMap<String, Instant>,
+    last_speak_by_plugin: HashMap<String, Instant>,
+    last_global_speak: Option<Instant>,
+    last_phrase_speak: HashMap<(String, String), Instant>,
+}
+
+impl PluginAlertLimiter {
+    /// Creates an empty rate limiter.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Evaluates whether `notice` should trigger an on-screen toast and/or voice alert at `now`.
+    pub fn admit(&mut self, notice: &PluginNotice, now: Instant) -> AlertDecision {
+        let toast = self
+            .last_toast_by_plugin
+            .get(&notice.plugin_id)
+            .is_none_or(|&prev| now.saturating_duration_since(prev) >= PLUGIN_TOAST_COOLDOWN);
+        if toast {
+            self.last_toast_by_plugin
+                .insert(notice.plugin_id.clone(), now);
+        }
+
+        let is_audible = matches!(notice.level, NoticeLevel::Warning | NoticeLevel::Error);
+        let speak = if !is_audible {
+            false
+        } else {
+            let plugin_ok = self
+                .last_speak_by_plugin
+                .get(&notice.plugin_id)
+                .is_none_or(|&prev| now.saturating_duration_since(prev) >= PLUGIN_SPEAK_COOLDOWN);
+            let global_ok = self
+                .last_global_speak
+                .is_none_or(|prev| now.saturating_duration_since(prev) >= GLOBAL_SPEAK_COOLDOWN);
+            let phrase_key = (notice.plugin_id.clone(), notice.text.clone());
+            let phrase_ok = self
+                .last_phrase_speak
+                .get(&phrase_key)
+                .is_none_or(|&prev| now.saturating_duration_since(prev) >= PHRASE_SPEAK_COOLDOWN);
+
+            if plugin_ok && global_ok && phrase_ok {
+                self.last_speak_by_plugin
+                    .insert(notice.plugin_id.clone(), now);
+                self.last_global_speak = Some(now);
+                if self.last_phrase_speak.len() >= 256 {
+                    self.last_phrase_speak.retain(|_, &mut prev| {
+                        now.saturating_duration_since(prev) < PHRASE_SPEAK_COOLDOWN
+                    });
+                }
+                self.last_phrase_speak.insert(phrase_key, now);
+                true
+            } else {
+                false
+            }
+        };
+
+        AlertDecision { toast, speak }
+    }
+}
+
+fn sanitize_notice_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_NOTICE_CHARS)
+        .collect()
+}
+
 /// Thread-safe manager for plugins installed on the system and their running processes.
 pub struct PluginManager {
     host: Mutex<PluginHost>,
     runtime: PluginRuntime,
     host_calls_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<HostCall>>>,
+    ui_notices: Mutex<VecDeque<PluginNotice>>,
 }
 
 impl Default for PluginManager {
@@ -115,6 +240,7 @@ impl PluginManager {
             host: Mutex::new(host),
             runtime,
             host_calls_rx: Mutex::new(host_calls_rx),
+            ui_notices: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -240,6 +366,40 @@ impl PluginManager {
         self.runtime.stderr_tail(plugin_id)
     }
 
+    /// Drains pending plugin UI notifications in FIFO order.
+    pub fn take_ui_notices(&self) -> Vec<PluginNotice> {
+        let mut guard = self
+            .ui_notices
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.drain(..).collect()
+    }
+
+    fn push_ui_notice(&self, notice: PluginNotice) {
+        let mut guard = self
+            .ui_notices
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while guard.len() >= MAX_UI_NOTICES {
+            guard.pop_front();
+        }
+        guard.push_back(notice);
+    }
+
+    fn plugin_display_name(&self, plugin_id: &str) -> String {
+        let host = self
+            .host
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let raw = host
+            .discovered()
+            .get(plugin_id)
+            .map(|d| d.manifest.plugin.name.trim())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(plugin_id);
+        raw.chars().filter(|c| !c.is_control()).collect()
+    }
+
     /// Answers plugin telemetry requests on a background thread so they never wait for a UI frame
     /// (the subscription loop gives each request 500 ms; an idle or minimised window repaints far less
     /// often). Every other host call is forwarded unchanged to [`Self::drain_host_calls`].
@@ -309,19 +469,25 @@ impl PluginManager {
                 level,
                 text,
             } => {
-                let severity = match level.as_str() {
-                    "error" => EventSeverity::Error,
-                    "warning" => EventSeverity::Warning,
-                    _ => EventSeverity::Info,
-                };
-                let event_text = format!("{plugin_id}: {text}");
+                let notice_level = NoticeLevel::from_level_str(&level);
+                let severity = notice_level.to_event_severity();
+                let plugin_name = self.plugin_display_name(&plugin_id);
+                let clean_text = sanitize_notice_text(&text);
+                let event_text = format!("{plugin_name}: {clean_text}");
                 tracing::info!(
                     plugin = %plugin_id,
                     level = %level,
                     severity = ?severity,
-                    text = %text,
+                    text = %clean_text,
                     "GCS Plugin Event: {event_text}"
                 );
+                session.push_plugin_event(&plugin_name, severity, &clean_text);
+                self.push_ui_notice(PluginNotice {
+                    plugin_id,
+                    plugin_name,
+                    level: notice_level,
+                    text: clean_text,
+                });
             }
             HostCall::ParamGet {
                 plugin_id: _,
@@ -1041,5 +1207,340 @@ mod tests {
         let dist = filled["dist_home_m"].as_f64().unwrap();
         assert!((dist - expected_dist).abs() < 1.0, "dist={dist}");
         assert!((dist - 111.19).abs() < 1.0, "dist={dist}");
+    }
+
+    #[test]
+    fn test_notice_level_unknown_defaults_to_info() {
+        assert_eq!(NoticeLevel::from_level_str("info"), NoticeLevel::Info);
+        assert_eq!(NoticeLevel::from_level_str("warning"), NoticeLevel::Warning);
+        assert_eq!(NoticeLevel::from_level_str("WARNING"), NoticeLevel::Warning);
+        assert_eq!(NoticeLevel::from_level_str("error"), NoticeLevel::Error);
+        assert_eq!(NoticeLevel::from_level_str(" Error "), NoticeLevel::Error);
+        assert_eq!(NoticeLevel::from_level_str("debug"), NoticeLevel::Info);
+        assert_eq!(NoticeLevel::from_level_str("critical"), NoticeLevel::Info);
+        assert_eq!(NoticeLevel::from_level_str(""), NoticeLevel::Info);
+    }
+
+    #[test]
+    fn test_notify_text_truncation_and_control_char_stripping() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+
+        let raw_text = format!("120\n m\t aşıldı\x07 {}", "ş".repeat(250));
+        manager.handle_host_call(
+            &session,
+            HostCall::Notify {
+                plugin_id: "uyari-kurallari".to_string(),
+                level: "warning".to_string(),
+                text: raw_text,
+            },
+        );
+
+        let notices = manager.take_ui_notices();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].level, NoticeLevel::Warning);
+        assert_eq!(notices[0].text.chars().count(), MAX_NOTICE_CHARS);
+        assert!(!notices[0].text.chars().any(char::is_control));
+        assert!(notices[0].text.starts_with("120 m aşıldı "));
+
+        // Verify Session::push_plugin_event also truncates & strips when called directly.
+        let direct_raw = format!("Başlık\r\n\x1b[31m{}", "ğ".repeat(250));
+        session.push_plugin_event("Test\nPlugin", EventSeverity::Error, &direct_raw);
+        let events = session.snapshot().events;
+        let last = events.back().expect("direct event");
+        assert_eq!(last.source, crate::session::EventSource::Gcs);
+        assert_eq!(last.severity, EventSeverity::Error);
+        let expected_prefix = "TestPlugin: ";
+        assert!(last.text.starts_with(expected_prefix));
+        let body = &last.text[expected_prefix.len()..];
+        assert_eq!(body.chars().count(), 200);
+        assert!(!last.text.chars().any(char::is_control));
+    }
+
+    #[test]
+    fn test_notify_queue_bound_drops_oldest() {
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+
+        for i in 0..55 {
+            manager.handle_host_call(
+                &session,
+                HostCall::Notify {
+                    plugin_id: "p".to_string(),
+                    level: "info".to_string(),
+                    text: format!("msg-{i}"),
+                },
+            );
+        }
+
+        let notices = manager.take_ui_notices();
+        assert_eq!(notices.len(), MAX_UI_NOTICES);
+        assert_eq!(notices.first().unwrap().text, "msg-5");
+        assert_eq!(notices.last().unwrap().text, "msg-54");
+        assert!(manager.take_ui_notices().is_empty());
+    }
+
+    #[test]
+    fn test_notify_uses_manifest_name_and_pushes_event_log() {
+        let dir = std::env::temp_dir().join(format!(
+            "lunar_plugin_notify_name_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let plugin_dir = dir.join("custom-rules");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(
+            plugin_dir.join("plugin.toml"),
+            r#"
+[plugin]
+id = "custom.rules"
+name = "Uyarı Kuralları"
+version = "0.1.0"
+"#,
+        )
+        .unwrap();
+
+        let session = Session::new(|| ());
+        let manager = PluginManager::new();
+        manager.host.lock().unwrap().add_search_path(&dir);
+
+        manager.handle_host_call(
+            &session,
+            HostCall::Notify {
+                plugin_id: "custom.rules".to_string(),
+                level: "warning".to_string(),
+                text: "120 m aşıldı".to_string(),
+            },
+        );
+        manager.handle_host_call(
+            &session,
+            HostCall::Notify {
+                plugin_id: "unknown.plugin".to_string(),
+                level: "unknown_level".to_string(),
+                text: "Bilgi".to_string(),
+            },
+        );
+
+        let notices = manager.take_ui_notices();
+        assert_eq!(notices.len(), 2);
+        assert_eq!(notices[0].plugin_name, "Uyarı Kuralları");
+        assert_eq!(notices[0].level, NoticeLevel::Warning);
+        assert_eq!(notices[1].plugin_name, "unknown.plugin");
+        assert_eq!(notices[1].level, NoticeLevel::Info);
+
+        let events = session.snapshot().events;
+        assert!(events.iter().any(|e| {
+            e.source == crate::session::EventSource::Gcs
+                && e.severity == EventSeverity::Warning
+                && e.text == "Uyarı Kuralları: 120 m aşıldı"
+        }));
+        assert!(events.iter().any(|e| {
+            e.source == crate::session::EventSource::Gcs
+                && e.severity == EventSeverity::Info
+                && e.text == "unknown.plugin: Bilgi"
+        }));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn make_notice(id: &str, level: NoticeLevel, text: &str) -> PluginNotice {
+        PluginNotice {
+            plugin_id: id.to_string(),
+            plugin_name: id.to_string(),
+            level,
+            text: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn test_alert_limiter_toast_rate_limit_2s_per_plugin() {
+        let t0 = Instant::now();
+        let mut limiter = PluginAlertLimiter::new();
+
+        let n_a = make_notice("a", NoticeLevel::Info, "one");
+        let n_b = make_notice("b", NoticeLevel::Info, "two");
+
+        assert_eq!(
+            limiter.admit(&n_a, t0),
+            AlertDecision {
+                toast: true,
+                speak: false
+            }
+        );
+        // Same plugin within 2 s -> toast suppressed, independent plugin still allowed.
+        assert_eq!(
+            limiter.admit(&n_a, t0 + Duration::from_millis(1999)),
+            AlertDecision {
+                toast: false,
+                speak: false
+            }
+        );
+        assert_eq!(
+            limiter.admit(&n_b, t0 + Duration::from_millis(500)),
+            AlertDecision {
+                toast: true,
+                speak: false
+            }
+        );
+        // Exactly at 2 s from t0 -> toast allowed again (suppressed attempt did not extend cooldown).
+        assert_eq!(
+            limiter.admit(&n_a, t0 + Duration::from_secs(2)),
+            AlertDecision {
+                toast: true,
+                speak: false
+            }
+        );
+    }
+
+    #[test]
+    fn test_alert_limiter_info_never_spoken_and_does_not_block_warning() {
+        let t0 = Instant::now();
+        let mut limiter = PluginAlertLimiter::new();
+
+        let info = make_notice("a", NoticeLevel::Info, "info");
+        assert_eq!(
+            limiter.admit(&info, t0),
+            AlertDecision {
+                toast: true,
+                speak: false
+            }
+        );
+
+        let warn = make_notice("a", NoticeLevel::Warning, "120 m aşıldı");
+        // Within 2s toast window, so toast=false, but speak=true because Info didn't consume speak cooldown.
+        assert_eq!(
+            limiter.admit(&warn, t0 + Duration::from_millis(500)),
+            AlertDecision {
+                toast: false,
+                speak: true
+            }
+        );
+    }
+
+    #[test]
+    fn test_alert_limiter_speak_per_plugin_6s_and_global_3s() {
+        let t0 = Instant::now();
+        let mut limiter = PluginAlertLimiter::new();
+
+        // Plugin A speaks at t0.
+        assert_eq!(
+            limiter.admit(&make_notice("a", NoticeLevel::Warning, "a1"), t0),
+            AlertDecision {
+                toast: true,
+                speak: true
+            }
+        );
+
+        // Plugin B within 3s global window -> toast allowed, speak suppressed.
+        assert_eq!(
+            limiter.admit(
+                &make_notice("b", NoticeLevel::Error, "b1"),
+                t0 + Duration::from_millis(2999)
+            ),
+            AlertDecision {
+                toast: true,
+                speak: false
+            }
+        );
+
+        // Plugin B at 3s global window -> allowed (previous suppression didn't lock plugin B).
+        assert_eq!(
+            limiter.admit(
+                &make_notice("b", NoticeLevel::Error, "b2"),
+                t0 + Duration::from_secs(5)
+            ),
+            AlertDecision {
+                toast: true,
+                speak: true
+            }
+        );
+
+        // Plugin A at t0+5.5s: 6s per-plugin cooldown not elapsed yet.
+        assert_eq!(
+            limiter.admit(
+                &make_notice("a", NoticeLevel::Warning, "a2"),
+                t0 + Duration::from_millis(5500)
+            ),
+            AlertDecision {
+                toast: true,
+                speak: false
+            }
+        );
+
+        // Plugin A at t0+8s: >=6s since A spoke AND >=3s since global B spoke at t0+5s.
+        assert_eq!(
+            limiter.admit(
+                &make_notice("a", NoticeLevel::Warning, "a3"),
+                t0 + Duration::from_secs(8)
+            ),
+            AlertDecision {
+                toast: true,
+                speak: true
+            }
+        );
+    }
+
+    #[test]
+    fn test_alert_limiter_identical_text_30s_per_plugin() {
+        let t0 = Instant::now();
+        let mut limiter = PluginAlertLimiter::new();
+
+        assert_eq!(
+            limiter.admit(&make_notice("a", NoticeLevel::Warning, "Batarya düşük"), t0),
+            AlertDecision {
+                toast: true,
+                speak: true
+            }
+        );
+
+        // Another plugin with the same text is allowed after global 3s cooldown.
+        assert_eq!(
+            limiter.admit(
+                &make_notice("b", NoticeLevel::Warning, "Batarya düşük"),
+                t0 + Duration::from_secs(3)
+            ),
+            AlertDecision {
+                toast: true,
+                speak: true
+            }
+        );
+
+        // Plugin A with different text after 6s is allowed.
+        assert_eq!(
+            limiter.admit(
+                &make_notice("a", NoticeLevel::Error, "GPS kaybı"),
+                t0 + Duration::from_secs(7)
+            ),
+            AlertDecision {
+                toast: true,
+                speak: true
+            }
+        );
+
+        // Plugin A repeating "Batarya düşük" at 29s (< 30s) -> toast=true, speak=false.
+        assert_eq!(
+            limiter.admit(
+                &make_notice("a", NoticeLevel::Warning, "Batarya düşük"),
+                t0 + Duration::from_secs(29)
+            ),
+            AlertDecision {
+                toast: true,
+                speak: false
+            }
+        );
+
+        // Plugin A repeating "Batarya düşük" at 30s -> speak allowed again; toast still on 2s cooldown from 29s.
+        assert_eq!(
+            limiter.admit(
+                &make_notice("a", NoticeLevel::Warning, "Batarya düşük"),
+                t0 + Duration::from_secs(30)
+            ),
+            AlertDecision {
+                toast: false,
+                speak: true
+            }
+        );
     }
 }

@@ -726,6 +726,19 @@ impl Session {
         (self.repaint)();
     }
 
+    /// Pushes a plugin notification event to the session event log (`EventSource::Gcs`),
+    /// stripping control characters and truncating `text` to 200 characters (char-safe).
+    pub(crate) fn push_plugin_event(&self, plugin_name: &str, severity: EventSeverity, text: &str) {
+        let clean_name: String = plugin_name.chars().filter(|c| !c.is_control()).collect();
+        let clean_text: String = text.chars().filter(|c| !c.is_control()).take(200).collect();
+        let event_text = format!("{clean_name}: {clean_text}");
+        self.shared
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_event(severity, event_text, EventSource::Gcs);
+        (self.repaint)();
+    }
+
     /// Returns the currently active `MissionClient`, if any (raw access).
     fn raw_mission_client(&self) -> Option<lunar_core::mission::MissionClient> {
         self.missions

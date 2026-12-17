@@ -575,6 +575,19 @@ Araç üzerindeki korumasız bir parametrenin değerini günceller (`confirm_cri
 #### 8. `ui.notify`
 GCS arayüzünde kullanıcıya bilgi, uyarı veya hata bildirimi gösterir.
 - **Gerekli İzin:** Yok
+- **Göründüğü Yerler:**
+  - **Olay Günlüğü (Event Log):** Tüm bildirimler oturum olay günlüğüne (`EventSource::Gcs`) `"<Eklenti Adı>: <metin>"` biçiminde eklenir (manifestteki `plugin.name`, yoksa `plugin.id` kullanılır).
+  - **Ekran Bildirimi (Toast):** Tüm sayfalarda ekranın alt orta kısmında açılır uyarı olarak gösterilir (*Ayarlar > Genel > Sesli uyarılar > Eklenti uyarılarını ekranda göster* seçeneğinden kapatılabilir).
+  - **Sesli Uyarı (TTS):** Yalnızca `"warning"` ve `"error"` düzeyindeki bildirimlerin metni sesli uyarı motoru tarafından okunur (*Ayarlar > Genel > Sesli uyarılar > Eklenti uyarılarını sesli oku (uyarı ve hata)* seçeneğinden kapatılabilir; üst çubuktaki sessize alma ve `LUNAR_MUTE` kurallarına uyar).
+- **Bildirim Düzeyleri (`level`):**
+  - `"info"`: Olay günlüğünde Bilgi, ekranda yeşil/normal açılır uyarı olarak görünür; sesli okunmaz. Tanınmayan `level` değerleri de `"info"` kabul edilir.
+  - `"warning"`: Olay günlüğünde Uyarı, ekranda kehribar (amber) açılır uyarı olarak görünür ve sesli okunur.
+  - `"error"`: Olay günlüğünde Hata, ekranda kırmızı açılır uyarı olarak görünür ve sesli okunur.
+- **Sınırlar ve Hız Kısıtları:**
+  - **Metin Sınırı:** Kontrol karakterleri temizlenir ve `text` alanı en fazla **200 karakter** (UTF-8 karakter güvenli) ile kırpılır.
+  - **Kuyruk Sınırı:** Bekleyen arayüz bildirim kuyruğu en fazla **50** bildirim tutar (dolduğunda en eski kayıt düşürülür).
+  - **Ekran Bildirimi Hız Sınırı:** Eklenti başına en fazla **2 saniyede 1** açılır uyarı gösterilir (fazlası olay günlüğüne yazılmaya devam eder).
+  - **Sesli Okuma Hız Sınırı:** Eklenti başına en fazla **6 saniyede 1**, tüm eklentiler genelinde en fazla **3 saniyede 1** okuma yapılır; aynı eklentiden gelen özdeş metin **30 saniyede en fazla 1 kez** sesli okunur.
 - **İstek:**
 ```json
 {

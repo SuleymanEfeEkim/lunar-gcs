@@ -522,6 +522,10 @@ pub struct AppSettings {
     pub airspace_enabled: bool,
     #[serde(default = "default_true")]
     pub airspace_auto_download: bool,
+    #[serde(default = "default_true")]
+    pub plugin_alert_toasts: bool,
+    #[serde(default = "default_true")]
+    pub plugin_alert_voice: bool,
     /// When true (used in `--record` / `--demo` runs), `save()` is a no-op so
     /// `~/.lunaruav/settings.json` is never modified.
     #[serde(skip)]
@@ -580,6 +584,8 @@ impl Default for AppSettings {
             temp_unit: TempUnit::C,
             airspace_enabled: false,
             airspace_auto_download: true,
+            plugin_alert_toasts: true,
+            plugin_alert_voice: true,
             no_save: false,
         }
     }
@@ -1065,5 +1071,33 @@ mod tests {
         let json = serde_json::to_string(&custom).unwrap();
         let parsed: AppSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, custom);
+    }
+
+    #[test]
+    fn test_plugin_alert_settings_defaults_and_roundtrip() {
+        let old_json = r#"{
+            "theme": "dark",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default"
+        }"#;
+        let loaded: AppSettings = serde_json::from_str(old_json).expect("old json should load");
+        assert!(loaded.plugin_alert_toasts);
+        assert!(loaded.plugin_alert_voice);
+
+        let custom = AppSettings {
+            plugin_alert_toasts: false,
+            plugin_alert_voice: false,
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_string(&custom).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert!(!parsed.plugin_alert_toasts);
+        assert!(!parsed.plugin_alert_voice);
     }
 }

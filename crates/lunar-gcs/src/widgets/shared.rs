@@ -1186,13 +1186,23 @@ pub fn callout(ui: &mut Ui, colors: &ThemeColors, tone: BadgeTone, icon: &str, t
 }
 
 pub const TOAST_SUCCESS_DURATION_S: f32 = 4.0;
+pub const TOAST_WARNING_DURATION_S: f32 = 6.0;
 pub const TOAST_ERROR_DURATION_S: f32 = 8.0;
 pub const TOAST_MAX_VISIBLE: usize = 3;
+
+/// Visual severity variant for a [`ToastItem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Success,
+    Warning,
+    Error,
+}
 
 /// Single toast notification entry stored in [`ToastQueue`].
 #[derive(Debug, Clone)]
 pub struct ToastItem {
     pub id: u64,
+    pub kind: ToastKind,
     pub is_error: bool,
     pub message: String,
     pub count: u32,
@@ -1225,18 +1235,34 @@ impl ToastQueue {
 
     /// Deterministic variant of [`ToastQueue::push`] for testing.
     pub fn push_at(&mut self, is_error: bool, message: impl Into<String>, now: Instant) {
+        let kind = if is_error {
+            ToastKind::Error
+        } else {
+            ToastKind::Success
+        };
+        self.push_kind_at(kind, message, now);
+    }
+
+    /// Adds a toast with an explicit [`ToastKind`] at the current instant, deduplicating
+    /// matching `(kind, message)` items and capping the queue to [`TOAST_MAX_VISIBLE`].
+    pub fn push_kind(&mut self, kind: ToastKind, message: impl Into<String>) {
+        self.push_kind_at(kind, message, Instant::now());
+    }
+
+    /// Deterministic variant of [`ToastQueue::push_kind`] for testing.
+    pub fn push_kind_at(&mut self, kind: ToastKind, message: impl Into<String>, now: Instant) {
         self.prune_at(now);
         let message = message.into();
-        let duration_s = if is_error {
-            TOAST_ERROR_DURATION_S
-        } else {
-            TOAST_SUCCESS_DURATION_S
+        let duration_s = match kind {
+            ToastKind::Success => TOAST_SUCCESS_DURATION_S,
+            ToastKind::Warning => TOAST_WARNING_DURATION_S,
+            ToastKind::Error => TOAST_ERROR_DURATION_S,
         };
 
         if let Some(existing) = self
             .items
             .iter_mut()
-            .find(|t| t.is_error == is_error && t.message == message)
+            .find(|t| t.kind == kind && t.message == message)
         {
             existing.count = existing.count.saturating_add(1);
             existing.created_at = now;
@@ -1248,7 +1274,8 @@ impl ToastQueue {
         self.next_id = self.next_id.saturating_add(1);
         self.items.push(ToastItem {
             id,
-            is_error,
+            kind,
+            is_error: kind == ToastKind::Error,
             message,
             count: 1,
             created_at: now,
@@ -1367,10 +1394,10 @@ pub fn render_toasts(
                     let prev_rect = ctx.data(|d| d.get_temp::<Rect>(rect_id));
                     let is_hovered = prev_rect.is_some_and(|r| ui.rect_contains_pointer(r));
 
-                    let (accent_color, icon) = if toast.is_error {
-                        (colors.danger, icons::WARNING)
-                    } else {
-                        (colors.ok, icons::CHECK)
+                    let (accent_color, icon) = match toast.kind {
+                        ToastKind::Error => (colors.danger, icons::WARNING),
+                        ToastKind::Warning => (colors.warn, icons::WARNING),
+                        ToastKind::Success => (colors.ok, icons::CHECK),
                     };
 
                     let count_str = (toast.count > 1).then(|| format!("×{}", toast.count));
@@ -3643,6 +3670,31 @@ mod tests {
         assert_eq!(q.len(), 3);
         let msgs: Vec<&str> = q.items().iter().map(|t| t.message.as_str()).collect();
         assert_eq!(msgs, vec!["two", "three", "four"]);
+    }
+
+    #[test]
+    fn test_toast_queue_warning_kind_expiry_and_dedupe() {
+        use std::time::Duration;
+
+        let t0 = Instant::now();
+        let mut q = ToastQueue::default();
+
+        q.push_kind_at(ToastKind::Warning, "Uyarı Kuralları: 120 m aşıldı", t0);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.items()[0].kind, ToastKind::Warning);
+        assert!(!q.items()[0].is_error);
+
+        // Warning does not dedupe with Success or Error for the same message.
+        q.push_kind_at(ToastKind::Success, "Uyarı Kuralları: 120 m aşıldı", t0);
+        assert_eq!(q.len(), 2);
+
+        // Success expires at 4s, Warning remains until 6s.
+        q.prune_at(t0 + Duration::from_secs(4));
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.items()[0].kind, ToastKind::Warning);
+
+        q.prune_at(t0 + Duration::from_secs(6));
+        assert!(q.is_empty());
     }
 
     #[test]

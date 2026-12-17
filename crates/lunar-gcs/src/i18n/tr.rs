@@ -285,6 +285,14 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsVolumeLabel => "Uyarı ses düzeyi",
         Key::SettingsVolumeDesc => "Kritik ve dikkat uyarılarının ses yüksekliği",
         Key::SettingsVolumeTest => "Dene",
+        Key::SettingsPluginAlertToastsLabel => "Eklenti uyarılarını ekranda göster",
+        Key::SettingsPluginAlertToastsDesc => {
+            "Eklentilerden gelen bildirimleri ekranda açılır uyarı olarak gösterir"
+        }
+        Key::SettingsPluginAlertVoiceLabel => "Eklenti uyarılarını sesli oku (uyarı ve hata)",
+        Key::SettingsPluginAlertVoiceDesc => {
+            "Uyarı ve hata düzeyindeki eklenti bildirimlerini sesli olarak okur"
+        }
         Key::SettingsGroupRecording => "Telemetri kaydı",
         Key::SettingsTlogLabel => "Telemetri kaydı (.tlog)",
         Key::SettingsTlogDesc => "Her bağlantıda ~/.lunaruav/tlogs klasörüne kaydedilir",

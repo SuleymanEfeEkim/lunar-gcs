@@ -8,7 +8,7 @@ use eframe::{App, CreationContext, Frame};
 use egui::{CentralPanel, Context, TopBottomPanel};
 use lunar_app::auth::{Role, UserStore};
 use lunar_app::layout::LayoutStore;
-use lunar_app::plugins::PluginManager;
+use lunar_app::plugins::{NoticeLevel, PluginAlertLimiter, PluginManager};
 use lunar_app::session::{ManualControlStopReason, Session, SessionStatus};
 use lunar_app::settings::{AppSettings, ThemeSetting};
 use lunar_app::sim::SimManager;
@@ -404,6 +404,7 @@ struct RecordState {
 pub struct LunarGcsApp {
     session: Arc<Session>,
     plugin_manager: PluginManager,
+    plugin_alert_limiter: PluginAlertLimiter,
     sim_manager: SimManager,
     user_store: Arc<std::sync::Mutex<UserStore>>,
     remote: RemoteAccess,
@@ -649,6 +650,7 @@ impl LunarGcsApp {
         Self {
             session,
             plugin_manager,
+            plugin_alert_limiter: PluginAlertLimiter::new(),
             sim_manager,
             user_store,
             remote,
@@ -855,6 +857,26 @@ impl App for LunarGcsApp {
 
         // Drain pending host calls from running plugins each frame
         self.plugin_manager.drain_host_calls(&self.session);
+        let notices = self.plugin_manager.take_ui_notices();
+        if !notices.is_empty() {
+            let now = Instant::now();
+            for notice in notices {
+                let decision = self.plugin_alert_limiter.admit(&notice, now);
+                if self.settings.plugin_alert_toasts && decision.toast {
+                    let kind = match notice.level {
+                        NoticeLevel::Info => crate::widgets::shared::ToastKind::Success,
+                        NoticeLevel::Warning => crate::widgets::shared::ToastKind::Warning,
+                        NoticeLevel::Error => crate::widgets::shared::ToastKind::Error,
+                    };
+                    self.fly_page_state
+                        .toasts
+                        .push_kind(kind, format!("{}: {}", notice.plugin_name, notice.text));
+                }
+                if self.settings.plugin_alert_voice && decision.speak {
+                    self.session.sound().speak(&notice.text);
+                }
+            }
+        }
 
         // Connect GCS automatically when the built-in SITL simulator becomes ready
         if let Some(sim_link) = self.sim_manager.take_pending_connect() {

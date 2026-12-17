@@ -63,7 +63,9 @@ pub use params::{
     ParamValue, ParamWriteStatus, UiParam, diff_params, failsafe_issues, format_param_file,
     map_param_error, parse_param_file,
 };
-pub use plugins::PluginManager;
+pub use plugins::{
+    AlertDecision, MAX_UI_NOTICES, NoticeLevel, PluginAlertLimiter, PluginManager, PluginNotice,
+};
 pub use session::{
     EventItem, EventSeverity, EventSource, LinkStatsSnapshot, Session, SessionSnapshot,
     SessionStatus, SnapshotSource,

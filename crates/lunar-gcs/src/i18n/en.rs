@@ -285,6 +285,14 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsVolumeLabel => "Alert volume",
         Key::SettingsVolumeDesc => "Volume for critical and caution alerts",
         Key::SettingsVolumeTest => "Test",
+        Key::SettingsPluginAlertToastsLabel => "Show plugin alerts on screen",
+        Key::SettingsPluginAlertToastsDesc => {
+            "Displays plugin notifications as on-screen toast alerts"
+        }
+        Key::SettingsPluginAlertVoiceLabel => "Speak plugin alerts (warning and error)",
+        Key::SettingsPluginAlertVoiceDesc => {
+            "Speaks warning and error plugin notifications via text-to-speech"
+        }
         Key::SettingsGroupRecording => "Telemetry recording",
         Key::SettingsTlogLabel => "Record telemetry (.tlog)",
         Key::SettingsTlogDesc => "Saved to ~/.lunaruav/tlogs on every connection",

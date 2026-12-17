@@ -952,6 +952,30 @@ fn render_general_tab(
         },
     );
 
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsPluginAlertToastsLabel),
+        i18n::t(Key::SettingsPluginAlertToastsDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.plugin_alert_toasts).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsPluginAlertVoiceLabel),
+        i18n::t(Key::SettingsPluginAlertVoiceDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.plugin_alert_voice).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
     ui.add_space(16.0);
 
     // Group: Telemetry recording
