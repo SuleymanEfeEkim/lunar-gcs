@@ -459,6 +459,7 @@ docs/tasks/085a-flight-weather-airspace-core.md
 docs/tasks/085b-flight-weather-airspace-ui.md
 docs/tasks/085c-airspace-review-fixes.md
 docs/tasks/086-official-plugins.md
+docs/tasks/087-plugin-alerts-toast-voice.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
