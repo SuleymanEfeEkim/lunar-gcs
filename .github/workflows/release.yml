@@ -121,7 +121,7 @@ jobs:
 
   macos:
     name: macOS (universal dmg)
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # arm64 runners kept failing to start (capacity); Intel builds the universal dmg too
     steps:
       - uses: actions/checkout@v5
 
