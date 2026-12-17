@@ -3047,7 +3047,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lunar-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "getrandom 0.4.3",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "directories",
@@ -3089,7 +3089,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3100,7 +3100,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "directories",
@@ -3119,7 +3119,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-firmware"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -3136,7 +3136,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-gcs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "eframe",
@@ -3170,7 +3170,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-plugin-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lunar-core",
  "semver",
@@ -3185,7 +3185,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-plugin-sdk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lunar-plugin-host",
  "serde",
@@ -3194,7 +3194,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-remote"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -3210,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-video"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "futures-util",
