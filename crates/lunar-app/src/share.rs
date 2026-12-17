@@ -1090,8 +1090,19 @@ mod tests {
                 .unwrap();
         assert_eq!(&vbuf[..n], param_req_bytes.as_slice());
 
-        // Verify drop counter rose to 1.
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // Verify drop counter rose to 1. Forwarded packets are only published on the
+        // 250 ms snapshot tick, so wait for it instead of a fixed short sleep.
+        let snap_deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < snap_deadline {
+            let done = {
+                let s = latest_snap.lock().unwrap();
+                s.clients.first().is_some_and(|c| c.packets_in >= 2)
+            };
+            if done {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         {
             let s = latest_snap.lock().unwrap();
             assert_eq!(s.clients.len(), 1);
@@ -1145,7 +1156,8 @@ mod tests {
             vehicle_sysid: Some(1),
             own_gcs_sysid: 255,
         });
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        // Give the server loop time to apply the new mode (slow CI runners).
+        tokio::time::sleep(Duration::from_millis(250)).await;
         client_sock.send_to(&arm_bytes, share_addr).await.unwrap();
         let (n2, _) =
             tokio::time::timeout(Duration::from_secs(2), vehicle_sock.recv_from(&mut vbuf))
@@ -1157,7 +1169,12 @@ mod tests {
         // 4) Kick client -> removed from client list.
         let client_addr = client_sock.local_addr().unwrap();
         server.kick(client_addr);
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        let kick_deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < kick_deadline
+            && !latest_snap.lock().unwrap().clients.is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         assert!(latest_snap.lock().unwrap().clients.is_empty());
 
         server.stop();

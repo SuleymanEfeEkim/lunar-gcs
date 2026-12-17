@@ -51,7 +51,7 @@ jobs:
         run: cargo build -p lunar-plugin-host --bin lunar-echo-plugin --locked
 
       - name: cargo test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Check Linux packaging scripts (sh -n)
         if: runner.os == 'Linux'
