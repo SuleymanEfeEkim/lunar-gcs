@@ -1,0 +1,73 @@
+name: macOS smoke test
+
+# Launches the real app on GitHub's macOS machines (Intel and Apple Silicon) and keeps
+# screenshots + logs as artifacts. Manual only: Actions -> macOS smoke test -> Run workflow.
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build app (release)
+        run: cargo build --release --locked -p lunar-gcs --bin lunaruav-gcs-native
+
+      - name: Launch app and capture the real screen
+        env:
+          RUST_LOG: info
+          LUNAR_MUTE: '1'
+        run: |
+          mkdir -p smoke
+          uname -a > smoke/system.txt
+          sw_vers >> smoke/system.txt
+          system_profiler SPDisplaysDataType >> smoke/system.txt 2>&1 || true
+          # Normal start (on screen), Fly page; the system takes the screenshot.
+          ./target/release/lunaruav-gcs-native --page fly --lang tr > smoke/app-run.log 2>&1 &
+          APP_PID=$!
+          sleep 25
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            echo "app still running after 25 s: OK" | tee -a smoke/result.txt
+          else
+            wait "$APP_PID"; echo "app exited early, code $?" | tee -a smoke/result.txt
+          fi
+          screencapture -x smoke/screen-fly.png || echo "screencapture failed" | tee -a smoke/result.txt
+          kill "$APP_PID" 2>/dev/null || true
+          sleep 2
+
+      - name: App's own screenshots (several pages)
+        env:
+          RUST_LOG: info
+          LUNAR_MUTE: '1'
+        run: |
+          for page in fly plan setup params analysis sim; do
+            # perl alarm = portable timeout: a hung run must not block the job.
+            perl -e 'alarm shift; exec @ARGV' 60 \
+              ./target/release/lunaruav-gcs-native --page "$page" --lang tr \
+              --screenshot "smoke/app-$page.png" --screenshot-delay 6 \
+              > "smoke/app-$page.log" 2>&1
+            echo "$page exit=$?" | tee -a smoke/result.txt
+          done
+          ls -la smoke
+
+      - name: Keep screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-smoke-${{ matrix.os }}
+          path: smoke/
