@@ -1,5 +1,6 @@
 .gitattributes
 .github/workflows/ci.yml
+.github/workflows/macos-smoke.yml
 .github/workflows/release.yml
 .gitignore
 AGENTS.md
@@ -10,9 +11,11 @@ LICENSE
 README.md
 android/app/build.gradle.kts
 android/app/src/main/AndroidManifest.xml
+android/app/src/main/java/org/lunaruav/gcs/LunarActivity.java
 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 android/app/src/main/res/values-v35/styles.xml
 android/app/src/main/res/values/styles.xml
+android/app/src/main/res/xml/device_filter.xml
 android/build.gradle.kts
 android/gradle.properties
 android/gradle/wrapper/gradle-wrapper.jar
@@ -79,6 +82,7 @@ crates/lunar-core/src/lang.rs
 crates/lunar-core/src/lib.rs
 crates/lunar-core/src/link/codec.rs
 crates/lunar-core/src/link/config.rs
+crates/lunar-core/src/link/external_serial.rs
 crates/lunar-core/src/link/mod.rs
 crates/lunar-core/src/link/stats.rs
 crates/lunar-core/src/link/transport.rs
@@ -107,6 +111,7 @@ crates/lunar-core/src/security/keys.rs
 crates/lunar-core/src/security/mod.rs
 crates/lunar-core/src/security/monitor.rs
 crates/lunar-core/src/vehicle.rs
+crates/lunar-core/tests/external_serial.rs
 crates/lunar-core/tests/sitl_calibration.rs
 crates/lunar-core/tests/sitl_commands.rs
 crates/lunar-core/tests/sitl_manual_control.rs
@@ -140,6 +145,7 @@ crates/lunar-gcs/assets/icon-256.png
 crates/lunar-gcs/assets/icon.ico
 crates/lunar-gcs/build.rs
 crates/lunar-gcs/examples/gen_icons.rs
+crates/lunar-gcs/src/android_bridge.rs
 crates/lunar-gcs/src/app.rs
 crates/lunar-gcs/src/i18n/en.rs
 crates/lunar-gcs/src/i18n/mod.rs
@@ -427,6 +433,7 @@ docs/tasks/079-multi-vehicle.md
 docs/tasks/080-ftp-log-download.md
 docs/tasks/081-mavlink-share.md
 docs/tasks/082-android-app.md
+docs/tasks/083-android-usb-tts.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
