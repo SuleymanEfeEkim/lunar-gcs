@@ -66,7 +66,7 @@ pub use params::{
 pub use plugins::PluginManager;
 pub use session::{
     EventItem, EventSeverity, EventSource, LinkStatsSnapshot, Session, SessionSnapshot,
-    SessionStatus,
+    SessionStatus, SnapshotSource,
 };
 pub use settings::{
     AltUnit, AppSettings, ConnectionProfile, DEFAULT_SHARE_PORT, DEFAULT_WX_FLIGHT_ALT_M,

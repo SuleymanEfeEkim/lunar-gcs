@@ -53,6 +53,9 @@ jobs:
           sh scripts/linux/build-deb.sh
           (cd dist && sha256sum *.AppImage *.deb > SHA256SUMS.txt)
 
+      - name: Package official plugins (linux)
+        run: sh scripts/plugins/package-official.sh linux
+
       - name: Upload Linux release assets
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -62,7 +65,7 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "$TAG" --generate-notes || true
           fi
-          gh release upload "$TAG" dist/*.AppImage dist/*.deb dist/SHA256SUMS.txt --clobber
+          gh release upload "$TAG" dist/*.AppImage dist/*.deb dist/SHA256SUMS.txt dist/LunarGCS-plugins-*.zip --clobber
 
   arch:
     name: Arch Linux (pkg.tar.zst)
@@ -136,6 +139,9 @@ jobs:
           sh scripts/macos/build-dmg.sh
           (cd dist && shasum -a 256 *.dmg > SHA256SUMS-macos.txt && cat SHA256SUMS-macos.txt)
 
+      - name: Package official plugins (macos)
+        run: sh scripts/plugins/package-official.sh macos
+
       - name: Keep dmg as a workflow artifact (manual runs)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
@@ -144,13 +150,14 @@ jobs:
           path: |
             dist/*.dmg
             dist/SHA256SUMS-macos.txt
+            dist/LunarGCS-plugins-*.zip
 
       - name: Upload macOS release assets
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${GITHUB_REF_NAME}" dist/*.dmg dist/SHA256SUMS-macos.txt --clobber
+          gh release upload "${GITHUB_REF_NAME}" dist/*.dmg dist/SHA256SUMS-macos.txt dist/LunarGCS-plugins-*.zip --clobber
 
   windows:
     name: Windows (Inno Setup)
@@ -179,6 +186,10 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($setup.Name)" | Set-Content -LiteralPath 'dist\SHA256SUMS-windows.txt' -Encoding ascii
 
+      - name: Package official plugins (windows)
+        shell: bash
+        run: sh scripts/plugins/package-official.sh windows
+
       - name: Upload Windows release assets
         if: startsWith(github.ref, 'refs/tags/v')
         shell: powershell
@@ -191,4 +202,5 @@ jobs:
             gh release create $tag --title $tag --generate-notes 2>$null | Out-Null
           }
           $setup = Get-ChildItem -Path dist -Filter 'LunarGCS-*-setup.exe' | Select-Object -First 1
-          gh release upload $tag $setup.FullName 'dist\SHA256SUMS-windows.txt' --clobber
+          $plugins = Get-ChildItem -Path dist -Filter 'LunarGCS-plugins-*.zip' | Select-Object -First 1
+          gh release upload $tag $setup.FullName 'dist\SHA256SUMS-windows.txt' $plugins.FullName --clobber

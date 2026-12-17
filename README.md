@@ -97,6 +97,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 - **Rust SDK:** [`crates/lunar-plugin-sdk`](crates/lunar-plugin-sdk), örnekler: [`plugins/`](plugins)
+- **Hazır eklentiler:** Uçuş Defteri, Uyarı Kuralları (örn. 120 m sınırı), Telemetri Kaydedici (CSV). Release sayfasındaki `LunarGCS-plugins-*.zip` paketini `~/.lunaruav/plugins/` altına açman yeterli — [`crates/lunar-plugins-official`](crates/lunar-plugins-official)
 - **Tam kılavuz:** [docs/PLUGINS.md](docs/PLUGINS.md) (`plugin.toml`, bağımlılıklar, izinler, tüm RPC metotları)
 - **Neler yapabilir:** telemetri okuma, veri yolu (bus) olayları, arayüze bildirim, izin verilirse araç komutu ve parametre yazma; isim ve yetenek (capability) bağımlılıkları, semver, döngü reddi.
 - **Güvenlik sınırı:** Eklentiler failsafe, geofence, arming ve kalibrasyon parametrelerini **asla** değiştiremez; her izin kullanıcıya gösterilir.
@@ -430,6 +431,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 - **Rust SDK:** [`crates/lunar-plugin-sdk`](crates/lunar-plugin-sdk), examples: [`plugins/`](plugins)
+- **Official plugins:** Flight Logbook (Uçuş Defteri), Alert Rules (Uyarı Kuralları, e.g. 120 m limit), Telemetry Recorder (Telemetri Kaydedici, CSV). Unzip `LunarGCS-plugins-*.zip` from the release page into `~/.lunaruav/plugins/` — [`crates/lunar-plugins-official`](crates/lunar-plugins-official)
 - **Full guide:** [docs/PLUGINS.md](docs/PLUGINS.md) (`plugin.toml`, dependencies, permissions, every RPC method; currently in Turkish)
 - **What plugins can do:** read telemetry, receive bus events, notify the UI, and with permission send vehicle commands and write parameters; name and capability dependencies, semver, cycle rejection.
 - **Safety boundary:** plugins can **never** change failsafe, geofence, arming or calibration parameters; every permission is shown to the user.

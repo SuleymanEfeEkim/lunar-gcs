@@ -486,6 +486,20 @@ struct AuthState {
     audit_path: Option<std::path::PathBuf>,
 }
 
+/// Cloneable read-only view of the session snapshot for background threads.
+#[derive(Clone)]
+pub struct SnapshotSource(Arc<std::sync::RwLock<SessionSnapshot>>);
+
+impl SnapshotSource {
+    /// Returns a copy of the current snapshot.
+    pub fn snapshot(&self) -> SessionSnapshot {
+        self.0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
 /// The main application session. Owns a background worker thread with a tokio runtime.
 pub struct Session {
     cmd_tx: tokio::sync::mpsc::UnboundedSender<SessionCmd>,
@@ -3675,6 +3689,11 @@ impl Session {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Read-only handle to the live snapshot, usable from other threads (plugin telemetry pump).
+    pub fn snapshot_source(&self) -> SnapshotSource {
+        SnapshotSource(Arc::clone(&self.shared))
     }
 
     /// Returns the list of all tracked autopilots seen on the active link.

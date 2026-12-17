@@ -582,6 +582,7 @@ impl LunarGcsApp {
         } else {
             PluginManager::new()
         };
+        plugin_manager.start_telemetry_pump(session.snapshot_source());
         #[cfg(not(target_os = "android"))]
         plugin_manager.start_all();
 

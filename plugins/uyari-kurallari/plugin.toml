@@ -1,0 +1,11 @@
+[plugin]
+id = "uyari-kurallari"
+name = "Uyarı Kuralları"
+version = "0.1.0"
+description = "TOML ile tanımlanan özel telemetri eşik kurallarını izleyip uyarı verir."
+authors = ["LUNAR UAV"]
+capabilities = ["alert-rules"]
+permissions = ["telemetry_read"]
+
+[entrypoint]
+bin = "bin/uyari-kurallari"

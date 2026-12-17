@@ -1,0 +1,11 @@
+[plugin]
+id = "telemetri-kaydedici"
+name = "Telemetri Kaydedici"
+version = "0.1.0"
+description = "Canlı telemetriyi CSV dosyasına kaydeder ve isteğe bağlı UDP JSON akışı gönderir."
+authors = ["LUNAR UAV"]
+capabilities = ["telemetry-recorder"]
+permissions = ["telemetry_read"]
+
+[entrypoint]
+bin = "bin/telemetri-kaydedici"

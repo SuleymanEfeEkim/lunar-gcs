@@ -24,6 +24,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -36,6 +37,10 @@ pub use lunar_plugin_host::rpc::{
 };
 pub use serde_json::Value;
 
+fn default_lang() -> String {
+    "tr".to_string()
+}
+
 /// Initialization context delivered by the host during the `initialize` request.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InitContext {
@@ -47,6 +52,17 @@ pub struct InitContext {
     pub granted_permissions: Vec<String>,
     #[serde(default)]
     pub dependencies: HashMap<String, String>,
+    #[serde(default)]
+    pub data_dir: Option<PathBuf>,
+    #[serde(default = "default_lang")]
+    pub lang: String,
+}
+
+impl InitContext {
+    /// Returns `true` when the active UI language is English (`"en"`).
+    pub fn is_english(&self) -> bool {
+        self.lang.eq_ignore_ascii_case("en")
+    }
 }
 
 impl Default for InitContext {
@@ -56,8 +72,62 @@ impl Default for InitContext {
             plugin_config: Value::Null,
             granted_permissions: Vec::new(),
             dependencies: HashMap::new(),
+            data_dir: None,
+            lang: default_lang(),
         }
     }
+}
+
+/// Typed snapshot of vehicle telemetry delivered on the `"telemetry"` bus topic.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct Telemetry {
+    pub connected: bool,
+    pub sysid: Option<u8>,
+    pub armed: Option<bool>,
+    pub mode: Option<String>,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub alt: Option<f32>,
+    pub alt_msl: Option<f32>,
+    pub heading: Option<f32>,
+    pub groundspeed: Option<f32>,
+    pub climb: Option<f32>,
+    pub roll: Option<f32>,
+    pub pitch: Option<f32>,
+    pub gps_fix: Option<String>,
+    pub satellites: Option<u8>,
+    pub hdop: Option<f32>,
+    pub battery_voltage: Option<f32>,
+    pub battery_current: Option<f32>,
+    pub battery_percent: Option<i8>,
+    pub home_lat: Option<f64>,
+    pub home_lon: Option<f64>,
+    pub dist_home_m: Option<f32>,
+    pub ekf_variance_max: Option<f32>,
+    pub time_unix_ms: Option<u64>,
+}
+
+impl Telemetry {
+    /// Parse a telemetry JSON object into [`Telemetry`]. Returns `None` if `v` is not a valid telemetry object.
+    pub fn from_value(v: &Value) -> Option<Self> {
+        if !v.is_object() {
+            return None;
+        }
+        serde_json::from_value(v.clone()).ok()
+    }
+}
+
+/// Subscribe to the host `"telemetry"` bus topic at `max_hz` (clamped by the host to 0.1–10 Hz).
+pub fn subscribe_telemetry(host: &HostHandle, max_hz: f64) -> Result<(), (i64, String)> {
+    host.call(
+        "bus.subscribe",
+        serde_json::json!({
+            "topic": "telemetry",
+            "max_hz": max_hz,
+        }),
+    )
+    .map(|_| ())
 }
 
 /// Initialization result returned by [`Plugin::initialize`].
@@ -771,5 +841,120 @@ mod tests {
             }
             _ => panic!("expected notification"),
         }
+    }
+
+    #[test]
+    fn test_init_context_defaults_and_is_english() {
+        let def = InitContext::default();
+        assert_eq!(def.data_dir, None);
+        assert_eq!(def.lang, "tr");
+        assert!(!def.is_english());
+
+        let parsed: InitContext = serde_json::from_value(json!({
+            "core_api": "1",
+            "data_dir": "/tmp/plugins/test/files",
+            "lang": "en"
+        }))
+        .expect("parse init context");
+        assert_eq!(
+            parsed.data_dir,
+            Some(PathBuf::from("/tmp/plugins/test/files"))
+        );
+        assert_eq!(parsed.lang, "en");
+        assert!(parsed.is_english());
+    }
+
+    #[test]
+    fn test_telemetry_from_value_old_new_and_nulls() {
+        // Old 8-key payload parses cleanly
+        let old_payload = json!({
+            "armed": true,
+            "mode": "LOITER",
+            "lat": 41.01,
+            "lon": 28.98,
+            "alt": 15.5,
+            "battery_voltage": 22.1,
+            "battery_percent": 75,
+            "gps_fix": "3D_FIX"
+        });
+        let old_tel = Telemetry::from_value(&old_payload).expect("old 8-key payload");
+        assert!(!old_tel.connected);
+        assert_eq!(old_tel.armed, Some(true));
+        assert_eq!(old_tel.mode.as_deref(), Some("LOITER"));
+        assert_eq!(old_tel.lat, Some(41.01));
+        assert_eq!(old_tel.lon, Some(28.98));
+        assert_eq!(old_tel.alt, Some(15.5));
+        assert_eq!(old_tel.battery_voltage, Some(22.1));
+        assert_eq!(old_tel.battery_percent, Some(75));
+        assert_eq!(old_tel.gps_fix.as_deref(), Some("3D_FIX"));
+        assert_eq!(old_tel.sysid, None);
+        assert_eq!(old_tel.dist_home_m, None);
+
+        // Full 24-key payload + unknown field ignored
+        let full_payload = json!({
+            "connected": true,
+            "sysid": 2,
+            "armed": false,
+            "mode": "GUIDED",
+            "lat": 39.9,
+            "lon": 32.8,
+            "alt": 30.0,
+            "alt_msl": 930.0,
+            "heading": 180.5,
+            "groundspeed": 8.4,
+            "climb": -0.5,
+            "roll": 1.2,
+            "pitch": -2.4,
+            "gps_fix": "RTK_FIXED",
+            "satellites": 18,
+            "hdop": 0.7,
+            "battery_voltage": 24.1,
+            "battery_current": 14.5,
+            "battery_percent": 88,
+            "home_lat": 39.9001,
+            "home_lon": 32.8001,
+            "dist_home_m": 14.0,
+            "ekf_variance_max": 0.08,
+            "time_unix_ms": 1_700_000_000_123_u64,
+            "extra_future_field": "ignored"
+        });
+        let full_tel = Telemetry::from_value(&full_payload).expect("full payload");
+        assert!(full_tel.connected);
+        assert_eq!(full_tel.sysid, Some(2));
+        assert_eq!(full_tel.armed, Some(false));
+        assert_eq!(full_tel.mode.as_deref(), Some("GUIDED"));
+        assert_eq!(full_tel.alt_msl, Some(930.0));
+        assert_eq!(full_tel.heading, Some(180.5));
+        assert_eq!(full_tel.groundspeed, Some(8.4));
+        assert_eq!(full_tel.climb, Some(-0.5));
+        assert_eq!(full_tel.roll, Some(1.2));
+        assert_eq!(full_tel.pitch, Some(-2.4));
+        assert_eq!(full_tel.satellites, Some(18));
+        assert_eq!(full_tel.hdop, Some(0.7));
+        assert_eq!(full_tel.battery_current, Some(14.5));
+        assert_eq!(full_tel.home_lat, Some(39.9001));
+        assert_eq!(full_tel.home_lon, Some(32.8001));
+        assert_eq!(full_tel.dist_home_m, Some(14.0));
+        assert_eq!(full_tel.ekf_variance_max, Some(0.08));
+        assert_eq!(full_tel.time_unix_ms, Some(1_700_000_000_123));
+
+        // Explicit nulls -> None
+        let null_payload = json!({
+            "connected": false,
+            "armed": null,
+            "mode": null,
+            "lat": null,
+            "lon": null,
+            "alt": null,
+            "alt_msl": null,
+            "satellites": null,
+            "dist_home_m": null
+        });
+        let null_tel = Telemetry::from_value(&null_payload).expect("null payload");
+        assert_eq!(null_tel, Telemetry::default());
+
+        // Non-object -> None
+        assert_eq!(Telemetry::from_value(&Value::Null), None);
+        assert_eq!(Telemetry::from_value(&json!([1, 2, 3])), None);
     }
 }

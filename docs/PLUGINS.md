@@ -99,7 +99,7 @@ Eklentinin çalıştırılma yöntemi ve giriş noktaları.
 |---|---|---|---|
 | `bin` | String | `None` | Derlenmiş ikili (binary) dosya yolu. Eklenti klasörüne göre görelidir. Örn: `"bin/eklenti"` veya `"target/release/eklenti"` |
 | `main_py` | String | `None` | Python giriş dosyası yolu. Örn: `"main.py"` |
-| `ui` | String | `None` | GCS arayüzünde görüntülenecek arayüz paneli JavaScript modülü yolu. Örn: `"ui/panel.js"` |
+| `ui` | String | `None` | Ayrılmış alan; yerel masaüstü arayüzünde özel eklenti panelleri henüz desteklenmemektedir. |
 
 ### Örnek `plugin.toml`
 
@@ -123,7 +123,6 @@ capabilities = ["demo-source"]
 
 [entrypoint]
 bin = "target/release/lunar-hedef-tespit"
-ui = "ui/panel.js"
 ```
 
 ---
@@ -222,15 +221,19 @@ Eklenti süreci başlatıldığında host'un gönderdiği ilk mesajdır. Eklenti
   "id": 1,
   "method": "initialize",
   "params": {
-    "core_api": "1.0",
-    "plugin_config": {},
+    "core_api": "1",
+    "plugin_id": "lunar.hedef-tespit",
     "granted_permissions": ["telemetry_read", "vehicle_command"],
     "dependencies": {
       "ornek-a": "0.1.0"
-    }
+    },
+    "data_dir": "/home/kullanici/.lunaruav/plugin-data/lunar.hedef-tespit/files",
+    "lang": "tr"
   }
 }
 ```
+- `data_dir`: Eklentinin kalıcı dosya yazabileceği izole veri klasörünün mutlak yolu (`<storage_dir>/<plugin_id>/files`). Host gönderimden önce klasörü oluşturmayı dener.
+- `lang`: Kullanıcı arayüzünün aktif dili (`"tr"` veya `"en"`).
 - **Eklenti Yanıtı:**
 ```json
 {
@@ -298,25 +301,71 @@ Eklentinin güvenli bir şekilde kapatılması için gönderilir. Eklentinin kay
 ```
 
 #### 5. `bus.event` (Bildirim)
-Eklentinin abone olduğu konularda yeni veri geldiğinde host tarafından iletilen bildirimdir.
+Eklentinin abone olduğu konularda (`"telemetry"`) yeni veri geldiğinde host tarafından iletilen bildirimdir. Bilinmeyen veya henüz alınmamış alanlar `null` olarak gönderilir (`connected` ve `time_unix_ms` her zaman doludur).
 ```json
 {
   "jsonrpc": "2.0",
   "method": "bus.event",
   "params": {
-    "topic": "VehicleState",
+    "topic": "telemetry",
     "data": {
-      "sysid": 1,
       "connected": true,
+      "sysid": 1,
       "armed": true,
       "mode": "GUIDED",
-      "alt_rel_m": 15.4,
-      "heading_deg": 182.0,
-      "groundspeed": 4.2
+      "lat": 41.015137,
+      "lon": 28.97953,
+      "alt": 15.4,
+      "alt_msl": 125.4,
+      "heading": 182.0,
+      "groundspeed": 4.2,
+      "climb": 0.5,
+      "roll": 1.1,
+      "pitch": -2.3,
+      "gps_fix": "3D_FIX",
+      "satellites": 14,
+      "hdop": 0.9,
+      "battery_voltage": 22.4,
+      "battery_current": 12.8,
+      "battery_percent": 78,
+      "home_lat": 41.015,
+      "home_lon": 28.979,
+      "dist_home_m": 46.9,
+      "ekf_variance_max": 0.12,
+      "time_unix_ms": 1797519845000
     }
   }
 }
 ```
+
+##### Telemetri Alanları (`topic = "telemetry"`)
+
+| Anahtar | Tip | Açıklama |
+|---|---|---|
+| `armed` | `bool \| null` | Araç arm durumu (`true`: arm'lı, `false`: disarm). |
+| `mode` | `string \| null` | ArduPilot uçuş modu adı (ör. `"GUIDED"`, `"LOITER"`). |
+| `lat` | `f64 \| null` | Enlem (derece). |
+| `lon` | `f64 \| null` | Boylam (derece). |
+| `alt` | `f32 \| null` | Home noktasına göre bağıl irtifa (metre). |
+| `battery_voltage` | `f32 \| null` | Batarya gerilimi (Volt). |
+| `battery_percent` | `i8 \| null` | Kalan batarya yüzdesi (`0–100`). |
+| `gps_fix` | `string \| null` | GPS kilit türü (ör. `"3D_FIX"`, `"RTK_FIXED"`). |
+| `connected` | `bool` | GCS–araç bağlantısı aktif mi (`SessionStatus::Connected`). |
+| `sysid` | `u8 \| null` | Aktif aracın MAVLink `system_id` değeri. |
+| `alt_msl` | `f32 \| null` | Deniz seviyesine göre irtifa (metre MSL). |
+| `heading` | `f32 \| null` | Yönelim / pusula açısı (`0–360` derece). |
+| `groundspeed` | `f32 \| null` | Yer hızı (m/s). |
+| `climb` | `f32 \| null` | Tırmanma hızı (m/s). |
+| `roll` | `f32 \| null` | Yatış açısı (derece). |
+| `pitch` | `f32 \| null` | Yunuslama açısı (derece). |
+| `satellites` | `u8 \| null` | Görünür GNSS uydu sayısı. |
+| `hdop` | `f32 \| null` | Yatay seyreltme katsayısı (HDOP). |
+| `battery_current` | `f32 \| null` | Anlık batarya akımı (Amper). |
+| `home_lat` | `f64 \| null` | Home noktası enlemi (derece). |
+| `home_lon` | `f64 \| null` | Home noktası boylamı (derece). |
+| `dist_home_m` | `f32 \| null` | Konum ile Home arası Haversine mesafesi (metre). |
+| `ekf_variance_max` | `f32 \| null` | EKF durum raporundaki en yüksek varyans değeri. |
+| `time_unix_ms` | `u64` | Host duvar saati (Unix epoch milisaniye). |
 
 ---
 
@@ -704,13 +753,19 @@ capabilities = ["demo-source"]
    }
    ```
 
-2. **`HostHandle`:**
+2. **`InitContext` ve `Telemetry` Yardımcıları:**
+   - `ctx.data_dir: Option<PathBuf>`: Eklentiye ayrılmış veri klasörü.
+   - `ctx.lang: String` ve `ctx.is_english() -> bool`: Arayüz dili (`"tr"` / `"en"`).
+   - `Telemetry::from_value(data: &Value) -> Option<Telemetry>`: `bus.event` ile gelen JSON verisini tiplenmiş yapıya ayrıştırır (tüm telemetri alanları `Option<_>`, `connected: bool`).
+   - `subscribe_telemetry(host, max_hz) -> Result<(), (i64, String)>`: `"telemetry"` konusuna belirtilen frekansta (`0.1–10` Hz) abone olur.
+
+3. **`HostHandle`:**
    - `notify_ui(level, text)`: Kullanıcı arayüzünde bildirim gösterir (`ui.notify`).
    - `publish(topic, data)`: Eklentinin bus konusuna veri yayınlar (`bus.publish`).
    - `call(method, params) -> Result<Value, (i64, String)>`: Host'a istek gönderir ve yanıt gelene kadar bloklar (stdin üzerinden gelen yanıtlarla korelasyon kurulur).
    - `log(text)`: Eklenti loglarını `stderr` kanalına aktarır.
 
-3. **`run(plugin)` Döngüsü:**
+4. **`run(plugin)` Döngüsü:**
    - `stdin` üzerinden satır satır JSON-RPC mesajlarını okur.
    - `initialize`, `ping` ("pong"), `shutdown` isteklerini otomatik yanıtlar ve yaşam döngüsünü yönetir.
    - `start` ve `bus.event` bildirimlerini ilgili trait metotlarına yönlendirir.
@@ -740,7 +795,40 @@ fn main() -> std::process::ExitCode {
 
 ---
 
-## 8. Henüz Uygulanmadı
+## 8. Resmî eklentiler
+
+`crates/lunar-plugins-official` kasası, yalnızca `telemetry_read` izniyle çalışan (araca hiçbir komut göndermeyen veya parametre yazmayan) üç resmî eklenti sunar:
+
+1. **`ucus-defteri` (`plugins/ucus-defteri/plugin.toml` — Uçuş Defteri)**
+   - Telemetriyi 2 Hz'de dinler; araç arm olduğunda uçuşu başlatır, disarm olduğunda veya bağlantı kesildiğinde (`baglanti_koptu` notuyla) kapatır. 5 sn'den kısa ve 1 m'den alçak masaüstü arm/disarm denemelerini kaydetmez.
+   - Çıktı dosyası: `<data_dir>/ucus-defteri.csv` (`no,baslangic_utc,sure_sn,maks_irtifa_m,maks_uzaklik_m,yol_m,maks_hiz_ms,batarya_bas_pct,batarya_son_pct,min_voltaj_v,harcanan_mah,sysid,modlar,not`).
+   - Başlangıçta toplam uçuş geçmişini, her uçuş sonunda uçuş özetini `ui.notify` ile bildirir. `defter.ozet` JSON-RPC isteğine yanıt verir.
+
+2. **`uyari-kurallari` (`plugins/uyari-kurallari/plugin.toml` — Uyarı Kuralları)**
+   - `<data_dir>/kurallar.toml` dosyasından özel eşik kurallarını okur (dosya yoksa aktif dilde açıklamalı varsayılanları yazar; 120 m yasal irtifa sınırı, düşük uydu, düşük batarya, yüksek HDOP, evden uzaklaşma).
+   - Yükselen kenarda tetiklenir, `tekrar_sn` aralığıyla yinelenir ve 2 ardışık yanlış örnekle yeniden kurulur. Dosya değiştiğinde otomatik yeniden yükler; `kurallar.listele` isteğine aktif kuralları döner.
+
+3. **`telemetri-kaydedici` (`plugins/telemetri-kaydedici/plugin.toml` — Telemetri Kaydedici)**
+   - Ayarları `<data_dir>/ayarlar.toml` dosyasında saklar (`hz`, `her_zaman`, `en_fazla_dosya`, `udp_hedef`).
+   - Kayıtları `<data_dir>/kayitlar/<UTC-zaman>.csv` dosyalarına yazar, limit aşımında en eski dosyaları temizler ve istenirse her örneği UDP üzerinden tek satır JSON olarak yayınlar.
+
+### Derleme ve Kurulum
+
+**Hazır paket (0.3.1 ve sonrası):** her release sayfasında `LunarGCS-plugins-<sürüm>-<windows|linux|macos>.zip` bulunur. İçindeki üç klasörü `~/.lunaruav/plugins/` (Windows: `%USERPROFILE%\.lunaruav\plugins\`) altına kopyalayıp Lunar GCS'yi yeniden başlatın.
+
+Kaynaktan derlemek için:
+
+```sh
+# Tüm resmî eklentileri release olarak derle ve plugins/<id>/bin/ altına kopyala
+./scripts/plugins/build-official.sh
+
+# Ayrıca ~/.lunaruav/plugins/<id>/ (veya $LUNAR_HOME/plugins/<id>/) altına kur
+./scripts/plugins/build-official.sh --install
+```
+
+---
+
+## 9. Henüz Uygulanmadı
 
 Mevcut sistemde klasör tarama, manifest ayrıştırma, semver/yetenek tabanlı bağımlılık çözümü, eklenti süreçlerinin başlatılması (process start), JSON-RPC yaşam döngüsü (`initialize`, `start`, `shutdown`), canlılık denetimi (`ping` / heartbeat), salt-okunur host API'leri (`ui.notify`, `storage.get/set`, `param.get`, `bus.subscribe`), sınırlı araç komutları (`set_mode`, `rtl`, `land`, `pause`, GUIDED modunda `vehicle.goto`), korumasız parametre yazma (`param.set`), "eklenti:<id>" denetim kaydı ve Rust SDK (`lunar-plugin-sdk`) tamamlanmıştır (041i). Pilot onayı ve pervane uyarısı gerektiren arm/takeoff gibi kritik işlemler eklentilere tamamen kapalıdır.
 

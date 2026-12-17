@@ -427,12 +427,7 @@ impl PluginRuntimeInner {
                 }
             };
 
-            let init_params = serde_json::json!({
-                "core_api": "1",
-                "plugin_id": id,
-                "granted_permissions": reg.discovered.manifest.all_permissions(),
-                "dependencies": reg.dependencies,
-            });
+            let init_params = build_initialize_params(&self.config, id, &reg);
 
             match proc
                 .request("initialize", init_params, self.config.init_timeout)
@@ -876,6 +871,48 @@ impl PluginRuntimeInner {
             let _ = self.stop_one(id).await;
         }
     }
+}
+
+fn plugin_data_dir(config: &RuntimeConfig, plugin_id: &str) -> PathBuf {
+    let raw = get_storage_dir(config)
+        .join(sanitize_plugin_id(plugin_id))
+        .join("files");
+    if raw.is_absolute() {
+        raw
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(raw)
+    } else {
+        raw
+    }
+}
+
+fn build_initialize_params(
+    config: &RuntimeConfig,
+    plugin_id: &str,
+    reg: &PluginRegistration,
+) -> Value {
+    let data_dir = plugin_data_dir(config, plugin_id);
+    if let Err(e) = std::fs::create_dir_all(&data_dir) {
+        tracing::warn!(
+            plugin = %plugin_id,
+            path = %data_dir.display(),
+            error = %e,
+            "Failed to create plugin data_dir"
+        );
+    }
+    let lang = if lunar_core::lang::is_english() {
+        "en"
+    } else {
+        "tr"
+    };
+    serde_json::json!({
+        "core_api": "1",
+        "plugin_id": plugin_id,
+        "granted_permissions": reg.discovered.manifest.all_permissions(),
+        "dependencies": reg.dependencies,
+        "data_dir": data_dir,
+        "lang": lang,
+    })
 }
 
 fn get_storage_dir(config: &RuntimeConfig) -> PathBuf {
@@ -2012,5 +2049,60 @@ version = "1.0.0"
                 "Bu eklentinin çalıştırılabilir dosyası tanımlı değil".to_string()
             ))
         );
+    }
+
+    #[test]
+    fn test_build_initialize_params_includes_data_dir_and_lang() {
+        let temp = tempdir().expect("tempdir");
+        let config = RuntimeConfig {
+            storage_dir: Some(temp.path().to_path_buf()),
+            ..Default::default()
+        };
+        let manifest = crate::manifest::PluginManifest::from_toml(
+            r#"
+            [plugin]
+            id = "ornek.test"
+            name = "Test"
+            version = "1.0.0"
+            permissions = ["telemetry_read"]
+            "#,
+        )
+        .expect("manifest");
+        let reg = PluginRegistration {
+            discovered: DiscoveredPlugin {
+                manifest,
+                path: temp.path().to_path_buf(),
+            },
+            dependencies: HashMap::from([("dep-a".to_string(), "0.1.0".to_string())]),
+            dependents: Vec::new(),
+        };
+
+        let tr_params = lunar_core::lang::with_language(false, || {
+            build_initialize_params(&config, "ornek/test", &reg)
+        });
+        assert_eq!(tr_params["core_api"], "1");
+        assert_eq!(tr_params["plugin_id"], "ornek/test");
+        assert_eq!(tr_params["lang"], "tr");
+        assert_eq!(
+            tr_params["granted_permissions"],
+            serde_json::json!(["telemetry_read"])
+        );
+        assert_eq!(
+            tr_params["dependencies"],
+            serde_json::json!({"dep-a": "0.1.0"})
+        );
+        let data_dir_str = tr_params["data_dir"].as_str().expect("data_dir string");
+        let data_dir = PathBuf::from(data_dir_str);
+        assert!(
+            data_dir.is_absolute(),
+            "data_dir must be absolute: {data_dir:?}"
+        );
+        assert_eq!(data_dir, temp.path().join("ornek_test").join("files"));
+        assert!(data_dir.is_dir(), "data_dir should have been created");
+
+        let en_params = lunar_core::lang::with_language(true, || {
+            build_initialize_params(&config, "ornek/test", &reg)
+        });
+        assert_eq!(en_params["lang"], "en");
     }
 }

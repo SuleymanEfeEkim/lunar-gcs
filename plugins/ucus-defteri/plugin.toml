@@ -1,0 +1,11 @@
+[plugin]
+id = "ucus-defteri"
+name = "Uçuş Defteri"
+version = "0.1.0"
+description = "Her uçuşu otomatik olarak CSV defterine kaydeder ve özetler."
+authors = ["LUNAR UAV"]
+capabilities = ["flight-logbook"]
+permissions = ["telemetry_read"]
+
+[entrypoint]
+bin = "bin/ucus-defteri"

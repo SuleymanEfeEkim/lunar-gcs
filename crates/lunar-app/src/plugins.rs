@@ -19,7 +19,51 @@ pub use lunar_plugin_host::{
 use serde_json::Value;
 
 use crate::auth::Permission;
-use crate::session::{EventSeverity, Session, SessionStatus};
+use crate::session::{EventSeverity, Session, SessionSnapshot, SessionStatus, SnapshotSource};
+
+/// Builds the JSON telemetry object delivered to plugins for `telemetry` and `bus.event`.
+pub(crate) fn plugin_telemetry_json(snapshot: &SessionSnapshot) -> Value {
+    let t = &snapshot.telemetry;
+    let connected = snapshot.status == SessionStatus::Connected;
+    let dist_home_m = match (t.lat, t.lon, t.home_lat, t.home_lon) {
+        (Some(lat), Some(lon), Some(hlat), Some(hlon)) => {
+            let d = lunar_core::mission::geo::haversine_distance(lat, lon, hlat, hlon);
+            d.is_finite().then_some(d)
+        }
+        _ => None,
+    };
+    let time_unix_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0);
+
+    serde_json::json!({
+        "armed": t.armed,
+        "mode": t.mode_name,
+        "lat": t.lat,
+        "lon": t.lon,
+        "alt": t.alt_rel_m,
+        "battery_voltage": t.battery_voltage_v,
+        "battery_percent": t.battery_remaining_pct,
+        "gps_fix": t.gps_fix,
+        "connected": connected,
+        "sysid": t.system_id,
+        "alt_msl": t.alt_msl_m,
+        "heading": t.heading_deg,
+        "groundspeed": t.groundspeed_ms,
+        "climb": t.climb_ms,
+        "roll": t.roll_deg,
+        "pitch": t.pitch_deg,
+        "satellites": t.satellites,
+        "hdop": t.hdop,
+        "battery_current": t.battery_current_a,
+        "home_lat": t.home_lat,
+        "home_lon": t.home_lon,
+        "dist_home_m": dist_home_m,
+        "ekf_variance_max": t.ekf_variance_max,
+        "time_unix_ms": time_unix_ms,
+    })
+}
 
 /// Thread-safe manager for plugins installed on the system and their running processes.
 pub struct PluginManager {
@@ -196,6 +240,45 @@ impl PluginManager {
         self.runtime.stderr_tail(plugin_id)
     }
 
+    /// Answers plugin telemetry requests on a background thread so they never wait for a UI frame
+    /// (the subscription loop gives each request 500 ms; an idle or minimised window repaints far less
+    /// often). Every other host call is forwarded unchanged to [`Self::drain_host_calls`].
+    /// Call once after creating the manager; later calls do nothing.
+    pub fn start_telemetry_pump(&self, source: SnapshotSource) {
+        let mut rx_guard = self
+            .host_calls_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(mut upstream) = rx_guard.take() else {
+            return;
+        };
+        let (ui_tx, ui_rx) = tokio::sync::mpsc::unbounded_channel();
+        let spawned = std::thread::Builder::new()
+            .name("plugin-telemetry".to_string())
+            .spawn(move || {
+                while let Some(call) = upstream.blocking_recv() {
+                    match call {
+                        HostCall::Telemetry { reply, .. } => {
+                            let _ = reply.send(Ok(plugin_telemetry_json(&source.snapshot())));
+                        }
+                        other => {
+                            if ui_tx.send(other).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        match spawned {
+            Ok(_) => *rx_guard = Some(ui_rx),
+            Err(e) => {
+                tracing::error!(error = %e, "plugin telemetry thread could not start");
+                // The original receiver moved into the failed closure; plugins keep running
+                // but get no host-call answers. Logged above; nothing else to do.
+            }
+        }
+    }
+
     /// Drains pending host calls from running plugins and handles them against the active Session.
     pub fn drain_host_calls(&self, session: &Session) {
         let calls: Vec<HostCall> = {
@@ -274,17 +357,7 @@ impl PluginManager {
                 reply,
             } => {
                 let snapshot = session.snapshot();
-                let t = &snapshot.telemetry;
-                let telemetry_obj = serde_json::json!({
-                    "armed": t.armed,
-                    "mode": t.mode_name,
-                    "lat": t.lat,
-                    "lon": t.lon,
-                    "alt": t.alt_rel_m,
-                    "battery_voltage": t.battery_voltage_v,
-                    "battery_percent": t.battery_remaining_pct,
-                    "gps_fix": t.gps_fix,
-                });
+                let telemetry_obj = plugin_telemetry_json(&snapshot);
                 let _ = reply.send(Ok(telemetry_obj));
             }
             HostCall::VehicleCommand {
@@ -840,5 +913,133 @@ mod tests {
                 .iter()
                 .any(|t| t == "test.plugin eklentisi: param.set:FS_THR_ENABLE")
         );
+    }
+
+    #[test]
+    fn test_telemetry_pump_answers_without_ui_drain() {
+        let session = Session::new(|| {});
+        let manager = PluginManager::new();
+        let (injected_tx, injected_rx) = tokio::sync::mpsc::unbounded_channel();
+        *manager.host_calls_rx.lock().unwrap() = Some(injected_rx);
+        manager.start_telemetry_pump(session.snapshot_source());
+
+        let (tel_tx, tel_rx) = tokio::sync::oneshot::channel();
+        injected_tx
+            .send(HostCall::Telemetry {
+                plugin_id: "p".to_string(),
+                reply: tel_tx,
+            })
+            .unwrap();
+        // No drain_host_calls call: the pump thread must answer on its own.
+        let tel = tel_rx
+            .blocking_recv()
+            .expect("telemetry reply")
+            .expect("ok");
+        assert_eq!(tel["connected"], serde_json::json!(false));
+
+        injected_tx
+            .send(HostCall::Notify {
+                plugin_id: "p".to_string(),
+                level: "info".to_string(),
+                text: "x".to_string(),
+            })
+            .unwrap();
+        let mut forwarded = false;
+        for _ in 0..100 {
+            let mut guard = manager.host_calls_rx.lock().unwrap();
+            if let Some(rx) = guard.as_mut()
+                && let Ok(HostCall::Notify { text, .. }) = rx.try_recv()
+            {
+                assert_eq!(text, "x");
+                forwarded = true;
+                break;
+            }
+            drop(guard);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(forwarded, "non-telemetry calls must reach the UI drain");
+    }
+
+    #[test]
+    fn test_plugin_telemetry_json_empty_and_filled() {
+        let mut snapshot = SessionSnapshot::default();
+        let empty = plugin_telemetry_json(&snapshot);
+        assert_eq!(empty["connected"], serde_json::json!(false));
+        assert!(empty["time_unix_ms"].as_u64().is_some());
+        for key in [
+            "armed",
+            "mode",
+            "lat",
+            "lon",
+            "alt",
+            "battery_voltage",
+            "battery_percent",
+            "gps_fix",
+            "sysid",
+            "alt_msl",
+            "heading",
+            "groundspeed",
+            "climb",
+            "roll",
+            "pitch",
+            "satellites",
+            "hdop",
+            "battery_current",
+            "home_lat",
+            "home_lon",
+            "dist_home_m",
+            "ekf_variance_max",
+        ] {
+            assert_eq!(empty[key], Value::Null, "expected null for {key}");
+        }
+
+        snapshot.status = SessionStatus::Connected;
+        snapshot.telemetry.system_id = Some(1);
+        snapshot.telemetry.armed = Some(true);
+        snapshot.telemetry.mode_name = Some("GUIDED");
+        snapshot.telemetry.lat = Some(41.001);
+        snapshot.telemetry.lon = Some(29.0);
+        snapshot.telemetry.alt_rel_m = Some(25.5);
+        snapshot.telemetry.alt_msl_m = Some(125.5);
+        snapshot.telemetry.heading_deg = Some(90.0);
+        snapshot.telemetry.groundspeed_ms = Some(6.2);
+        snapshot.telemetry.climb_ms = Some(1.5);
+        snapshot.telemetry.roll_deg = Some(2.0);
+        snapshot.telemetry.pitch_deg = Some(-3.0);
+        snapshot.telemetry.gps_fix = Some("3D_FIX".to_string());
+        snapshot.telemetry.satellites = Some(14);
+        snapshot.telemetry.hdop = Some(0.9);
+        snapshot.telemetry.battery_voltage_v = Some(22.4);
+        snapshot.telemetry.battery_current_a = Some(12.3);
+        snapshot.telemetry.battery_remaining_pct = Some(78);
+        snapshot.telemetry.home_lat = Some(41.0);
+        snapshot.telemetry.home_lon = Some(29.0);
+        snapshot.telemetry.ekf_variance_max = Some(0.12);
+
+        let filled = plugin_telemetry_json(&snapshot);
+        assert_eq!(filled["connected"], serde_json::json!(true));
+        assert_eq!(filled["sysid"], serde_json::json!(1));
+        assert_eq!(filled["armed"], serde_json::json!(true));
+        assert_eq!(filled["mode"], serde_json::json!("GUIDED"));
+        assert!((filled["alt"].as_f64().unwrap() - 25.5).abs() < 1e-4);
+        assert!((filled["alt_msl"].as_f64().unwrap() - 125.5).abs() < 1e-4);
+        assert!((filled["heading"].as_f64().unwrap() - 90.0).abs() < 1e-4);
+        assert!((filled["groundspeed"].as_f64().unwrap() - 6.2).abs() < 1e-4);
+        assert!((filled["climb"].as_f64().unwrap() - 1.5).abs() < 1e-4);
+        assert!((filled["roll"].as_f64().unwrap() - 2.0).abs() < 1e-4);
+        assert!((filled["pitch"].as_f64().unwrap() - (-3.0)).abs() < 1e-4);
+        assert_eq!(filled["gps_fix"], serde_json::json!("3D_FIX"));
+        assert_eq!(filled["satellites"], serde_json::json!(14));
+        assert!((filled["hdop"].as_f64().unwrap() - 0.9).abs() < 1e-4);
+        assert!((filled["battery_voltage"].as_f64().unwrap() - 22.4).abs() < 1e-4);
+        assert!((filled["battery_current"].as_f64().unwrap() - 12.3).abs() < 1e-4);
+        assert_eq!(filled["battery_percent"], serde_json::json!(78));
+        assert!((filled["ekf_variance_max"].as_f64().unwrap() - 0.12).abs() < 1e-4);
+
+        // ~0.001 deg latitude is ~111.19 m
+        let expected_dist = lunar_core::mission::geo::haversine_distance(41.001, 29.0, 41.0, 29.0);
+        let dist = filled["dist_home_m"].as_f64().unwrap();
+        assert!((dist - expected_dist).abs() < 1.0, "dist={dist}");
+        assert!((dist - 111.19).abs() < 1.0, "dist={dist}");
     }
 }

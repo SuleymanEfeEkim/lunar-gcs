@@ -3208,6 +3208,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lunar-plugins-official"
+version = "0.3.0"
+dependencies = [
+ "lunar-plugin-sdk",
+ "serde",
+ "serde_json",
+ "toml 0.8.2",
+]
+
+[[package]]
 name = "lunar-remote"
 version = "0.3.0"
 dependencies = [
