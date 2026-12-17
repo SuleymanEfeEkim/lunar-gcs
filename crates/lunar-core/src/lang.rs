@@ -95,7 +95,15 @@ mod tests {
 
     #[test]
     fn io_errors_use_our_wording_in_both_languages() {
-        let err = std::io::Error::from_raw_os_error(if cfg!(windows) { 10061 } else { 111 });
+        // ECONNREFUSED differs per OS: WSAECONNREFUSED 10061, macOS/BSD 61, Linux 111.
+        let code = if cfg!(windows) {
+            10061
+        } else if cfg!(target_os = "macos") {
+            61
+        } else {
+            111
+        };
+        let err = std::io::Error::from_raw_os_error(code);
         assert_eq!(err.kind(), std::io::ErrorKind::ConnectionRefused);
 
         let en = with_language(true, || describe_io_error(&err));
