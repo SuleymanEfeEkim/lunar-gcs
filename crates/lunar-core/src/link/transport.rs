@@ -200,11 +200,19 @@ impl Link {
                 )
             }
             LinkConfig::Serial { port, baud } => {
-                use tokio_serial::SerialPortBuilderExt;
-                let stream = tokio_serial::new(port, *baud)
-                    .open_native_async()
-                    .map_err(|e| LinkError::Serial(format!("{port}: {e}")))?;
-                (None, spawn_stream(stream, rx, out_rx, stats.clone(), true))
+                if let Some(provider) = super::external_serial::external_serial_provider() {
+                    let ext_port = provider
+                        .open(port, *baud)
+                        .map_err(|e| LinkError::Serial(format!("{port}: {e}")))?;
+                    let stream = super::external_serial::ExternalSerialStream::new(ext_port);
+                    (None, spawn_stream(stream, rx, out_rx, stats.clone(), true))
+                } else {
+                    use tokio_serial::SerialPortBuilderExt;
+                    let stream = tokio_serial::new(port, *baud)
+                        .open_native_async()
+                        .map_err(|e| LinkError::Serial(format!("{port}: {e}")))?;
+                    (None, spawn_stream(stream, rx, out_rx, stats.clone(), true))
+                }
             }
         };
 

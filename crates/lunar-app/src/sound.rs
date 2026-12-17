@@ -3,9 +3,22 @@
 //! Tolerant to headless/no-audio environments: failures to open audio or TTS
 //! devices are logged as warnings and do not crash the application.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+
+/// Callback signature for a custom platform speech backend `(text, bcp47_lang_tag)`.
+pub type SpeechBackend = Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+static SPEECH_BACKEND: OnceLock<SpeechBackend> = OnceLock::new();
+
+/// Registers a platform speech synthesis callback `(text, bcp47_lang_tag)`.
+///
+/// Returns `true` on the first registration and `false` if a backend was already set.
+pub fn set_speech_backend(f: SpeechBackend) -> bool {
+    SPEECH_BACKEND.set(f).is_ok()
+}
 
 /// Generated tone audio source implementing [`rodio::Source`].
 pub struct ToneSource {
@@ -341,10 +354,16 @@ mod tests {
         sm.play_caution();
         sm.speak("Test mesajı");
     }
+
+    #[test]
+    fn test_set_speech_backend_is_once_lock() {
+        assert!(set_speech_backend(Box::new(|_text, _lang| Ok(()))));
+        assert!(!set_speech_backend(Box::new(|_text, _lang| Ok(()))));
+    }
 }
 
-/// Speech backend. Android has no TTS yet: the `tts` crate's Android backend needs a Java
-/// bridge class and panics in `JNI_OnLoad` without it, so speech is simply unavailable there.
+/// Speech backend. On desktop, uses `tts::Tts`; on Android, delegates to the Java
+/// `TextToSpeech` bridge registered via [`set_speech_backend`].
 mod speech {
     #[cfg(not(target_os = "android"))]
     pub use tts::Tts;
@@ -356,11 +375,23 @@ mod speech {
     #[allow(clippy::should_implement_trait)]
     impl Tts {
         pub fn default() -> Result<Self, &'static str> {
-            Err("speech is not available on Android yet")
+            if super::SPEECH_BACKEND.get().is_some() {
+                Ok(Self)
+            } else {
+                Err("speech backend is not registered")
+            }
         }
 
-        pub fn speak(&mut self, _text: &str, _interrupt: bool) -> Result<(), &'static str> {
-            Err("speech is not available on Android yet")
+        pub fn speak(&mut self, text: &str, _interrupt: bool) -> Result<(), String> {
+            let Some(backend) = super::SPEECH_BACKEND.get() else {
+                return Err("speech backend is not registered".to_string());
+            };
+            let lang = if lunar_core::lang::is_english() {
+                "en-US"
+            } else {
+                "tr-TR"
+            };
+            backend(text, lang)
         }
     }
 }

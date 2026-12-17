@@ -10,7 +10,7 @@ android {
         applicationId = "org.lunaruav.gcs"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
+        versionCode = 4
         versionName = "0.2.0"
 
         ndk {
@@ -33,4 +33,13 @@ android {
             jniLibs.srcDirs("src/main/jniLibs")
         }
     }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
 }

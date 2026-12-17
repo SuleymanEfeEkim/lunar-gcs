@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CubePilot (0x2DAE) -->
+    <usb-device vendor-id="11694" />
+    <!-- 3DR / Pixhawk (0x26AC) -->
+    <usb-device vendor-id="9900" />
+    <!-- ArduPilot / pid.codes (0x1209) -->
+    <usb-device vendor-id="4617" />
+    <!-- Holybro (0x3162) -->
+    <usb-device vendor-id="12642" />
+    <!-- FTDI (0x0403) -->
+    <usb-device vendor-id="1027" />
+    <!-- Silicon Labs CP210x / SiK radios (0x10C4) -->
+    <usb-device vendor-id="4292" />
+    <!-- WCH CH34x (0x1A86) -->
+    <usb-device vendor-id="6790" />
+</resources>

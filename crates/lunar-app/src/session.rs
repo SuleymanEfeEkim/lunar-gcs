@@ -5072,6 +5072,18 @@ pub fn parse_connect_link(link_str: &str) -> Result<LinkConfig, String> {
         .map_err(|e| map_link_error(&e))
 }
 
+fn is_usb_serial_port(port: &str) -> bool {
+    let lower = port.to_lowercase();
+    lower.contains("com")
+        || lower.contains("ttyacm")
+        || lower.contains("ttyusb")
+        // macOS: /dev/cu.usbmodem* (CDC ACM), /dev/cu.usbserial* (FTDI etc.)
+        || lower.contains("usbmodem")
+        || lower.contains("usbserial")
+        // Android UsbDevice.getDeviceName(): /dev/bus/usb/<bus>/<dev>
+        || lower.starts_with("/dev/bus/usb/")
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_connect(
     link_str: &str,
@@ -5241,14 +5253,7 @@ async fn handle_connect(
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ftp_client);
 
             let is_usb = match &config {
-                LinkConfig::Serial { port, .. } => {
-                    port.to_lowercase().contains("com")
-                        || port.to_lowercase().contains("ttyacm")
-                        || port.to_lowercase().contains("ttyusb")
-                        // macOS: /dev/cu.usbmodem* (CDC ACM), /dev/cu.usbserial* (FTDI etc.)
-                        || port.to_lowercase().contains("usbmodem")
-                        || port.to_lowercase().contains("usbserial")
-                }
+                LinkConfig::Serial { port, .. } => is_usb_serial_port(port),
                 _ => false,
             };
 
@@ -7937,5 +7942,16 @@ mod session_auth_tests {
         session.disconnect();
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn usb_serial_port_detection_includes_android_usb_bus_paths() {
+        assert!(is_usb_serial_port("/dev/bus/usb/001/002"));
+        assert!(is_usb_serial_port("COM5"));
+        assert!(is_usb_serial_port("/dev/ttyACM0"));
+        assert!(is_usb_serial_port("/dev/ttyUSB0"));
+        assert!(is_usb_serial_port("/dev/cu.usbmodem101"));
+        assert!(is_usb_serial_port("/dev/cu.usbserial-A1"));
+        assert!(!is_usb_serial_port("/dev/ttyS0"));
     }
 }

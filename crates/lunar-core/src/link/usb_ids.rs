@@ -142,55 +142,81 @@ pub fn format_port_label(
     }
 }
 
-/// All serial ports the OS reports, autopilots first.
+fn build_descriptor(
+    name: String,
+    vid: Option<u16>,
+    pid: Option<u16>,
+    manufacturer: Option<String>,
+    product: Option<String>,
+    is_bt_type: bool,
+) -> SerialPortDescriptor {
+    let desc = product.as_deref().or(manufacturer.as_deref());
+    let mut kind = classify_port(&name, vid, pid, desc);
+    if is_bt_type && kind == PortClassification::Other {
+        kind = PortClassification::Bluetooth;
+    }
+    let autopilot = if kind == PortClassification::Autopilot {
+        vid.zip(pid).and_then(|(v, p)| identify_autopilot(v, p))
+    } else {
+        None
+    };
+    let label = format_port_label(&name, kind, autopilot, product.as_deref());
+    SerialPortDescriptor {
+        name,
+        vid,
+        pid,
+        manufacturer,
+        product,
+        autopilot,
+        kind,
+        label,
+    }
+}
+
+/// All serial ports the OS (and any registered external provider) reports, autopilots first.
 pub fn list_serial_ports() -> Vec<SerialPortDescriptor> {
-    let ports = match tokio_serial::available_ports() {
-        Ok(p) => p,
+    let mut out: Vec<SerialPortDescriptor> = match tokio_serial::available_ports() {
+        Ok(ports) => ports
+            .into_iter()
+            // macOS lists every device twice: /dev/tty.* (dial-in, blocks on open until
+            // carrier detect) and /dev/cu.* (call-out). A GCS must use cu.*.
+            .filter(|p| !(cfg!(target_os = "macos") && p.port_name.starts_with("/dev/tty.")))
+            .map(|p| {
+                let (vid, pid, manufacturer, product, is_bt_type) = match p.port_type {
+                    tokio_serial::SerialPortType::UsbPort(usb) => (
+                        Some(usb.vid),
+                        Some(usb.pid),
+                        usb.manufacturer,
+                        usb.product,
+                        false,
+                    ),
+                    tokio_serial::SerialPortType::BluetoothPort => (None, None, None, None, true),
+                    _ => (None, None, None, None, false),
+                };
+                build_descriptor(p.port_name, vid, pid, manufacturer, product, is_bt_type)
+            })
+            .collect(),
         Err(err) => {
             tracing::warn!(%err, "cannot enumerate serial ports");
-            return Vec::new();
+            Vec::new()
         }
     };
-    let mut out: Vec<SerialPortDescriptor> = ports
-        .into_iter()
-        // macOS lists every device twice: /dev/tty.* (dial-in, blocks on open until
-        // carrier detect) and /dev/cu.* (call-out). A GCS must use cu.*.
-        .filter(|p| !(cfg!(target_os = "macos") && p.port_name.starts_with("/dev/tty.")))
-        .map(|p| {
-            let (vid, pid, manufacturer, product, is_bt_type) = match p.port_type {
-                tokio_serial::SerialPortType::UsbPort(usb) => (
-                    Some(usb.vid),
-                    Some(usb.pid),
-                    usb.manufacturer,
-                    usb.product,
+
+    if let Some(provider) = super::external_serial::external_serial_provider() {
+        for ext in provider.list_ports() {
+            if !out.iter().any(|existing| existing.name == ext.name) {
+                out.push(build_descriptor(
+                    ext.name,
+                    ext.vid,
+                    ext.pid,
+                    ext.manufacturer,
+                    ext.product,
                     false,
-                ),
-                tokio_serial::SerialPortType::BluetoothPort => (None, None, None, None, true),
-                _ => (None, None, None, None, false),
-            };
-            let desc = product.as_deref().or(manufacturer.as_deref());
-            let mut kind = classify_port(&p.port_name, vid, pid, desc);
-            if is_bt_type && kind == PortClassification::Other {
-                kind = PortClassification::Bluetooth;
+                ));
             }
-            let autopilot = if kind == PortClassification::Autopilot {
-                vid.zip(pid).and_then(|(v, p)| identify_autopilot(v, p))
-            } else {
-                None
-            };
-            let label = format_port_label(&p.port_name, kind, autopilot, product.as_deref());
-            SerialPortDescriptor {
-                name: p.port_name,
-                vid,
-                pid,
-                manufacturer,
-                product,
-                autopilot,
-                kind,
-                label,
-            }
-        })
-        .collect();
+        }
+    }
+
     out.sort_by_key(|p| {
         (
             match p.kind {

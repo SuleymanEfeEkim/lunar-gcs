@@ -1,6 +1,6 @@
 # Lunar GCS on Android
 
-Lunar GCS compiles directly to a native Android library (`liblunar_gcs.so`) using `eframe` with `android-native-activity` and packages into an APK without Java/Kotlin glue code.
+Lunar GCS compiles directly to a native Android library (`liblunar_gcs.so`) using `eframe` with `android-native-activity`, plus a minimal `LunarActivity` Java bridge (`android/app/src/main/java/org/lunaruav/gcs/LunarActivity.java`) for USB OTG serial ports and Android `TextToSpeech`.
 
 ## Prerequisites
 
@@ -43,6 +43,16 @@ adb logcat -s LunarGCS:V RustStdoutStderr:V *:S
 - Connect your tablet/phone to the vehicle telemetry Wi-Fi hotspot or companion computer network:
   - **UDP listen (`udp`)**: leave `0.0.0.0:14550` and click Connect when the telemetry bridge sends MAVLink to port 14550.
   - **UDP client (`udpout`)** or **TCP (`tcp`)**: select from the port selector and enter `<host>:<port>`.
+
+## USB ile bağlanma (OTG) / Connecting over USB (OTG)
+
+- **TR:** Uçuş kontrolcüsünü (CubePilot, Pixhawk, ArduPilot, Holybro) veya SiK telemetri radyosunu USB OTG kablosuyla bağladığınızda port üst bağlantı çubuğunda otomatik olarak görünür (`Otomatik` seçiliyse doğrudan seçilir). İlk bağlantıda Android USB izin penceresi açılır; izni onayladıktan sonra **Bağlan**'a tekrar basın.
+- **EN:** When you plug a flight controller (CubePilot, Pixhawk, ArduPilot, Holybro) or SiK telemetry radio in over a USB OTG cable, it appears in the top connection bar (and is picked automatically when **Auto** is selected). On first connection Android prompts for USB permission; grant it and tap **Connect** again.
+
+## Sesli uyarılar / Voice Alerts
+
+- **TR:** Kritik uyarılar ve konuşma bildirimleri Android'in dahili `TextToSpeech` motorunu kullanır (uygulama diline göre Türkçe `tr-TR` veya İngilizce `en-US`). Türkçe sesli uyarılar için cihazınızda Android metin okuma (TTS) Türkçe ses paketinin yüklü olması gerekir.
+- **EN:** Critical alerts and spoken announcements use Android's built-in `TextToSpeech` engine (`tr-TR` or `en-US` matching the app language). Ensure the corresponding language voice data is installed in Android's TTS settings.
 
 ## Storage & File Import / Export
 

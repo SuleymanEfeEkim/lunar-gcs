@@ -3,6 +3,8 @@
 // on Android, which leaves their helpers unused there.
 #![cfg_attr(target_os = "android", allow(dead_code, unused_imports))]
 
+#[cfg(target_os = "android")]
+mod android_bridge;
 mod app;
 mod i18n;
 mod icons;
@@ -82,6 +84,7 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
         .map(|p| p.join("lunaruav"))
         .unwrap_or_else(|| std::path::PathBuf::from("./.lunaruav"));
     lunar_core::paths::set_home_override(data_root);
+    android_bridge::register_android_bridges();
 
     let native_options = eframe::NativeOptions {
         android_app: Some(app),

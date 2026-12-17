@@ -6,6 +6,7 @@
 
 mod codec;
 mod config;
+pub mod external_serial;
 mod stats;
 mod transport;
 pub mod usb_ids;
@@ -16,6 +17,10 @@ pub use codec::{
     encode_v2, encode_v2_signed,
 };
 pub use config::LinkConfig;
+pub use external_serial::{
+    ExternalPortInfo, ExternalSerialPort, ExternalSerialProvider, ExternalSerialStream,
+    external_serial_provider, set_external_serial_provider,
+};
 pub use stats::{LinkStats, StatsTracker};
 pub use transport::{Link, LinkOptions, LinkSender, ZeroReadRetry};
 
