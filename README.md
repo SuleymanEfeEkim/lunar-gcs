@@ -228,7 +228,7 @@ Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı
 | Platform | Dosya | Not |
 |---|---|---|
 | Windows 10/11 | `LunarGCS-<sürüm>-setup.exe` | Başlat menüsü kısayolu, `.plan`/`.param` ilişkilendirmesi, isteğe bağlı **STM32 DFU sürücüsü** (Microsoft imzalı, firmware kurtarma için). ArduPilot kartları ek sürücü istemez. |
-| Linux (x86_64) | `LunarGCS-<sürüm>-x86_64.AppImage` veya `.deb` | AppImage: `chmod +x` ve çalıştır. `.deb` USB için udev kuralını da kurar. Rehber: [scripts/linux/README.md](scripts/linux/README.md) |
+| Linux (x86_64) | `LunarGCS-<sürüm>-x86_64.AppImage`, `.deb` (Debian/Ubuntu) veya `.pkg.tar.zst` (Arch) | AppImage her dağıtımda çalışır: `chmod +x` ve çalıştır. Arch: `sudo pacman -U lunar-gcs-*.pkg.tar.zst`. `.deb` ve Arch paketi USB için udev kuralını da kurar. Rehber: [scripts/linux/README.md](scripts/linux/README.md) |
 | Android (arm64) | `LunarGCS-<sürüm>-android-arm64.apk` | **Deneysel.** Şimdilik Wi-Fi ile bağlanır (UDP/TCP veya PC'den paylaşım); USB OTG sonra. Rehber: [docs/ANDROID.md](docs/ANDROID.md) |
 
 Windows kurulum dosyasını kendin üretmek için: [installer/windows/README.md](installer/windows/README.md).
@@ -514,7 +514,7 @@ Plugins run as separate processes with a dependency tree, permissions and live l
 | Platform | File | Notes |
 |---|---|---|
 | Windows 10/11 | `LunarGCS-<version>-setup.exe` | Start menu shortcut, `.plan`/`.param` file associations, optional **STM32 DFU driver** (Microsoft-signed, for firmware recovery). ArduPilot boards need no extra driver. |
-| Linux (x86_64) | `LunarGCS-<version>-x86_64.AppImage` or `.deb` | AppImage: `chmod +x` and run. The `.deb` also installs the udev rule for USB. Guide: [scripts/linux/README.md](scripts/linux/README.md) |
+| Linux (x86_64) | `LunarGCS-<version>-x86_64.AppImage`, `.deb` (Debian/Ubuntu) or `.pkg.tar.zst` (Arch) | The AppImage runs on any distro: `chmod +x` and run. Arch: `sudo pacman -U lunar-gcs-*.pkg.tar.zst`. The `.deb` and Arch packages also install the udev rule for USB. Guide: [scripts/linux/README.md](scripts/linux/README.md) |
 | Android (arm64) | `LunarGCS-<version>-android-arm64.apk` | **Experimental.** Connects over Wi-Fi for now (UDP/TCP or sharing from a PC); USB OTG later. Guide: [docs/ANDROID.md](docs/ANDROID.md) |
 
 To build the Windows installer yourself: [installer/windows/README.md](installer/windows/README.md).
