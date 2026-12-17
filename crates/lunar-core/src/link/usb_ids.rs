@@ -153,6 +153,9 @@ pub fn list_serial_ports() -> Vec<SerialPortDescriptor> {
     };
     let mut out: Vec<SerialPortDescriptor> = ports
         .into_iter()
+        // macOS lists every device twice: /dev/tty.* (dial-in, blocks on open until
+        // carrier detect) and /dev/cu.* (call-out). A GCS must use cu.*.
+        .filter(|p| !(cfg!(target_os = "macos") && p.port_name.starts_with("/dev/tty.")))
         .map(|p| {
             let (vid, pid, manufacturer, product, is_bt_type) = match p.port_type {
                 tokio_serial::SerialPortType::UsbPort(usb) => (

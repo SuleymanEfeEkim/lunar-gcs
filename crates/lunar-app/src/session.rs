@@ -5245,6 +5245,9 @@ async fn handle_connect(
                     port.to_lowercase().contains("com")
                         || port.to_lowercase().contains("ttyacm")
                         || port.to_lowercase().contains("ttyusb")
+                        // macOS: /dev/cu.usbmodem* (CDC ACM), /dev/cu.usbserial* (FTDI etc.)
+                        || port.to_lowercase().contains("usbmodem")
+                        || port.to_lowercase().contains("usbserial")
                 }
                 _ => false,
             };

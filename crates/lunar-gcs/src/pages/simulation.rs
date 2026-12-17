@@ -171,8 +171,35 @@ pub fn render_simulation_page(
         });
     }
 
+    // ArduPilot publishes ready-made SITL binaries only for Windows and Linux.
     #[cfg(not(target_os = "android"))]
-    render_simulation_page_desktop(ui, state, sim, session, session_snapshot, map_state, colors);
+    if cfg!(target_os = "macos") {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 10.0);
+            ui.label(
+                RichText::new(i18n::t(Key::SimTitle))
+                    .font(theme::font_page_title())
+                    .color(colors.fg),
+            );
+            shared::callout(
+                ui,
+                colors,
+                BadgeTone::Info,
+                icons::INFO,
+                i18n::macos_no_sitl_notice(),
+            );
+        });
+    } else {
+        render_simulation_page_desktop(
+            ui,
+            state,
+            sim,
+            session,
+            session_snapshot,
+            map_state,
+            colors,
+        );
+    }
 }
 
 #[cfg(not(target_os = "android"))]

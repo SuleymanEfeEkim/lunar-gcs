@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        os: [windows-latest, ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -57,6 +57,7 @@ jobs:
         run: |
           sh -n scripts/linux/build-appimage.sh scripts/linux/build-deb.sh
           bash -n scripts/linux/arch/PKGBUILD scripts/linux/arch/lunar-gcs.install
+          sh -n scripts/macos/build-dmg.sh
 
       - name: Build desktop app (release)
         run: cargo build -p lunar-gcs --release --locked

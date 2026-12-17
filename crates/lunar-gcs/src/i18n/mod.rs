@@ -1808,6 +1808,20 @@ pub fn android_desktop_only_notice() -> &'static str {
     }
 }
 
+/// Simulation page notice on macOS, where ArduPilot ships no ready-made SITL binary.
+pub fn macos_no_sitl_notice() -> &'static str {
+    match current_lang() {
+        Lang::Tr => {
+            "macOS için hazır ArduPilot SITL yok. SITL'i kendin derleyip (docs/SITL.md) \
+             üst çubuktan tcp:127.0.0.1:5760 adresine bağlan."
+        }
+        Lang::En => {
+            "ArduPilot ships no ready-made SITL for macOS. Build SITL yourself (docs/SITL.md) \
+             and connect to tcp:127.0.0.1:5760 from the top bar."
+        }
+    }
+}
+
 /// Toast notice shown when attempting to open an external browser on Android.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn android_browser_unsupported() -> &'static str {

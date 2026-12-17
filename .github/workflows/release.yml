@@ -119,6 +119,39 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" dist/*.pkg.tar.zst dist/SHA256SUMS-arch.txt \
             --clobber -R "$GITHUB_REPOSITORY"
 
+  macos:
+    name: macOS (universal dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build .app and .dmg
+        run: |
+          sh scripts/macos/build-dmg.sh
+          (cd dist && shasum -a 256 *.dmg > SHA256SUMS-macos.txt && cat SHA256SUMS-macos.txt)
+
+      - name: Keep dmg as a workflow artifact (manual runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS-macos.txt
+
+      - name: Upload macOS release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" dist/*.dmg dist/SHA256SUMS-macos.txt --clobber
+
   windows:
     name: Windows (Inno Setup)
     runs-on: windows-latest

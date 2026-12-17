@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Lunar GCS</string>
+    <key>CFBundleDisplayName</key>
+    <string>Lunar GCS</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.lunaruav.gcs</string>
+    <key>CFBundleExecutable</key>
+    <string>lunaruav-gcs-native</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Lunar GCS connects to drones, telemetry radios and other ground stations on your local network.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>GPL-3.0-or-later, LUNAR UAV</string>
+</dict>
+</plist>
