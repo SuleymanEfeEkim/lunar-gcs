@@ -285,7 +285,7 @@ flowchart LR
 - [x] Aynı bağlantıda birden fazla araç, bağlantıyı ağda paylaşma (salt okunur / tam kontrol)
 - [x] Linux paketleri (AppImage, .deb) ve güncelleme kontrolü
 - [x] Drone tarafı **Lunar Agent** v1
-- [ ] Android: Wi-Fi/UDP sürümü derleniyor (APK), telefonda deneme ve USB OTG sırada
+- [ ] Android: APK telefonda açılıyor (Wi-Fi/UDP); USB OTG ve Türkçe/İngilizce sesli uyarılar eklendi, telefonda Cube ile test bekliyor
 - [ ] Dronda motor / ESC testleri ve gerçek uçuş
 - [ ] ArduPilot Lua mod bekçisi
 
@@ -572,7 +572,7 @@ flowchart LR
 - [x] Several vehicles on one link, sharing the link on the network (read-only / full control)
 - [x] Linux packages (AppImage, .deb) and update check
 - [x] Onboard **Lunar Agent** v1
-- [ ] Android: Wi-Fi/UDP build compiles (APK); on-device testing and USB OTG next
+- [ ] Android: APK runs on a phone (Wi-Fi/UDP); USB OTG and Turkish/English voice alerts added, waiting for an on-phone test with a Cube
 - [ ] Motor / ESC tests and real flights on a drone
 - [ ] ArduPilot Lua mode guard
 
