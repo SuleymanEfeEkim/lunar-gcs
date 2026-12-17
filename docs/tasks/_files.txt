@@ -216,6 +216,15 @@ crates/lunar-plugin-host/src/state.rs
 crates/lunar-plugin-sdk/Cargo.toml
 crates/lunar-plugin-sdk/examples/ornek_a.rs
 crates/lunar-plugin-sdk/src/lib.rs
+crates/lunar-plugins-official/Cargo.toml
+crates/lunar-plugins-official/src/alert_rules.rs
+crates/lunar-plugins-official/src/bin/telemetri_kaydedici.rs
+crates/lunar-plugins-official/src/bin/ucus_defteri.rs
+crates/lunar-plugins-official/src/bin/uyari_kurallari.rs
+crates/lunar-plugins-official/src/common.rs
+crates/lunar-plugins-official/src/lib.rs
+crates/lunar-plugins-official/src/logbook.rs
+crates/lunar-plugins-official/src/recorder.rs
 crates/lunar-remote/Cargo.toml
 crates/lunar-remote/src/lib.rs
 crates/lunar-remote/tests/remote_tests.rs
@@ -449,6 +458,7 @@ docs/tasks/084-demo-recording.md
 docs/tasks/085a-flight-weather-airspace-core.md
 docs/tasks/085b-flight-weather-airspace-ui.md
 docs/tasks/085c-airspace-review-fixes.md
+docs/tasks/086-official-plugins.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -459,6 +469,9 @@ installer/windows/drivers/README.md
 installer/windows/lunaruav.iss
 plugins/ornek-a/plugin.toml
 plugins/ornek-b/plugin.toml
+plugins/telemetri-kaydedici/plugin.toml
+plugins/ucus-defteri/plugin.toml
+plugins/uyari-kurallari/plugin.toml
 scripts/agent/README.md
 scripts/agent/install.sh
 scripts/android/build-apk.ps1
@@ -472,3 +485,5 @@ scripts/linux/build-deb.sh
 scripts/linux/lunar-gcs.desktop
 scripts/macos/Info.plist
 scripts/macos/build-dmg.sh
+scripts/plugins/build-official.sh
+scripts/plugins/package-official.sh
