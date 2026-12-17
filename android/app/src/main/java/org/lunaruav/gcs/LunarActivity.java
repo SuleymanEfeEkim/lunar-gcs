@@ -94,32 +94,93 @@ public class LunarActivity extends NativeActivity {
         return null;
     }
 
+    /** Name getters can throw SecurityException (Android 10+) before USB permission is granted. */
+    private static String safeManufacturer(UsbDevice dev) {
+        try {
+            return dev.getManufacturerName();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String safeProduct(UsbDevice dev) {
+        try {
+            return dev.getProductName();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public String usbListJson() {
+        JSONArray array = new JSONArray();
         try {
             UsbManager usbManager = (UsbManager) getSystemService(Context.USB_SERVICE);
             if (usbManager == null) {
                 return "[]";
             }
-            JSONArray array = new JSONArray();
             for (UsbDevice dev : usbManager.getDeviceList().values()) {
-                if (probeDriver(dev) == null) {
-                    continue;
+                // One bad device must not hide the others: handle each on its own.
+                try {
+                    if (probeDriver(dev) == null) {
+                        continue;
+                    }
+                    JSONObject obj = new JSONObject();
+                    obj.put("name", dev.getDeviceName());
+                    obj.put("vid", dev.getVendorId());
+                    obj.put("pid", dev.getProductId());
+                    String manufacturer = safeManufacturer(dev);
+                    String product = safeProduct(dev);
+                    obj.put("manufacturer", manufacturer != null ? manufacturer : JSONObject.NULL);
+                    obj.put("product", product != null ? product : JSONObject.NULL);
+                    array.put(obj);
+                } catch (Exception e) {
+                    lastError.set(errorMsg(e));
                 }
-                JSONObject obj = new JSONObject();
-                obj.put("name", dev.getDeviceName());
-                obj.put("vid", dev.getVendorId());
-                obj.put("pid", dev.getProductId());
-                String manufacturer = dev.getManufacturerName();
-                String product = dev.getProductName();
-                obj.put("manufacturer", manufacturer != null ? manufacturer : JSONObject.NULL);
-                obj.put("product", product != null ? product : JSONObject.NULL);
-                array.put(obj);
             }
-            return array.toString();
         } catch (Exception e) {
             lastError.set(errorMsg(e));
-            return "[]";
         }
+        return array.toString();
+    }
+
+    /** Every USB device Android reports, with what we make of it (shown when no port is found). */
+    public String usbDiagJson() {
+        JSONArray array = new JSONArray();
+        try {
+            UsbManager usbManager = (UsbManager) getSystemService(Context.USB_SERVICE);
+            if (usbManager == null) {
+                return "[{\"error\":\"UsbManager unavailable\"}]";
+            }
+            for (UsbDevice dev : usbManager.getDeviceList().values()) {
+                JSONObject obj = new JSONObject();
+                try {
+                    obj.put("name", dev.getDeviceName());
+                    obj.put("vid", dev.getVendorId());
+                    obj.put("pid", dev.getProductId());
+                    obj.put("permission", usbManager.hasPermission(dev));
+                    StringBuilder classes = new StringBuilder();
+                    for (int i = 0; i < dev.getInterfaceCount(); i++) {
+                        if (i > 0) {
+                            classes.append(",");
+                        }
+                        classes.append(dev.getInterface(i).getInterfaceClass());
+                    }
+                    obj.put("ifaces", classes.toString());
+                    UsbSerialDriver driver = probeDriver(dev);
+                    obj.put("driver", driver != null ? driver.getClass().getSimpleName() : JSONObject.NULL);
+                    obj.put("ports", driver != null ? driver.getPorts().size() : 0);
+                } catch (Exception e) {
+                    try {
+                        obj.put("error", errorMsg(e));
+                    } catch (Exception ignored) {
+                    }
+                }
+                array.put(obj);
+            }
+        } catch (Exception e) {
+            lastError.set(errorMsg(e));
+        }
+        return array.toString();
     }
 
     public int usbOpen(String name, int baud) {

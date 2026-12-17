@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use jni::objects::{GlobalRef, JByteArray, JObject, JString, JValue};
@@ -15,6 +15,100 @@ use lunar_core::link::external_serial::{
 use serde::Deserialize;
 
 const WRITE_TIMEOUT_MS: i32 = 1000;
+
+/// Bridge kept for on-demand diagnostics (set once in [`register_android_bridges`]).
+static DIAG_BRIDGE: OnceLock<Arc<JavaBridge>> = OnceLock::new();
+
+#[derive(Deserialize)]
+struct JavaUsbDiag {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    vid: Option<i32>,
+    #[serde(default)]
+    pid: Option<i32>,
+    #[serde(default)]
+    permission: Option<bool>,
+    #[serde(default)]
+    ifaces: Option<String>,
+    #[serde(default)]
+    driver: Option<String>,
+    #[serde(default)]
+    ports: Option<i32>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+fn call_string_method(bridge: &JavaBridge, method: &str) -> Result<String, String> {
+    let mut env = bridge
+        .vm
+        .attach_current_thread()
+        .map_err(|e| format!("JNI attach failed: {e}"))?;
+    let res = env.with_local_frame(16, |env| -> jni::errors::Result<String> {
+        let obj = env
+            .call_method(
+                bridge.activity.as_obj(),
+                method,
+                "()Ljava/lang/String;",
+                &[],
+            )?
+            .l()?;
+        if obj.is_null() {
+            return Ok(String::new());
+        }
+        let jstr = JString::from(obj);
+        let s = env.get_string(&jstr)?;
+        Ok(String::from(s))
+    });
+    match res {
+        Ok(s) => Ok(s),
+        Err(err) => {
+            clear_exception(&mut env);
+            Err(format!("{method}: {err}"))
+        }
+    }
+}
+
+/// Human-readable lines describing every USB device Android sees, plus the last USB error.
+/// Shown in the connection menu when no serial port is found, so a pilot can screenshot it.
+pub fn usb_diagnostics() -> Vec<String> {
+    let Some(bridge) = DIAG_BRIDGE.get() else {
+        return vec!["USB: Java bridge unavailable".to_string()];
+    };
+    let mut lines = Vec::new();
+    match call_string_method(bridge, "usbDiagJson") {
+        Ok(json) => match serde_json::from_str::<Vec<JavaUsbDiag>>(&json) {
+            Ok(items) if items.is_empty() => {
+                lines.push("USB: Android reports no USB device (cable / OTG adapter?)".to_string());
+            }
+            Ok(items) => {
+                for d in items {
+                    if let Some(err) = d.error {
+                        lines.push(format!("USB {}: {err}", d.name.unwrap_or_default()));
+                        continue;
+                    }
+                    lines.push(format!(
+                        "USB {:04X}:{:04X} if=[{}] perm={} driver={} ports={}",
+                        d.vid.unwrap_or(0),
+                        d.pid.unwrap_or(0),
+                        d.ifaces.unwrap_or_default(),
+                        d.permission.map_or("?", |p| if p { "yes" } else { "no" }),
+                        d.driver.unwrap_or_else(|| "none".to_string()),
+                        d.ports.unwrap_or(0),
+                    ));
+                }
+            }
+            Err(err) => lines.push(format!("USB: bad diag payload: {err}")),
+        },
+        Err(err) => lines.push(format!("USB: {err}")),
+    }
+    if let Ok(last) = call_string_method(bridge, "usbLastError")
+        && !last.is_empty()
+    {
+        lines.push(format!("USB last error: {last}"));
+    }
+    lines
+}
 
 struct JavaBridge {
     vm: JavaVM,
@@ -382,6 +476,7 @@ pub fn register_android_bridges() {
         }
     };
 
+    let _ = DIAG_BRIDGE.set(Arc::clone(&bridge));
     let provider = Arc::new(AndroidUsbProvider {
         bridge: Arc::clone(&bridge),
     });

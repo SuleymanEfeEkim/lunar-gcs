@@ -28,6 +28,11 @@ pub struct ConnectionBarState {
     pub network_address: String,
     pub signing_enabled: bool,
     pub ports: Vec<SerialPortDescriptor>,
+    /// Android only: USB diagnostics lines, refreshed with the port list when it is empty.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub usb_diag: Vec<String>,
+    /// Last automatic port refresh (Android re-scans while disconnected; no hotplug events reach us).
+    pub last_auto_refresh: Option<std::time::Instant>,
     pub keys: Vec<KeyInfo>,
     pub disconnect_dialog: ConfirmDialogState,
     pub initialized: bool,
@@ -42,6 +47,8 @@ impl Default for ConnectionBarState {
             network_address: "0.0.0.0:14550".to_string(),
             signing_enabled: false,
             ports: Vec::new(),
+            usb_diag: Vec::new(),
+            last_auto_refresh: None,
             keys: Vec::new(),
             disconnect_dialog: ConfirmDialogState::default(),
             initialized: false,
@@ -53,6 +60,30 @@ impl Default for ConnectionBarState {
 impl ConnectionBarState {
     pub fn refresh_ports(&mut self) {
         self.ports = usb_ids::list_serial_ports();
+        #[cfg(target_os = "android")]
+        {
+            self.usb_diag = if self.ports.is_empty() {
+                crate::android_bridge::usb_diagnostics()
+            } else {
+                Vec::new()
+            };
+        }
+    }
+
+    /// Re-scans ports every 2 s while disconnected on Android, where a board plugged in after
+    /// start-up otherwise only shows after opening the menu. No-op on desktop.
+    pub fn auto_refresh_ports(&mut self, connected: bool) {
+        if !cfg!(target_os = "android") || connected {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if self
+            .last_auto_refresh
+            .is_none_or(|t| now.duration_since(t) >= std::time::Duration::from_secs(2))
+        {
+            self.last_auto_refresh = Some(now);
+            self.refresh_ports();
+        }
     }
 
     pub fn refresh_keys(&mut self) {
@@ -107,6 +138,8 @@ pub fn render_connection_bar(
         snapshot.status,
         SessionStatus::Connected | SessionStatus::Waiting | SessionStatus::Connecting
     );
+
+    state.auto_refresh_ports(is_active);
 
     ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
@@ -411,6 +444,15 @@ pub fn render_connection_bar(
                                         .font(theme::font_meta())
                                         .color(colors.fg_muted),
                                 );
+                                // Android: show what the USB stack sees so a pilot can report it.
+                                #[cfg(target_os = "android")]
+                                for line in &state.usb_diag {
+                                    ui.label(
+                                        RichText::new(line)
+                                            .font(theme::font_meta())
+                                            .color(colors.fg_muted),
+                                    );
+                                }
                             } else {
                                 for p in &state.ports {
                                     let is_sel = state.selected_port_key == p.name;
