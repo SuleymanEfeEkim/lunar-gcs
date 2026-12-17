@@ -104,9 +104,9 @@ pub fn render_top_bar(
                 close_clicked = true;
             }
 
-            // Thin 1 px vertical divider before window controls
+            // Thin 1 px vertical divider before window controls (none on Android: no window buttons)
             let (div_rect, _) = ui.allocate_exact_size(vec2(1.0, 20.0), Sense::hover());
-            if ui.is_rect_visible(div_rect) {
+            if !cfg!(target_os = "android") && ui.is_rect_visible(div_rect) {
                 ui.painter().vline(
                     div_rect.center().x,
                     div_rect.y_range(),
@@ -680,6 +680,10 @@ fn render_recording_chip(
 /// in right-to-left order. Returns `true` when the close button is clicked.
 pub fn render_window_controls(ui: &mut Ui, is_maximized: bool, colors: &ThemeColors) -> bool {
     let mut close_clicked = false;
+    // Android apps are full screen and closed by the system; there is no window to manage.
+    if cfg!(target_os = "android") {
+        return close_clicked;
+    }
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
 

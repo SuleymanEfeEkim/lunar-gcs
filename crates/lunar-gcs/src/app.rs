@@ -614,9 +614,34 @@ impl LunarGcsApp {
     }
 }
 
+/// The UI is laid out for at least 1024x600 points. Phones report a high density
+/// (often ~2.6 px per point), which leaves only ~770x350 points in landscape, so
+/// shrink the zoom until the screen gives the UI that much room (never above 1x).
+fn fit_phone_screen(ctx: &Context) {
+    let Some(native_ppp) = ctx.native_pixels_per_point() else {
+        return;
+    };
+    #[allow(deprecated)]
+    let physical = ctx.screen_rect().size() * ctx.pixels_per_point();
+    if physical.x <= 0.0 || physical.y <= 0.0 || native_ppp <= 0.0 {
+        return;
+    }
+    let target_ppp = (physical.x / 1024.0)
+        .min(physical.y / 600.0)
+        .clamp(1.0, native_ppp);
+    let zoom = target_ppp / native_ppp;
+    if (ctx.zoom_factor() - zoom).abs() > 0.01 {
+        ctx.set_zoom_factor(zoom);
+        ctx.request_repaint();
+    }
+}
+
 impl App for LunarGcsApp {
     fn update(&mut self, ctx: &Context, frame: &mut Frame) {
         crate::widgets::shared::begin_frame(ctx);
+        if cfg!(target_os = "android") {
+            fit_phone_screen(ctx);
+        }
         let motion_disabled = self.settings.reduce_motion || self.cli.screenshot.is_some();
         theme::sync_motion_style(ctx, motion_disabled);
 
@@ -897,10 +922,11 @@ impl App for LunarGcsApp {
             #[allow(deprecated)]
             let base = ctx.screen_rect().size() * ctx.zoom_factor();
             let target = (base.x / 1024.0).min(base.y / 600.0).clamp(1.0, 1.75);
-            if self.pre_login_zoom.is_none() {
+            if self.pre_login_zoom.is_none() && !cfg!(target_os = "android") {
                 self.pre_login_zoom = Some(ctx.zoom_factor());
             }
-            if (ctx.zoom_factor() - target).abs() > 0.01 {
+            // On Android `fit_phone_screen` owns the zoom.
+            if !cfg!(target_os = "android") && (ctx.zoom_factor() - target).abs() > 0.01 {
                 ctx.set_zoom_factor(target);
                 ctx.request_repaint();
             }

@@ -18,6 +18,7 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|smallestScreenSize"
             android:exported="true"
             android:label="Lunar GCS"
+            android:theme="@style/LunarFullscreen"
             android:screenOrientation="sensorLandscape">
 
             <meta-data
