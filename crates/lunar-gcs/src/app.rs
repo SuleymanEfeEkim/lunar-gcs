@@ -118,6 +118,9 @@ pub struct CliArgs {
     pub record_secs_explicit: bool,
     /// `--demo NAME`: built-in demo script (`widgets`, `theme`, `tour`).
     pub demo: Option<crate::demo::DemoScript>,
+    /// `--demo-delay S`: wait S seconds (virtual time in `--record`) before the demo script starts,
+    /// e.g. so map tiles and telemetry have loaded. Added to the default recording length.
+    pub demo_delay: f64,
 }
 
 impl Default for CliArgs {
@@ -145,6 +148,7 @@ impl Default for CliArgs {
             record_secs: 10.0,
             record_secs_explicit: false,
             demo: None,
+            demo_delay: 0.0,
         }
     }
 }
@@ -353,6 +357,14 @@ where
             {
                 result.record_secs = secs;
                 result.record_secs_explicit = true;
+            }
+        } else if arg_str == "--demo-delay" {
+            if let Some(next) = iter.next()
+                && let Ok(secs) = next.as_ref().trim().parse::<f64>()
+                && secs >= 0.0
+                && secs.is_finite()
+            {
+                result.demo_delay = secs;
             }
         } else if arg_str == "--demo" {
             if let Some(next) = iter.next() {
@@ -595,7 +607,7 @@ impl LunarGcsApp {
             let secs = if cli.record_secs_explicit {
                 cli.record_secs
             } else if let Some(demo_script) = cli.demo {
-                demo_script.duration_secs()
+                demo_script.duration_secs() + cli.demo_delay
             } else {
                 cli.record_secs
             };
@@ -795,13 +807,18 @@ impl App for LunarGcsApp {
             let virtual_t = rec.frame_index as f64 / rec.fps as f64;
             raw_input.time = Some(virtual_t);
             raw_input.predicted_dt = 1.0 / rec.fps as f32;
-            if let Some(demo) = &mut self.demo_runner {
-                demo.step(ctx, virtual_t, screen_rect, &mut raw_input.events);
+            let demo_t = virtual_t - self.cli.demo_delay;
+            if demo_t >= 0.0
+                && let Some(demo) = &mut self.demo_runner
+            {
+                demo.step(ctx, demo_t, screen_rect, &mut raw_input.events);
             }
         } else if let Some(demo) = &mut self.demo_runner {
             let start = *self.demo_wall_start.get_or_insert_with(Instant::now);
-            let t_s = start.elapsed().as_secs_f64();
-            demo.step(ctx, t_s, screen_rect, &mut raw_input.events);
+            let t_s = start.elapsed().as_secs_f64() - self.cli.demo_delay;
+            if t_s >= 0.0 {
+                demo.step(ctx, t_s, screen_rect, &mut raw_input.events);
+            }
         }
     }
 
@@ -2494,6 +2511,11 @@ mod tests {
         assert!((defaults.record_secs - 10.0).abs() < 1e-9);
         assert!(!defaults.record_secs_explicit);
         assert_eq!(defaults.demo, None);
+        assert!(defaults.demo_delay.abs() < 1e-9);
+        let delayed = parse_cli_args(["--demo-delay", "2.5"]);
+        assert!((delayed.demo_delay - 2.5).abs() < 1e-9);
+        let bad = parse_cli_args(["--demo-delay", "-1"]);
+        assert!(bad.demo_delay.abs() < 1e-9);
 
         let args = parse_cli_args([
             "--record",
