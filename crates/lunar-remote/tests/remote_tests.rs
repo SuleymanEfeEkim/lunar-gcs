@@ -1,6 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Unique per-test suffix: two tests can read the same nanosecond on coarse clocks (macOS)
+/// and would otherwise share (and delete) one temp dir.
+static TEST_SEQ: AtomicU64 = AtomicU64::new(0);
 use std::time::{Duration, SystemTime};
 
 use futures_util::{SinkExt, StreamExt};
@@ -28,9 +33,10 @@ async fn setup_test_server(max_clients: usize) -> (TestContext, Arc<Session>) {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let temp_dir = std::env::temp_dir().join(format!(
-        "lunar_remote_test_{}_{}",
+        "lunar_remote_test_{}_{}_{}",
         nanos,
-        std::process::id()
+        std::process::id(),
+        TEST_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::create_dir_all(&temp_dir);
     let store_path = temp_dir.join("users.json");
