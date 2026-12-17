@@ -74,7 +74,9 @@ try {
     Get-ChildItem -Path $JniLibsDir -Recurse -Filter *.so -ErrorAction SilentlyContinue |
         Remove-Item -Force
 
-    $cargoArgs = @("ndk", "-t", "arm64-v8a", "-o", $JniLibsDir, "build", "-p", "lunar-gcs", "--lib")
+    # --link-libcxx-shared copies libc++_shared.so next to our library: the audio stack (oboe)
+    # is C++ and the app cannot load without it (crash at start on the phone).
+    $cargoArgs = @("ndk", "-t", "arm64-v8a", "-o", $JniLibsDir, "--link-libcxx-shared", "build", "-p", "lunar-gcs", "--lib")
     if ($Profile -eq "release") {
         $cargoArgs += "--release"
     }
@@ -83,6 +85,11 @@ try {
     & cargo @cargoArgs
     if ($LASTEXITCODE -ne 0) {
         throw "cargo ndk build failed with exit code $LASTEXITCODE."
+    }
+
+    $libcxx = Join-Path $JniLibsDir "arm64-v8a\libc++_shared.so"
+    if (-not (Test-Path $libcxx)) {
+        throw "libc++_shared.so missing from $JniLibsDir\arm64-v8a; the APK would crash at start."
     }
 
     if ($NativeOnly) {
