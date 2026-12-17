@@ -171,6 +171,7 @@ crates/lunar-gcs/src/pages/fly.rs
 crates/lunar-gcs/src/pages/mod.rs
 crates/lunar-gcs/src/pages/parameters.rs
 crates/lunar-gcs/src/pages/plan.rs
+crates/lunar-gcs/src/pages/plugin_settings.rs
 crates/lunar-gcs/src/pages/plugins.rs
 crates/lunar-gcs/src/pages/settings.rs
 crates/lunar-gcs/src/pages/setup.rs
@@ -460,6 +461,8 @@ docs/tasks/085b-flight-weather-airspace-ui.md
 docs/tasks/085c-airspace-review-fixes.md
 docs/tasks/086-official-plugins.md
 docs/tasks/087-plugin-alerts-toast-voice.md
+docs/tasks/088-plugin-settings-editor.md
+docs/tasks/089-flight-logbook-screen.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
