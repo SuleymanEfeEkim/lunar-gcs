@@ -3,6 +3,7 @@
 pub mod analysis;
 pub mod files;
 pub mod fly;
+pub mod logbook;
 pub mod parameters;
 pub mod plan;
 pub mod plugin_settings;

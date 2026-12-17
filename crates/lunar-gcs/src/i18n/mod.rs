@@ -711,6 +711,43 @@ define_keys!(
     AnalysisTabReplay,
     AnalysisTabLogs,
     AnalysisTabFiles,
+    AnalysisTabLogbook,
+    // Analysis - Logbook
+    LogbookStatFlights,
+    LogbookStatTotalTime,
+    LogbookStatLongest,
+    LogbookStatMaxAlt,
+    LogbookStatMaxDist,
+    LogbookStatTotalPath,
+    LogbookStatTotalMah,
+    LogbookFilterAll,
+    LogbookFilter7d,
+    LogbookFilter30d,
+    LogbookFilterAllSysids,
+    LogbookFilterSysidLabel,
+    LogbookExportBtn,
+    LogbookCsvFilter,
+    LogbookDefaultExportFile,
+    LogbookExportedBadge,
+    LogbookRefreshBtn,
+    LogbookColNo,
+    LogbookColDate,
+    LogbookColDuration,
+    LogbookColMaxAlt,
+    LogbookColMaxDist,
+    LogbookColPath,
+    LogbookColMaxSpeed,
+    LogbookColBattery,
+    LogbookColMinVolt,
+    LogbookColMah,
+    LogbookColModes,
+    LogbookColNote,
+    LogbookNoteConnLost,
+    LogbookEmptyNoPluginTitle,
+    LogbookEmptyNoPluginDesc,
+    LogbookEmptyNoFlightsTitle,
+    LogbookEmptyNoMatchTitle,
+    LogbookResetFiltersBtn,
     AnalysisSearchPlaceholder,
     AnalysisClearSearch,
     AnalysisSortName,
@@ -2367,6 +2404,57 @@ pub fn analysis_replay_file_read_err(err: &str, lang: Lang) -> String {
     match lang {
         Lang::Tr => format!("Dosya okunamadı: {err}"),
         Lang::En => format!("Failed to read file: {err}"),
+    }
+}
+
+/// Warning badge text when malformed rows were skipped while reading the logbook CSV.
+pub fn logbook_bad_rows(count: usize) -> String {
+    logbook_bad_rows_for(count, current_lang())
+}
+
+/// Language-explicit variant of [`logbook_bad_rows`].
+pub fn logbook_bad_rows_for(count: usize, lang: Lang) -> String {
+    match lang {
+        Lang::Tr => format!("{count} satır okunamadı"),
+        Lang::En => {
+            if count == 1 {
+                "1 row could not be read".to_string()
+            } else {
+                format!("{count} rows could not be read")
+            }
+        }
+    }
+}
+
+/// Sub-label on the Total mAh stat tile showing how many flights had current data.
+pub fn logbook_mah_flight_count(with_mah: usize, total: usize) -> String {
+    match current_lang() {
+        Lang::Tr => format!("{with_mah} / {total} uçuş"),
+        Lang::En => format!("{with_mah} / {total} flights"),
+    }
+}
+
+/// Vehicle system ID label in the Logbook vehicle filter dropdown.
+pub fn logbook_sysid_label(sysid: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Araç #{sysid}"),
+        Lang::En => format!("Vehicle #{sysid}"),
+    }
+}
+
+/// Error message when reading `ucus-defteri.csv` fails.
+pub fn logbook_read_error(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Uçuş defteri okunamadı: {err}"),
+        Lang::En => format!("Failed to read flight logbook: {err}"),
+    }
+}
+
+/// Error message when exporting filtered logbook rows to CSV fails.
+pub fn logbook_export_error(err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("CSV dışa aktarılamadı: {err}"),
+        Lang::En => format!("Failed to export CSV: {err}"),
     }
 }
 

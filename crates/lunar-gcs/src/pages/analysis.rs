@@ -42,6 +42,7 @@ pub enum AnalysisTab {
     Replay,
     Logs,
     Files,
+    Logbook,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -255,6 +256,9 @@ pub struct AnalysisPageState {
 
     // Vehicle Files & Lua scripts (MAVFTP)
     pub files: super::files::FilesPageState,
+
+    // Flight Logbook (`ucus-defteri`)
+    pub logbook: super::logbook::LogbookPageState,
 }
 
 impl Default for AnalysisPageState {
@@ -310,6 +314,7 @@ impl Default for AnalysisPageState {
             ftp_download_rx: None,
             replay: ReplayState::default(),
             files: super::files::FilesPageState::default(),
+            logbook: super::logbook::LogbookPageState::default(),
         }
     }
 }
@@ -493,6 +498,7 @@ fn collapse_debug_whitespace(input: &str) -> String {
         .replace(" ]", "]")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_analysis_page(
     ui: &mut Ui,
     state: &mut AnalysisPageState,
@@ -500,6 +506,7 @@ pub fn render_analysis_page(
     snapshot: &SessionSnapshot,
     settings: &AppSettings,
     map_state: &mut MapState,
+    plugin_manager: &lunar_app::plugins::PluginManager,
     colors: &ThemeColors,
 ) {
     if let Some(path) = state.pending_open.take() {
@@ -721,6 +728,7 @@ pub fn render_analysis_page(
             (AnalysisTab::Replay, i18n::t(Key::AnalysisTabReplay)),
             (AnalysisTab::Logs, i18n::t(Key::AnalysisTabLogs)),
             (AnalysisTab::Files, i18n::t(Key::AnalysisTabFiles)),
+            (AnalysisTab::Logbook, i18n::t(Key::AnalysisTabLogbook)),
         ];
         shared::tab_bar(ui, colors, &mut state.active_tab, &tabs);
 
@@ -745,6 +753,15 @@ pub fn render_analysis_page(
             }
             AnalysisTab::Files => {
                 super::files::render_files_tab(ui, &mut state.files, session, snapshot, colors);
+            }
+            AnalysisTab::Logbook => {
+                super::logbook::render_logbook_tab(
+                    ui,
+                    &mut state.logbook,
+                    plugin_manager,
+                    settings,
+                    colors,
+                );
             }
         }
     });

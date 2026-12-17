@@ -308,6 +308,79 @@ impl ActiveFlight {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParsedLogbookCsv {
+    pub records: Vec<FlightRecord>,
+    pub bad_rows: usize,
+}
+
+fn parse_csv_record(trimmed: &str) -> Option<FlightRecord> {
+    let cols = parse_csv_line(trimmed);
+    if cols.len() < 14 {
+        return None;
+    }
+    let no = cols[0].trim().parse::<u64>().ok()?;
+    let sure_sn = cols[2].trim().parse::<u64>().ok()?;
+    Some(FlightRecord {
+        no,
+        baslangic_utc: cols[1].clone(),
+        sure_sn,
+        maks_irtifa_m: parse_opt_f32(&cols[3]),
+        maks_uzaklik_m: parse_opt_f32(&cols[4]),
+        yol_m: parse_opt_f64(&cols[5]),
+        maks_hiz_ms: parse_opt_f32(&cols[6]),
+        batarya_bas_pct: parse_opt_i8(&cols[7]),
+        batarya_son_pct: parse_opt_i8(&cols[8]),
+        min_voltaj_v: parse_opt_f32(&cols[9]),
+        harcanan_mah: parse_opt_f64(&cols[10]),
+        sysid: parse_opt_u8(&cols[11]),
+        modlar: cols[12].clone(),
+        not: cols[13].clone(),
+    })
+}
+
+/// Parses every row in a logbook CSV string, skipping and counting malformed rows.
+pub fn parse_logbook_csv_str(content: &str) -> ParsedLogbookCsv {
+    let mut records = Vec::new();
+    let mut bad_rows = 0usize;
+
+    for (idx, line) in content.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if idx == 0 && trimmed.starts_with("no,") {
+            continue;
+        }
+        match parse_csv_record(trimmed) {
+            Some(rec) => records.push(rec),
+            None => bad_rows = bad_rows.saturating_add(1),
+        }
+    }
+
+    ParsedLogbookCsv { records, bad_rows }
+}
+
+/// Reads and parses all flight records from `path` (missing file returns empty).
+pub fn load_records_from_path(path: &Path) -> Result<ParsedLogbookCsv, std::io::Error> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => Ok(parse_logbook_csv_str(&content)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ParsedLogbookCsv::default()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Formats flight records into a CSV string with the canonical logbook header.
+pub fn records_to_csv_string(records: &[&FlightRecord]) -> String {
+    let mut out = String::from(CSV_HEADER);
+    out.push('\n');
+    for rec in records {
+        out.push_str(&rec.to_csv_line());
+        out.push('\n');
+    }
+    out
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct LogbookHistory {
     pub next_no: u64,
@@ -327,54 +400,21 @@ impl LogbookHistory {
     }
 
     pub fn from_csv_str(content: &str) -> Self {
+        let parsed = parse_logbook_csv_str(content);
         let mut max_no = 0u64;
-        let mut count = 0u64;
         let mut total_s = 0u64;
-        let mut last_flight = None;
 
-        for (idx, line) in content.lines().enumerate() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if idx == 0 && trimmed.starts_with("no,") {
-                continue;
-            }
-            let cols = parse_csv_line(trimmed);
-            if cols.len() < 14 {
-                continue;
-            }
-            let Ok(no) = cols[0].trim().parse::<u64>() else {
-                continue;
-            };
-            let Ok(sure_sn) = cols[2].trim().parse::<u64>() else {
-                continue;
-            };
-            max_no = max_no.max(no);
-            count += 1;
-            total_s = total_s.saturating_add(sure_sn);
-
-            last_flight = Some(FlightRecord {
-                no,
-                baslangic_utc: cols[1].clone(),
-                sure_sn,
-                maks_irtifa_m: parse_opt_f32(&cols[3]),
-                maks_uzaklik_m: parse_opt_f32(&cols[4]),
-                yol_m: parse_opt_f64(&cols[5]),
-                maks_hiz_ms: parse_opt_f32(&cols[6]),
-                batarya_bas_pct: parse_opt_i8(&cols[7]),
-                batarya_son_pct: parse_opt_i8(&cols[8]),
-                min_voltaj_v: parse_opt_f32(&cols[9]),
-                harcanan_mah: parse_opt_f64(&cols[10]),
-                sysid: parse_opt_u8(&cols[11]),
-                modlar: cols[12].clone(),
-                not: cols[13].clone(),
-            });
+        for rec in &parsed.records {
+            max_no = max_no.max(rec.no);
+            total_s = total_s.saturating_add(rec.sure_sn);
         }
+
+        let flight_count = parsed.records.len() as u64;
+        let last_flight = parsed.records.into_iter().last();
 
         Self {
             next_no: max_no.saturating_add(1).max(1),
-            flight_count: count,
+            flight_count,
             total_duration_s: total_s,
             last_flight,
         }
@@ -929,5 +969,58 @@ mod tests {
         assert_eq!(hist.last_flight, Some(rec));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_parse_logbook_csv_str_full_rows_missing_cells_and_bad_rows() {
+        let csv = format!(
+            "{CSV_HEADER}\n\
+             \n\
+             corrupt,short\n\
+             1,2026-12-17T10:00:00Z,95,,,,,,,,,1,GUIDED,\n\
+             2,2026-12-17T11:30:00Z,245,42.5,180.0,620.4,11.2,82,41,21.4,950.5,2,\"STABILIZE|GUIDED\",baglanti_koptu\n\
+             not_a_num,2026-12-17T12:00:00Z,60,10.0,20.0,30.0,5.0,80,75,22.0,100.0,1,LOITER,\n\
+             3,2026-12-17T13:00:00Z,bad_dur,10.0,20.0,30.0,5.0,80,75,22.0,100.0,1,LOITER,\n"
+        );
+        let parsed = parse_logbook_csv_str(&csv);
+        assert_eq!(parsed.bad_rows, 3);
+        assert_eq!(parsed.records.len(), 2);
+
+        let r1 = &parsed.records[0];
+        assert_eq!(r1.no, 1);
+        assert_eq!(r1.sure_sn, 95);
+        assert_eq!(r1.maks_irtifa_m, None);
+        assert_eq!(r1.maks_uzaklik_m, None);
+        assert_eq!(r1.yol_m, None);
+        assert_eq!(r1.maks_hiz_ms, None);
+        assert_eq!(r1.batarya_bas_pct, None);
+        assert_eq!(r1.batarya_son_pct, None);
+        assert_eq!(r1.min_voltaj_v, None);
+        assert_eq!(r1.harcanan_mah, None);
+        assert_eq!(r1.sysid, Some(1));
+        assert_eq!(r1.modlar, "GUIDED");
+        assert_eq!(r1.not, "");
+
+        let r2 = &parsed.records[1];
+        assert_eq!(r2.no, 2);
+        assert_eq!(r2.maks_irtifa_m, Some(42.5));
+        assert_eq!(r2.batarya_bas_pct, Some(82));
+        assert_eq!(r2.batarya_son_pct, Some(41));
+        assert_eq!(r2.harcanan_mah, Some(950.5));
+        assert_eq!(r2.sysid, Some(2));
+        assert_eq!(r2.not, "baglanti_koptu");
+
+        let exported = records_to_csv_string(&[r2]);
+        let re_parsed = parse_logbook_csv_str(&exported);
+        assert_eq!(re_parsed.bad_rows, 0);
+        assert_eq!(re_parsed.records, vec![r2.clone()]);
+    }
+
+    #[test]
+    fn test_load_records_from_missing_path_returns_empty() {
+        let missing = std::env::temp_dir().join("lunar_logbook_nonexistent_123456.csv");
+        let parsed = load_records_from_path(&missing).expect("missing file ok");
+        assert!(parsed.records.is_empty());
+        assert_eq!(parsed.bad_rows, 0);
     }
 }

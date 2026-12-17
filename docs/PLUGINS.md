@@ -828,6 +828,7 @@ fn main() -> std::process::ExitCode {
    - Telemetriyi 2 Hz'de dinler; araç arm olduğunda uçuşu başlatır, disarm olduğunda veya bağlantı kesildiğinde (`baglanti_koptu` notuyla) kapatır. 5 sn'den kısa ve 1 m'den alçak masaüstü arm/disarm denemelerini kaydetmez.
    - Çıktı dosyası: `<data_dir>/ucus-defteri.csv` (`no,baslangic_utc,sure_sn,maks_irtifa_m,maks_uzaklik_m,yol_m,maks_hiz_ms,batarya_bas_pct,batarya_son_pct,min_voltaj_v,harcanan_mah,sysid,modlar,not`).
    - Başlangıçta toplam uçuş geçmişini, her uçuş sonunda uçuş özetini `ui.notify` ile bildirir. `defter.ozet` JSON-RPC isteğine yanıt verir.
+   - Kaydedilen uçuşlar GCS içinde **Analiz → Uçuş defteri** sekmesinde toplam istatistikler, filtreleme/sıralama ve CSV dışa aktarımıyla görüntülenebilir.
 
 2. **`uyari-kurallari` (`plugins/uyari-kurallari/plugin.toml` — Uyarı Kuralları)**
    - `<data_dir>/kurallar.toml` dosyasından özel eşik kurallarını okur (dosya yoksa aktif dilde açıklamalı varsayılanları yazar; 120 m yasal irtifa sınırı, düşük uydu, düşük batarya, yüksek HDOP, evden uzaklaşma).

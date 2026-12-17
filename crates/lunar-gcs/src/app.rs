@@ -102,7 +102,7 @@ pub struct CliArgs {
     pub plugin: Option<String>,
     /// `--plugin-tab general|rules|settings|logs`: detail tab for `--plugin`.
     pub plugin_tab: Option<crate::pages::plugins::PluginDetailTab>,
-    /// `--analysis-tab inspector|plot|log-charts|replay|logs|files`: open Analysis on that tab.
+    /// `--analysis-tab inspector|plot|log-charts|replay|logs|files|logbook`: open Analysis on that tab.
     pub analysis_tab: Option<crate::pages::analysis::AnalysisTab>,
     /// `--plan FILE`: load a QGC `.plan` into the Plan page draft at startup (not uploaded).
     pub plan_file: Option<std::path::PathBuf>,
@@ -209,6 +209,7 @@ fn parse_analysis_tab_arg(name: &str) -> Option<crate::pages::analysis::Analysis
         "replay" => Some(AnalysisTab::Replay),
         "logs" => Some(AnalysisTab::Logs),
         "files" => Some(AnalysisTab::Files),
+        "logbook" | "ucus-defteri" => Some(AnalysisTab::Logbook),
         _ => None,
     }
 }
@@ -1997,6 +1998,7 @@ impl LunarGcsApp {
                     snapshot,
                     &self.settings,
                     &mut self.map_state,
+                    &self.plugin_manager,
                     colors,
                 );
             }
@@ -2593,6 +2595,13 @@ mod tests {
         assert_eq!(
             parsed_eq.analysis_tab,
             Some(crate::pages::analysis::AnalysisTab::Logs)
+        );
+
+        let parsed_logbook = parse_cli_args(["--analysis-tab", "logbook"]);
+        assert_eq!(parsed_logbook.page, Some(Page::Analysis));
+        assert_eq!(
+            parsed_logbook.analysis_tab,
+            Some(crate::pages::analysis::AnalysisTab::Logbook)
         );
     }
 
