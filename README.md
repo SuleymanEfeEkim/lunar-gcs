@@ -26,6 +26,9 @@
 
 </div>
 
+> ### Sıradan ve karmaşık yer istasyonu arayüzlerinden sıkıldın mı?
+> O zaman **Lunar GCS** tam sana göre: ekranını widget'larla kendin tasarla, temayı ve dili seç, eksik bulduğun özelliği **eklenti SDK'sıyla** kendin ekle.
+
 **Lunar GCS**, ArduPilot ile uçan çok rotorlu araçlar için yazılmış, **saf Rust** bir yer kontrol istasyonudur. Web motoru yok, Electron yok: tek bir hızlı masaüstü uygulaması. QGroundControl'ün sade uçuş ekranını Mission Planner'ın kurulum ve parametre derinliğiyle birleştirmeyi hedefler. İlk saha hedefi **TEKNOFEST**.
 
 ### Neden Lunar GCS?
@@ -58,6 +61,47 @@ Sürükle-bırak widget panosu, ayrı süreçte çalışan eklentiler, Türkçe 
 </td>
 </tr>
 </table>
+
+### 🎨 Kendine göre özelleştir
+
+<img src="docs/media/theme-tr.gif" alt="Tema geçişi" width="420" align="right">
+
+- **Ekranını sen tasarla:** Uçuş ekranında "Ekranı düzenle" ile panelleri sürükle, köşeden boyutlandır, göster/gizle. Yapay ufuk, pusula, sistem sağlığı, video, mesajlar… istediğin paneli ekle.
+- **Birden fazla görünüm:** Test uçuşu, TEKNOFEST görevi, eğitim… her iş için ayrı düzen kaydet, çoğalt, **dışa / içe aktar** ve takım arkadaşlarınla paylaş.
+- **Açık / koyu tema**, **Türkçe / English** arayüz, Türkçe ve İngilizce sesli uyarılar; hepsi yeniden başlatmadan.
+- **Kendi kumandan:** Joystick / gamepad eşleme, harita kaynağı ve çevrimdışı harita ayarları.
+
+<br clear="right">
+
+### 🧩 Eklenti SDK'sı: kendi özelliğini ekle
+
+Lunar GCS'nin çekirdeğine dokunmadan yeni özellik ekleyebilirsin. Eklentiler **ayrı süreçte** çalışır ve GCS ile `stdin`/`stdout` üzerinden **JSON-RPC 2.0** konuşur; yani **istediğin dilde** (Rust, Python, C++, Go…) yazılabilir. Bir eklenti çökerse GCS ayakta kalır.
+
+```rust
+use lunar_plugin_sdk::{run, HostHandle, InitContext, InitResult, Plugin};
+
+struct Merhaba;
+
+impl Plugin for Merhaba {
+    fn initialize(&mut self, _ctx: &InitContext) -> Result<InitResult, String> {
+        Ok(InitResult::default())
+    }
+    fn start(&mut self, host: &HostHandle) {
+        host.notify_ui("info", "Merhaba Lunar!");
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    run(Merhaba)
+}
+```
+
+- **Rust SDK:** [`crates/lunar-plugin-sdk`](crates/lunar-plugin-sdk), örnekler: [`plugins/`](plugins)
+- **Tam kılavuz:** [docs/PLUGINS.md](docs/PLUGINS.md) (`plugin.toml`, bağımlılıklar, izinler, tüm RPC metotları)
+- **Neler yapabilir:** telemetri okuma, veri yolu (bus) olayları, arayüze bildirim, izin verilirse araç komutu ve parametre yazma; isim ve yetenek (capability) bağımlılıkları, semver, döngü reddi.
+- **Güvenlik sınırı:** Eklentiler failsafe, geofence, arming ve kalibrasyon parametrelerini **asla** değiştiremez; her izin kullanıcıya gösterilir.
+
+Yaptığın eklentiyi paylaşmak istersen issue veya PR aç, burada listeleyelim.
 
 ### Ekranlar
 
@@ -313,6 +357,9 @@ Hata bildirimi ve önerilere açığız. Kod göndermeden önce [AGENTS.md](AGEN
 
 </div>
 
+> ### Tired of plain, cluttered ground station screens?
+> Then **Lunar GCS** is made for you: design your own screen with widgets, pick your theme and language, and add the features you miss with the **plugin SDK**.
+
 **Lunar GCS** is a **pure Rust** ground control station for ArduPilot multicopters. No web engine, no Electron: one fast native desktop app. It aims to combine QGroundControl's clean flight view with Mission Planner's depth in setup and parameters. First field target: **TEKNOFEST** (Türkiye's national technology competition).
 
 ### Why Lunar GCS?
@@ -345,6 +392,47 @@ Drag-and-drop widget dashboard, process-isolated plugins, English / Türkçe.
 </td>
 </tr>
 </table>
+
+### 🎨 Make it yours
+
+<img src="docs/media/theme-en.gif" alt="Theme switch" width="420" align="right">
+
+- **Design your own screen:** use "Edit screen" on the Fly page to drag panels, resize them from the corner, show or hide them. Add the panels you want: attitude indicator, compass, system health, video, messages…
+- **Several layouts:** one for test flights, one for the TEKNOFEST mission, one for training… Save, duplicate, **export / import** and share them with your team.
+- **Light / dark theme**, **English / Türkçe** UI and voice alerts in both languages, all without restarting.
+- **Your own controls:** joystick / gamepad mapping, map source and offline map settings.
+
+<br clear="right">
+
+### 🧩 Plugin SDK: add your own features
+
+Add features without touching the Lunar GCS core. Plugins run as **separate processes** and talk to the GCS with **JSON-RPC 2.0** over `stdin`/`stdout`, so you can write them in **any language** (Rust, Python, C++, Go…). If a plugin crashes, the GCS stays up.
+
+```rust
+use lunar_plugin_sdk::{run, HostHandle, InitContext, InitResult, Plugin};
+
+struct Hello;
+
+impl Plugin for Hello {
+    fn initialize(&mut self, _ctx: &InitContext) -> Result<InitResult, String> {
+        Ok(InitResult::default())
+    }
+    fn start(&mut self, host: &HostHandle) {
+        host.notify_ui("info", "Hello Lunar!");
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    run(Hello)
+}
+```
+
+- **Rust SDK:** [`crates/lunar-plugin-sdk`](crates/lunar-plugin-sdk), examples: [`plugins/`](plugins)
+- **Full guide:** [docs/PLUGINS.md](docs/PLUGINS.md) (`plugin.toml`, dependencies, permissions, every RPC method; currently in Turkish)
+- **What plugins can do:** read telemetry, receive bus events, notify the UI, and with permission send vehicle commands and write parameters; name and capability dependencies, semver, cycle rejection.
+- **Safety boundary:** plugins can **never** change failsafe, geofence, arming or calibration parameters; every permission is shown to the user.
+
+Built a plugin you want to share? Open an issue or PR and we'll list it here.
 
 ### Screens
 
