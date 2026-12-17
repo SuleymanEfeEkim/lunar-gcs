@@ -6,7 +6,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-F97316?style=for-the-badge" alt="License: GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/rust-1.90%2B-0F131C?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 1.90+">
   <img src="https://img.shields.io/badge/ArduPilot-Copter-0F131C?style=for-the-badge" alt="ArduPilot Copter">
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0F131C?style=for-the-badge" alt="Windows | Linux">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-0F131C?style=for-the-badge" alt="Windows | Linux | macOS | Android">
   <img src="https://img.shields.io/badge/status-alpha-C9D6F2?style=for-the-badge" alt="Status: alpha">
 </p>
 
@@ -229,6 +229,7 @@ Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı
 |---|---|---|
 | Windows 10/11 | `LunarGCS-<sürüm>-setup.exe` | Başlat menüsü kısayolu, `.plan`/`.param` ilişkilendirmesi, isteğe bağlı **STM32 DFU sürücüsü** (Microsoft imzalı, firmware kurtarma için). ArduPilot kartları ek sürücü istemez. |
 | Linux (x86_64) | `LunarGCS-<sürüm>-x86_64.AppImage`, `.deb` (Debian/Ubuntu) veya `.pkg.tar.zst` (Arch) | AppImage her dağıtımda çalışır: `chmod +x` ve çalıştır. Arch: `sudo pacman -U lunar-gcs-*.pkg.tar.zst`. `.deb` ve Arch paketi USB için udev kuralını da kurar. Rehber: [scripts/linux/README.md](scripts/linux/README.md) |
+| macOS 11+ (Apple Silicon + Intel) | `LunarGCS-<sürüm>-macos-universal.dmg` | **Deneysel, henüz gerçek Mac’te denenmedi.** Uygulamalar klasörüne sürükle. İmzasız: ilk açılışta sağ tık → Aç. USB kartlar `/dev/cu.usbmodem…` olarak görünür. Yerleşik simülasyon yok (ArduPilot macOS için SITL yayınlamıyor). |
 | Android (arm64) | `LunarGCS-<sürüm>-android-arm64.apk` | **Deneysel.** Şimdilik Wi-Fi ile bağlanır (UDP/TCP veya PC'den paylaşım); USB OTG sonra. Rehber: [docs/ANDROID.md](docs/ANDROID.md) |
 
 Windows kurulum dosyasını kendin üretmek için: [installer/windows/README.md](installer/windows/README.md).
@@ -515,6 +516,7 @@ Plugins run as separate processes with a dependency tree, permissions and live l
 |---|---|---|
 | Windows 10/11 | `LunarGCS-<version>-setup.exe` | Start menu shortcut, `.plan`/`.param` file associations, optional **STM32 DFU driver** (Microsoft-signed, for firmware recovery). ArduPilot boards need no extra driver. |
 | Linux (x86_64) | `LunarGCS-<version>-x86_64.AppImage`, `.deb` (Debian/Ubuntu) or `.pkg.tar.zst` (Arch) | The AppImage runs on any distro: `chmod +x` and run. Arch: `sudo pacman -U lunar-gcs-*.pkg.tar.zst`. The `.deb` and Arch packages also install the udev rule for USB. Guide: [scripts/linux/README.md](scripts/linux/README.md) |
+| macOS 11+ (Apple Silicon + Intel) | `LunarGCS-<version>-macos-universal.dmg` | **Experimental, not yet tried on a real Mac.** Drag to Applications. Unsigned: on first start right click → Open. USB boards show up as `/dev/cu.usbmodem…`. No built-in simulation (ArduPilot ships no macOS SITL). |
 | Android (arm64) | `LunarGCS-<version>-android-arm64.apk` | **Experimental.** Connects over Wi-Fi for now (UDP/TCP or sharing from a PC); USB OTG later. Guide: [docs/ANDROID.md](docs/ANDROID.md) |
 
 To build the Windows installer yourself: [installer/windows/README.md](installer/windows/README.md).

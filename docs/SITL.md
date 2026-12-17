@@ -25,3 +25,16 @@ Not: 14550'yi aynı anda tek program dinleyebilir (ör. QGC açıksa LunarUAV di
 
 ## Hızlı doğrulama
 SITL açıkken 14550'ye gelen HEARTBEAT'leri sayan PowerShell kontrolü: `lunar-cli` hazır olana kadar Claude Code bunu elle çalıştırır. Aşama 2'den sonra: `lunar-cli udp:0.0.0.0:14550`.
+
+## macOS
+
+ArduPilot macOS için hazır SITL yayınlamadığından Lunar GCS'nin Simülasyon sekmesi macOS'ta kapalı. SITL'i ArduPilot kaynağından derle ([resmi rehber](https://ardupilot.org/dev/docs/building-setup-mac.html)):
+
+```sh
+git clone --recurse-submodules https://github.com/ArduPilot/ardupilot.git
+cd ardupilot && Tools/environment_install/install-prereqs-mac.sh -y
+./waf configure --board sitl && ./waf copter
+build/sitl/bin/arducopter --model + --speedup 1 --defaults Tools/autotest/default_params/copter.parm -I0
+```
+
+Sonra Lunar GCS'de üst çubuktan `tcp:127.0.0.1:5760` adresine bağlan.
