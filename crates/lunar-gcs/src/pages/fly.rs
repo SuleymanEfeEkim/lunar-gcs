@@ -144,7 +144,9 @@ pub fn render_fly_page(
     if state.edit_mode && is_armed {
         state.edit_mode = false;
         state.editor_state.reset_transient();
-        if let Err(err) = layout_store.save() {
+        if settings.no_save {
+            state.add_toast(false, i18n::t(Key::FlyArmedLayoutSaved));
+        } else if let Err(err) = layout_store.save() {
             state.add_toast(true, err.to_string());
         } else {
             state.add_toast(false, i18n::t(Key::FlyArmedLayoutSaved));
@@ -312,14 +314,20 @@ pub fn render_fly_page(
                 state.add_toast(is_err, msg);
             }
             if ed_outcome.exit_and_save {
-                match layout_store.save() {
-                    Ok(()) => {
-                        state.edit_mode = false;
-                        state.editor_state.reset_transient();
-                        state.add_toast(false, i18n::t(Key::FlyLayoutSaved));
-                    }
-                    Err(err) => {
-                        state.add_toast(true, err.to_string());
+                if settings.no_save {
+                    state.edit_mode = false;
+                    state.editor_state.reset_transient();
+                    state.add_toast(false, i18n::t(Key::FlyLayoutSaved));
+                } else {
+                    match layout_store.save() {
+                        Ok(()) => {
+                            state.edit_mode = false;
+                            state.editor_state.reset_transient();
+                            state.add_toast(false, i18n::t(Key::FlyLayoutSaved));
+                        }
+                        Err(err) => {
+                            state.add_toast(true, err.to_string());
+                        }
                     }
                 }
             }

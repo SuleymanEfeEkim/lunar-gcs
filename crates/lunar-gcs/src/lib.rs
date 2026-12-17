@@ -6,6 +6,7 @@
 #[cfg(target_os = "android")]
 mod android_bridge;
 mod app;
+mod demo;
 mod i18n;
 mod icons;
 mod joystick;
@@ -38,9 +39,9 @@ pub fn run_desktop() -> eframe::Result {
     if let Some(icon) = app_icon() {
         viewport = viewport.with_icon(icon);
     }
-    // Screenshot runs are unattended: keep the window off-screen, out of the taskbar
-    // and unfocused so it never pops up over the user's work.
-    if args.screenshot.is_some() {
+    // Screenshot and record runs are unattended: keep the window off-screen, out of the
+    // taskbar and unfocused so it never pops up over the user's work.
+    if args.screenshot.is_some() || args.record.is_some() {
         viewport = viewport
             .with_position(egui::pos2(-10000.0, -10000.0))
             .with_taskbar(false)

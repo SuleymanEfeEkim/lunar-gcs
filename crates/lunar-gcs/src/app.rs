@@ -47,7 +47,7 @@ const RESIZE_EDGE_PX: f32 = 6.0;
 struct ThemeTransition {
     from: ThemeColors,
     to: ThemeColors,
-    started_at: Instant,
+    started_at: f64,
     from_dark: bool,
     target_dark: bool,
 }
@@ -108,6 +108,16 @@ pub struct CliArgs {
     pub log_file: Option<std::path::PathBuf>,
     /// `--no-splash`: skip the startup splash overlay.
     pub no_splash: bool,
+    /// `--record DIR`: off-screen deterministic PNG frame recording output directory.
+    pub record: Option<PathBuf>,
+    /// `--record-fps N`: virtual framerate for `--record` (default 30).
+    pub record_fps: u32,
+    /// `--record-secs S`: virtual recording duration in seconds for `--record` (default 10).
+    pub record_secs: f64,
+    /// Tracks whether `--record-secs` was explicitly passed on the CLI.
+    pub record_secs_explicit: bool,
+    /// `--demo NAME`: built-in demo script (`widgets`, `theme`, `tour`).
+    pub demo: Option<crate::demo::DemoScript>,
 }
 
 impl Default for CliArgs {
@@ -130,6 +140,11 @@ impl Default for CliArgs {
             log_file: None,
             plan_file: None,
             no_splash: false,
+            record: None,
+            record_fps: 30,
+            record_secs: 10.0,
+            record_secs_explicit: false,
+            demo: None,
         }
     }
 }
@@ -303,6 +318,48 @@ where
             };
         } else if arg_str == "--no-splash" {
             result.no_splash = true;
+        } else if arg_str == "--record" {
+            if let Some(next) = iter.next() {
+                result.record = Some(PathBuf::from(next.as_ref()));
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--record=") {
+            result.record = Some(PathBuf::from(val));
+        } else if arg_str == "--record-fps" {
+            if let Some(next) = iter.next()
+                && let Ok(fps) = next.as_ref().trim().parse::<u32>()
+                && fps > 0
+            {
+                result.record_fps = fps;
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--record-fps=") {
+            if let Ok(fps) = val.trim().parse::<u32>()
+                && fps > 0
+            {
+                result.record_fps = fps;
+            }
+        } else if arg_str == "--record-secs" {
+            if let Some(next) = iter.next()
+                && let Ok(secs) = next.as_ref().trim().parse::<f64>()
+                && secs > 0.0
+                && secs.is_finite()
+            {
+                result.record_secs = secs;
+                result.record_secs_explicit = true;
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--record-secs=") {
+            if let Ok(secs) = val.trim().parse::<f64>()
+                && secs > 0.0
+                && secs.is_finite()
+            {
+                result.record_secs = secs;
+                result.record_secs_explicit = true;
+            }
+        } else if arg_str == "--demo" {
+            if let Some(next) = iter.next() {
+                result.demo = crate::demo::DemoScript::from_name(next.as_ref());
+            }
+        } else if let Some(val) = arg_str.strip_prefix("--demo=") {
+            result.demo = crate::demo::DemoScript::from_name(val);
         } else if arg_str == "--lang" {
             result.lang = match iter
                 .next()
@@ -317,6 +374,15 @@ where
     }
 
     result
+}
+
+struct RecordState {
+    frame_index: u64,
+    total_frames: u64,
+    fps: u32,
+    awaiting_screenshot: bool,
+    finished: bool,
+    writer: crate::demo::FrameWriter,
 }
 
 pub struct LunarGcsApp {
@@ -364,6 +430,9 @@ pub struct LunarGcsApp {
     splash: SplashState,
     screenshot_start: Option<Instant>,
     screenshot_requested: bool,
+    record_state: Option<RecordState>,
+    demo_runner: Option<crate::demo::DemoRunner>,
+    demo_wall_start: Option<Instant>,
     window_corners_applied: bool,
 }
 
@@ -378,8 +447,10 @@ impl LunarGcsApp {
                 .send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(icon))));
         }
 
+        let no_save = cli.record.is_some() || cli.demo.is_some();
         let settings = {
             let mut s = AppSettings::load();
+            s.no_save = no_save;
             if let Some(t) = cli.theme {
                 s.theme = t;
             }
@@ -516,10 +587,33 @@ impl LunarGcsApp {
         }
 
         let joystick = JoystickManager::new();
-        let skip_splash = cli.screenshot.is_some() || cli.no_splash;
+        let skip_splash = cli.screenshot.is_some() || cli.record.is_some() || cli.no_splash;
+
+        crate::demo::set_active(cli.demo.is_some());
+        let record_state = cli.record.clone().map(|dir| {
+            let fps = cli.record_fps.max(1);
+            let secs = if cli.record_secs_explicit {
+                cli.record_secs
+            } else if let Some(demo_script) = cli.demo {
+                demo_script.duration_secs()
+            } else {
+                cli.record_secs
+            };
+            let total_frames = ((secs * fps as f64).ceil() as u64).max(1);
+            RecordState {
+                frame_index: 0,
+                total_frames,
+                fps,
+                awaiting_screenshot: false,
+                finished: false,
+                writer: crate::demo::FrameWriter::new(dir),
+            }
+        });
+        let demo_runner = cli.demo.map(crate::demo::DemoRunner::new);
 
         let mut update_ui = crate::widgets::shared::UpdateUiState::default();
         if cli.screenshot.is_none()
+            && cli.record.is_none()
             && lunar_app::updates::should_auto_check(
                 settings.check_updates,
                 settings.last_update_check,
@@ -609,6 +703,9 @@ impl LunarGcsApp {
             splash: SplashState::new(skip_splash),
             screenshot_start: None,
             screenshot_requested: false,
+            record_state,
+            demo_runner,
+            demo_wall_start: None,
             window_corners_applied: false,
         }
     }
@@ -637,12 +734,88 @@ fn fit_phone_screen(ctx: &Context) {
 }
 
 impl App for LunarGcsApp {
+    fn raw_input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
+        let screen_rect = raw_input
+            .screen_rect
+            .filter(|r| r.is_positive())
+            .unwrap_or_else(|| {
+                let r = ctx.content_rect();
+                if r.is_positive() {
+                    r
+                } else {
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))
+                }
+            });
+
+        if let Some(rec) = &mut self.record_state {
+            if self.demo_runner.is_some() {
+                raw_input.events.retain(|e| {
+                    !matches!(
+                        e,
+                        egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. }
+                    )
+                });
+            }
+
+            if rec.finished {
+                raw_input.time = Some(rec.frame_index as f64 / rec.fps as f64);
+                raw_input.predicted_dt = 1.0 / rec.fps as f32;
+                return;
+            }
+
+            let mut captured = None;
+            for ev in &raw_input.events {
+                if let egui::Event::Screenshot { image, .. } = ev {
+                    captured = Some(Arc::clone(image));
+                }
+            }
+
+            if rec.awaiting_screenshot {
+                if let Some(image) = captured {
+                    let frame_number = rec.frame_index + 1;
+                    rec.writer.send_frame(frame_number, image);
+                    rec.frame_index += 1;
+                    rec.awaiting_screenshot = false;
+                    if rec.frame_index >= rec.total_frames {
+                        rec.finished = true;
+                        rec.writer.finish();
+                        self.close_confirmed = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        raw_input.time = Some(rec.frame_index as f64 / rec.fps as f64);
+                        raw_input.predicted_dt = 1.0 / rec.fps as f32;
+                        return;
+                    }
+                } else {
+                    raw_input.time = Some(rec.frame_index as f64 / rec.fps as f64);
+                    raw_input.predicted_dt = 1.0 / rec.fps as f32;
+                    return;
+                }
+            }
+
+            let virtual_t = rec.frame_index as f64 / rec.fps as f64;
+            raw_input.time = Some(virtual_t);
+            raw_input.predicted_dt = 1.0 / rec.fps as f32;
+            if let Some(demo) = &mut self.demo_runner {
+                demo.step(ctx, virtual_t, screen_rect, &mut raw_input.events);
+            }
+        } else if let Some(demo) = &mut self.demo_runner {
+            let start = *self.demo_wall_start.get_or_insert_with(Instant::now);
+            let t_s = start.elapsed().as_secs_f64();
+            demo.step(ctx, t_s, screen_rect, &mut raw_input.events);
+        }
+    }
+
     fn update(&mut self, ctx: &Context, frame: &mut Frame) {
         crate::widgets::shared::begin_frame(ctx);
+        crate::demo::begin_frame(ctx);
         if cfg!(target_os = "android") {
             fit_phone_screen(ctx);
         }
-        let motion_disabled = self.settings.reduce_motion || self.cli.screenshot.is_some();
+        let motion_disabled = if self.cli.record.is_some() {
+            false
+        } else {
+            self.settings.reduce_motion || self.cli.screenshot.is_some()
+        };
         theme::sync_motion_style(ctx, motion_disabled);
 
         if !self.window_corners_applied {
@@ -789,13 +962,14 @@ impl App for LunarGcsApp {
         theme::set_panel_opacity(self.settings.panel_opacity);
 
         // Apply dynamic theme changes if altered in Settings or Top Bar
+        let theme_now = ctx.input(|i| i.time);
         let desired_theme = match self.settings.theme {
             ThemeSetting::Light => Theme::Light,
             ThemeSetting::Dark => Theme::Dark,
         };
         if self.theme != desired_theme {
             let target_dark = desired_theme == Theme::Dark;
-            if self.cli.screenshot.is_some() || self.settings.reduce_motion {
+            if motion_disabled {
                 self.theme = desired_theme;
                 self.current_colors = *desired_theme.colors();
                 self.theme_anim = None;
@@ -806,7 +980,7 @@ impl App for LunarGcsApp {
                 self.theme_anim = Some(ThemeTransition {
                     from: self.current_colors,
                     to: *desired_theme.colors(),
-                    started_at: Instant::now(),
+                    started_at: theme_now,
                     from_dark,
                     target_dark,
                 });
@@ -814,8 +988,8 @@ impl App for LunarGcsApp {
         }
 
         if let Some(anim) = self.theme_anim {
-            let raw_t =
-                (anim.started_at.elapsed().as_secs_f32() / THEME_TRANSITION_SECS).clamp(0.0, 1.0);
+            let raw_t = ((theme_now - anim.started_at).max(0.0) as f32 / THEME_TRANSITION_SECS)
+                .clamp(0.0, 1.0);
             if raw_t >= 1.0 {
                 self.current_colors = anim.to;
                 theme::apply_colors(ctx, &self.current_colors, anim.target_dark);
@@ -1021,6 +1195,7 @@ impl App for LunarGcsApp {
                     SessionStatus::Connecting | SessionStatus::Waiting
                 ),
             );
+            self.finish_demo_and_record_frame(ctx);
 
             return;
         }
@@ -1050,7 +1225,9 @@ impl App for LunarGcsApp {
             if self.current_page != Page::Fly && self.fly_page_state.edit_mode {
                 self.fly_page_state.edit_mode = false;
                 self.fly_page_state.editor_state.reset_transient();
-                if let Err(err) = self.layout_store.save() {
+                if !self.settings.no_save
+                    && let Err(err) = self.layout_store.save()
+                {
                     self.fly_page_state.add_toast(true, err.to_string());
                 }
             }
@@ -1611,11 +1788,18 @@ impl App for LunarGcsApp {
                 SessionStatus::Connecting | SessionStatus::Waiting
             ),
         );
+        self.finish_demo_and_record_frame(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(rec) = &mut self.record_state {
+            rec.writer.finish();
+        }
+        crate::demo::set_active(false);
         self.session.stop_manual_control();
-        let _ = self.layout_store.save();
+        if !self.settings.no_save {
+            let _ = self.layout_store.save();
+        }
         self.sim_manager.stop_blocking(Duration::from_millis(500));
         self.video_view.stop();
         self.remote.stop_server(&self.session);
@@ -1624,6 +1808,27 @@ impl App for LunarGcsApp {
 }
 
 impl LunarGcsApp {
+    fn finish_demo_and_record_frame(&mut self, ctx: &Context) {
+        if let Some(demo) = &self.demo_runner {
+            demo.draw_cursor_overlay(ctx, &self.current_colors);
+            if self.record_state.is_none() && !demo.is_finished() {
+                ctx.request_repaint();
+            }
+        }
+        if let Some(rec) = &mut self.record_state {
+            if rec.finished {
+                self.close_confirmed = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if !rec.awaiting_screenshot {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                rec.awaiting_screenshot = true;
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint();
+            }
+        }
+    }
+
     fn render_active_page(
         &mut self,
         ui: &mut egui::Ui,
@@ -1738,6 +1943,10 @@ impl LunarGcsApp {
 
 impl Drop for LunarGcsApp {
     fn drop(&mut self) {
+        if let Some(rec) = &mut self.record_state {
+            rec.writer.finish();
+        }
+        crate::demo::set_active(false);
         self.session.stop_rtk();
         self.session.stop_manual_control();
         self.sim_manager.stop_blocking(Duration::from_millis(500));
@@ -2275,5 +2484,56 @@ mod tests {
             parsed_eq.analysis_tab,
             Some(crate::pages::analysis::AnalysisTab::Logs)
         );
+    }
+
+    #[test]
+    fn test_parse_cli_args_record_and_demo() {
+        let defaults = parse_cli_args(Vec::<String>::new());
+        assert_eq!(defaults.record, None);
+        assert_eq!(defaults.record_fps, 30);
+        assert!((defaults.record_secs - 10.0).abs() < 1e-9);
+        assert!(!defaults.record_secs_explicit);
+        assert_eq!(defaults.demo, None);
+
+        let args = parse_cli_args([
+            "--record",
+            "out_dir",
+            "--record-fps",
+            "60",
+            "--record-secs",
+            "12.5",
+            "--demo",
+            "widgets",
+        ]);
+        assert_eq!(args.record, Some(PathBuf::from("out_dir")));
+        assert_eq!(args.record_fps, 60);
+        assert!((args.record_secs - 12.5).abs() < 1e-9);
+        assert!(args.record_secs_explicit);
+        assert_eq!(args.demo, Some(crate::demo::DemoScript::Widgets));
+
+        let eq_args = parse_cli_args([
+            "--record=frames",
+            "--record-fps=24",
+            "--record-secs=9",
+            "--demo=tour",
+        ]);
+        assert_eq!(eq_args.record, Some(PathBuf::from("frames")));
+        assert_eq!(eq_args.record_fps, 24);
+        assert!((eq_args.record_secs - 9.0).abs() < 1e-9);
+        assert!(eq_args.record_secs_explicit);
+        assert_eq!(eq_args.demo, Some(crate::demo::DemoScript::Tour));
+
+        let invalid = parse_cli_args([
+            "--record-fps",
+            "0",
+            "--record-secs",
+            "-3",
+            "--demo",
+            "bogus",
+        ]);
+        assert_eq!(invalid.record_fps, 30);
+        assert!((invalid.record_secs - 10.0).abs() < 1e-9);
+        assert!(!invalid.record_secs_explicit);
+        assert_eq!(invalid.demo, None);
     }
 }

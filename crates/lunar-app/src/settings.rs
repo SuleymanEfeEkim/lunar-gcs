@@ -412,6 +412,10 @@ pub struct AppSettings {
     pub skipped_update_version: Option<String>,
     #[serde(default)]
     pub share: ShareConfig,
+    /// When true (used in `--record` / `--demo` runs), `save()` is a no-op so
+    /// `~/.lunaruav/settings.json` is never modified.
+    #[serde(skip)]
+    pub no_save: bool,
 }
 
 impl Default for AppSettings {
@@ -458,6 +462,7 @@ impl Default for AppSettings {
             last_update_check: None,
             skipped_update_version: None,
             share: ShareConfig::default(),
+            no_save: false,
         }
     }
 }
@@ -509,8 +514,11 @@ impl AppSettings {
         copy
     }
 
-    /// Persists settings to disk.
+    /// Persists settings to disk (no-op when `no_save` is enabled).
     pub fn save(&self) -> Result<(), std::io::Error> {
+        if self.no_save {
+            return Ok(());
+        }
         let path = Self::settings_path();
         self.save_to_path(&path)
     }
@@ -883,5 +891,19 @@ mod tests {
         let json = serde_json::to_string(&settings).unwrap();
         let parsed: AppSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.share, settings.share);
+    }
+
+    #[test]
+    fn test_no_save_skips_save_and_is_not_serialized() {
+        let mut settings = AppSettings::default();
+        assert!(!settings.no_save);
+        settings.no_save = true;
+        // Must succeed as a no-op without touching disk.
+        assert!(settings.save().is_ok());
+
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(!json.contains("no_save"));
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert!(!parsed.no_save);
     }
 }

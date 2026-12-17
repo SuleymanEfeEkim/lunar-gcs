@@ -203,6 +203,12 @@ pub fn render_edit_canvas_overlay(
                     )
                     .on_hover_cursor(CursorIcon::ResizeNwSe);
 
+                crate::demo::mark(ui.ctx(), &format!("editor.widget.{widget_id}"), body_resp.rect);
+                crate::demo::mark(ui.ctx(), &format!("editor.grip.{widget_id}"), grip_resp.rect);
+                if kind == WidgetKind::FlightValues {
+                    crate::demo::set_preferred_widget_id(ui.ctx(), widget_id);
+                }
+
                 if !modal_blocking {
                     if body_resp.clicked() || grip_resp.clicked() {
                         state.selected_widget_id = Some(widget_id);
@@ -472,10 +478,11 @@ pub fn render_editor_panel(
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if shared::primary_button(ui, colors, i18n::t(I18nKey::EditorDone))
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                    let done_resp =
+                        shared::primary_button(ui, colors, i18n::t(I18nKey::EditorDone))
+                            .on_hover_cursor(CursorIcon::PointingHand);
+                    crate::demo::mark(ui.ctx(), "editor.done", done_resp.rect);
+                    if done_resp.clicked() {
                         outcome.exit_and_save = true;
                     }
                 });
@@ -1063,15 +1070,21 @@ fn render_catalog_section(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                 for &kind in row {
-                    if catalog_tile(
+                    let tile_resp = catalog_tile(
                         ui,
                         colors,
                         tile_w,
                         widget_kind_icon(kind),
                         i18n::widget_kind_label(kind),
-                    )
-                    .clicked()
-                    {
+                    );
+                    if ui.clip_rect().contains(tile_resp.rect.center()) {
+                        crate::demo::mark(
+                            ui.ctx(),
+                            &format!("editor.add.{}", widget_kind_key(kind)),
+                            tile_resp.rect,
+                        );
+                    }
+                    if tile_resp.clicked() {
                         let id = layout_store.add_widget(kind);
                         let (w, h) = kind.default_size();
                         let mut x = (0.5 - w * 0.5).clamp(0.04, (0.96 - w).max(0.04));
@@ -1294,6 +1307,23 @@ fn draw_resize_grip(painter: &egui::Painter, rect: Rect, color: Color32) {
     let br = rect.max - vec2(4.0, 4.0);
     painter.line_segment([br - vec2(10.0, 0.0), br - vec2(0.0, 10.0)], stroke);
     painter.line_segment([br - vec2(5.0, 0.0), br - vec2(0.0, 5.0)], stroke);
+}
+
+fn widget_kind_key(kind: WidgetKind) -> &'static str {
+    match kind {
+        WidgetKind::Map => "map",
+        WidgetKind::Vehicle => "vehicle",
+        WidgetKind::Attitude => "attitude",
+        WidgetKind::Compass => "compass",
+        WidgetKind::FlightValues => "flight_values",
+        WidgetKind::SystemHealth => "system_health",
+        WidgetKind::Messages => "messages",
+        WidgetKind::Video => "video",
+        WidgetKind::Camera => "camera",
+        WidgetKind::TeknofestMission => "teknofest_mission",
+        WidgetKind::TestFlightTelemetry => "test_flight_telemetry",
+        WidgetKind::TestFlightLog => "test_flight_log",
+    }
 }
 
 fn widget_kind_icon(kind: WidgetKind) -> &'static str {

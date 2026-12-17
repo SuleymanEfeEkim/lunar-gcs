@@ -91,6 +91,19 @@ const PAGES: [(Page, &str, Key, Key); 8] = [
     ),
 ];
 
+const fn page_demo_key(page: Page) -> &'static str {
+    match page {
+        Page::Fly => "nav.fly",
+        Page::Plan => "nav.plan",
+        Page::Setup => "nav.setup",
+        Page::Parameters => "nav.params",
+        Page::Analysis => "nav.analysis",
+        Page::Simulation => "nav.sim",
+        Page::Plugins => "nav.plugins",
+        Page::Settings => "nav.settings",
+    }
+}
+
 fn is_hidden(page: Page, role: Option<Role>) -> bool {
     match role {
         Some(Role::Moderator | Role::Viewer) => {
@@ -197,6 +210,7 @@ pub fn render_pill_nav(
                         first_x = Some(resp.rect.min.x);
                     }
                     let tab_rect = resp.rect;
+                    crate::demo::mark(ui.ctx(), page_demo_key(page), tab_rect);
                     ui.ctx().data_mut(|d| {
                         d.insert_temp(nav_tab_x_id(page), tab_rect.center().x);
                     });

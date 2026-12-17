@@ -268,10 +268,10 @@ pub fn render_top_bar(
                     i18n::t(Key::SwitchToDarkTheme),
                 )
             };
-            if shared::icon_button(ui, colors, theme_icon)
-                .on_hover_text(theme_tooltip)
-                .clicked()
-            {
+            let theme_resp =
+                shared::icon_button(ui, colors, theme_icon).on_hover_text(theme_tooltip);
+            crate::demo::mark(ui.ctx(), "topbar.theme", theme_resp.rect);
+            if theme_resp.clicked() {
                 settings.theme = if is_dark {
                     ThemeSetting::Light
                 } else {
