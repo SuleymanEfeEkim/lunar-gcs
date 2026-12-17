@@ -147,6 +147,7 @@ crates/lunar-gcs/build.rs
 crates/lunar-gcs/examples/gen_icons.rs
 crates/lunar-gcs/src/android_bridge.rs
 crates/lunar-gcs/src/app.rs
+crates/lunar-gcs/src/demo.rs
 crates/lunar-gcs/src/i18n/en.rs
 crates/lunar-gcs/src/i18n/mod.rs
 crates/lunar-gcs/src/i18n/tr.rs
@@ -434,6 +435,7 @@ docs/tasks/080-ftp-log-download.md
 docs/tasks/081-mavlink-share.md
 docs/tasks/082-android-app.md
 docs/tasks/083-android-usb-tts.md
+docs/tasks/084-demo-recording.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -457,3 +459,4 @@ scripts/linux/build-deb.sh
 scripts/linux/lunar-gcs.desktop
 scripts/macos/Info.plist
 scripts/macos/build-dmg.sh
+crates/lunar-app/assets/country_bbox.json

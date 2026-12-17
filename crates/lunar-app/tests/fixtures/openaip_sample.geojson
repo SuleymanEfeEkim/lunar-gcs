@@ -1,0 +1,140 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "TEST ANKARA CTR",
+        "type": 4,
+        "icaoClass": 3,
+        "lowerLimit": { "value": 0, "unit": 0, "referenceDatum": 0 },
+        "upperLimit": { "value": 3500, "unit": 1, "referenceDatum": 1 },
+        "country": "TR",
+        "updatedAt": "2026-12-01T00:00:00Z"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [32.50, 39.80],
+            [33.10, 39.80],
+            [33.10, 40.20],
+            [32.50, 40.20],
+            [32.50, 39.80]
+          ],
+          [
+            [32.70, 39.95],
+            [32.90, 39.95],
+            [32.90, 40.05],
+            [32.70, 40.05],
+            [32.70, 39.95]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "TEST PROHIBITED MULTI",
+        "type": 3,
+        "icaoClass": 8,
+        "lowerLimit": { "value": 0, "unit": 0, "referenceDatum": 0 },
+        "upperLimit": { "value": 100, "unit": 6, "referenceDatum": 2 },
+        "country": "TR",
+        "updatedAt": "2026-12-02T00:00:00Z"
+      },
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [28.90, 41.00],
+              [29.00, 41.00],
+              [29.00, 41.10],
+              [28.90, 41.10],
+              [28.90, 41.00]
+            ]
+          ],
+          [
+            [
+              [29.20, 41.00],
+              [29.30, 41.00],
+              [29.30, 41.10],
+              [29.20, 41.10],
+              [29.20, 41.00]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "ANKARA FIR",
+        "type": 10,
+        "lowerLimit": { "value": 0, "unit": 0, "referenceDatum": 0 },
+        "upperLimit": { "value": 660, "unit": 6, "referenceDatum": 2 },
+        "country": "TR",
+        "updatedAt": "2026-12-01T00:00:00Z"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [25.0, 35.0],
+            [45.0, 35.0],
+            [45.0, 43.0],
+            [25.0, 43.0],
+            [25.0, 35.0]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "TEST AIRWAY",
+        "type": 15,
+        "lowerLimit": { "value": 100, "unit": 6, "referenceDatum": 2 },
+        "upperLimit": { "value": 245, "unit": 6, "referenceDatum": 2 },
+        "country": "TR",
+        "updatedAt": "2026-12-01T00:00:00Z"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [30.0, 40.0],
+            [31.0, 40.0],
+            [31.0, 40.1],
+            [30.0, 40.1],
+            [30.0, 40.0]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "TEST CUSTOM CODE 99",
+        "type": 99,
+        "lowerLimit": { "value": 50, "unit": 0, "referenceDatum": 0 },
+        "upperLimit": { "value": 300, "unit": 0, "referenceDatum": 0 },
+        "country": "TR",
+        "updatedAt": "2026-12-03T00:00:00Z"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [31.10, 39.10],
+            [31.20, 39.10],
+            [31.20, 39.20],
+            [31.10, 39.20],
+            [31.10, 39.10]
+          ]
+        ]
+      }
+    }
+  ]
+}

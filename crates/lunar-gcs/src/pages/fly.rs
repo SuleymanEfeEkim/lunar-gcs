@@ -122,6 +122,7 @@ pub fn render_fly_page(
     map_state: &mut MapState,
     armed_since: Option<Instant>,
     settings: &AppSettings,
+    wx_ui: &mut shared::WxUiState,
     video_view: &mut VideoView,
     video_enabled: bool,
     current_page: &mut crate::pages::Page,
@@ -963,6 +964,10 @@ pub fn render_fly_page(
                         }
                     }
 
+                    if settings.wx_enabled {
+                        render_fly_wx_chip(ui, settings, wx_ui, current_page, colors);
+                    }
+
                     let edit_btn = ui
                         .add_enabled_ui(!is_armed, |ui| {
                             shared::float_icon_button(ui, colors, icons::PENCIL)
@@ -1253,5 +1258,137 @@ fn render_traffic_popup(
         map_state.following_vehicle = false;
         map_state.center_pos = pos;
         map_state.map_memory.center_at(pos);
+    }
+}
+
+fn render_fly_wx_chip(
+    ui: &mut Ui,
+    settings: &AppSettings,
+    wx_ui: &mut shared::WxUiState,
+    current_page: &mut crate::pages::Page,
+    colors: &ThemeColors,
+) {
+    let float_bg = shared::float_fill(colors.surface);
+    let has_fix = wx_ui.has_fix();
+    if !has_fix || wx_ui.offline {
+        let tip = if !has_fix {
+            i18n::t(Key::WxWaitingVehicleFix)
+        } else {
+            i18n::t(Key::WxNoInternet)
+        };
+        let label = format!("{} —", egui_phosphor::regular::CLOUD_SUN);
+        let btn = egui::Button::new(
+            RichText::new(label)
+                .font(theme::font_meta())
+                .color(colors.fg_muted.gamma_multiply(0.6)),
+        )
+        .fill(float_bg)
+        .stroke(Stroke::new(1.0_f32, colors.border.gamma_multiply(0.6)))
+        .corner_radius(CornerRadius::same(255))
+        .min_size(vec2(0.0, 28.0));
+        ui.add_enabled(false, btn).on_disabled_hover_text(tip);
+        return;
+    }
+
+    let assess_opt = wx_ui.current_assessment(settings);
+    let Some((hour, kp_opt, sats_opt, assessment)) = assess_opt else {
+        let label = format!(
+            "{} {}",
+            egui_phosphor::regular::CLOUD_SUN,
+            i18n::t(Key::WxRefreshing)
+        );
+        let btn = egui::Button::new(
+            RichText::new(label)
+                .font(theme::font_meta())
+                .color(colors.fg_muted),
+        )
+        .fill(float_bg)
+        .stroke(Stroke::new(1.0_f32, colors.border))
+        .corner_radius(CornerRadius::same(255))
+        .min_size(vec2(0.0, 28.0));
+        if ui
+            .add(btn)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            *current_page = crate::pages::Page::Weather;
+        }
+        return;
+    };
+
+    let (dot_col, _bg_col, _) = crate::pages::weather::verdict_colors(assessment.level, colors);
+    let wind_ms = match assessment.wind_alt_used_m {
+        Some(120) => hour.wind_120m_ms.or(hour.wind_10m_ms),
+        Some(80) => hour.wind_80m_ms.or(hour.wind_10m_ms),
+        _ => hour.wind_10m_ms,
+    };
+    let (wv, wu) = settings.wind_unit.format_opt(wind_ms);
+    let wind_str = if wv == "—" {
+        "—".to_string()
+    } else {
+        format!("{wv} {wu}")
+    };
+    let kp_str = match kp_opt {
+        Some(k) => format!("Kp {k:.1}"),
+        None => "Kp —".to_string(),
+    };
+    let sats_str = match sats_opt {
+        Some(c) => format!("{} sat", c.total),
+        None => "— sat".to_string(),
+    };
+    let text = format!("{wind_str} · {kp_str} · {sats_str}");
+
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text, theme::font_meta(), colors.fg);
+    let pad_x = 10.0_f32;
+    let dot_d = 7.0_f32;
+    let gap = 6.0_f32;
+    let total_w = pad_x * 2.0 + dot_d + gap + galley.size().x;
+    let (rect, resp) = ui.allocate_exact_size(vec2(total_w, 28.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if resp.hovered() {
+            colors.surface_hover
+        } else {
+            float_bg
+        };
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(255),
+            fill,
+            Stroke::new(1.0_f32, dot_col.gamma_multiply(0.7)),
+            egui::StrokeKind::Inside,
+        );
+        let dot_center = Pos2::new(rect.min.x + pad_x + dot_d * 0.5, rect.center().y);
+        ui.painter().circle_filled(dot_center, dot_d * 0.5, dot_col);
+        let text_pos = Pos2::new(
+            rect.min.x + pad_x + dot_d + gap,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter().galley(text_pos, galley, colors.fg);
+    }
+
+    let reason_strs: Vec<String> = assessment
+        .reasons
+        .iter()
+        .map(|r| {
+            i18n::wx_reason_text(
+                r,
+                settings.wind_unit,
+                settings.temp_unit,
+                assessment.wind_alt_used_m,
+            )
+        })
+        .collect();
+    let tip = i18n::wx_fly_chip_tooltip(
+        crate::pages::weather::verdict_label(assessment.level),
+        &reason_strs,
+    );
+    if resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
+        .clicked()
+    {
+        *current_page = crate::pages::Page::Weather;
     }
 }

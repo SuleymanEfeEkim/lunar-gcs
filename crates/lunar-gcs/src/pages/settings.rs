@@ -12,11 +12,12 @@ use lunar_app::keys::{KeyInfo, create_signing_key, delete_signing_key, list_sign
 use lunar_app::session::{Session, SessionStatus};
 use lunar_app::settings::{
     AltUnit, AppSettings, ConnectionProfile, Language, MapLayerSetting, RtkSourceKind, ShareMode,
-    SpeedUnit, ThemeSetting,
+    SpeedUnit, TempUnit, ThemeSetting, WindUnit,
 };
 use lunar_app::share::parse_target_addr;
 use lunar_app::sim::collect_lan_ipv4_addrs;
 use lunar_app::telemetry::RtkFixStatus;
+use lunar_app::wx::WxLimits;
 use lunar_core::link::usb_ids::{SerialPortDescriptor, list_serial_ports};
 use lunar_core::rtk::{MountpointEntry, RtkSource, RtkState, fetch_sourcetable};
 
@@ -44,6 +45,7 @@ pub enum SettingsTab {
     Joystick,
     Rtk,
     Share,
+    Weather,
     Users,
     About,
     ChangePassword,
@@ -358,6 +360,11 @@ pub fn render_settings_page(
                                     icons::LINK,
                                 ),
                                 (
+                                    SettingsTab::Weather,
+                                    i18n::t(Key::SettingsTabWeather),
+                                    egui_phosphor::regular::CLOUD_SUN,
+                                ),
+                                (
                                     SettingsTab::Users,
                                     i18n::t(Key::SettingsTabUsers),
                                     icons::USER,
@@ -491,6 +498,9 @@ pub fn render_settings_page(
                                     render_share_tab(
                                         ui, state, settings, session, is_armed, toasts, colors,
                                     );
+                                }
+                                SettingsTab::Weather if !is_mod_or_viewer => {
+                                    render_weather_tab(ui, settings, colors);
                                 }
                                 SettingsTab::Users if !is_mod_or_viewer => {
                                     render_users_tab(
@@ -4123,5 +4133,393 @@ fn render_share_copy_chip(
     if resp.clicked() {
         ui.ctx().copy_text(copy_value.to_string());
         state.share_copied_chip = Some((copy_value.to_string(), Instant::now()));
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingsWxPreset {
+    Teknofest,
+    SmallQuad,
+    Custom,
+}
+
+impl SettingsWxPreset {
+    fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "small_quad" => Self::SmallQuad,
+            "custom" => Self::Custom,
+            _ => Self::Teknofest,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Teknofest => "teknofest",
+            Self::SmallQuad => "small_quad",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+fn render_weather_tab(ui: &mut Ui, settings: &mut AppSettings, colors: &ThemeColors) {
+    render_section_header(
+        ui,
+        colors,
+        i18n::t(Key::SettingsTabWeather),
+        i18n::t(Key::SettingsWeatherSubtitle),
+    );
+
+    // Group 1: Network & data access
+    shared::setting_group_label(ui, colors, i18n::t(Key::SettingsWeatherGroupAccess));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherEnableLabel),
+        i18n::t(Key::SettingsWeatherEnableDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.wx_enabled).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherAirspaceLabel),
+        i18n::t(Key::SettingsWeatherAirspaceDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.airspace_enabled).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherAutoDlLabel),
+        i18n::t(Key::SettingsWeatherAutoDlDesc),
+        |ui| {
+            if shared::toggle_switch(ui, colors, &mut settings.airspace_auto_download).changed() {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    ui.add_space(14.0);
+
+    // Group 2: Units & profile
+    shared::setting_group_label(ui, colors, i18n::t(Key::SettingsWeatherGroupUnits));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherWindUnitLabel),
+        i18n::t(Key::SettingsWeatherWindUnitDesc),
+        |ui| {
+            let prev = settings.wind_unit;
+            shared::segmented_control(
+                ui,
+                colors,
+                &mut settings.wind_unit,
+                &[
+                    (WindUnit::Ms, "m/s"),
+                    (WindUnit::Kmh, "km/h"),
+                    (WindUnit::Kn, "kn"),
+                ],
+            );
+            if settings.wind_unit != prev {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherTempUnitLabel),
+        i18n::t(Key::SettingsWeatherTempUnitDesc),
+        |ui| {
+            let prev = settings.temp_unit;
+            shared::segmented_control(
+                ui,
+                colors,
+                &mut settings.temp_unit,
+                &[(TempUnit::C, "°C"), (TempUnit::F, "°F")],
+            );
+            if settings.temp_unit != prev {
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::WxFlightAltLabel),
+        i18n::t(Key::SettingsWeatherFlightAltDesc),
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut settings.wx_flight_alt_m)
+                    .range(0.0..=500.0)
+                    .speed(1.0)
+                    .suffix(" m")
+                    .max_decimals(0),
+            );
+            if resp.changed() {
+                settings.wx_flight_alt_m = settings.wx_flight_alt_m.clamp(0.0, 500.0);
+                let _ = settings.save();
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::WxPresetLabel),
+        i18n::t(Key::WxAdvisoryNotice),
+        |ui| {
+            let mut preset = SettingsWxPreset::from_str(&settings.wx_limits_preset);
+            let prev = preset;
+            shared::segmented_control(
+                ui,
+                colors,
+                &mut preset,
+                &[
+                    (SettingsWxPreset::Teknofest, i18n::t(Key::WxPresetTeknofest)),
+                    (SettingsWxPreset::SmallQuad, i18n::t(Key::WxPresetSmallQuad)),
+                    (SettingsWxPreset::Custom, i18n::t(Key::WxPresetCustom)),
+                ],
+            );
+            if preset != prev {
+                if preset == SettingsWxPreset::Custom && settings.wx_limits.is_none() {
+                    settings.wx_limits = Some(match prev {
+                        SettingsWxPreset::SmallQuad => WxLimits::small_quad(),
+                        _ => WxLimits::teknofest(),
+                    });
+                }
+                settings.wx_limits_preset = preset.as_str().to_string();
+                let _ = settings.save();
+            }
+        },
+    );
+
+    ui.add_space(14.0);
+
+    // Group 3: Flight limits
+    shared::setting_group_label(ui, colors, i18n::t(Key::SettingsWeatherGroupLimits));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+
+    let preset_now = SettingsWxPreset::from_str(&settings.wx_limits_preset);
+    let mut lim = match preset_now {
+        SettingsWxPreset::SmallQuad => WxLimits::small_quad(),
+        SettingsWxPreset::Custom => settings.wx_limits.unwrap_or_else(WxLimits::teknofest),
+        SettingsWxPreset::Teknofest => WxLimits::teknofest(),
+    };
+    let mut lim_changed = false;
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMaxWind),
+        "m/s",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.max_wind_ms)
+                    .range(0.0..=50.0)
+                    .speed(0.5)
+                    .suffix(" m/s")
+                    .max_decimals(1),
+            );
+            if resp.changed() {
+                lim.max_wind_ms = lim.max_wind_ms.clamp(0.0, 50.0);
+                lim_changed = true;
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMaxGust),
+        "m/s",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.max_gust_ms)
+                    .range(0.0..=70.0)
+                    .speed(0.5)
+                    .suffix(" m/s")
+                    .max_decimals(1),
+            );
+            if resp.changed() {
+                lim.max_gust_ms = lim.max_gust_ms.clamp(0.0, 70.0);
+                lim_changed = true;
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMaxRain),
+        "%",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.max_precip_prob_pct)
+                    .range(0.0..=100.0)
+                    .speed(1.0)
+                    .suffix("%")
+                    .max_decimals(0),
+            );
+            if resp.changed() {
+                lim.max_precip_prob_pct = lim.max_precip_prob_pct.clamp(0.0, 100.0);
+                lim_changed = true;
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMinTemp),
+        "°C",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.min_temp_c)
+                    .range(-40.0..=50.0)
+                    .speed(0.5)
+                    .suffix(" °C")
+                    .max_decimals(1),
+            );
+            if resp.changed() {
+                lim.min_temp_c = lim.min_temp_c.clamp(-40.0, 50.0);
+                lim_changed = true;
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMaxTemp),
+        "°C",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.max_temp_c)
+                    .range(-20.0..=65.0)
+                    .speed(0.5)
+                    .suffix(" °C")
+                    .max_decimals(1),
+            );
+            if resp.changed() {
+                lim.max_temp_c = lim.max_temp_c.clamp(-20.0, 65.0);
+                lim_changed = true;
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMinVis),
+        "m",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.min_visibility_m)
+                    .range(0.0..=20_000.0)
+                    .speed(100.0)
+                    .suffix(" m")
+                    .max_decimals(0),
+            );
+            if resp.changed() {
+                lim.min_visibility_m = lim.min_visibility_m.clamp(0.0, 20_000.0);
+                lim_changed = true;
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMaxKp),
+        "0 - 9",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.max_kp)
+                    .range(0.0..=9.0)
+                    .speed(0.2)
+                    .max_decimals(1),
+            );
+            if resp.changed() {
+                lim.max_kp = lim.max_kp.clamp(0.0, 9.0);
+                lim_changed = true;
+            }
+        },
+    );
+
+    shared::setting_row(
+        ui,
+        colors,
+        i18n::t(Key::SettingsWeatherLimitMinSats),
+        ">= 0",
+        |ui| {
+            let resp = ui.add(
+                egui::DragValue::new(&mut lim.min_sats)
+                    .range(0..=30)
+                    .speed(1.0),
+            );
+            if resp.changed() {
+                lim.min_sats = lim.min_sats.min(30);
+                lim_changed = true;
+            }
+        },
+    );
+
+    if lim_changed {
+        settings.wx_limits_preset = "custom".to_string();
+        settings.wx_limits = Some(lim);
+        let _ = settings.save();
+    }
+
+    ui.add_space(14.0);
+
+    // Group 4: Attributions
+    shared::setting_group_label(ui, colors, i18n::t(Key::SettingsWeatherGroupSources));
+    ui.add_space(4.0);
+    shared::hairline_divider(ui, colors);
+    ui.add_space(6.0);
+
+    for (title, url) in [
+        ("Open-Meteo (CC BY 4.0)", "https://open-meteo.com"),
+        (
+            "MET Norway Locationforecast (CC BY 4.0)",
+            "https://www.met.no",
+        ),
+        ("NOAA SWPC Planetary K-index", "https://www.swpc.noaa.gov"),
+        ("CelesTrak GNSS TLE", "https://celestrak.org"),
+        ("© openAIP (CC BY-NC 4.0)", "https://www.openaip.net"),
+    ] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+            ui.label(
+                RichText::new(title)
+                    .font(theme::font_body())
+                    .color(colors.fg),
+            );
+            ui.hyperlink_to(
+                RichText::new(url)
+                    .font(theme::font_meta())
+                    .color(colors.info),
+                url,
+            );
+        });
+        ui.add_space(2.0);
     }
 }

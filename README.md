@@ -259,6 +259,8 @@ Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı
 - **RTK:** NTRIP istemcisi veya seri baz istasyonu, `GPS_RTCM_DATA` ile araca.
 - **ADS-B:** yakın trafik için uyarılar ve haritada uçaklar.
 - **MAVFTP:** parametreler ve `.bin` loglar saniyeler içinde iner (1,4 MB log 3,5 s, SITL); dosya gezgini ve Lua betik yükleme (araç disarm iken).
+- **Uçuş havası ve hava sahası (isteğe bağlı, yalnızca bilgi amaçlı):** bağlı aracın GPS konumu için 48 saatlik rüzgâr/hamle/yağış/sıcaklık/görüş, Kp jeomanyetik indeks, SGP4 GNSS uydu sayısı ve açık harita katmanı olarak hava sahası bölgeleri / görev çakışma uyarıları. Dünya genelinde çalışır, hesap veya API anahtarı gerekmez. Resmî değildir: uçmadan önce bulunduğun ülkenin havacılık otoritesini ve NOTAM'ları kontrol et.
+  - **Gizlilik:** Varsayılan olarak kapalıdır; açmadıkça hiçbir istek gitmez. Açıkken hava servisine yalnızca aracın ~1 km'ye yuvarlanmış konumu doğrudan gider (Lunar sunucusu yok, hesap yok, kişisel veri yok). Hava sahası dosyaları ülke bazında indirilip bilgisayarında kontrol edilir; bunun için konum gönderilmez.
 
 #### Dil
 - Türkçe / English: tüm arayüz, yeniden başlatmadan. Araç mod adları ve parametre adları ArduPilot'taki gibi kalır.
@@ -343,7 +345,7 @@ Hata bildirimi ve önerilere açığız. Kod göndermeden önce [AGENTS.md](AGEN
 
 [GPL-3.0-or-later](LICENSE). Eklentiler ayrı süreçte çalıştığı için kendi lisanslarını seçebilir.
 
-[ArduPilot](https://ardupilot.org/) (SITL ve parametre tanımları) · [rust-mavlink](https://github.com/mavlink/rust-mavlink) · [egui](https://github.com/emilk/egui) · [walkers](https://github.com/podusowski/walkers) · egui_plot · tokio · axum · openh264 · Phosphor Icons · Plus Jakarta Sans, IBM Plex, JetBrains Mono (OFL) · Harita: Esri World Imagery, © OpenStreetMap katkıcıları
+[ArduPilot](https://ardupilot.org/) (SITL ve parametre tanımları) · [rust-mavlink](https://github.com/mavlink/rust-mavlink) · [egui](https://github.com/emilk/egui) · [walkers](https://github.com/podusowski/walkers) · egui_plot · tokio · axum · openh264 · Phosphor Icons · Plus Jakarta Sans, IBM Plex, JetBrains Mono (OFL) · Harita: Esri World Imagery, © OpenStreetMap katkıcıları · Hava ve hava sahası: Open-Meteo.com (CC BY 4.0), MET Norway (CC BY 4.0), NOAA SWPC, CelesTrak, © openAIP (CC BY-NC 4.0)
 
 ---
 
@@ -590,6 +592,8 @@ Plugins run as separate processes with a dependency tree, permissions and live l
 - **RTK:** NTRIP client or serial base station, sent to the vehicle as `GPS_RTCM_DATA`.
 - **ADS-B:** nearby-traffic alerts and aircraft on the map.
 - **MAVFTP:** parameters and `.bin` logs download in seconds (1.4 MB log in 3.5 s on SITL); file browser and Lua script upload (while disarmed).
+- **Flight weather & airspace (opt-in, advisory only):** 48 h wind/gust/rain/temperature/visibility forecast, Kp geomagnetic index, SGP4 visible GNSS satellites, and airspace map layer / mission conflict warnings for the connected vehicle's position. Works worldwide, no account or API key. Not official: check your local aviation authority and NOTAMs before flying.
+  - **Privacy:** off by default; nothing is requested until you turn it on. When on, only the vehicle position rounded to ~1 km goes directly to the weather service (no Lunar server, no account, no personal data). Airspace files are downloaded per country and checked on your computer, so no position is sent for airspace.
 
 #### Language
 - English / Türkçe: the whole UI, switch without restarting. Flight mode and parameter names stay as in ArduPilot.
@@ -674,7 +678,7 @@ Bug reports and ideas are welcome. Before sending code, read [AGENTS.md](AGENTS.
 
 [GPL-3.0-or-later](LICENSE). Plugins run as separate processes and may choose their own license.
 
-[ArduPilot](https://ardupilot.org/) (SITL and parameter metadata) · [rust-mavlink](https://github.com/mavlink/rust-mavlink) · [egui](https://github.com/emilk/egui) · [walkers](https://github.com/podusowski/walkers) · egui_plot · tokio · axum · openh264 · Phosphor Icons · Plus Jakarta Sans, IBM Plex, JetBrains Mono (OFL) · Map tiles: Esri World Imagery, © OpenStreetMap contributors
+[ArduPilot](https://ardupilot.org/) (SITL and parameter metadata) · [rust-mavlink](https://github.com/mavlink/rust-mavlink) · [egui](https://github.com/emilk/egui) · [walkers](https://github.com/podusowski/walkers) · egui_plot · tokio · axum · openh264 · Phosphor Icons · Plus Jakarta Sans, IBM Plex, JetBrains Mono (OFL) · Map tiles: Esri World Imagery, © OpenStreetMap contributors · Weather & airspace: Open-Meteo.com (CC BY 4.0), MET Norway (CC BY 4.0), NOAA SWPC, CelesTrak, © openAIP (CC BY-NC 4.0)
 
 <div align="center"><br>
 <picture>

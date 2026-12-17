@@ -1,0 +1,28 @@
+{
+  "latitude": 39.93,
+  "longitude": 32.86,
+  "utc_offset_seconds": 10800,
+  "hourly": {
+    "time": [
+      "2026-12-17T12:00",
+      "2026-12-17T13:00",
+      "2026-12-17T14:00"
+    ],
+    "wind_speed_10m": [3.5, 8.8, 12.2],
+    "wind_speed_80m": [5.1, 11.4, 15.0],
+    "wind_speed_120m": [6.0, 12.1, 16.3],
+    "wind_gusts_10m": [6.2, 12.0, 18.5],
+    "wind_direction_10m": [210.0, 225.0, 240.0],
+    "precipitation_probability": [5.0, 25.0, 60.0],
+    "precipitation": [0.0, 0.1, 1.4],
+    "temperature_2m": [8.5, 9.0, -7.0],
+    "visibility": [10000.0, null, 2000.0],
+    "cloud_cover_low": [10.0, 40.0, 85.0],
+    "weather_code": [1.0, 3.0, 61.0]
+  },
+  "daily": {
+    "time": ["2026-12-17"],
+    "sunrise": ["2026-12-17T07:56"],
+    "sunset": ["2026-12-17T17:27"]
+  }
+}

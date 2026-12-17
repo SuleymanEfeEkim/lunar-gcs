@@ -97,6 +97,89 @@ impl SpeedUnit {
     }
 }
 
+/// Measurement unit for wind speed values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WindUnit {
+    #[default]
+    Ms,
+    Kmh,
+    Kn,
+}
+
+impl WindUnit {
+    /// Short unit suffix string.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Ms => "m/s",
+            Self::Kmh => "km/h",
+            Self::Kn => "kn",
+        }
+    }
+
+    /// Converts a wind speed in m/s to the selected unit.
+    pub fn convert(&self, speed_ms: f32) -> f32 {
+        match self {
+            Self::Ms => speed_ms,
+            Self::Kmh => speed_ms * 3.6,
+            Self::Kn => speed_ms * 1.943_844_5,
+        }
+    }
+
+    /// Formats a wind speed given in m/s according to the unit preference.
+    pub fn format(&self, speed_ms: f32) -> (String, &'static str) {
+        (format!("{:.1}", self.convert(speed_ms)), self.as_str())
+    }
+
+    /// Formats an optional wind speed given in m/s. Missing data produces ("—", unit).
+    pub fn format_opt(&self, speed_ms: Option<f32>) -> (String, &'static str) {
+        match speed_ms {
+            Some(s) => self.format(s),
+            None => ("—".to_string(), self.as_str()),
+        }
+    }
+}
+
+/// Measurement unit for temperature values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TempUnit {
+    #[default]
+    C,
+    F,
+}
+
+impl TempUnit {
+    /// Short unit suffix string.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::C => "°C",
+            Self::F => "°F",
+        }
+    }
+
+    /// Converts a temperature in Celsius to the selected unit.
+    pub fn convert(&self, temp_c: f32) -> f32 {
+        match self {
+            Self::C => temp_c,
+            Self::F => temp_c * 9.0 / 5.0 + 32.0,
+        }
+    }
+
+    /// Formats a temperature given in Celsius according to the unit preference.
+    pub fn format(&self, temp_c: f32) -> (String, &'static str) {
+        (format!("{:.1}", self.convert(temp_c)), self.as_str())
+    }
+
+    /// Formats an optional temperature given in Celsius. Missing data produces ("—", unit).
+    pub fn format_opt(&self, temp_c: Option<f32>) -> (String, &'static str) {
+        match temp_c {
+            Some(t) => self.format(t),
+            None => ("—".to_string(), self.as_str()),
+        }
+    }
+}
+
 /// Default map layer preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -179,6 +262,17 @@ fn default_video_url() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_wx_limits_preset() -> String {
+    "teknofest".to_string()
+}
+
+/// Default flight altitude used to choose the closest weather wind band (meters).
+pub const DEFAULT_WX_FLIGHT_ALT_M: f32 = 60.0;
+
+fn default_wx_flight_alt_m() -> f32 {
+    DEFAULT_WX_FLIGHT_ALT_M
 }
 
 fn default_ntrip_port() -> u16 {
@@ -412,6 +506,22 @@ pub struct AppSettings {
     pub skipped_update_version: Option<String>,
     #[serde(default)]
     pub share: ShareConfig,
+    #[serde(default)]
+    pub wx_enabled: bool,
+    #[serde(default = "default_wx_limits_preset")]
+    pub wx_limits_preset: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wx_limits: Option<crate::wx::WxLimits>,
+    #[serde(default = "default_wx_flight_alt_m")]
+    pub wx_flight_alt_m: f32,
+    #[serde(default)]
+    pub wind_unit: WindUnit,
+    #[serde(default)]
+    pub temp_unit: TempUnit,
+    #[serde(default)]
+    pub airspace_enabled: bool,
+    #[serde(default = "default_true")]
+    pub airspace_auto_download: bool,
     /// When true (used in `--record` / `--demo` runs), `save()` is a no-op so
     /// `~/.lunaruav/settings.json` is never modified.
     #[serde(skip)]
@@ -462,6 +572,14 @@ impl Default for AppSettings {
             last_update_check: None,
             skipped_update_version: None,
             share: ShareConfig::default(),
+            wx_enabled: false,
+            wx_limits_preset: default_wx_limits_preset(),
+            wx_limits: None,
+            wx_flight_alt_m: DEFAULT_WX_FLIGHT_ALT_M,
+            wind_unit: WindUnit::Ms,
+            temp_unit: TempUnit::C,
+            airspace_enabled: false,
+            airspace_auto_download: true,
             no_save: false,
         }
     }
@@ -499,6 +617,9 @@ impl AppSettings {
             }
             if settings.share.port == 0 {
                 settings.share.port = DEFAULT_SHARE_PORT;
+            }
+            if !settings.wx_flight_alt_m.is_finite() || settings.wx_flight_alt_m < 0.0 {
+                settings.wx_flight_alt_m = DEFAULT_WX_FLIGHT_ALT_M;
             }
             return settings;
         }
@@ -905,5 +1026,44 @@ mod tests {
         assert!(!json.contains("no_save"));
         let parsed: AppSettings = serde_json::from_str(&json).unwrap();
         assert!(!parsed.no_save);
+    }
+
+    #[test]
+    fn test_wx_and_airspace_settings_defaults_and_roundtrip() {
+        let old_json = r#"{
+            "theme": "dark",
+            "alt_unit": "meters",
+            "speed_unit": "meterspersecond",
+            "alert_volume": 1.0,
+            "connection_profiles": [],
+            "last_connection": null,
+            "map_default_layer": "satellite",
+            "map_follow_vehicle": true,
+            "fly_layout": "default"
+        }"#;
+        let loaded: AppSettings = serde_json::from_str(old_json).expect("old json should load");
+        assert!(!loaded.wx_enabled);
+        assert_eq!(loaded.wx_limits_preset, "teknofest");
+        assert_eq!(loaded.wx_limits, None);
+        assert!((loaded.wx_flight_alt_m - 60.0).abs() < 1e-6);
+        assert_eq!(loaded.wind_unit, WindUnit::Ms);
+        assert_eq!(loaded.temp_unit, TempUnit::C);
+        assert!(!loaded.airspace_enabled);
+        assert!(loaded.airspace_auto_download);
+
+        let custom = AppSettings {
+            wx_enabled: true,
+            wx_limits_preset: "small_quad".to_string(),
+            wx_limits: Some(crate::wx::WxLimits::small_quad()),
+            wx_flight_alt_m: 95.0,
+            wind_unit: WindUnit::Kn,
+            temp_unit: TempUnit::F,
+            airspace_enabled: true,
+            airspace_auto_download: false,
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_string(&custom).unwrap();
+        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, custom);
     }
 }

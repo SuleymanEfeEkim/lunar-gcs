@@ -2768,6 +2768,700 @@ pub fn take_pending_toasts(ctx: &egui::Context) -> Vec<(bool, String)> {
     })
 }
 
+/// Returns the connected vehicle's valid 3D GPS position `(lat, lon, alt_msl_m)` or `None`.
+/// Never falls back to map centre or disconnected/non-3D telemetry.
+pub fn connected_vehicle_fix(
+    snapshot: &lunar_app::session::SessionSnapshot,
+) -> Option<(f64, f64, f32)> {
+    if snapshot.status != lunar_app::session::SessionStatus::Connected {
+        return None;
+    }
+    if lunar_app::health::gps_fix_3d(snapshot.telemetry.gps_fix.as_deref()) != Some(true) {
+        return None;
+    }
+    let lat = snapshot.telemetry.lat?;
+    let lon = snapshot.telemetry.lon?;
+    if !lunar_app::telemetry::valid_position(lat, lon) {
+        return None;
+    }
+    let alt_m = snapshot.telemetry.msl_alt_m().unwrap_or(0.0);
+    Some((lat, lon, alt_m))
+}
+
+/// Returns the vehicle's ground elevation in meters MSL from `home_alt_m`, or
+/// `alt_msl_m - alt_rel_m` when `HOME_POSITION` has not been received yet.
+pub fn vehicle_ground_msl_m(snapshot: &lunar_app::session::SessionSnapshot) -> Option<f64> {
+    telemetry_ground_msl_m(&snapshot.telemetry)
+}
+
+/// Returns the ground elevation in meters MSL from a [`lunar_app::telemetry::Telemetry`] snapshot.
+pub fn telemetry_ground_msl_m(telemetry: &lunar_app::telemetry::Telemetry) -> Option<f64> {
+    telemetry
+        .home_alt_m
+        .map(f64::from)
+        .filter(|a| a.is_finite())
+        .or_else(|| {
+            telemetry
+                .alt_msl_m
+                .zip(telemetry.alt_rel_m)
+                .map(|(msl, rel)| f64::from(msl - rel))
+                .filter(|a| a.is_finite())
+        })
+}
+
+/// Current Unix timestamp in seconds.
+pub fn current_unix_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Formats a Unix timestamp as `HH:MM` after applying `utc_offset_secs`.
+pub fn format_hhmm_local(unix_secs: i64, utc_offset_secs: i32) -> String {
+    let local = unix_secs + i64::from(utc_offset_secs);
+    let secs_of_day = local.rem_euclid(86_400);
+    let hour = secs_of_day / 3600;
+    let min = (secs_of_day % 3600) / 60;
+    format!("{hour:02}:{min:02}")
+}
+
+/// Formats a Unix timestamp as `YYYY-MM-DD` (UTC or shifted by `utc_offset_secs`).
+pub fn format_ymd_local(unix_secs: i64, utc_offset_secs: i32) -> String {
+    let days = (unix_secs + i64::from(utc_offset_secs)).div_euclid(86_400);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+const WX_REFRESH_INTERVAL_SECS: u64 = 30 * 60;
+const WX_OFFLINE_RETRY_SECS: u64 = 60;
+const WX_MOVE_THRESHOLD_M: f64 = 5000.0;
+const AIRSPACE_NEARBY_RADIUS_KM: f64 = 50.0;
+
+struct WxFetchEvent {
+    seq: u64,
+    lat: f64,
+    lon: f64,
+    forecast: Result<lunar_app::wx::WxForecast, String>,
+    kp: Result<Vec<lunar_app::wx::KpPoint>, String>,
+    tle: Option<Result<lunar_app::wx::CachedGnssTle, String>>,
+    kp_fetched_at: i64,
+}
+
+struct AirspaceSyncEvent {
+    seq: u64,
+    outcomes: Result<Vec<lunar_app::airspace::CountrySyncOutcome>, String>,
+}
+
+/// Shared background state for flight weather, geomagnetic Kp, GNSS visibility, and airspace zones.
+pub struct WxUiState {
+    pub forecast: Option<lunar_app::wx::WxForecast>,
+    pub kp_points: Vec<lunar_app::wx::KpPoint>,
+    pub kp_fetched_at_unix: Option<i64>,
+    pub gnss_sats: Option<Vec<lunar_app::wx::GnssSat>>,
+    pub tle_fetched_at_unix: Option<i64>,
+    pub airspace_store: lunar_app::airspace::AirspaceStore,
+    pub loading_wx: bool,
+    pub loading_airspace: bool,
+    pub offline: bool,
+    pub last_error: Option<String>,
+    pub last_fix: Option<(f64, f64, f32)>,
+    pub nearby_countries: Vec<String>,
+    pub country_sync_outcomes:
+        std::collections::BTreeMap<String, lunar_app::airspace::CountrySyncStatus>,
+    ensured_countries: std::collections::BTreeSet<String>,
+    last_wx_fetch_pos: Option<(f64, f64)>,
+    last_wx_fetch_at: Option<Instant>,
+    last_retry_at: Option<Instant>,
+    last_airspace_retry_at: Option<Instant>,
+    wx_seq: u64,
+    airspace_seq: u64,
+    http: Option<reqwest::Client>,
+    wx_tx: tokio::sync::mpsc::UnboundedSender<WxFetchEvent>,
+    wx_rx: tokio::sync::mpsc::UnboundedReceiver<WxFetchEvent>,
+    airspace_tx: tokio::sync::mpsc::UnboundedSender<AirspaceSyncEvent>,
+    airspace_rx: tokio::sync::mpsc::UnboundedReceiver<AirspaceSyncEvent>,
+    cached_now_minute: Option<i64>,
+    cached_now_pos: Option<(i32, i32)>,
+    cached_now_tle: Option<i64>,
+    cached_now_counts: Option<lunar_app::wx::GnssCounts>,
+    cached_hourly_forecast_at: Option<i64>,
+    cached_hourly_tle: Option<i64>,
+    cached_hourly_pos: Option<(i32, i32)>,
+    cached_hourly_counts: std::collections::BTreeMap<i64, lunar_app::wx::GnssCounts>,
+}
+
+impl Default for WxUiState {
+    fn default() -> Self {
+        let (wx_tx, wx_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (airspace_tx, airspace_rx) = tokio::sync::mpsc::unbounded_channel();
+        Self {
+            forecast: None,
+            kp_points: Vec::new(),
+            kp_fetched_at_unix: None,
+            gnss_sats: None,
+            tle_fetched_at_unix: None,
+            airspace_store: lunar_app::airspace::AirspaceStore::new(),
+            loading_wx: false,
+            loading_airspace: false,
+            offline: false,
+            last_error: None,
+            last_fix: None,
+            nearby_countries: Vec::new(),
+            country_sync_outcomes: std::collections::BTreeMap::new(),
+            ensured_countries: std::collections::BTreeSet::new(),
+            last_wx_fetch_pos: None,
+            last_wx_fetch_at: None,
+            last_retry_at: None,
+            last_airspace_retry_at: None,
+            wx_seq: 0,
+            airspace_seq: 0,
+            http: None,
+            wx_tx,
+            wx_rx,
+            airspace_tx,
+            airspace_rx,
+            cached_now_minute: None,
+            cached_now_pos: None,
+            cached_now_tle: None,
+            cached_now_counts: None,
+            cached_hourly_forecast_at: None,
+            cached_hourly_tle: None,
+            cached_hourly_pos: None,
+            cached_hourly_counts: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+impl WxUiState {
+    /// Returns the active [`lunar_app::wx::WxLimits`] for the selected preset or custom values.
+    pub fn effective_limits(
+        settings: &lunar_app::settings::AppSettings,
+    ) -> lunar_app::wx::WxLimits {
+        if settings.wx_limits_preset.eq_ignore_ascii_case("custom") {
+            settings
+                .wx_limits
+                .unwrap_or_else(lunar_app::wx::WxLimits::teknofest)
+        } else {
+            lunar_app::wx::WxLimits::from_preset_name(&settings.wx_limits_preset)
+        }
+    }
+
+    /// Clears transient network state when the feature is disabled in settings.
+    fn clear_when_disabled(&mut self) {
+        self.wx_seq = self.wx_seq.wrapping_add(1);
+        self.airspace_seq = self.airspace_seq.wrapping_add(1);
+        self.forecast = None;
+        self.kp_points.clear();
+        self.kp_fetched_at_unix = None;
+        self.loading_wx = false;
+        self.loading_airspace = false;
+        self.offline = false;
+        self.last_error = None;
+        self.last_wx_fetch_pos = None;
+        self.last_wx_fetch_at = None;
+        self.last_retry_at = None;
+        self.last_airspace_retry_at = None;
+        self.ensured_countries.clear();
+        self.country_sync_outcomes.clear();
+        self.nearby_countries.clear();
+        self.cached_hourly_counts.clear();
+        self.cached_hourly_forecast_at = None;
+    }
+
+    /// Returns `true` when the active connected vehicle currently has a valid 3D GPS fix.
+    pub fn has_fix(&self) -> bool {
+        self.last_fix.is_some()
+    }
+
+    fn ensure_http_client(&mut self) -> Result<reqwest::Client, String> {
+        if let Some(c) = &self.http {
+            return Ok(c.clone());
+        }
+        let client = lunar_app::wx::build_http_client().map_err(|e| e.to_string())?;
+        self.http = Some(client.clone());
+        Ok(client)
+    }
+
+    /// Polls background results and triggers fetches when `wx_enabled` and a vehicle 3D fix exist.
+    pub fn poll_and_maybe_refresh(
+        &mut self,
+        settings: &lunar_app::settings::AppSettings,
+        snapshot: &lunar_app::session::SessionSnapshot,
+        rt_handle: Option<tokio::runtime::Handle>,
+        ctx: &egui::Context,
+    ) {
+        while let Ok(ev) = self.wx_rx.try_recv() {
+            if ev.seq != self.wx_seq || !settings.wx_enabled {
+                continue;
+            }
+            self.loading_wx = false;
+            match ev.forecast {
+                Ok(fc) => {
+                    self.forecast = Some(fc);
+                    self.offline = false;
+                    self.last_error = None;
+                    self.last_wx_fetch_at = Some(Instant::now());
+                    self.last_wx_fetch_pos = Some((ev.lat, ev.lon));
+                    if let Ok(kp) = ev.kp {
+                        self.kp_points = kp;
+                        self.kp_fetched_at_unix = Some(ev.kp_fetched_at);
+                    }
+                    if let Some(Ok(tle)) = ev.tle {
+                        self.gnss_sats = Some(tle.sats);
+                        self.tle_fetched_at_unix = Some(tle.fetched_at_unix);
+                    }
+                    self.cached_now_minute = None;
+                    self.cached_hourly_forecast_at = None;
+                }
+                Err(err) => {
+                    // Never show stale weather as current when offline.
+                    self.forecast = None;
+                    self.kp_points.clear();
+                    self.offline = true;
+                    self.last_error = Some(err);
+                    self.last_retry_at = Some(Instant::now());
+                }
+            }
+        }
+
+        while let Ok(ev) = self.airspace_rx.try_recv() {
+            if ev.seq != self.airspace_seq || !settings.wx_enabled || !settings.airspace_enabled {
+                continue;
+            }
+            self.loading_airspace = false;
+            match ev.outcomes {
+                Ok(list) => {
+                    let mut any_failed = false;
+                    for item in list {
+                        if matches!(
+                            item.status,
+                            lunar_app::airspace::CountrySyncStatus::Failed(_)
+                        ) {
+                            any_failed = true;
+                            self.ensured_countries.remove(&item.cc);
+                        }
+                        self.country_sync_outcomes.insert(item.cc, item.status);
+                    }
+                    if any_failed {
+                        self.last_airspace_retry_at = Some(Instant::now());
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Airspace sync failed");
+                    self.last_airspace_retry_at = Some(Instant::now());
+                }
+            }
+        }
+
+        let fix = connected_vehicle_fix(snapshot);
+        self.last_fix = fix;
+
+        if !settings.wx_enabled {
+            self.clear_when_disabled();
+            return;
+        }
+
+        let Some((lat, lon, _alt_m)) = fix else {
+            self.nearby_countries.clear();
+            return;
+        };
+
+        self.nearby_countries =
+            lunar_app::airspace::countries_near(lat, lon, AIRSPACE_NEARBY_RADIUS_KM);
+
+        let moved_far = self.last_wx_fetch_pos.is_some_and(|(plat, plon)| {
+            lunar_core::mission::geo::haversine_distance(plat, plon, lat, lon) > WX_MOVE_THRESHOLD_M
+        });
+        let should_fetch_wx = if self.loading_wx {
+            false
+        } else if self.offline {
+            self.last_retry_at
+                .is_none_or(|t| t.elapsed().as_secs() >= WX_OFFLINE_RETRY_SECS)
+        } else {
+            self.last_wx_fetch_at.is_none()
+                || moved_far
+                || self
+                    .last_wx_fetch_at
+                    .is_some_and(|t| t.elapsed().as_secs() >= WX_REFRESH_INTERVAL_SECS)
+        };
+
+        if should_fetch_wx {
+            self.spawn_wx_fetch(lat, lon, false, rt_handle.clone(), ctx);
+        }
+
+        if settings.airspace_enabled && !self.loading_airspace {
+            let retry_due = self
+                .last_airspace_retry_at
+                .is_some_and(|t| t.elapsed().as_secs() >= WX_OFFLINE_RETRY_SECS);
+            if retry_due {
+                self.last_airspace_retry_at = None;
+            }
+            let missing: Vec<String> = self
+                .nearby_countries
+                .iter()
+                .filter(|cc| !self.ensured_countries.contains(*cc))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                self.trigger_airspace_sync(
+                    missing,
+                    settings.airspace_auto_download,
+                    false,
+                    rt_handle,
+                    ctx,
+                );
+            }
+        }
+    }
+
+    /// Triggers an immediate manual weather, Kp, TLE, and airspace refresh when enabled and fixed.
+    pub fn trigger_manual_refresh(
+        &mut self,
+        settings: &lunar_app::settings::AppSettings,
+        snapshot: &lunar_app::session::SessionSnapshot,
+        rt_handle: Option<tokio::runtime::Handle>,
+        ctx: &egui::Context,
+    ) {
+        if !settings.wx_enabled {
+            return;
+        }
+        let Some((lat, lon, _)) = connected_vehicle_fix(snapshot) else {
+            return;
+        };
+        self.last_fix = connected_vehicle_fix(snapshot);
+        self.nearby_countries =
+            lunar_app::airspace::countries_near(lat, lon, AIRSPACE_NEARBY_RADIUS_KM);
+        self.spawn_wx_fetch(lat, lon, true, rt_handle.clone(), ctx);
+        if settings.airspace_enabled && !self.nearby_countries.is_empty() {
+            let ccs = self.nearby_countries.clone();
+            self.trigger_airspace_sync(ccs, settings.airspace_auto_download, false, rt_handle, ctx);
+        }
+    }
+
+    fn spawn_wx_fetch(
+        &mut self,
+        lat: f64,
+        lon: f64,
+        manual: bool,
+        rt_handle: Option<tokio::runtime::Handle>,
+        ctx: &egui::Context,
+    ) {
+        let client = match self.ensure_http_client() {
+            Ok(c) => c,
+            Err(err) => {
+                self.offline = true;
+                self.last_error = Some(err);
+                self.last_retry_at = Some(Instant::now());
+                return;
+            }
+        };
+
+        self.wx_seq = self.wx_seq.wrapping_add(1);
+        let seq = self.wx_seq;
+        self.loading_wx = true;
+        let now_unix = current_unix_secs();
+        let need_tle = self.gnss_sats.is_none()
+            || self.tle_fetched_at_unix.is_none_or(|t| {
+                now_unix.saturating_sub(t) >= lunar_app::wx::TLE_REFRESH_INTERVAL_SECS
+            })
+            || (manual && self.gnss_sats.is_none());
+
+        let tx = self.wx_tx.clone();
+        let ctx_clone = ctx.clone();
+
+        let fut = async move {
+            let forecast_fut = lunar_app::wx::fetch_forecast(&client, lat, lon);
+            let kp_fut = lunar_app::wx::fetch_kp(&client);
+            let tle_fut = async {
+                if need_tle {
+                    Some(
+                        lunar_app::wx::fetch_gnss_tle_cached(&client, false)
+                            .await
+                            .map_err(|e| e.to_string()),
+                    )
+                } else {
+                    None
+                }
+            };
+            let (fc_res, kp_res, tle_res) = tokio::join!(forecast_fut, kp_fut, tle_fut);
+            let _ = tx.send(WxFetchEvent {
+                seq,
+                lat,
+                lon,
+                forecast: fc_res.map_err(|e| e.to_string()),
+                kp: kp_res.map_err(|e| e.to_string()),
+                tle: tle_res,
+                kp_fetched_at: current_unix_secs(),
+            });
+            ctx_clone.request_repaint();
+        };
+
+        if let Some(rt) = rt_handle {
+            rt.spawn(fut);
+        } else {
+            std::thread::spawn(move || {
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    rt.block_on(fut);
+                }
+            });
+        }
+    }
+
+    fn trigger_airspace_sync(
+        &mut self,
+        ccs: Vec<String>,
+        auto_download: bool,
+        force: bool,
+        rt_handle: Option<tokio::runtime::Handle>,
+        ctx: &egui::Context,
+    ) {
+        if ccs.is_empty() {
+            return;
+        }
+        if !auto_download {
+            for cc in ccs {
+                let _ = self.airspace_store.load_cached_country(&cc);
+                self.ensured_countries.insert(cc);
+            }
+            return;
+        }
+
+        let client = match self.ensure_http_client() {
+            Ok(c) => c,
+            Err(err) => {
+                tracing::warn!(error = %err, "Failed to build HTTP client for airspace");
+                self.last_airspace_retry_at = Some(Instant::now());
+                return;
+            }
+        };
+
+        for cc in &ccs {
+            self.ensured_countries.insert(cc.clone());
+        }
+        self.airspace_seq = self.airspace_seq.wrapping_add(1);
+        let seq = self.airspace_seq;
+        self.loading_airspace = true;
+        let store = self.airspace_store.clone();
+        let tx = self.airspace_tx.clone();
+        let ctx_clone = ctx.clone();
+
+        let fut = async move {
+            let outcomes = lunar_app::airspace::ensure_countries(&client, &store, &ccs, force)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(AirspaceSyncEvent { seq, outcomes });
+            ctx_clone.request_repaint();
+        };
+
+        if let Some(rt) = rt_handle {
+            rt.spawn(fut);
+        } else {
+            std::thread::spawn(move || {
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    rt.block_on(fut);
+                }
+            });
+        }
+    }
+
+    /// Returns memoized visible GNSS satellite counts for the current minute and vehicle fix.
+    pub fn current_gnss_counts(&mut self) -> Option<lunar_app::wx::GnssCounts> {
+        let (lat, lon, alt_m) = self.last_fix?;
+        let sats = self.gnss_sats.as_deref()?;
+        let now_unix = current_unix_secs();
+        let minute_bucket = now_unix / 60;
+        let pos_key = ((lat * 100.0).round() as i32, (lon * 100.0).round() as i32);
+        let tle_key = self.tle_fetched_at_unix.unwrap_or(0);
+
+        if self.cached_now_minute == Some(minute_bucket)
+            && self.cached_now_pos == Some(pos_key)
+            && self.cached_now_tle == Some(tle_key)
+            && let Some(c) = self.cached_now_counts
+        {
+            return Some(c);
+        }
+
+        let counts = lunar_app::wx::visible_counts(
+            sats,
+            lat,
+            lon,
+            f64::from(alt_m),
+            now_unix,
+            lunar_app::wx::DEFAULT_GNSS_MIN_ELEV_DEG,
+        );
+        self.cached_now_minute = Some(minute_bucket);
+        self.cached_now_pos = Some(pos_key);
+        self.cached_now_tle = Some(tle_key);
+        self.cached_now_counts = Some(counts);
+        Some(counts)
+    }
+
+    /// Returns memoized hourly GNSS satellite counts keyed by forecast hour `time_unix`.
+    pub fn hourly_gnss_counts(
+        &mut self,
+    ) -> &std::collections::BTreeMap<i64, lunar_app::wx::GnssCounts> {
+        let (Some((lat, lon, alt_m)), Some(fc), Some(sats)) = (
+            self.last_fix,
+            self.forecast.as_ref(),
+            self.gnss_sats.as_deref(),
+        ) else {
+            self.cached_hourly_counts.clear();
+            return &self.cached_hourly_counts;
+        };
+
+        let pos_key = ((lat * 100.0).round() as i32, (lon * 100.0).round() as i32);
+        let tle_key = self.tle_fetched_at_unix.unwrap_or(0);
+        if self.cached_hourly_forecast_at == Some(fc.fetched_at_unix)
+            && self.cached_hourly_tle == Some(tle_key)
+            && self.cached_hourly_pos == Some(pos_key)
+        {
+            return &self.cached_hourly_counts;
+        }
+
+        let times: Vec<i64> = fc.hours.iter().take(48).map(|h| h.time_unix).collect();
+        let computed = lunar_app::wx::hourly_counts(
+            sats,
+            lat,
+            lon,
+            f64::from(alt_m),
+            &times,
+            lunar_app::wx::DEFAULT_GNSS_MIN_ELEV_DEG,
+        );
+        self.cached_hourly_counts.clear();
+        for (t, c) in computed {
+            self.cached_hourly_counts.insert(t, c);
+        }
+        self.cached_hourly_forecast_at = Some(fc.fetched_at_unix);
+        self.cached_hourly_tle = Some(tle_key);
+        self.cached_hourly_pos = Some(pos_key);
+        &self.cached_hourly_counts
+    }
+
+    /// Selects the forecast hour closest to `now_unix` and evaluates it against `settings`.
+    pub fn current_assessment(
+        &mut self,
+        settings: &lunar_app::settings::AppSettings,
+    ) -> Option<(
+        lunar_app::wx::WxHour,
+        Option<f32>,
+        Option<lunar_app::wx::GnssCounts>,
+        lunar_app::wx::Assessment,
+    )> {
+        if !settings.wx_enabled || self.offline || self.last_fix.is_none() {
+            return None;
+        }
+        let now_unix = current_unix_secs();
+        let hour = {
+            let fc = self.forecast.as_ref()?;
+            fc.hours
+                .iter()
+                .min_by_key(|h| (h.time_unix - now_unix).abs())?
+                .clone()
+        };
+        let kp = lunar_app::wx::kp_for_timestamp(&self.kp_points, hour.time_unix);
+        let counts = self.current_gnss_counts();
+        let limits = Self::effective_limits(settings);
+        let assessment = lunar_app::wx::assess(
+            &hour,
+            kp,
+            counts.map(|c| c.total),
+            &limits,
+            settings.wx_flight_alt_m,
+        );
+        Some((hour, kp, counts, assessment))
+    }
+
+    /// Returns the most recent cache date (`YYYY-MM-DD`) among nearby airspace files.
+    pub fn nearby_airspace_date(&self) -> Option<String> {
+        let cached = self.airspace_store.cached_countries();
+        let newest = cached
+            .into_iter()
+            .filter(|(cc, _, _)| self.nearby_countries.contains(cc))
+            .map(|(_, ts, _)| ts)
+            .filter(|&ts| ts > 0)
+            .max()?;
+        Some(format_ymd_local(newest, 0))
+    }
+
+    /// Returns `true` when at least one nearby country has usable loaded airspace zones
+    /// (or confirmed empty zones without failing).
+    pub fn has_airspace_data_for_nearby(&self) -> bool {
+        if self.nearby_countries.is_empty() {
+            return false;
+        }
+        let guard = self.airspace_store.read();
+        let loaded = guard.loaded_countries();
+        self.nearby_countries
+            .iter()
+            .any(|cc| loaded.contains(cc) && !guard.country_has_no_data(cc))
+    }
+
+    /// Returns `true` if every nearby country is explicitly marked as having no openAIP export.
+    pub fn all_nearby_no_data(&self) -> bool {
+        if self.nearby_countries.is_empty() {
+            return false;
+        }
+        let guard = self.airspace_store.read();
+        self.nearby_countries
+            .iter()
+            .all(|cc| guard.country_has_no_data(cc))
+    }
+}
+
+/// Per-frame airspace state shared with Fly & Plan `walkers` map plugins without changing `dashboard.rs`.
+#[derive(Clone)]
+pub struct MapAirspaceContext {
+    pub store: lunar_app::airspace::AirspaceStore,
+    pub wx_enabled: bool,
+    pub airspace_enabled: bool,
+    pub has_fix: bool,
+    pub offline: bool,
+}
+
+/// Stores the current frame's airspace map context on `ctx`.
+pub fn set_map_airspace_context(ctx: &egui::Context, state: MapAirspaceContext) {
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_map_airspace_ctx"), state));
+}
+
+/// Reads the current frame's airspace map context from `ctx`.
+pub fn map_airspace_context(ctx: &egui::Context) -> Option<MapAirspaceContext> {
+    ctx.data(|d| d.get_temp::<MapAirspaceContext>(Id::new("lunar_map_airspace_ctx")))
+}
+
+/// Requests toggling `settings.airspace_enabled` from a map overlay chip.
+pub fn push_airspace_toggle_request(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(Id::new("lunar_airspace_toggle_req"), true));
+}
+
+/// Consumes a pending airspace toggle request if one was pushed this frame.
+pub fn take_airspace_toggle_request(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| {
+        let req = d
+            .get_temp::<bool>(Id::new("lunar_airspace_toggle_req"))
+            .unwrap_or(false);
+        if req {
+            d.insert_temp(Id::new("lunar_airspace_toggle_req"), false);
+        }
+        req
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3000,5 +3694,48 @@ mod tests {
         update_ui.poll(&mut settings, true);
         assert!(!update_ui.modal_open);
         assert!(update_ui.queued_modal);
+    }
+
+    #[test]
+    fn test_connected_vehicle_fix_requires_connected_and_3d_fix() {
+        let mut snap = lunar_app::session::SessionSnapshot::default();
+        assert_eq!(connected_vehicle_fix(&snap), None);
+
+        snap.status = lunar_app::session::SessionStatus::Connected;
+        snap.telemetry.lat = Some(39.93);
+        snap.telemetry.lon = Some(32.86);
+        snap.telemetry.gps_fix = Some("2D_FIX".to_string());
+        assert_eq!(connected_vehicle_fix(&snap), None);
+
+        snap.telemetry.gps_fix = Some("3D_FIX".to_string());
+        assert_eq!(connected_vehicle_fix(&snap), Some((39.93, 32.86, 0.0)));
+
+        snap.status = lunar_app::session::SessionStatus::Lost;
+        assert_eq!(connected_vehicle_fix(&snap), None);
+    }
+
+    #[test]
+    fn test_wx_ui_state_disabled_does_no_network_and_formats_dates() {
+        assert_eq!(format_hhmm_local(1_797_500_000, 10_800), "12:33");
+        assert_eq!(format_ymd_local(1_797_500_000, 0), "2026-12-17");
+
+        let settings = lunar_app::settings::AppSettings::default();
+        assert!(!settings.wx_enabled);
+        assert!(!settings.airspace_enabled);
+        let limits = WxUiState::effective_limits(&settings);
+        assert_eq!(limits, lunar_app::wx::WxLimits::teknofest());
+    }
+
+    #[test]
+    fn test_vehicle_ground_msl_m() {
+        let mut snap = lunar_app::session::SessionSnapshot::default();
+        assert_eq!(vehicle_ground_msl_m(&snap), None);
+
+        snap.telemetry.alt_msl_m = Some(940.0);
+        snap.telemetry.alt_rel_m = Some(40.0);
+        assert_eq!(vehicle_ground_msl_m(&snap), Some(900.0));
+
+        snap.telemetry.home_alt_m = Some(895.0);
+        assert_eq!(vehicle_ground_msl_m(&snap), Some(895.0));
     }
 }

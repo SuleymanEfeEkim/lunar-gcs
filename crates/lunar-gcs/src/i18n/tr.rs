@@ -1838,5 +1838,117 @@ pub fn text(key: Key) -> &'static str {
         Key::ShareKickBtn => "Çıkar",
         Key::ShareClientsEmpty => "Henüz bağlı istemci yok.",
         Key::ShareClientsDisabled => "Paylaşım kapalı.",
+
+        // Weather & Airspace
+        Key::NavWeather => "Hava",
+        Key::NavWeatherHint => "Uçuş havası, uzay havası ve hava sahası",
+        Key::WxTitle => "Uçuş havası ve hava sahası",
+        Key::WxSubtitle => {
+            "Bağlı aracın konumuna göre meteoroloji, Kp, GNSS uydu ve hava sahası özeti"
+        }
+        Key::WxOptInTitle => "Uçuş havası ve hava sahası kapalı",
+        Key::WxOptInDesc => {
+            "Açıldığında Open-Meteo (yedek MET Norway), NOAA SWPC, CelesTrak ve openAIP kaynaklarından veri alır. Hava durumu servisine yalnızca aracın 0.01 dereceye (~1 km) yuvarlanmış konumu gönderilir; araca hiçbir komut gönderilmez."
+        }
+        Key::WxOptInBtn => "Aç",
+        Key::WxDisabledNotice => {
+            "Ayarlardan kapalı. Hava sayfasından veya Ayarlar bölümünden açılabilir."
+        }
+        Key::WxWaitingVehicleFix => "Araç bağlanıp konum alınca gösterilir",
+        Key::WxNoInternet => "İnternet bağlantısı yok",
+        Key::WxNoInternetHint => {
+            "İstek başarısız oldu veya zaman aşımına uğradı; her 60 sn otomatik yeniden denenir."
+        }
+        Key::WxRefreshBtn => "Yenile",
+        Key::WxRefreshing => "Yenileniyor…",
+        Key::WxAdvisoryNotice => {
+            "Öneridir, resmî değildir. Uçmadan önce bulunduğun ülkenin havacılık otoritesini ve NOTAM'ları kontrol et."
+        }
+        Key::WxShgmLinkBtn => "SHGM İHA (iha.shgm.gov.tr)",
+        Key::WxVerdictGo => "Uçuşa uygun",
+        Key::WxVerdictCaution => "Dikkatli",
+        Key::WxVerdictNoGo => "Uçuşa uygun değil",
+        Key::WxVerdictUnknown => "Belirsiz",
+        Key::WxPresetLabel => "Limit profili",
+        Key::WxPresetTeknofest => "TEKNOFEST",
+        Key::WxPresetSmallQuad => "Küçük quad",
+        Key::WxPresetCustom => "Özel",
+        Key::WxFlightAltLabel => "Uçuş irtifası",
+        Key::WxAllLimitsOk => "Değerlendirilen tüm ölçütler belirlenen sınırlar içinde.",
+        Key::WxNowTitle => "Anlık koşullar",
+        Key::WxWind10m => "Rüzgâr 10 m",
+        Key::WxWind80m => "Rüzgâr 80 m",
+        Key::WxWind120m => "Rüzgâr 120 m",
+        Key::WxWindDir => "Rüzgâr yönü",
+        Key::WxGust => "Hamle",
+        Key::WxRain => "Yağış olasılığı",
+        Key::WxTemp => "Sıcaklık",
+        Key::WxVisibility => "Görüş",
+        Key::WxLowCloud => "Alçak bulut",
+        Key::WxKp => "Kp indeksi",
+        Key::WxSats => "Görünür uydu",
+        Key::WxSunTimes => "Gün doğumu / batımı",
+        Key::WxHourlyTitle => "Saatlik tahmin (48 sa)",
+        Key::WxColTime => "Saat",
+        Key::WxColStatus => "Durum",
+        Key::WxColWind => "Rüzgâr",
+        Key::WxColGust => "Hamle",
+        Key::WxColRain => "Yağış",
+        Key::WxColTemp => "Sıcaklık",
+        Key::WxColCloud => "Bulut",
+        Key::WxColKp => "Kp",
+        Key::WxColSats => "Uydu",
+        Key::WxAirspaceHereTitle => "Bu konumdaki hava sahası",
+        Key::WxAirspaceLayerOff => "Hava sahası katmanı kapalı.",
+        Key::WxAirspaceLoading => "Hava sahası verisi yükleniyor…",
+        Key::WxAirspaceNoCountryData => "Bu ülke için openAIP hava sahası verisi bulunmuyor.",
+        Key::WxAirspaceAboveFlightAlt => "(uçuş irtifasının üstünde)",
+        Key::AirspaceToggleLabel => "Hava sahası",
+        Key::PlanAirspaceCheckTitle => "Hava sahası kontrolü",
+        Key::PlanAirspaceNoIssues => "Bilinen hava sahası çakışması yok (openAIP).",
+        Key::PlanAirspaceNoMission => "Kontrol için görev noktası ekleyin.",
+        Key::PlanAirspaceNoData => "Bu bölge için hava sahası verisi yüklü değil.",
+        Key::PlanAirspaceUnknownAltNote => "İrtifa bilinmiyor, tüm katmanlar gösterildi.",
+        Key::PlanAirspaceCollapseBtn => "Daha az göster",
+        Key::WxFooterKp => "Kp: NOAA SWPC",
+        Key::WxFooterSats => "Uydu: CelesTrak",
+        Key::WxFooterAirspace => "Hava sahası: © openAIP (CC BY-NC 4.0)",
+        Key::SettingsTabWeather => "Hava ve hava sahası",
+        Key::SettingsWeatherSubtitle => {
+            "Bilgilendirme amaçlı uçuş havası, Kp, uydu ve openAIP hava sahası ayarları"
+        }
+        Key::SettingsWeatherGroupAccess => "Ağ ve veri erişimi",
+        Key::SettingsWeatherEnableLabel => "Hava ve hava sahası erişimi",
+        Key::SettingsWeatherEnableDesc => {
+            "Bağlı aracın 0.01 dereceye yuvarlanmış konumuyla Open-Meteo, NOAA ve CelesTrak verilerini alır"
+        }
+        Key::SettingsWeatherAirspaceLabel => "Hava sahası harita katmanı",
+        Key::SettingsWeatherAirspaceDesc => {
+            "Uçuş ve Plan haritalarında openAIP bölgelerini ve görev uyarılarını gösterir"
+        }
+        Key::SettingsWeatherAutoDlLabel => "Hava sahası verisini otomatik indir",
+        Key::SettingsWeatherAutoDlDesc => {
+            "Araç konumuna 50 km mesafedeki ülkelerin openAIP dosyalarını indirir"
+        }
+        Key::SettingsWeatherGroupUnits => "Birimler ve profil",
+        Key::SettingsWeatherWindUnitLabel => "Rüzgâr birimi",
+        Key::SettingsWeatherWindUnitDesc => {
+            "Hava sayfası ve uçuş çipinde kullanılan rüzgâr hızı birimi"
+        }
+        Key::SettingsWeatherTempUnitLabel => "Sıcaklık birimi",
+        Key::SettingsWeatherTempUnitDesc => "Hava sayfasında kullanılan sıcaklık birimi",
+        Key::SettingsWeatherFlightAltDesc => {
+            "En yakın rüzgâr irtifa bandını seçmek için kullanılır (10 / 80 / 120 m)"
+        }
+        Key::SettingsWeatherGroupLimits => "Uçuş limitleri",
+        Key::SettingsWeatherLimitMaxWind => "Maks rüzgâr",
+        Key::SettingsWeatherLimitMaxGust => "Maks hamle",
+        Key::SettingsWeatherLimitMaxRain => "Maks yağış olasılığı",
+        Key::SettingsWeatherLimitMinTemp => "Min sıcaklık",
+        Key::SettingsWeatherLimitMaxTemp => "Maks sıcaklık",
+        Key::SettingsWeatherLimitMinVis => "Min görüş",
+        Key::SettingsWeatherLimitMaxKp => "Maks Kp",
+        Key::SettingsWeatherLimitMinSats => "Min görünür uydu",
+        Key::SettingsWeatherGroupSources => "Veri kaynakları ve atıflar",
     }
 }

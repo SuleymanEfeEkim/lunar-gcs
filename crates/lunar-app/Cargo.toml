@@ -12,8 +12,11 @@ lunar-core = { workspace = true }
 lunar-firmware = { workspace = true }
 lunar-plugin-host = { workspace = true }
 directories = { workspace = true }
+flate2 = { workspace = true }
 if-addrs = { workspace = true }
 reqwest = { workspace = true }
+sgp4 = "2.4"
+sunrise = "3"
 thiserror.workspace = true
 tracing.workspace = true
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "macros", "net", "process", "io-util", "fs"] }

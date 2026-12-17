@@ -1812,5 +1812,113 @@ pub fn text(key: Key) -> &'static str {
         Key::ShareKickBtn => "Kick",
         Key::ShareClientsEmpty => "No connected clients yet.",
         Key::ShareClientsDisabled => "Sharing is disabled.",
+
+        // Weather & Airspace
+        Key::NavWeather => "Weather",
+        Key::NavWeatherHint => "Flight weather, space weather, and airspace",
+        Key::WxTitle => "Flight weather & airspace",
+        Key::WxSubtitle => {
+            "Meteorology, Kp, GNSS satellites, and airspace summary for the connected vehicle"
+        }
+        Key::WxOptInTitle => "Flight weather & airspace is turned off",
+        Key::WxOptInDesc => {
+            "When turned on, fetches data from Open-Meteo (MET Norway fallback), NOAA SWPC, CelesTrak, and openAIP. Only the vehicle's position rounded to 0.01 degrees (~1 km) is sent to the weather service; nothing is ever sent to the vehicle."
+        }
+        Key::WxOptInBtn => "Turn on",
+        Key::WxDisabledNotice => {
+            "Turned off in Settings. You can turn it on from the Weather page or Settings."
+        }
+        Key::WxWaitingVehicleFix => "Available once a vehicle is connected with a GPS fix",
+        Key::WxNoInternet => "No internet connection",
+        Key::WxNoInternetHint => "Request failed or timed out; retrying automatically every 60 s.",
+        Key::WxRefreshBtn => "Refresh",
+        Key::WxRefreshing => "Refreshing…",
+        Key::WxAdvisoryNotice => {
+            "Advisory only, not official. Check your local aviation authority and NOTAMs before flying."
+        }
+        Key::WxShgmLinkBtn => "SHGM UAV (iha.shgm.gov.tr)",
+        Key::WxVerdictGo => "Go",
+        Key::WxVerdictCaution => "Caution",
+        Key::WxVerdictNoGo => "No-Go",
+        Key::WxVerdictUnknown => "Unknown",
+        Key::WxPresetLabel => "Limit preset",
+        Key::WxPresetTeknofest => "TEKNOFEST",
+        Key::WxPresetSmallQuad => "Small quad",
+        Key::WxPresetCustom => "Custom",
+        Key::WxFlightAltLabel => "Flight altitude",
+        Key::WxAllLimitsOk => "All evaluated conditions are within configured limits.",
+        Key::WxNowTitle => "Current conditions",
+        Key::WxWind10m => "Wind 10 m",
+        Key::WxWind80m => "Wind 80 m",
+        Key::WxWind120m => "Wind 120 m",
+        Key::WxWindDir => "Wind direction",
+        Key::WxGust => "Gust",
+        Key::WxRain => "Rain chance",
+        Key::WxTemp => "Temperature",
+        Key::WxVisibility => "Visibility",
+        Key::WxLowCloud => "Low cloud",
+        Key::WxKp => "Kp index",
+        Key::WxSats => "Visible satellites",
+        Key::WxSunTimes => "Sunrise / sunset",
+        Key::WxHourlyTitle => "Hourly forecast (48 h)",
+        Key::WxColTime => "Time",
+        Key::WxColStatus => "Status",
+        Key::WxColWind => "Wind",
+        Key::WxColGust => "Gust",
+        Key::WxColRain => "Rain",
+        Key::WxColTemp => "Temp",
+        Key::WxColCloud => "Cloud",
+        Key::WxColKp => "Kp",
+        Key::WxColSats => "Sats",
+        Key::WxAirspaceHereTitle => "Airspace at this position",
+        Key::WxAirspaceLayerOff => "Airspace layer is turned off.",
+        Key::WxAirspaceLoading => "Loading airspace data…",
+        Key::WxAirspaceNoCountryData => "No openAIP airspace export available for this country.",
+        Key::WxAirspaceAboveFlightAlt => "(above flight altitude)",
+        Key::AirspaceToggleLabel => "Airspace",
+        Key::PlanAirspaceCheckTitle => "Airspace check",
+        Key::PlanAirspaceNoIssues => "No known airspace overlap (openAIP).",
+        Key::PlanAirspaceNoMission => "Add mission waypoints to check airspace.",
+        Key::PlanAirspaceNoData => "No airspace data loaded for this area.",
+        Key::PlanAirspaceUnknownAltNote => "Altitude unknown, all layers shown.",
+        Key::PlanAirspaceCollapseBtn => "Show less",
+        Key::WxFooterKp => "Kp: NOAA SWPC",
+        Key::WxFooterSats => "Satellites: CelesTrak",
+        Key::WxFooterAirspace => "Airspace: © openAIP (CC BY-NC 4.0)",
+        Key::SettingsTabWeather => "Weather & airspace",
+        Key::SettingsWeatherSubtitle => {
+            "Advisory flight weather, Kp, satellites, and openAIP airspace settings"
+        }
+        Key::SettingsWeatherGroupAccess => "Network & data access",
+        Key::SettingsWeatherEnableLabel => "Weather & airspace network access",
+        Key::SettingsWeatherEnableDesc => {
+            "Fetches Open-Meteo, NOAA, and CelesTrak data using the connected vehicle's position rounded to 0.01 degrees"
+        }
+        Key::SettingsWeatherAirspaceLabel => "Airspace map layer",
+        Key::SettingsWeatherAirspaceDesc => {
+            "Shows openAIP zones on Fly and Plan maps and checks mission overlap"
+        }
+        Key::SettingsWeatherAutoDlLabel => "Auto-download airspace data",
+        Key::SettingsWeatherAutoDlDesc => {
+            "Downloads openAIP files for countries within 50 km of the vehicle"
+        }
+        Key::SettingsWeatherGroupUnits => "Units & profile",
+        Key::SettingsWeatherWindUnitLabel => "Wind unit",
+        Key::SettingsWeatherWindUnitDesc => "Wind speed unit used on the Weather page and Fly chip",
+        Key::SettingsWeatherTempUnitLabel => "Temperature unit",
+        Key::SettingsWeatherTempUnitDesc => "Temperature unit used on the Weather page",
+        Key::SettingsWeatherFlightAltDesc => {
+            "Used to pick the closest wind altitude band (10 / 80 / 120 m)"
+        }
+        Key::SettingsWeatherGroupLimits => "Flight limits",
+        Key::SettingsWeatherLimitMaxWind => "Max wind",
+        Key::SettingsWeatherLimitMaxGust => "Max gust",
+        Key::SettingsWeatherLimitMaxRain => "Max rain chance",
+        Key::SettingsWeatherLimitMinTemp => "Min temperature",
+        Key::SettingsWeatherLimitMaxTemp => "Max temperature",
+        Key::SettingsWeatherLimitMinVis => "Min visibility",
+        Key::SettingsWeatherLimitMaxKp => "Max Kp",
+        Key::SettingsWeatherLimitMinSats => "Min visible satellites",
+        Key::SettingsWeatherGroupSources => "Data sources & attributions",
     }
 }

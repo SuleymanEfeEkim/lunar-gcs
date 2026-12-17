@@ -10,12 +10,14 @@ pub mod settings;
 pub mod setup;
 pub mod simulation;
 pub mod tuning;
+pub mod weather;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Page {
     #[default]
     Fly,
     Plan,
+    Weather,
     Setup,
     Parameters,
     Analysis,
@@ -30,6 +32,7 @@ impl Page {
         match self {
             Page::Fly => "Uçuş",
             Page::Plan => "Plan",
+            Page::Weather => "Hava",
             Page::Setup => "Kurulum",
             Page::Parameters => "Parametreler",
             Page::Analysis => "Analiz",

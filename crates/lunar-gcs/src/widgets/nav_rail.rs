@@ -45,19 +45,26 @@ pub fn nav_tab_x_id(page: Page) -> Id {
     let key: u8 = match page {
         Page::Fly => 0,
         Page::Plan => 1,
-        Page::Setup => 2,
-        Page::Parameters => 3,
-        Page::Analysis => 4,
-        Page::Simulation => 5,
-        Page::Plugins => 6,
-        Page::Settings => 7,
+        Page::Weather => 2,
+        Page::Setup => 3,
+        Page::Parameters => 4,
+        Page::Analysis => 5,
+        Page::Simulation => 6,
+        Page::Plugins => 7,
+        Page::Settings => 8,
     };
     Id::new(("lunar_nav_tab_x", key))
 }
 
-const PAGES: [(Page, &str, Key, Key); 8] = [
+const PAGES: [(Page, &str, Key, Key); 9] = [
     (Page::Fly, icons::FLY, Key::NavFly, Key::NavFlyHint),
     (Page::Plan, icons::PLAN, Key::NavPlan, Key::NavPlanHint),
+    (
+        Page::Weather,
+        egui_phosphor::regular::CLOUD_SUN,
+        Key::NavWeather,
+        Key::NavWeatherHint,
+    ),
     (Page::Setup, icons::SETUP, Key::NavSetup, Key::NavSetupHint),
     (
         Page::Parameters,
@@ -95,6 +102,7 @@ const fn page_demo_key(page: Page) -> &'static str {
     match page {
         Page::Fly => "nav.fly",
         Page::Plan => "nav.plan",
+        Page::Weather => "nav.weather",
         Page::Setup => "nav.setup",
         Page::Parameters => "nav.params",
         Page::Analysis => "nav.analysis",

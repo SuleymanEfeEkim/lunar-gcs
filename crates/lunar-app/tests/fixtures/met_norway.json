@@ -1,0 +1,47 @@
+{
+  "type": "Feature",
+  "geometry": {
+    "type": "Point",
+    "coordinates": [32.86, 39.93, 850]
+  },
+  "properties": {
+    "meta": {
+      "updated_at": "2026-12-17T09:00:00Z"
+    },
+    "timeseries": [
+      {
+        "time": "2026-12-17T09:00:00Z",
+        "data": {
+          "instant": {
+            "details": {
+              "air_temperature": 7.4,
+              "cloud_area_fraction_low": 15.0,
+              "wind_from_direction": 195.0,
+              "wind_speed": 4.2,
+              "wind_speed_of_gust": 7.9
+            }
+          },
+          "next_1_hours": {
+            "details": {
+              "precipitation_amount": 0.0,
+              "probability_of_precipitation": 12.0
+            }
+          }
+        }
+      },
+      {
+        "time": "2026-12-17T10:00:00Z",
+        "data": {
+          "instant": {
+            "details": {
+              "air_temperature": 8.1,
+              "cloud_area_fraction_low": 20.0,
+              "wind_from_direction": 205.0,
+              "wind_speed": 5.0
+            }
+          }
+        }
+      }
+    ]
+  }
+}

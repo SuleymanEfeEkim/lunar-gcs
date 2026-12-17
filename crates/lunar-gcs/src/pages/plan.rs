@@ -1,6 +1,7 @@
 //! Görev Planlama (Plan) page: map with walkers, waypoint editing, geofences,
 //! rally points, QGC .plan compatibility, validation, and transfer controls.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use egui::{
@@ -13,6 +14,7 @@ use lunar_app::mission::{
     parse_plan_json, validate_draft,
 };
 use lunar_app::session::{Session, SessionSnapshot, SessionStatus};
+use lunar_app::settings::AppSettings;
 use lunar_app::survey::{
     CAMERA_PRESETS, CameraSurveyConfig, SurveyParams, SurveyResult, compute_camera_metrics,
     generate_survey, longest_edge_angle_deg,
@@ -73,6 +75,7 @@ pub struct PlanPageState {
     pub danger_issues: Vec<String>,
     pub warn_dialog_open: bool,
     pub warn_issues: Vec<String>,
+    pub airspace_expanded: bool,
     pub toasts: shared::ToastQueue,
 }
 
@@ -106,6 +109,7 @@ impl PlanPageState {
             danger_issues: Vec::new(),
             warn_dialog_open: false,
             warn_issues: Vec::new(),
+            airspace_expanded: false,
             toasts: shared::ToastQueue::default(),
         }
     }
@@ -231,6 +235,7 @@ struct PlanMapPlugin {
     colors: ThemeColors,
     telemetry: lunar_app::telemetry::Telemetry,
     traffic_prefs: shared::MapTrafficPrefs,
+    airspace_warn_seqs: HashSet<u16>,
     dragged_item: Arc<Mutex<Option<(u16, f64, f64)>>>,
     dragged_survey_vertex: Arc<Mutex<Option<(usize, f64, f64)>>>,
     survey_close_clicked: Arc<Mutex<bool>>,
@@ -246,6 +251,15 @@ impl Plugin for PlanMapPlugin {
         projector: &Projector,
         map_memory: &MapMemory,
     ) {
+        // 0. Draw openAIP airspace layer beneath fences and route
+        crate::widgets::map_view::draw_airspace_layer(
+            ui,
+            response,
+            projector,
+            map_memory,
+            &self.colors,
+        );
+
         let painter = ui.painter();
         let mut marker_interacted = false;
 
@@ -612,7 +626,12 @@ impl Plugin for PlanMapPlugin {
 
             let circle_fill = theme::DARK_COLORS.surface;
             let num_font = FontId::new(11.5, theme::mono());
+            let is_airspace_warn = self.airspace_warn_seqs.contains(&wp.seq);
             let is_roi = wp.command == MAV_CMD_DO_SET_ROI || wp.command == 195;
+            if is_airspace_warn {
+                let warn_r = if is_selected { 19.0_f32 } else { 15.0_f32 };
+                painter.circle_stroke(p, warn_r, Stroke::new(2.5_f32, self.colors.warn));
+            }
             if is_roi {
                 if is_selected {
                     painter.circle_stroke(p, 14.5_f32, Stroke::new(2.5_f32, self.colors.info));
@@ -719,11 +738,14 @@ impl Plugin for PlanMapPlugin {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_plan_page(
     ui: &mut Ui,
     state: &mut PlanPageState,
     session: &Session,
     snapshot: &SessionSnapshot,
+    settings: &AppSettings,
+    wx_ui: &shared::WxUiState,
     colors: &ThemeColors,
 ) {
     state.prune_toasts();
@@ -1046,26 +1068,35 @@ pub fn render_plan_page(
         Some(Ok(res)) => res.waypoints.clone(),
         _ => Vec::new(),
     };
+    let airspace_eval = evaluate_mission_airspace(
+        &snapshot.mission_draft,
+        &snapshot.telemetry,
+        settings,
+        wx_ui,
+    );
 
     let avail_h = non_neg(ui.available_height());
+    let split_w = non_neg(ui.available_width());
     let panel_width = 380.0_f32;
     let mut map_rect = Rect::ZERO;
 
-    ui.horizontal(|ui| {
-        ui.set_height(avail_h);
-        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+    ui.allocate_ui_with_layout(
+        vec2(split_w, avail_h),
+        egui::Layout::left_to_right(egui::Align::Min),
+        |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-        // --- LEFT COLUMN (exactly 380 px wide, full remaining height) ---
-        ui.allocate_ui_with_layout(
-            vec2(panel_width, avail_h),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.set_width(panel_width);
-                ui.set_height(avail_h);
+            // --- LEFT COLUMN (exactly 380 px wide, full remaining height) ---
+            ui.allocate_ui_with_layout(
+                vec2(panel_width, avail_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(panel_width);
+                    ui.set_height(avail_h);
 
-                shared::card_frame(colors).show(ui, |ui| {
-                    ui.set_width(non_neg(ui.available_width()));
-                    ui.set_height(non_neg(ui.available_height()));
+                    shared::card_frame(colors).show(ui, |ui| {
+                        ui.set_width(non_neg(ui.available_width()));
+                        ui.set_height(non_neg(ui.available_height()));
 
                     match state.active_tab {
                         PlanTab::Mission => {
@@ -1141,6 +1172,16 @@ pub fn render_plan_page(
                                     },
                                 );
                             });
+
+                            if settings.wx_enabled {
+                                ui.add_space(10.0);
+                                render_plan_airspace_card(
+                                    ui,
+                                    &mut state.airspace_expanded,
+                                    &airspace_eval,
+                                    colors,
+                                );
+                            }
 
                             ui.add_space(10.0);
                             ui.separator();
@@ -1262,8 +1303,11 @@ pub fn render_plan_page(
                             });
                             ui.add_space(8.0);
 
+                            let wp_scroll_h = non_neg(ui.available_height());
                             ScrollArea::vertical()
                                 .id_salt("plan_waypoints_scroll")
+                                .max_height(wp_scroll_h)
+                                .min_scrolled_height(wp_scroll_h.min(48.0))
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     ui.set_width(non_neg(ui.available_width()));
@@ -1912,8 +1956,11 @@ pub fn render_plan_page(
                             });
                             ui.add_space(8.0);
 
+                            let fence_scroll_h = non_neg(ui.available_height());
                             ScrollArea::vertical()
                                 .id_salt("plan_fence_scroll")
+                                .max_height(fence_scroll_h)
+                                .min_scrolled_height(fence_scroll_h.min(48.0))
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     ui.set_width(non_neg(ui.available_width()));
@@ -2072,8 +2119,11 @@ pub fn render_plan_page(
                             });
                             ui.add_space(8.0);
 
+                            let rally_scroll_h = non_neg(ui.available_height());
                             ScrollArea::vertical()
                                 .id_salt("plan_rally_scroll")
+                                .max_height(rally_scroll_h)
+                                .min_scrolled_height(rally_scroll_h.min(48.0))
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     ui.set_width(non_neg(ui.available_width()));
@@ -2198,6 +2248,7 @@ pub fn render_plan_page(
             colors: *colors,
             telemetry: snapshot.telemetry.clone(),
             traffic_prefs,
+            airspace_warn_seqs: airspace_eval.warn_seqs.clone(),
             dragged_item: dragged_clone,
             dragged_survey_vertex: dragged_survey_clone,
             survey_close_clicked: survey_close_clone,
@@ -2768,6 +2819,7 @@ fn render_survey_panel(
     ScrollArea::vertical()
         .id_salt("plan_survey_scroll")
         .max_height(scroll_h)
+        .min_scrolled_height(scroll_h.min(48.0))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(non_neg(ui.available_width()));
@@ -3184,4 +3236,568 @@ fn paint_rounded_corner_mask(
         }
     }
     painter.add(egui::Shape::mesh(mesh));
+}
+
+struct MissionAirspaceEval {
+    warnings: Vec<String>,
+    warn_seqs: HashSet<u16>,
+    status_msg: Option<&'static str>,
+    is_dimmed: bool,
+    has_data: bool,
+    unknown_alt: bool,
+}
+
+fn waypoint_msl_m(wp: &lunar_core::mission::MissionItem, ground_msl_m: Option<f64>) -> Option<f64> {
+    let z = f64::from(wp.z);
+    if !z.is_finite() {
+        return None;
+    }
+    match wp.frame {
+        // MAV_FRAME_GLOBAL / MAV_FRAME_GLOBAL_INT (AMSL)
+        0 | 5 => Some(z),
+        // MAV_FRAME_GLOBAL_RELATIVE_ALT / MAV_FRAME_GLOBAL_RELATIVE_ALT_INT
+        3 | 6 => ground_msl_m.map(|g| g + z),
+        // MAV_FRAME_GLOBAL_TERRAIN_ALT / MAV_FRAME_GLOBAL_TERRAIN_ALT_INT (treated as relative)
+        10 | 11 => ground_msl_m.map(|g| g + z),
+        _ => None,
+    }
+}
+
+struct ZoneWarningAccum {
+    zone: Arc<lunar_app::airspace::Zone>,
+    lower_str: String,
+    upper_str: String,
+    wp_seqs: Vec<u16>,
+    legs: Vec<(u16, u16)>,
+}
+
+fn compute_mission_airspace_warnings(
+    draft: &MissionDraft,
+    telemetry: &lunar_app::telemetry::Telemetry,
+    store: &lunar_app::airspace::AirspaceStore,
+) -> (Vec<String>, HashSet<u16>, bool) {
+    compute_mission_airspace_warnings_for(draft, telemetry, store, i18n::current_lang())
+}
+
+fn compute_mission_airspace_warnings_for(
+    draft: &MissionDraft,
+    telemetry: &lunar_app::telemetry::Telemetry,
+    store: &lunar_app::airspace::AirspaceStore,
+    lang: i18n::Lang,
+) -> (Vec<String>, HashSet<u16>, bool) {
+    let route_wps: Vec<&lunar_core::mission::MissionItem> = draft
+        .items
+        .iter()
+        .filter(|it| {
+            it.seq != 0
+                && (it.x != 0 || it.y != 0)
+                && it.command != MAV_CMD_DO_SET_ROI
+                && it.command != 195
+        })
+        .collect();
+    if route_wps.is_empty() {
+        return (Vec::new(), HashSet::new(), false);
+    }
+
+    let home_msl_m = draft
+        .home_position
+        .map(|[_, _, alt]| alt)
+        .filter(|a| a.is_finite())
+        .or_else(|| shared::telemetry_ground_msl_m(telemetry));
+
+    let mut unknown_alt = home_msl_m.is_none();
+    let mut warn_seqs = HashSet::new();
+    let mut groups: HashMap<
+        (String, lunar_app::airspace::ZoneKind, String, String),
+        ZoneWarningAccum,
+    > = HashMap::new();
+
+    let mut record_zone =
+        |z: Arc<lunar_app::airspace::Zone>, wp_seq: Option<u16>, leg: Option<(u16, u16)>| {
+            let lower_str = z.lower.display_string();
+            let upper_str = z.upper.display_string();
+            let key = (z.name.clone(), z.kind, lower_str.clone(), upper_str.clone());
+            let entry = groups.entry(key).or_insert_with(|| ZoneWarningAccum {
+                zone: z,
+                lower_str,
+                upper_str,
+                wp_seqs: Vec::new(),
+                legs: Vec::new(),
+            });
+            if let Some(seq) = wp_seq
+                && !entry.wp_seqs.contains(&seq)
+            {
+                entry.wp_seqs.push(seq);
+            }
+            if let Some(l) = leg
+                && !entry.legs.contains(&l)
+            {
+                entry.legs.push(l);
+            }
+        };
+
+    for wp in &route_wps {
+        let lat = wp.x as f64 / 1e7;
+        let lon = wp.y as f64 / 1e7;
+        let zones = match (home_msl_m, waypoint_msl_m(wp, home_msl_m)) {
+            (Some(ground_msl), Some(alt_msl)) => store.zones_at_alt(lat, lon, alt_msl, ground_msl),
+            _ => {
+                unknown_alt = true;
+                store.zones_at(lat, lon)
+            }
+        };
+        for z in zones {
+            warn_seqs.insert(wp.seq);
+            record_zone(z, Some(wp.seq), None);
+        }
+    }
+
+    for pair in route_wps.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let a_ll = (a.x as f64 / 1e7, a.y as f64 / 1e7);
+        let b_ll = (b.x as f64 / 1e7, b.y as f64 / 1e7);
+        let zones = match (
+            home_msl_m,
+            waypoint_msl_m(a, home_msl_m),
+            waypoint_msl_m(b, home_msl_m),
+        ) {
+            (Some(ground_msl), Some(alt_a), Some(alt_b)) => {
+                store.zones_crossed_alt(a_ll, b_ll, alt_a, alt_b, ground_msl)
+            }
+            _ => {
+                unknown_alt = true;
+                store.zones_crossed(a_ll, b_ll)
+            }
+        };
+        for z in zones {
+            warn_seqs.insert(a.seq);
+            warn_seqs.insert(b.seq);
+            record_zone(z, None, Some((a.seq, b.seq)));
+        }
+    }
+
+    let mut list: Vec<ZoneWarningAccum> = groups.into_values().collect();
+    list.sort_by(|a, b| {
+        a.zone
+            .kind
+            .sort_priority()
+            .cmp(&b.zone.kind.sort_priority())
+            .then_with(|| a.zone.name.cmp(&b.zone.name))
+            .then_with(|| a.lower_str.cmp(&b.lower_str))
+            .then_with(|| a.upper_str.cmp(&b.upper_str))
+    });
+
+    let warnings = list
+        .into_iter()
+        .map(|g| {
+            let lim = format!("{}–{}", g.lower_str, g.upper_str);
+            i18n::plan_airspace_zone_warn_for(
+                &g.zone.name,
+                i18n::wx_zone_kind_label_for(g.zone.kind, lang),
+                &lim,
+                &g.wp_seqs,
+                &g.legs,
+                lang,
+            )
+        })
+        .collect();
+
+    (warnings, warn_seqs, unknown_alt)
+}
+
+fn evaluate_mission_airspace(
+    draft: &MissionDraft,
+    telemetry: &lunar_app::telemetry::Telemetry,
+    settings: &AppSettings,
+    wx_ui: &shared::WxUiState,
+) -> MissionAirspaceEval {
+    if !settings.wx_enabled {
+        return MissionAirspaceEval {
+            warnings: Vec::new(),
+            warn_seqs: HashSet::new(),
+            status_msg: Some(i18n::t(Key::WxDisabledNotice)),
+            is_dimmed: true,
+            has_data: false,
+            unknown_alt: false,
+        };
+    }
+    if !wx_ui.has_fix() {
+        return MissionAirspaceEval {
+            warnings: Vec::new(),
+            warn_seqs: HashSet::new(),
+            status_msg: Some(i18n::t(Key::WxWaitingVehicleFix)),
+            is_dimmed: true,
+            has_data: false,
+            unknown_alt: false,
+        };
+    }
+    if wx_ui.offline {
+        return MissionAirspaceEval {
+            warnings: Vec::new(),
+            warn_seqs: HashSet::new(),
+            status_msg: Some(i18n::t(Key::WxNoInternet)),
+            is_dimmed: true,
+            has_data: false,
+            unknown_alt: false,
+        };
+    }
+    if !settings.airspace_enabled {
+        return MissionAirspaceEval {
+            warnings: Vec::new(),
+            warn_seqs: HashSet::new(),
+            status_msg: Some(i18n::t(Key::WxAirspaceLayerOff)),
+            is_dimmed: true,
+            has_data: false,
+            unknown_alt: false,
+        };
+    }
+    if wx_ui.all_nearby_no_data() {
+        return MissionAirspaceEval {
+            warnings: Vec::new(),
+            warn_seqs: HashSet::new(),
+            status_msg: Some(i18n::t(Key::WxAirspaceNoCountryData)),
+            is_dimmed: false,
+            has_data: false,
+            unknown_alt: false,
+        };
+    }
+    if !wx_ui.has_airspace_data_for_nearby() {
+        return MissionAirspaceEval {
+            warnings: Vec::new(),
+            warn_seqs: HashSet::new(),
+            status_msg: Some(i18n::t(Key::PlanAirspaceNoData)),
+            is_dimmed: wx_ui.loading_airspace,
+            has_data: false,
+            unknown_alt: false,
+        };
+    }
+
+    let has_route_wps = draft.items.iter().any(|it| {
+        it.seq != 0
+            && (it.x != 0 || it.y != 0)
+            && it.command != MAV_CMD_DO_SET_ROI
+            && it.command != 195
+    });
+    if !has_route_wps {
+        return MissionAirspaceEval {
+            warnings: Vec::new(),
+            warn_seqs: HashSet::new(),
+            status_msg: Some(i18n::t(Key::PlanAirspaceNoMission)),
+            is_dimmed: false,
+            has_data: true,
+            unknown_alt: false,
+        };
+    }
+
+    let (warnings, warn_seqs, unknown_alt) =
+        compute_mission_airspace_warnings(draft, telemetry, &wx_ui.airspace_store);
+
+    MissionAirspaceEval {
+        warnings,
+        warn_seqs,
+        status_msg: None,
+        is_dimmed: false,
+        has_data: true,
+        unknown_alt,
+    }
+}
+
+fn render_plan_airspace_card(
+    ui: &mut Ui,
+    expanded: &mut bool,
+    eval: &MissionAirspaceEval,
+    colors: &ThemeColors,
+) {
+    const MAX_COLLAPSED: usize = 4;
+    let has_warnings = !eval.warnings.is_empty();
+    let (bg, border, fg) = if has_warnings {
+        (
+            colors.warn_bg,
+            colors.warn.gamma_multiply(0.55),
+            colors.warn,
+        )
+    } else if eval.is_dimmed {
+        (
+            colors.surface2.gamma_multiply(0.6),
+            colors.border.gamma_multiply(0.6),
+            colors.fg_muted,
+        )
+    } else {
+        (colors.surface2, colors.border, colors.fg_muted)
+    };
+
+    Frame::NONE
+        .fill(bg)
+        .stroke(Stroke::new(1.0_f32, border))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(non_neg(ui.available_width()));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                ui.label(
+                    RichText::new(egui_phosphor::regular::POLYGON)
+                        .size(13.0)
+                        .color(fg),
+                );
+                ui.label(
+                    RichText::new(i18n::t(Key::PlanAirspaceCheckTitle))
+                        .font(theme::font_body_semibold())
+                        .color(if has_warnings { fg } else { colors.fg }),
+                );
+            });
+            ui.add_space(4.0);
+            if let Some(msg) = eval.status_msg {
+                ui.add(
+                    egui::Label::new(RichText::new(msg).font(theme::font_meta()).color(fg)).wrap(),
+                );
+            } else {
+                if eval.unknown_alt && eval.has_data {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(i18n::t(Key::PlanAirspaceUnknownAltNote))
+                                .font(theme::font_meta())
+                                .color(colors.fg_muted),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(2.0);
+                }
+
+                if eval.warnings.is_empty() {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(i18n::t(Key::PlanAirspaceNoIssues))
+                                .font(theme::font_meta())
+                                .color(colors.ok),
+                        )
+                        .wrap(),
+                    );
+                } else {
+                    if eval.warnings.len() <= MAX_COLLAPSED || !*expanded {
+                        for row in eval.warnings.iter().take(MAX_COLLAPSED) {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(row).font(theme::font_meta()).color(colors.fg),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        if eval.warnings.len() > MAX_COLLAPSED {
+                            let extra = eval.warnings.len() - MAX_COLLAPSED;
+                            if ui
+                                .add(
+                                    egui::Label::new(
+                                        RichText::new(i18n::plan_airspace_more(extra))
+                                            .font(theme::font_meta())
+                                            .color(colors.info),
+                                    )
+                                    .sense(egui::Sense::click()),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                *expanded = true;
+                            }
+                        }
+                    } else {
+                        ScrollArea::vertical()
+                            .id_salt("plan_airspace_warnings_scroll")
+                            .max_height(160.0)
+                            .min_scrolled_height(48.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_width(non_neg(ui.available_width()));
+                                for row in &eval.warnings {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(row)
+                                                .font(theme::font_meta())
+                                                .color(colors.fg),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                            });
+                        if ui
+                            .add(
+                                egui::Label::new(
+                                    RichText::new(i18n::t(Key::PlanAirspaceCollapseBtn))
+                                        .font(theme::font_meta())
+                                        .color(colors.info),
+                                )
+                                .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            *expanded = false;
+                        }
+                    }
+
+                    if eval.has_data {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new("© openAIP")
+                                .font(theme::font_meta())
+                                .color(colors.fg_muted),
+                        );
+                    }
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lunar_app::airspace::{
+        AirspaceStore, BBox, CachedCountryAirspace, Limit, LimitUnit, ReferenceDatum, Zone,
+        ZoneKind,
+    };
+    use lunar_app::telemetry::Telemetry;
+    use lunar_core::mission::MissionItem;
+
+    fn zone(name: &str, kind: ZoneKind, lower: Limit, upper: Limit) -> Zone {
+        Zone {
+            name: name.to_string(),
+            kind,
+            icao_class: None,
+            country: "TR".to_string(),
+            lower,
+            upper,
+            updated_at: String::new(),
+            polygons: vec![vec![(39.8, 32.7), (39.8, 33.0), (40.1, 33.0), (40.1, 32.7)]],
+            holes: Vec::new(),
+            bbox: BBox {
+                min_lon: 32.7,
+                min_lat: 39.8,
+                max_lon: 33.0,
+                max_lat: 40.1,
+            },
+        }
+    }
+
+    fn wp_with_frame(seq: u16, lat: f64, lon: f64, z: f32, frame: u8) -> MissionItem {
+        let mut it = MissionItem::waypoint(seq, lat, lon, z);
+        it.frame = frame;
+        it
+    }
+
+    #[test]
+    fn test_plan_airspace_vertical_grouping_and_sorting() {
+        let gnd = Limit {
+            value: 0.0,
+            unit: LimitUnit::Meters,
+            datum: ReferenceDatum::Gnd,
+        };
+        let tma = zone(
+            "ANKARA TMA",
+            ZoneKind::Tma,
+            Limit {
+                value: 4500.0,
+                unit: LimitUnit::Feet,
+                datum: ReferenceDatum::Msl,
+            },
+            Limit {
+                value: 245.0,
+                unit: LimitUnit::FlightLevel,
+                datum: ReferenceDatum::Std,
+            },
+        );
+        let ctr = zone(
+            "ESENBOGA CTR",
+            ZoneKind::Ctr,
+            gnd,
+            Limit {
+                value: 4000.0,
+                unit: LimitUnit::Feet,
+                datum: ReferenceDatum::Msl,
+            },
+        );
+        let danger = zone(
+            "LT-D20 ANKARA / MÜRTED",
+            ZoneKind::Danger,
+            gnd,
+            Limit {
+                value: 12000.0,
+                unit: LimitUnit::Feet,
+                datum: ReferenceDatum::Msl,
+            },
+        );
+        let restricted = zone(
+            "LT-R10",
+            ZoneKind::Restricted,
+            gnd,
+            Limit {
+                value: 5000.0,
+                unit: LimitUnit::Feet,
+                datum: ReferenceDatum::Msl,
+            },
+        );
+        let prohibited = zone(
+            "LT-P01",
+            ZoneKind::Prohibited,
+            gnd,
+            Limit {
+                value: 3500.0,
+                unit: LimitUnit::Feet,
+                datum: ReferenceDatum::Msl,
+            },
+        );
+
+        let store =
+            AirspaceStore::with_cache_dir(std::env::temp_dir().join("lunaruav_plan_asp_test"));
+        store.insert_country(CachedCountryAirspace {
+            cc: "tr".to_string(),
+            fetched_at_unix: 1_797_500_000,
+            no_data: false,
+            zones: vec![tma, ctr, danger, restricted, prohibited],
+        });
+
+        // WP 1 outside, WP 2 outside, WP 3 inside box at 40 m AGL; home = 900 m MSL
+        let mut draft = MissionDraft::new();
+        draft.home_position = Some([39.9, 32.5, 900.0]);
+        draft.items = vec![
+            wp_with_frame(1, 39.95, 32.50, 40.0, 3),
+            wp_with_frame(2, 39.95, 32.60, 40.0, 3),
+            wp_with_frame(3, 39.95, 32.85, 40.0, 10), // terrain frame treated as relative
+        ];
+
+        let telemetry = Telemetry::default();
+        let (warnings, warn_seqs, unknown_alt) =
+            compute_mission_airspace_warnings_for(&draft, &telemetry, &store, i18n::Lang::Tr);
+
+        assert!(!unknown_alt);
+        assert!(warn_seqs.contains(&2));
+        assert!(warn_seqs.contains(&3));
+        assert!(!warn_seqs.contains(&1));
+
+        // TMA (4500 ft MSL) is excluded at 940 m MSL; remaining 4 sorted: Prohibited, Restricted, Danger, CTR.
+        assert_eq!(warnings.len(), 4);
+        assert!(warnings[0].starts_with("LT-P01 (Yasaklı"));
+        assert!(warnings[1].starts_with("LT-R10 (Kısıtlı"));
+        assert!(warnings[2].starts_with("LT-D20 ANKARA / MÜRTED (Tehlikeli"));
+        assert!(warnings[2].ends_with(": 3. nokta, 2–3 bacağı"));
+        assert!(warnings[3].starts_with("ESENBOGA CTR (CTR"));
+
+        // Unknown home altitude falls back to 2D and includes TMA + sets unknown_alt = true
+        draft.home_position = None;
+        let (warnings_2d, _, unknown_2d) =
+            compute_mission_airspace_warnings_for(&draft, &telemetry, &store, i18n::Lang::Tr);
+        assert!(unknown_2d);
+        assert_eq!(warnings_2d.len(), 5);
+        assert!(warnings_2d[4].starts_with("ANKARA TMA (TMA"));
+
+        // AMSL waypoint at 2000 m MSL with vehicle home = 900 m MSL hits TMA too
+        draft.items = vec![wp_with_frame(1, 39.95, 32.85, 2000.0, 0)];
+        let tel_with_home = Telemetry {
+            home_alt_m: Some(900.0),
+            ..Default::default()
+        };
+        let (warnings_amsl, _, unknown_amsl) =
+            compute_mission_airspace_warnings_for(&draft, &tel_with_home, &store, i18n::Lang::Tr);
+        assert!(!unknown_amsl);
+        assert!(warnings_amsl.iter().any(|w| w.starts_with("ANKARA TMA")));
+    }
 }

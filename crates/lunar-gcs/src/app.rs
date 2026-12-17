@@ -24,6 +24,7 @@ use crate::pages::plugins::{PluginsPageState, render_plugins_page};
 use crate::pages::settings::{SettingsPageState, render_settings_page};
 use crate::pages::setup::{SetupPageState, render_setup_page};
 use crate::pages::simulation::{SimulationPageState, render_simulation_page};
+use crate::pages::weather::render_weather_page;
 use crate::theme::{self, Theme, ThemeColors};
 use crate::video::VideoView;
 use crate::widgets::confirm_dialog::{ConfirmDialogState, DialogResult, render_confirm_dialog};
@@ -69,12 +70,13 @@ const fn page_index(page: Page) -> usize {
     match page {
         Page::Fly => 0,
         Page::Plan => 1,
-        Page::Setup => 2,
-        Page::Parameters => 3,
-        Page::Analysis => 4,
-        Page::Simulation => 5,
-        Page::Plugins => 6,
-        Page::Settings => 7,
+        Page::Weather => 2,
+        Page::Setup => 3,
+        Page::Parameters => 4,
+        Page::Analysis => 5,
+        Page::Simulation => 6,
+        Page::Plugins => 7,
+        Page::Settings => 8,
     }
 }
 
@@ -181,6 +183,7 @@ pub fn parse_size_arg(input: &str) -> Option<(f32, f32)> {
 pub fn parse_page_name(name: &str) -> Page {
     match name {
         "plan" => Page::Plan,
+        "weather" | "wx" => Page::Weather,
         "setup" => Page::Setup,
         "params" => Page::Parameters,
         "analysis" => Page::Analysis,
@@ -254,6 +257,7 @@ where
                     "profiles" => Some(SettingsTab::Profiles),
                     "rtk" => Some(SettingsTab::Rtk),
                     "share" | "sharing" => Some(SettingsTab::Share),
+                    "weather" | "wx" => Some(SettingsTab::Weather),
                     "about" => Some(SettingsTab::About),
                     _ => Some(SettingsTab::General),
                 };
@@ -436,6 +440,7 @@ pub struct LunarGcsApp {
     close_confirmed: bool,
     reboot_confirm_dialog: ConfirmDialogState,
     update_ui: crate::widgets::shared::UpdateUiState,
+    wx_ui: crate::widgets::shared::WxUiState,
     armed_since: Option<Instant>,
     first_frame: bool,
     cli: CliArgs,
@@ -709,6 +714,7 @@ impl LunarGcsApp {
             close_confirmed: false,
             reboot_confirm_dialog: ConfirmDialogState::default(),
             update_ui,
+            wx_ui: crate::widgets::shared::WxUiState::default(),
             armed_since: None,
             first_frame: true,
             cli,
@@ -1093,6 +1099,27 @@ impl App for LunarGcsApp {
             snapshot.status == SessionStatus::Connected && snapshot.telemetry.armed == Some(true);
         let is_vehicle_armed = snapshot.telemetry.armed == Some(true);
         self.update_ui.poll(&mut self.settings, is_vehicle_armed);
+
+        if crate::widgets::shared::take_airspace_toggle_request(ctx) {
+            self.settings.airspace_enabled = !self.settings.airspace_enabled;
+            let _ = self.settings.save();
+        }
+        self.wx_ui.poll_and_maybe_refresh(
+            &self.settings,
+            &snapshot,
+            self.session.runtime_handle(),
+            ctx,
+        );
+        crate::widgets::shared::set_map_airspace_context(
+            ctx,
+            crate::widgets::shared::MapAirspaceContext {
+                store: self.wx_ui.airspace_store.clone(),
+                wx_enabled: self.settings.wx_enabled,
+                airspace_enabled: self.settings.airspace_enabled,
+                has_fix: self.wx_ui.has_fix(),
+                offline: self.wx_ui.offline,
+            },
+        );
 
         if ctx.input(|i| i.viewport().close_requested())
             && !self.close_confirmed
@@ -1865,6 +1892,7 @@ impl LunarGcsApp {
                     &mut self.map_state,
                     self.armed_since,
                     &self.settings,
+                    &mut self.wx_ui,
                     &mut self.video_view,
                     video_enabled,
                     &mut self.current_page,
@@ -1875,6 +1903,18 @@ impl LunarGcsApp {
                 render_plan_page(
                     ui,
                     &mut self.plan_page_state,
+                    &self.session,
+                    snapshot,
+                    &self.settings,
+                    &self.wx_ui,
+                    colors,
+                );
+            }
+            Page::Weather => {
+                render_weather_page(
+                    ui,
+                    &mut self.wx_ui,
+                    &mut self.settings,
                     &self.session,
                     snapshot,
                     colors,
@@ -2454,7 +2494,10 @@ mod tests {
         assert!(ease_out_cubic(0.25) > 0.25);
 
         assert!(page_index(Page::Fly) < page_index(Page::Plan));
-        assert!(page_index(Page::Plan) < page_index(Page::Settings));
+        assert!(page_index(Page::Plan) < page_index(Page::Weather));
+        assert!(page_index(Page::Weather) < page_index(Page::Settings));
+        assert_eq!(parse_page_name("weather"), Page::Weather);
+        assert_eq!(parse_page_name("wx"), Page::Weather);
     }
 
     #[test]

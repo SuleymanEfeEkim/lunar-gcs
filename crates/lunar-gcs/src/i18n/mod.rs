@@ -1629,6 +1629,95 @@ define_keys!(
     ShareKickBtn,
     ShareClientsEmpty,
     ShareClientsDisabled,
+    // Weather & Airspace
+    NavWeather,
+    NavWeatherHint,
+    WxTitle,
+    WxSubtitle,
+    WxOptInTitle,
+    WxOptInDesc,
+    WxOptInBtn,
+    WxDisabledNotice,
+    WxWaitingVehicleFix,
+    WxNoInternet,
+    WxNoInternetHint,
+    WxRefreshBtn,
+    WxRefreshing,
+    WxAdvisoryNotice,
+    WxShgmLinkBtn,
+    WxVerdictGo,
+    WxVerdictCaution,
+    WxVerdictNoGo,
+    WxVerdictUnknown,
+    WxPresetLabel,
+    WxPresetTeknofest,
+    WxPresetSmallQuad,
+    WxPresetCustom,
+    WxFlightAltLabel,
+    WxAllLimitsOk,
+    WxNowTitle,
+    WxWind10m,
+    WxWind80m,
+    WxWind120m,
+    WxWindDir,
+    WxGust,
+    WxRain,
+    WxTemp,
+    WxVisibility,
+    WxLowCloud,
+    WxKp,
+    WxSats,
+    WxSunTimes,
+    WxHourlyTitle,
+    WxColTime,
+    WxColStatus,
+    WxColWind,
+    WxColGust,
+    WxColRain,
+    WxColTemp,
+    WxColCloud,
+    WxColKp,
+    WxColSats,
+    WxAirspaceHereTitle,
+    WxAirspaceLayerOff,
+    WxAirspaceLoading,
+    WxAirspaceNoCountryData,
+    WxAirspaceAboveFlightAlt,
+    AirspaceToggleLabel,
+    PlanAirspaceCheckTitle,
+    PlanAirspaceNoIssues,
+    PlanAirspaceNoMission,
+    PlanAirspaceNoData,
+    PlanAirspaceUnknownAltNote,
+    PlanAirspaceCollapseBtn,
+    WxFooterKp,
+    WxFooterSats,
+    WxFooterAirspace,
+    SettingsTabWeather,
+    SettingsWeatherSubtitle,
+    SettingsWeatherGroupAccess,
+    SettingsWeatherEnableLabel,
+    SettingsWeatherEnableDesc,
+    SettingsWeatherAirspaceLabel,
+    SettingsWeatherAirspaceDesc,
+    SettingsWeatherAutoDlLabel,
+    SettingsWeatherAutoDlDesc,
+    SettingsWeatherGroupUnits,
+    SettingsWeatherWindUnitLabel,
+    SettingsWeatherWindUnitDesc,
+    SettingsWeatherTempUnitLabel,
+    SettingsWeatherTempUnitDesc,
+    SettingsWeatherFlightAltDesc,
+    SettingsWeatherGroupLimits,
+    SettingsWeatherLimitMaxWind,
+    SettingsWeatherLimitMaxGust,
+    SettingsWeatherLimitMaxRain,
+    SettingsWeatherLimitMinTemp,
+    SettingsWeatherLimitMaxTemp,
+    SettingsWeatherLimitMinVis,
+    SettingsWeatherLimitMaxKp,
+    SettingsWeatherLimitMinSats,
+    SettingsWeatherGroupSources,
 );
 
 /// Localized label for a user role.
@@ -3363,6 +3452,222 @@ pub fn share_last_seen_ago(secs: u64) -> String {
     }
 }
 
+/// Localized airspace zone kind label.
+pub fn wx_zone_kind_label(kind: lunar_app::airspace::ZoneKind) -> &'static str {
+    wx_zone_kind_label_for(kind, current_lang())
+}
+
+/// Message shown when no airspace zones match the current position.
+pub fn wx_no_zones_here(date_str: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Bu konumda bilinen bölge yok (veri: openAIP, {date_str})"),
+        Lang::En => format!("No known zones at this position (data: openAIP, {date_str})"),
+    }
+}
+
+/// Formats a single weather assessment reason in the selected display units.
+pub fn wx_reason_text(
+    reason: &lunar_app::wx::Reason,
+    wind_unit: lunar_app::settings::WindUnit,
+    temp_unit: lunar_app::settings::TempUnit,
+    wind_alt_used_m: Option<u16>,
+) -> String {
+    use lunar_app::wx::{FlightLevel, WxField};
+
+    let band = wind_alt_used_m
+        .map(|m| format!(" ({m} m)"))
+        .unwrap_or_default();
+    let field_name = match (current_lang(), reason.field) {
+        (Lang::Tr, WxField::Wind) => format!("Rüzgâr{band}"),
+        (Lang::Tr, WxField::Gust) => "Hamle".to_string(),
+        (Lang::Tr, WxField::PrecipProb) => "Yağış".to_string(),
+        (Lang::Tr, WxField::Temp) => "Sıcaklık".to_string(),
+        (Lang::Tr, WxField::Visibility) => "Görüş".to_string(),
+        (Lang::Tr, WxField::Kp) => "Kp".to_string(),
+        (Lang::Tr, WxField::Sats) => "Uydu".to_string(),
+        (Lang::En, WxField::Wind) => format!("Wind{band}"),
+        (Lang::En, WxField::Gust) => "Gust".to_string(),
+        (Lang::En, WxField::PrecipProb) => "Rain".to_string(),
+        (Lang::En, WxField::Temp) => "Temperature".to_string(),
+        (Lang::En, WxField::Visibility) => "Visibility".to_string(),
+        (Lang::En, WxField::Kp) => "Kp".to_string(),
+        (Lang::En, WxField::Sats) => "Satellites".to_string(),
+    };
+
+    let Some(val) = reason.value else {
+        return match current_lang() {
+            Lang::Tr => format!("{field_name}: veri yok"),
+            Lang::En => format!("{field_name}: no data"),
+        };
+    };
+
+    let (val_str, lim_str) = match reason.field {
+        WxField::Wind | WxField::Gust => {
+            let (vs, u) = wind_unit.format(val);
+            let (ls, _) = wind_unit.format(reason.limit);
+            (format!("{vs} {u}"), format!("{ls} {u}"))
+        }
+        WxField::Temp => {
+            let (vs, u) = temp_unit.format(val);
+            let (ls, _) = temp_unit.format(reason.limit);
+            (format!("{vs} {u}"), format!("{ls} {u}"))
+        }
+        WxField::PrecipProb => (format!("{val:.0}%"), format!("{:.0}%", reason.limit)),
+        WxField::Visibility => (format!("{val:.0} m"), format!("{:.0} m", reason.limit)),
+        WxField::Kp => (format!("{val:.1}"), format!("{:.1}", reason.limit)),
+        WxField::Sats => (format!("{val:.0}"), format!("{:.0}", reason.limit)),
+    };
+
+    let cmp = match reason.level {
+        FlightLevel::NoGo => match reason.field {
+            WxField::Visibility | WxField::Sats => "<",
+            WxField::Temp
+                if reason
+                    .limit_min
+                    .is_some_and(|mn| (reason.limit - mn).abs() < 1e-3) =>
+            {
+                "<"
+            }
+            _ => ">",
+        },
+        _ => match current_lang() {
+            Lang::Tr => "sınıra yakın:",
+            Lang::En => "near limit:",
+        },
+    };
+    format!("{field_name} {val_str} {cmp} {lim_str}")
+}
+
+/// Weather source footer string with optional fetch time.
+pub fn wx_footer_weather(
+    source: Option<lunar_app::wx::WxSource>,
+    fetched_time: Option<&str>,
+) -> String {
+    let base = match (current_lang(), source) {
+        (Lang::Tr, Some(lunar_app::wx::WxSource::OpenMeteo)) => "Hava: Open-Meteo.com (CC BY 4.0)",
+        (Lang::Tr, Some(lunar_app::wx::WxSource::MetNorway)) => "Hava: MET Norway (CC BY 4.0)",
+        (Lang::Tr, None) => "Hava: Open-Meteo.com / MET Norway (CC BY 4.0)",
+        (Lang::En, Some(lunar_app::wx::WxSource::OpenMeteo)) => {
+            "Weather: Open-Meteo.com (CC BY 4.0)"
+        }
+        (Lang::En, Some(lunar_app::wx::WxSource::MetNorway)) => "Weather: MET Norway (CC BY 4.0)",
+        (Lang::En, None) => "Weather: Open-Meteo.com / MET Norway (CC BY 4.0)",
+    };
+    match fetched_time {
+        Some(t) => format!("{base} · {t}"),
+        None => base.to_string(),
+    }
+}
+
+/// Note showing which wind altitude band is used for assessment.
+pub fn wx_wind_band_note(alt_m: u16) -> String {
+    match current_lang() {
+        Lang::Tr => format!("Seçilen rüzgâr bandı: {alt_m} m"),
+        Lang::En => format!("Wind band used: {alt_m} m"),
+    }
+}
+
+/// Fly weather chip tooltip text.
+pub fn wx_fly_chip_tooltip(verdict_label: &str, reasons: &[String]) -> String {
+    let mut out = match current_lang() {
+        Lang::Tr => format!("Uçuş koşulları: {verdict_label}"),
+        Lang::En => format!("Flight conditions: {verdict_label}"),
+    };
+    for r in reasons.iter().take(4) {
+        out.push('\n');
+        out.push_str(r);
+    }
+    out.push('\n');
+    out.push_str(match current_lang() {
+        Lang::Tr => "Hava sayfasını açmak için tıklayın",
+        Lang::En => "Click to open Weather page",
+    });
+    out
+}
+
+/// Plan page mission airspace warning grouped by zone, listing affected waypoints and legs.
+pub fn plan_airspace_zone_warn_for(
+    zone_name: &str,
+    kind_label: &str,
+    limits: &str,
+    wp_seqs: &[u16],
+    legs: &[(u16, u16)],
+    lang: Lang,
+) -> String {
+    let mut parts = Vec::with_capacity(2);
+    if !wp_seqs.is_empty() {
+        let wp_str = match lang {
+            Lang::Tr => {
+                if wp_seqs.len() == 1 {
+                    format!("{}. nokta", wp_seqs[0])
+                } else {
+                    let nums: Vec<String> = wp_seqs.iter().map(|s| format!("{s}.")).collect();
+                    format!("{} nokta", nums.join(", "))
+                }
+            }
+            Lang::En => {
+                let nums: Vec<String> = wp_seqs.iter().map(u16::to_string).collect();
+                format!("WP {}", nums.join(", "))
+            }
+        };
+        parts.push(wp_str);
+    }
+    if !legs.is_empty() {
+        let leg_str = match lang {
+            Lang::Tr => {
+                let segs: Vec<String> = legs.iter().map(|(a, b)| format!("{a}–{b}")).collect();
+                format!("{} bacağı", segs.join(", "))
+            }
+            Lang::En => {
+                let segs: Vec<String> = legs.iter().map(|(a, b)| format!("{a}–{b}")).collect();
+                if legs.len() == 1 {
+                    format!("leg {}", segs[0])
+                } else {
+                    format!("legs {}", segs.join(", "))
+                }
+            }
+        };
+        parts.push(leg_str);
+    }
+    if parts.is_empty() {
+        format!("{zone_name} ({kind_label}, {limits})")
+    } else {
+        format!("{zone_name} ({kind_label}, {limits}): {}", parts.join(", "))
+    }
+}
+
+/// Toggle label for expanding extra airspace warnings on the Plan page.
+pub fn plan_airspace_more(extra: usize) -> String {
+    plan_airspace_more_for(extra, current_lang())
+}
+
+/// Language-explicit variant of [`plan_airspace_more`].
+pub fn plan_airspace_more_for(extra: usize, lang: Lang) -> String {
+    match lang {
+        Lang::Tr => format!("+{extra} daha"),
+        Lang::En => format!("+{extra} more"),
+    }
+}
+
+/// Localized airspace zone kind label for a specific language.
+pub fn wx_zone_kind_label_for(kind: lunar_app::airspace::ZoneKind, lang: Lang) -> &'static str {
+    use lunar_app::airspace::ZoneKind;
+    match (lang, kind) {
+        (Lang::Tr, ZoneKind::Prohibited) => "Yasaklı",
+        (Lang::Tr, ZoneKind::Restricted) => "Kısıtlı",
+        (Lang::Tr, ZoneKind::Danger) => "Tehlikeli",
+        (Lang::Tr, ZoneKind::Warning) => "Uyarı",
+        (Lang::Tr, ZoneKind::Alert) => "Alarm",
+        (Lang::Tr, ZoneKind::Protected) => "Korunan",
+        (Lang::Tr, ZoneKind::Tfr) => "Geçici kısıtlı",
+        (Lang::Tr, ZoneKind::LowOverflightRestriction) => "Alçak uçuş kısıtlı",
+        (Lang::Tr, ZoneKind::GlidingSector) => "Planör",
+        (Lang::Tr, ZoneKind::AerialSporting) => "Hava sporu",
+        (Lang::Tr, ZoneKind::Other(_)) => "Diğer",
+        (_, other) => other.short_label(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3395,5 +3700,34 @@ mod tests {
 
         set_lang(Lang::Tr);
         assert_eq!(current_lang(), Lang::Tr);
+    }
+
+    #[test]
+    fn test_plan_airspace_zone_warn_format() {
+        assert_eq!(
+            plan_airspace_zone_warn_for(
+                "LT-D20 ANKARA / MÜRTED",
+                "Tehlikeli",
+                "GND–12000 ft",
+                &[3],
+                &[(2, 3)],
+                Lang::Tr,
+            ),
+            "LT-D20 ANKARA / MÜRTED (Tehlikeli, GND–12000 ft): 3. nokta, 2–3 bacağı"
+        );
+        assert_eq!(plan_airspace_more_for(3, Lang::Tr), "+3 daha");
+
+        assert_eq!(
+            plan_airspace_zone_warn_for(
+                "LT-D20 ANKARA / MÜRTED",
+                "Danger",
+                "GND–12000 ft",
+                &[3],
+                &[(2, 3)],
+                Lang::En,
+            ),
+            "LT-D20 ANKARA / MÜRTED (Danger, GND–12000 ft): WP 3, leg 2–3"
+        );
+        assert_eq!(plan_airspace_more_for(3, Lang::En), "+3 more");
     }
 }

@@ -2,6 +2,7 @@
 //! health thresholds, connection states, and background sessions.
 
 pub mod agent_client;
+pub mod airspace;
 pub mod alerts;
 pub mod auth;
 pub mod commands;
@@ -24,8 +25,15 @@ pub mod sound;
 pub mod survey;
 pub mod telemetry;
 pub mod updates;
+pub mod wx;
 
 pub use agent_client::{AGENT_CALL_TIMEOUT, AgentClient, AgentError};
+pub use airspace::{
+    AIRSPACE_REFRESH_INTERVAL_SECS, AirspaceError, AirspaceIndex, AirspaceStore, BBox,
+    CachedCountryAirspace, CountrySyncOutcome, CountrySyncStatus, Limit as AirspaceLimit,
+    LimitUnit as AirspaceLimitUnit, OPENAIP_ATTRIBUTION, ReferenceDatum, Zone as AirspaceZone,
+    ZoneKind, countries_near, ensure_countries, parse_openaip_geojson,
+};
 pub use alerts::{AlertManager, AlertSeverity, HealthAlertKind, SecurityAlertItem};
 pub use auth::{AuthError, Permission, Role, User, UserStore, allows};
 pub use commands::{CommandOutcome, UiError, map_cmd_error};
@@ -61,8 +69,9 @@ pub use session::{
     SessionStatus,
 };
 pub use settings::{
-    AltUnit, AppSettings, ConnectionProfile, DEFAULT_SHARE_PORT, FlyLayoutProfile,
-    LastConnectionSetting, MapLayerSetting, ShareConfig, ShareMode, SpeedUnit, ThemeSetting,
+    AltUnit, AppSettings, ConnectionProfile, DEFAULT_SHARE_PORT, DEFAULT_WX_FLIGHT_ALT_M,
+    FlyLayoutProfile, LastConnectionSetting, MapLayerSetting, ShareConfig, ShareMode, SpeedUnit,
+    TempUnit, ThemeSetting, WindUnit,
 };
 pub use setup::{
     CalibStatus, CompassCalUiStatus, CompassProgressUi, CompassReportUi, DetectedBoardInfo,
@@ -89,3 +98,12 @@ pub use survey::{
 };
 pub use telemetry::{Telemetry, apply};
 pub use updates::{UpdateAsset, UpdateError, UpdateInfo};
+pub use wx::{
+    Assessment, CachedGnssTle, Constellation, DEFAULT_GNSS_MIN_ELEV_DEG, FlightLevel, GnssCounts,
+    GnssSat, KpPoint, Reason, SunTimes, TLE_REFRESH_INTERVAL_SECS, WxError, WxField, WxForecast,
+    WxHour, WxLimits, WxSource, assess, build_http_client as build_wx_http_client,
+    classify_constellation, compute_sun_times, fetch_forecast, fetch_gnss_tle_cached,
+    fetch_gnss_tle_cached_at, fetch_kp, hourly_counts, kp_for_timestamp, parse_kp,
+    parse_met_norway, parse_open_meteo, parse_tle_text, round_coord_01, satellite_elevation_deg,
+    visible_counts,
+};

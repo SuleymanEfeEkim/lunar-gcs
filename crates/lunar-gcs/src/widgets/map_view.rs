@@ -350,6 +350,9 @@ impl Plugin for FlightMapPlugin {
         projector: &Projector,
         map_memory: &MapMemory,
     ) {
+        // 0. Draw openAIP airspace layer beneath tracks/waypoints (Fly & Plan share this helper)
+        draw_airspace_layer(ui, response, projector, map_memory, &self.colors);
+
         let painter = ui.painter();
 
         // 1. Draw flown track (last 2000 points, blue line with a dark casing)
@@ -1095,15 +1098,132 @@ pub fn render_map_overlays(
                     8.0,
                     colors,
                 );
+
+                // Group 4: Airspace layer toggle chip (shown when wx_enabled is true)
+                if let Some(air_ctx) = crate::widgets::shared::map_airspace_context(ui.ctx())
+                    && air_ctx.wx_enabled
+                {
+                    let can_toggle = air_ctx.has_fix && !air_ctx.offline;
+                    let is_on = air_ctx.airspace_enabled && can_toggle;
+                    let g4 = Frame::NONE
+                        .fill(float_bg)
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if is_on { colors.accent } else { colors.border },
+                        ))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(3))
+                        .show(ui, |ui| {
+                            let label = i18n::t(Key::AirspaceToggleLabel);
+                            let font = if is_on {
+                                theme::font_body_semibold()
+                            } else {
+                                theme::font_body()
+                            };
+                            let text_color = if !can_toggle {
+                                colors.fg_muted.gamma_multiply(0.45)
+                            } else if is_on {
+                                colors.fg
+                            } else {
+                                colors.fg_muted
+                            };
+                            let icon_g = ui.painter().layout_no_wrap(
+                                egui_phosphor::regular::POLYGON.to_string(),
+                                FontId::proportional(13.0),
+                                text_color,
+                            );
+                            let text_g =
+                                ui.painter()
+                                    .layout_no_wrap(label.to_string(), font, text_color);
+                            let pad_x = 8.0_f32;
+                            let gap = 5.0_f32;
+                            let btn_w = pad_x * 2.0 + icon_g.size().x + gap + text_g.size().x;
+                            let sense = if can_toggle {
+                                Sense::click()
+                            } else {
+                                Sense::hover()
+                            };
+                            let (b_rect, b_resp) = ui.allocate_exact_size(vec2(btn_w, 26.0), sense);
+                            if ui.is_rect_visible(b_rect) {
+                                let hovered = can_toggle && b_resp.hovered();
+                                if is_on {
+                                    let active_fill =
+                                        crate::widgets::shared::float_fill(if is_dark {
+                                            colors.surface2
+                                        } else {
+                                            colors.surface
+                                        });
+                                    ui.painter().rect(
+                                        b_rect,
+                                        CornerRadius::same(6),
+                                        active_fill,
+                                        Stroke::new(1.0_f32, colors.accent),
+                                        StrokeKind::Inside,
+                                    );
+                                } else if hovered {
+                                    ui.painter().rect_filled(
+                                        b_rect,
+                                        CornerRadius::same(6),
+                                        colors.surface_hover,
+                                    );
+                                }
+                                let draw_c = if !can_toggle {
+                                    text_color
+                                } else if is_on || hovered {
+                                    colors.fg
+                                } else {
+                                    colors.fg_muted
+                                };
+                                let ic_pos = Pos2::new(
+                                    b_rect.min.x + pad_x,
+                                    b_rect.center().y - icon_g.size().y * 0.5,
+                                );
+                                let tx_pos = Pos2::new(
+                                    ic_pos.x + icon_g.size().x + gap,
+                                    b_rect.center().y - text_g.size().y * 0.5,
+                                );
+                                ui.painter().galley(ic_pos, icon_g, draw_c);
+                                ui.painter().galley(tx_pos, text_g, draw_c);
+                            }
+                            if can_toggle {
+                                if b_resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    crate::widgets::shared::push_airspace_toggle_request(ui.ctx());
+                                }
+                            } else {
+                                let tip = if !air_ctx.has_fix {
+                                    i18n::t(Key::WxWaitingVehicleFix)
+                                } else {
+                                    i18n::t(Key::WxNoInternet)
+                                };
+                                b_resp.on_disabled_hover_text(tip);
+                            }
+                        });
+                    crate::widgets::shared::paint_overlay_top_highlight(
+                        ui.painter(),
+                        g4.response.rect,
+                        8.0,
+                        colors,
+                    );
+                }
             });
         });
 
     // 2. Attribution chip bottom-left, above the map controls (the right side is often
     // covered by dashboard cards)
-    let attr_text = if state.is_satellite {
+    let airspace_on = crate::widgets::shared::map_airspace_context(ui.ctx())
+        .is_some_and(|c| c.wx_enabled && c.airspace_enabled);
+    let base_attr = if state.is_satellite {
         "Esri, Maxar, Earthstar Geographics"
     } else {
         "(c) OpenStreetMap contributors"
+    };
+    let attr_text = if airspace_on {
+        format!("{base_attr} · © openAIP")
+    } else {
+        base_attr.to_string()
     };
     let bl_offset = vec2(
         (map_rect.min.x + 12.0) - screen_rect.min.x,
@@ -1120,7 +1240,7 @@ pub fn render_map_overlays(
                 .inner_margin(Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new(attr_text)
+                        RichText::new(attr_text.clone())
                             .font(theme::font_meta())
                             .color(colors.fg_muted),
                     );
@@ -1444,6 +1564,221 @@ pub fn draw_adsb_traffic(
         );
         resp.on_hover_text(format_traffic_tooltip(target, prox, prefs));
     }
+}
+
+/// Draws the openAIP airspace polygons and hover tooltip on a `walkers` map.
+///
+/// Shared by both `FlightMapPlugin` (Fly page) and `PlanMapPlugin` (Plan page).
+pub fn draw_airspace_layer(
+    ui: &mut Ui,
+    response: &egui::Response,
+    projector: &Projector,
+    map_memory: &MapMemory,
+    colors: &ThemeColors,
+) {
+    let Some(air_ctx) = crate::widgets::shared::map_airspace_context(ui.ctx()) else {
+        return;
+    };
+    if !air_ctx.wx_enabled || !air_ctx.airspace_enabled || !air_ctx.has_fix || air_ctx.offline {
+        return;
+    }
+    if map_memory.zoom() < 6.0 {
+        return;
+    }
+
+    let nw = projector.unproject(response.rect.min.to_vec2());
+    let se = projector.unproject(response.rect.max.to_vec2());
+    let min_lon = nw.x().min(se.x());
+    let max_lon = nw.x().max(se.x());
+    let min_lat = nw.y().min(se.y());
+    let max_lat = nw.y().max(se.y());
+
+    let zones = air_ctx
+        .store
+        .zones_in_bbox(min_lon, min_lat, max_lon, max_lat);
+    if zones.is_empty() {
+        return;
+    }
+
+    let painter = ui.painter();
+    let clip = response.rect.expand(40.0);
+
+    for zone in &zones {
+        let stroke_c = crate::pages::weather::zone_kind_color(zone.kind, colors);
+        let fill_c = Color32::from_rgba_unmultiplied(stroke_c.r(), stroke_c.g(), stroke_c.b(), 44);
+
+        for ring in &zone.polygons {
+            let pts = decimate_ring_to_screen(ring, projector);
+            if pts.len() < 3 {
+                continue;
+            }
+            let (mut min_x, mut min_y, mut max_x, mut max_y) = (
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::NEG_INFINITY,
+            );
+            for p in &pts {
+                min_x = min_x.min(p.x);
+                min_y = min_y.min(p.y);
+                max_x = max_x.max(p.x);
+                max_y = max_y.max(p.y);
+            }
+            let bounds = egui::Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y));
+            if !bounds.intersects(clip) || (bounds.width() < 4.0 && bounds.height() < 4.0) {
+                continue;
+            }
+
+            if let Some(mesh) = triangulate_ring_mesh(&pts, fill_c) {
+                painter.add(egui::Shape::mesh(mesh));
+            }
+            painter.add(egui::Shape::closed_line(
+                pts,
+                Stroke::new(1.5_f32, stroke_c),
+            ));
+        }
+
+        for poly_holes in &zone.holes {
+            for hole in poly_holes {
+                let hole_pts = decimate_ring_to_screen(hole, projector);
+                if hole_pts.len() >= 3 {
+                    painter.add(egui::Shape::closed_line(
+                        hole_pts,
+                        Stroke::new(1.1_f32, stroke_c.gamma_multiply(0.75)),
+                    ));
+                }
+            }
+        }
+    }
+
+    if response.hovered()
+        && let Some(ptr_pos) = ui.ctx().input(|i| i.pointer.hover_pos())
+        && response.rect.contains(ptr_pos)
+    {
+        let geo = projector.unproject(ptr_pos.to_vec2());
+        let hover_lat = geo.y();
+        let hover_lon = geo.x();
+        let mut lines = Vec::new();
+        for zone in &zones {
+            if zone.contains_point(hover_lat, hover_lon) {
+                let kind = i18n::wx_zone_kind_label(zone.kind);
+                let lim = format!(
+                    "{} - {}",
+                    zone.lower.display_string(),
+                    zone.upper.display_string()
+                );
+                lines.push(format!("{} ({kind}) | {lim}", zone.name));
+                if lines.len() >= 4 {
+                    break;
+                }
+            }
+        }
+        if !lines.is_empty() {
+            lines.push("© openAIP".to_string());
+            response.clone().on_hover_text(lines.join("\n"));
+        }
+    }
+}
+
+fn decimate_ring_to_screen(ring: &[(f64, f64)], projector: &Projector) -> Vec<Pos2> {
+    let mut out: Vec<Pos2> = Vec::with_capacity(ring.len().min(512));
+    for &(lat, lon) in ring {
+        let p = projector.project(lat_lon(lat, lon)).to_pos2();
+        if !p.x.is_finite() || !p.y.is_finite() {
+            continue;
+        }
+        if let Some(prev) = out.last()
+            && prev.distance_sq(p) < 2.25
+        {
+            continue;
+        }
+        out.push(p);
+    }
+    if out.len() >= 2
+        && let (Some(first), Some(last)) = (out.first(), out.last())
+        && first.distance_sq(*last) < 2.25
+    {
+        out.pop();
+    }
+    out
+}
+
+/// Pure-Rust ear-clipping triangulation so concave openAIP zones fill accurately.
+fn triangulate_ring_mesh(pts: &[Pos2], fill: Color32) -> Option<egui::Mesh> {
+    if pts.len() < 3 || pts.len() > 512 {
+        return None;
+    }
+
+    let mut area2 = 0.0_f64;
+    for i in 0..pts.len() {
+        let a = pts[i];
+        let b = pts[(i + 1) % pts.len()];
+        area2 += f64::from(a.x) * f64::from(b.y) - f64::from(b.x) * f64::from(a.y);
+    }
+    if area2.abs() < 1.0 {
+        return None;
+    }
+
+    let mut rem: Vec<usize> = if area2 > 0.0 {
+        (0..pts.len()).collect()
+    } else {
+        (0..pts.len()).rev().collect()
+    };
+
+    let mut mesh = egui::Mesh::default();
+    mesh.vertices.reserve(pts.len());
+    for &p in pts {
+        mesh.colored_vertex(p, fill);
+    }
+
+    let mut guard = 0usize;
+    let max_iters = pts.len() * pts.len() + 4;
+    while rem.len() > 3 && guard < max_iters {
+        guard += 1;
+        let m = rem.len();
+        let mut clipped = false;
+        for i in 0..m {
+            let i_prev = rem[(i + m - 1) % m];
+            let i_curr = rem[i];
+            let i_next = rem[(i + 1) % m];
+            let (a, b, c) = (pts[i_prev], pts[i_curr], pts[i_next]);
+            if tri_cross(a, b, c) <= 0.0 {
+                continue;
+            }
+            let any_inside = rem.iter().any(|&idx| {
+                idx != i_prev && idx != i_curr && idx != i_next && point_in_tri(pts[idx], a, b, c)
+            });
+            if any_inside {
+                continue;
+            }
+            mesh.add_triangle(i_prev as u32, i_curr as u32, i_next as u32);
+            rem.remove(i);
+            clipped = true;
+            break;
+        }
+        if !clipped {
+            break;
+        }
+    }
+    if rem.len() == 3 {
+        mesh.add_triangle(rem[0] as u32, rem[1] as u32, rem[2] as u32);
+    }
+    if mesh.indices.is_empty() {
+        None
+    } else {
+        Some(mesh)
+    }
+}
+
+fn tri_cross(a: Pos2, b: Pos2, c: Pos2) -> f64 {
+    f64::from(b.x - a.x) * f64::from(c.y - a.y) - f64::from(b.y - a.y) * f64::from(c.x - a.x)
+}
+
+fn point_in_tri(p: Pos2, a: Pos2, b: Pos2, c: Pos2) -> bool {
+    let c1 = tri_cross(a, b, p);
+    let c2 = tri_cross(b, c, p);
+    let c3 = tri_cross(c, a, p);
+    c1 >= -1e-4 && c2 >= -1e-4 && c3 >= -1e-4
 }
 
 /// How long after the last notched mouse-wheel event the map keeps treating scrolling as

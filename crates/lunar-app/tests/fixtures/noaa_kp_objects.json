@@ -1,0 +1,20 @@
+[
+  {
+    "time_tag": "2026-12-17 09:00:00",
+    "kp": 2.33,
+    "observed": "observed",
+    "noaa_scale": null
+  },
+  {
+    "time_tag": "2026-12-17 12:00:00",
+    "kp": "4.33",
+    "observed": "estimated",
+    "noaa_scale": null
+  },
+  {
+    "time_tag": "2026-12-17 15:00:00",
+    "kp": 5.67,
+    "observed": "predicted",
+    "noaa_scale": "G1"
+  }
+]
