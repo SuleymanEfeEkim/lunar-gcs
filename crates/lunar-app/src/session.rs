@@ -229,7 +229,14 @@ impl ManualControlCoordinator {
                 }
                 if let Err(err) = cmd_client.send_manual_control(roll, pitch, thr, yaw).await {
                     tracing::warn!(%err, "failed to send MANUAL_CONTROL; stopping sender");
-                    coord.stop_with_reason(ManualControlStopReason::SendFailed);
+                    // The vehicle vanished before the VehicleLost event was handled: report it
+                    // as a lost link, which is what the pilot needs to know.
+                    let reason = if matches!(err, lunar_core::command::CommandError::NoVehicle) {
+                        ManualControlStopReason::LinkLost
+                    } else {
+                        ManualControlStopReason::SendFailed
+                    };
+                    coord.stop_with_reason(reason);
                     break;
                 }
             }
