@@ -64,6 +64,61 @@ jobs:
           fi
           gh release upload "$TAG" dist/*.AppImage dist/*.deb dist/SHA256SUMS.txt --clobber
 
+  arch:
+    name: Arch Linux (pkg.tar.zst)
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Install build and runtime deps
+        run: |
+          pacman -Syu --noconfirm --needed git github-cli rust clang pkgconf \
+            alsa-lib systemd-libs speech-dispatcher libxkbcommon wayland libx11 \
+            libxcursor libxrandr libxi libglvnd hicolor-icon-theme
+
+      - uses: actions/checkout@v5
+
+      - name: Build package with makepkg
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          PKGVER=$(sed -n 's/^pkgver=//p' scripts/linux/arch/PKGBUILD)
+          CARGOVER=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
+          if [ "$PKGVER" != "$CARGOVER" ]; then
+            echo "PKGBUILD pkgver ($PKGVER) != Cargo.toml version ($CARGOVER)" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$PKGVER" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match pkgver $PKGVER" >&2
+            exit 1
+          fi
+          useradd -m builder
+          mkdir -p /tmp/pkg
+          cp scripts/linux/arch/PKGBUILD scripts/linux/arch/lunar-gcs.install /tmp/pkg/
+          # Source tarball from this checkout, named as PKGBUILD expects, so makepkg doesn't download.
+          git archive --format=tar.gz --prefix="lunar-gcs-$PKGVER/" -o "/tmp/pkg/lunar-gcs-$PKGVER.tar.gz" HEAD
+          chown -R builder /tmp/pkg
+          (cd /tmp/pkg && sudo -u builder makepkg --noconfirm)
+          mkdir -p dist
+          for f in /tmp/pkg/*.pkg.tar.zst; do
+            case "$f" in *-debug-*) ;; *) cp "$f" dist/ ;; esac
+          done
+          (cd dist && sha256sum *.pkg.tar.zst > SHA256SUMS-arch.txt && cat SHA256SUMS-arch.txt)
+          pacman -Qip dist/*.pkg.tar.zst
+
+      - name: Keep package as a workflow artifact (manual runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: dist/
+
+      - name: Upload Arch release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" dist/*.pkg.tar.zst dist/SHA256SUMS-arch.txt \
+            --clobber -R "$GITHUB_REPOSITORY"
+
   windows:
     name: Windows (Inno Setup)
     runs-on: windows-latest

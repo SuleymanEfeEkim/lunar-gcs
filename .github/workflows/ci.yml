@@ -54,7 +54,9 @@ jobs:
 
       - name: Check Linux packaging scripts (sh -n)
         if: runner.os == 'Linux'
-        run: sh -n scripts/linux/build-appimage.sh scripts/linux/build-deb.sh
+        run: |
+          sh -n scripts/linux/build-appimage.sh scripts/linux/build-deb.sh
+          bash -n scripts/linux/arch/PKGBUILD scripts/linux/arch/lunar-gcs.install
 
       - name: Build desktop app (release)
         run: cargo build -p lunar-gcs --release --locked

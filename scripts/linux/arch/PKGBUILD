@@ -1,0 +1,43 @@
+# Lunar GCS — Arch Linux package.
+# Builds the tagged release from source. In CI the source tarball is created
+# from the checkout (see .github/workflows/release.yml), so makepkg never downloads.
+pkgname=lunar-gcs
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="ArduPilot ground control station (pure Rust, egui)"
+arch=('x86_64')
+url="https://github.com/SuleymanEfeEkim/lunar-gcs"
+license=('GPL-3.0-or-later')
+depends=('alsa-lib' 'systemd-libs' 'speech-dispatcher' 'libxkbcommon' 'wayland'
+         'libx11' 'libxcursor' 'libxrandr' 'libxi' 'libglvnd' 'hicolor-icon-theme')
+makedepends=('cargo' 'clang' 'pkgconf')
+optdepends=('xdg-desktop-portal: native file open/save dialogs')
+install=lunar-gcs.install
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release -p lunar-gcs --bin lunaruav-gcs-native
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 target/release/lunaruav-gcs-native "$pkgdir/usr/bin/lunaruav-gcs-native"
+    install -Dm644 scripts/linux/lunar-gcs.desktop "$pkgdir/usr/share/applications/lunar-gcs.desktop"
+    install -Dm644 crates/lunar-gcs/assets/icon-256.png \
+        "$pkgdir/usr/share/icons/hicolor/256x256/apps/lunar-gcs.png"
+    # Arch gives serial ports to the `uucp` group, not Debian's `dialout`.
+    install -Dm644 scripts/linux/99-lunar-gcs.rules "$pkgdir/usr/lib/udev/rules.d/99-lunar-gcs.rules"
+    sed -i 's/GROUP="dialout"/GROUP="uucp"/g' "$pkgdir/usr/lib/udev/rules.d/99-lunar-gcs.rules"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
