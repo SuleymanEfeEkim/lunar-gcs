@@ -8,6 +8,18 @@ Cargo.lock
 Cargo.toml
 LICENSE
 README.md
+android/app/build.gradle.kts
+android/app/src/main/AndroidManifest.xml
+android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+android/app/src/main/res/values-v35/styles.xml
+android/app/src/main/res/values/styles.xml
+android/build.gradle.kts
+android/gradle.properties
+android/gradle/wrapper/gradle-wrapper.jar
+android/gradle/wrapper/gradle-wrapper.properties
+android/gradlew
+android/gradlew.bat
+android/settings.gradle.kts
 clippy.toml
 crates/lunar-agent/Cargo.toml
 crates/lunar-agent/src/auth.rs
@@ -84,6 +96,7 @@ crates/lunar-core/src/params/file.rs
 crates/lunar-core/src/params/metadata.rs
 crates/lunar-core/src/params/mod.rs
 crates/lunar-core/src/params/protocol.rs
+crates/lunar-core/src/paths.rs
 crates/lunar-core/src/rtk/inject.rs
 crates/lunar-core/src/rtk/mod.rs
 crates/lunar-core/src/rtk/ntrip.rs
@@ -133,6 +146,7 @@ crates/lunar-gcs/src/i18n/mod.rs
 crates/lunar-gcs/src/i18n/tr.rs
 crates/lunar-gcs/src/icons.rs
 crates/lunar-gcs/src/joystick.rs
+crates/lunar-gcs/src/lib.rs
 crates/lunar-gcs/src/main.rs
 crates/lunar-gcs/src/offline_tiles.rs
 crates/lunar-gcs/src/pages/analysis.rs
@@ -153,6 +167,7 @@ crates/lunar-gcs/src/widgets/confirm_dialog.rs
 crates/lunar-gcs/src/widgets/connection_bar.rs
 crates/lunar-gcs/src/widgets/dashboard.rs
 crates/lunar-gcs/src/widgets/dashboard_editor.rs
+crates/lunar-gcs/src/widgets/file_dialog.rs
 crates/lunar-gcs/src/widgets/fly_tools.rs
 crates/lunar-gcs/src/widgets/illustrations.rs
 crates/lunar-gcs/src/widgets/instrument_panel.rs
@@ -196,6 +211,7 @@ crates/lunar-video/src/rfc6184.rs
 crates/lunar-video/src/rtsp.rs
 crates/lunar-video/src/udp.rs
 crates/lunar-video/tests/ffmpeg_udp.rs
+docs/ANDROID.md
 docs/NATIVE-UI.md
 docs/NEXT-STEPS.md
 docs/PLUGINS.md
@@ -410,6 +426,7 @@ docs/tasks/078-linux-and-updates.md
 docs/tasks/079-multi-vehicle.md
 docs/tasks/080-ftp-log-download.md
 docs/tasks/081-mavlink-share.md
+docs/tasks/082-android-app.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -422,9 +439,14 @@ plugins/ornek-a/plugin.toml
 plugins/ornek-b/plugin.toml
 scripts/agent/README.md
 scripts/agent/install.sh
+scripts/android/build-apk.ps1
 scripts/build-installer.ps1
 scripts/linux/99-lunar-gcs.rules
 scripts/linux/README.md
+scripts/linux/arch/PKGBUILD
+scripts/linux/arch/lunar-gcs.install
 scripts/linux/build-appimage.sh
 scripts/linux/build-deb.sh
 scripts/linux/lunar-gcs.desktop
+scripts/macos/Info.plist
+scripts/macos/build-dmg.sh
