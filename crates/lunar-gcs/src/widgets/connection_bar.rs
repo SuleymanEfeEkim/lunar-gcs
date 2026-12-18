@@ -62,11 +62,8 @@ impl ConnectionBarState {
         self.ports = usb_ids::list_serial_ports();
         #[cfg(target_os = "android")]
         {
-            self.usb_diag = if self.ports.is_empty() {
-                crate::android_bridge::usb_diagnostics()
-            } else {
-                Vec::new()
-            };
+            // Always collected on Android so a pilot can report what the USB stack sees.
+            self.usb_diag = crate::android_bridge::usb_diagnostics();
         }
     }
 
@@ -437,15 +434,17 @@ pub fn render_connection_bar(
                                     .font(theme::font_meta())
                                     .color(colors.fg_muted),
                             );
-
-                            if state.ports.is_empty() {
+                            // Android: always show what the USB stack sees so a pilot can report it.
+                            #[cfg(target_os = "android")]
+                            {
                                 ui.label(
-                                    RichText::new(i18n::t(Key::ConnNoPortsFound))
-                                        .font(theme::font_meta())
-                                        .color(colors.fg_muted),
+                                    RichText::new(lunar_core::lang::pick(
+                                        "USB tanılama:",
+                                        "USB diagnostics:",
+                                    ))
+                                    .font(theme::font_meta())
+                                    .color(colors.fg_muted),
                                 );
-                                // Android: show what the USB stack sees so a pilot can report it.
-                                #[cfg(target_os = "android")]
                                 for line in &state.usb_diag {
                                     ui.label(
                                         RichText::new(line)
@@ -453,6 +452,14 @@ pub fn render_connection_bar(
                                             .color(colors.fg_muted),
                                     );
                                 }
+                            }
+
+                            if state.ports.is_empty() {
+                                ui.label(
+                                    RichText::new(i18n::t(Key::ConnNoPortsFound))
+                                        .font(theme::font_meta())
+                                        .color(colors.fg_muted),
+                                );
                             } else {
                                 for p in &state.ports {
                                     let is_sel = state.selected_port_key == p.name;
