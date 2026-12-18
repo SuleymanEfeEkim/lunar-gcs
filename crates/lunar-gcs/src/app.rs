@@ -84,6 +84,8 @@ const fn page_index(page: Page) -> usize {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CliArgs {
     pub connect: Option<String>,
+    /// Signing key name for `--connect` (same as picking a key in the connection menu).
+    pub connect_key: Option<String>,
     pub page: Option<Page>,
     pub screenshot: Option<PathBuf>,
     pub screenshot_delay: Duration,
@@ -114,6 +116,8 @@ pub struct CliArgs {
     pub log_file: Option<std::path::PathBuf>,
     /// `--no-splash`: skip the startup splash overlay.
     pub no_splash: bool,
+    /// Start with the messages/alerts window open (for screenshots).
+    pub open_messages: bool,
     /// `--record DIR`: off-screen deterministic PNG frame recording output directory.
     pub record: Option<PathBuf>,
     /// `--record-fps N`: virtual framerate for `--record` (default 30).
@@ -133,6 +137,7 @@ impl Default for CliArgs {
     fn default() -> Self {
         Self {
             connect: None,
+            connect_key: None,
             page: None,
             screenshot: None,
             screenshot_delay: Duration::from_secs(8),
@@ -151,6 +156,7 @@ impl Default for CliArgs {
             log_file: None,
             plan_file: None,
             no_splash: false,
+            open_messages: false,
             record: None,
             record_fps: 30,
             record_secs: 10.0,
@@ -231,6 +237,10 @@ where
             }
         } else if let Some(val) = arg_str.strip_prefix("--connect=") {
             result.connect = Some(val.to_string());
+        } else if arg_str == "--connect-key" {
+            if let Some(next) = iter.next() {
+                result.connect_key = Some(next.as_ref().to_string());
+            }
         } else if arg_str == "--plan" {
             if let Some(next) = iter.next() {
                 result.plan_file = Some(std::path::PathBuf::from(next.as_ref()));
@@ -350,6 +360,8 @@ where
             };
         } else if arg_str == "--no-splash" {
             result.no_splash = true;
+        } else if arg_str == "--messages" {
+            result.open_messages = true;
         } else if arg_str == "--record" {
             if let Some(next) = iter.next() {
                 result.record = Some(PathBuf::from(next.as_ref()));
@@ -561,7 +573,7 @@ impl LunarGcsApp {
                             if let Some(resolved) = resolved_opt {
                                 cli.connect = Some(resolved);
                             }
-                            session.connect(&target, None);
+                            session.connect(&target, cli.connect_key.as_deref());
                         }
                     }
                     Err(err) => {
@@ -574,7 +586,7 @@ impl LunarGcsApp {
             if let Some(resolved) = resolved_opt {
                 cli.connect = Some(resolved);
             }
-            session.connect(&target, None);
+            session.connect(&target, cli.connect_key.as_deref());
         }
 
         // Draft only: nothing is sent to the vehicle until the user presses Upload.
@@ -736,7 +748,7 @@ impl LunarGcsApp {
             current_video_url: video_url,
             joystick,
             last_joystick_poll: JoystickPollOutcome::default(),
-            show_messages: false,
+            show_messages: cli.open_messages,
             topbar_popup: None,
             theme,
             current_colors,
@@ -1276,7 +1288,8 @@ impl App for LunarGcsApp {
                     if let Some(resolved) = resolved_opt {
                         self.cli.connect = Some(resolved);
                     }
-                    self.session.connect(&target, None);
+                    self.session
+                        .connect(&target, self.cli.connect_key.as_deref());
                 }
                 ctx.request_repaint();
             }

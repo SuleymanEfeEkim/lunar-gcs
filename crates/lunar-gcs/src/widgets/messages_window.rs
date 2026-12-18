@@ -202,9 +202,11 @@ fn render_messages_content(
 
         ui.add_space(6.0);
 
+        // Grows with the window so several alerts stay readable; never below the old 132 px.
+        let alerts_max_h = (ui.available_height() * 0.45).max(132.0);
         ScrollArea::vertical()
             .id_salt("security_alerts_scroll")
-            .max_height(132.0)
+            .max_height(alerts_max_h)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.set_width(avail_w);
