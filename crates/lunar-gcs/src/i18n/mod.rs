@@ -1808,6 +1808,13 @@ define_keys!(
     SettingsWeatherLimitMaxKp,
     SettingsWeatherLimitMinSats,
     SettingsWeatherGroupSources,
+    // GNSS integrity indicator
+    GnssIntegrityLabel,
+    GnssLevelNormal,
+    GnssLevelSuspicious,
+    GnssLevelHigh,
+    GnssDisclaimer,
+    GnssNoReasons,
 );
 
 /// Localized label for a user role.
@@ -3841,6 +3848,11 @@ pub fn wx_zone_kind_label_for(kind: lunar_app::airspace::ZoneKind, lang: Lang) -
         (Lang::Tr, ZoneKind::Other(_)) => "Diğer",
         (_, other) => other.short_label(),
     }
+}
+
+/// Localized description of a single GNSS anomaly reason.
+pub fn gnss_reason_text(reason: &lunar_core::security::GnssReason) -> String {
+    lunar_app::alerts::format_gnss_reason(reason, current_lang() == Lang::En)
 }
 
 #[cfg(test)]

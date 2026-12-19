@@ -348,6 +348,8 @@ pub struct SessionSnapshot {
     pub vehicles: Vec<lunar_core::connection::VehicleSummary>,
     pub active_vehicle_id: Option<u8>,
     pub share: crate::share::ShareSnapshot,
+    pub gnss_suspicion: lunar_core::security::GnssSuspicion,
+    pub gnss_reasons: Vec<lunar_core::security::GnssReason>,
 }
 
 impl Default for SessionSnapshot {
@@ -385,6 +387,8 @@ impl Default for SessionSnapshot {
             vehicles: Vec::new(),
             active_vehicle_id: None,
             share: crate::share::ShareSnapshot::default(),
+            gnss_suspicion: lunar_core::security::GnssSuspicion::Normal,
+            gnss_reasons: Vec::new(),
         }
     }
 }
@@ -3984,6 +3988,8 @@ async fn run_session_worker(
                                 lock.telemetry.camera_photo_count = 0;
                                 lock.telemetry.servo_outputs = [None; 16];
                                 lock.telemetry.traffic.clear();
+                                lock.gnss_suspicion = lunar_core::security::GnssSuspicion::Normal;
+                                lock.gnss_reasons.clear();
                                 alert_mgr.clear_adsb_alerts();
                                 sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             }
@@ -4025,6 +4031,8 @@ async fn run_session_worker(
                             lock.telemetry.camera_photo_count = 0;
                             lock.telemetry.servo_outputs = [None; 16];
                             lock.telemetry.traffic.clear();
+                            lock.gnss_suspicion = lunar_core::security::GnssSuspicion::Normal;
+                            lock.gnss_reasons.clear();
                             alert_mgr.clear_adsb_alerts();
                             sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             lock.push_event(
@@ -4104,6 +4112,9 @@ async fn run_session_worker(
                                         lock.mission_reached_seq = None;
                                         lock.reboot_required = None;
                                         lock.setup.reset_transient();
+                                        lock.gnss_suspicion =
+                                            lunar_core::security::GnssSuspicion::Normal;
+                                        lock.gnss_reasons.clear();
                                         sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                                         let msg = if lunar_core::lang::is_english() {
                                             format!("Active vehicle: #{}", v.system_id)
@@ -4406,16 +4417,30 @@ async fn run_session_worker(
                         }
                         Some(ConnectionEvent::Security(sec_ev)) => {
                             let mut lock = shared.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            match &sec_ev {
+                                lunar_core::security::SecurityEvent::GnssAnomaly {
+                                    level,
+                                    reasons,
+                                } => {
+                                    lock.gnss_suspicion = *level;
+                                    lock.gnss_reasons = reasons.clone();
+                                }
+                                lunar_core::security::SecurityEvent::GnssRecovered => {
+                                    lock.gnss_suspicion =
+                                        lunar_core::security::GnssSuspicion::Normal;
+                                    lock.gnss_reasons.clear();
+                                }
+                                _ => {}
+                            }
                             if let Some(log_item) = alert_mgr.handle_security_event(&sec_ev) {
                                 if lock.events.len() >= 200 {
                                     lock.events.pop_front();
                                 }
                                 lock.events.push_back(log_item);
-                            } else {
-                                lock.alerts = alert_mgr.alerts().iter().cloned().collect();
-                                lock.danger_alerts_count = alert_mgr.danger_count();
-                                lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
                             }
+                            lock.alerts = alert_mgr.alerts().iter().cloned().collect();
+                            lock.danger_alerts_count = alert_mgr.danger_count();
+                            lock.newest_danger_alert = alert_mgr.newest_danger_alert().cloned();
                             dirty = true;
                         }
                         Some(ConnectionEvent::SecurityAlert(sec_alert)) => {
@@ -4485,6 +4510,8 @@ async fn run_session_worker(
                             lock.recording_tlog = None;
                             lock.telemetry.servo_outputs = [None; 16];
                             lock.telemetry.traffic.clear();
+                            lock.gnss_suspicion = lunar_core::security::GnssSuspicion::Normal;
+                            lock.gnss_reasons.clear();
                             alert_mgr.clear_adsb_alerts();
                             sync_alerts_to_snapshot(&alert_mgr, &mut lock);
                             lock.push_event(

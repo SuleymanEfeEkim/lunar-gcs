@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::SystemTime;
 
 use lunar_core::link::RejectReason;
-use lunar_core::security::{RadioReason, SecurityEvent};
+use lunar_core::security::{GnssReason, GnssSuspicion, RadioReason, SecurityEvent};
 use lunar_core::vehicle::copter_mode_name;
 
 use crate::session::{EventItem, EventSeverity, EventSource};
@@ -23,6 +23,59 @@ pub const ADSB_DANGER_DIST_M: f64 = 300.0;
 pub const ADSB_DANGER_ALT_M: f32 = 60.0;
 
 const ADSB_ALERT_PREFIX: &str = "adsb:";
+const GNSS_ALERT_KEY: &str = "sec:gnss";
+
+/// Formats a single [`GnssReason`] in the requested language.
+pub fn format_gnss_reason(reason: &GnssReason, english: bool) -> String {
+    match reason {
+        GnssReason::PositionJump {
+            distance_m,
+            implied_speed_ms,
+        } => {
+            if english {
+                format!("Position jump {distance_m:.0} m ({implied_speed_ms:.0} m/s)")
+            } else {
+                format!("Konum sıçraması {distance_m:.0} m ({implied_speed_ms:.0} m/s)")
+            }
+        }
+        GnssReason::EkfGpsGlitch => "EKF GPS glitch".to_string(),
+        GnssReason::TimeJump { seconds } => {
+            if english {
+                format!("GPS time jump {seconds:.1} s")
+            } else {
+                format!("GPS zaman sıçraması {seconds:.1} sn")
+            }
+        }
+        GnssReason::EkfVariance { value } => {
+            if english {
+                format!("High EKF variance ({value:.2})")
+            } else {
+                format!("Yüksek EKF varyansı ({value:.2})")
+            }
+        }
+        GnssReason::BaroGpsAltMismatch { diff_m } => {
+            if english {
+                format!("Baro/GPS alt mismatch {diff_m:.0} m")
+            } else {
+                format!("Baro/GPS irtifa farkı {diff_m:.0} m")
+            }
+        }
+        GnssReason::SatelliteDrop { from, to } => {
+            if english {
+                format!("Satellite drop {from}→{to}")
+            } else {
+                format!("Uydu kaybı {from}→{to}")
+            }
+        }
+        GnssReason::HdopJump { from, to } => {
+            if english {
+                format!("HDOP jump {from:.1}→{to:.1}")
+            } else {
+                format!("HDOP artışı {from:.1}→{to:.1}")
+            }
+        }
+    }
+}
 
 /// Threat level for an ADS-B traffic target relative to our vehicle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -368,6 +421,47 @@ impl AlertManager {
                 };
                 self.push_or_update(key, AlertSeverity::Danger, title, hint, 1);
                 None
+            }
+            SecurityEvent::GnssAnomaly { level, reasons } => {
+                let english = is_english();
+                let severity = match level {
+                    GnssSuspicion::High => AlertSeverity::Danger,
+                    GnssSuspicion::Suspicious => AlertSeverity::Warn,
+                    GnssSuspicion::Normal => AlertSeverity::Info,
+                };
+                let title = pick(
+                    "GNSS anomalisi — olası karıştırma veya sahtecilik",
+                    "GNSS anomaly — possible jamming or spoofing",
+                )
+                .to_string();
+                let hint = if reasons.is_empty() {
+                    pick(
+                        "Bilgi amaçlıdır; kesin tespit değildir.",
+                        "Informational; not a definitive detection.",
+                    )
+                    .to_string()
+                } else {
+                    reasons
+                        .iter()
+                        .map(|r| format_gnss_reason(r, english))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                };
+                self.push_or_update(GNSS_ALERT_KEY.to_string(), severity, title, hint, 1);
+                None
+            }
+            SecurityEvent::GnssRecovered => {
+                self.alerts.retain(|a| a.key != GNSS_ALERT_KEY);
+                Some(EventItem {
+                    time: SystemTime::now(),
+                    severity: EventSeverity::Info,
+                    text: pick(
+                        "GNSS bütünlüğü normale döndü",
+                        "GNSS integrity returned to normal",
+                    )
+                    .to_string(),
+                    source: EventSource::Gcs,
+                })
             }
         }
     }
@@ -741,6 +835,31 @@ mod tests {
         t.traffic
             .insert(0x4CA001, target_at(0x4CA001, 41.020, 29.0, Some(520.0)));
         mgr.sync_adsb_alerts(&t);
+        assert!(mgr.alerts().is_empty());
+    }
+
+    #[test]
+    fn test_gnss_anomaly_and_recovered() {
+        let mut mgr = AlertManager::new();
+        let ev = SecurityEvent::GnssAnomaly {
+            level: GnssSuspicion::Suspicious,
+            reasons: vec![
+                GnssReason::PositionJump {
+                    distance_m: 85.0,
+                    implied_speed_ms: 170.0,
+                },
+                GnssReason::EkfGpsGlitch,
+            ],
+        };
+        assert!(mgr.handle_security_event(&ev).is_none());
+        assert_eq!(mgr.alerts().len(), 1);
+        assert_eq!(mgr.alerts()[0].key, GNSS_ALERT_KEY);
+        assert_eq!(mgr.alerts()[0].severity, AlertSeverity::Warn);
+        assert!(mgr.alerts()[0].hint.contains("85 m"));
+        assert!(mgr.alerts()[0].hint.contains("EKF GPS glitch"));
+
+        let rec = mgr.handle_security_event(&SecurityEvent::GnssRecovered);
+        assert!(rec.is_some());
         assert!(mgr.alerts().is_empty());
     }
 }

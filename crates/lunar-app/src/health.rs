@@ -190,6 +190,16 @@ pub fn gps_level(fix: Option<&str>, satellites: Option<u8>, hdop: Option<f32>) -
     HealthLevel::Ok
 }
 
+/// Maps GNSS integrity suspicion level to a health indicator level.
+pub fn gnss_level(s: lunar_core::security::GnssSuspicion) -> HealthLevel {
+    use lunar_core::security::GnssSuspicion;
+    match s {
+        GnssSuspicion::Normal => HealthLevel::Ok,
+        GnssSuspicion::Suspicious => HealthLevel::Warn,
+        GnssSuspicion::High => HealthLevel::Crit,
+    }
+}
+
 const EKF_ATTITUDE: u16 = 1;
 const EKF_VELOCITY_HORIZ: u16 = 2;
 const EKF_POS_HORIZ_ABS: u16 = 16;
@@ -512,6 +522,14 @@ mod tests {
         assert_eq!(ekf_level(Some(0.8), Some(GOOD)), HealthLevel::Crit);
         assert_eq!(ekf_level(Some(0.1), Some(1 | 2)), HealthLevel::Crit);
         assert_eq!(ekf_level(Some(0.1), Some(GOOD | 1024)), HealthLevel::Crit);
+    }
+
+    #[test]
+    fn test_gnss_level() {
+        use lunar_core::security::GnssSuspicion;
+        assert_eq!(gnss_level(GnssSuspicion::Normal), HealthLevel::Ok);
+        assert_eq!(gnss_level(GnssSuspicion::Suspicious), HealthLevel::Warn);
+        assert_eq!(gnss_level(GnssSuspicion::High), HealthLevel::Crit);
     }
 
     #[test]

@@ -2025,5 +2025,11 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsWeatherLimitMaxKp => "Max Kp",
         Key::SettingsWeatherLimitMinSats => "Min visible satellites",
         Key::SettingsWeatherGroupSources => "Data sources & attributions",
+        Key::GnssIntegrityLabel => "GNSS integrity",
+        Key::GnssLevelNormal => "Normal",
+        Key::GnssLevelSuspicious => "Suspicious",
+        Key::GnssLevelHigh => "High suspicion",
+        Key::GnssDisclaimer => "Informational; not a definitive detection.",
+        Key::GnssNoReasons => "No active anomaly indicators.",
     }
 }

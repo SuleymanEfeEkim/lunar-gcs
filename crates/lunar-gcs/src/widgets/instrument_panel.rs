@@ -531,6 +531,8 @@ fn render_health_body(
     ui.add_space(8.0);
     render_health_row(ui, inner_w, "GPS", &gps_val, gps_lvl, colors);
     ui.add_space(8.0);
+    render_gnss_integrity_row(ui, inner_w, snapshot, is_fresh, colors);
+    ui.add_space(8.0);
     render_health_row(
         ui,
         inner_w,
@@ -541,6 +543,54 @@ fn render_health_body(
     );
     ui.add_space(8.0);
     render_health_row(ui, inner_w, "Link", &link_val, link_lvl, colors);
+}
+
+fn render_gnss_integrity_row(
+    ui: &mut Ui,
+    inner_w: f32,
+    snapshot: &SessionSnapshot,
+    is_fresh: bool,
+    colors: &ThemeColors,
+) {
+    use lunar_core::security::GnssSuspicion;
+
+    let (tone, badge_text) = if !is_fresh || snapshot.status != SessionStatus::Connected {
+        (BadgeTone::Muted, i18n::t(Key::NoData))
+    } else {
+        match snapshot.gnss_suspicion {
+            GnssSuspicion::Normal => (BadgeTone::Ok, i18n::t(Key::GnssLevelNormal)),
+            GnssSuspicion::Suspicious => (BadgeTone::Warn, i18n::t(Key::GnssLevelSuspicious)),
+            GnssSuspicion::High => (BadgeTone::Danger, i18n::t(Key::GnssLevelHigh)),
+        }
+    };
+
+    let mut tooltip_lines: Vec<String> = Vec::new();
+    if is_fresh && snapshot.status == SessionStatus::Connected {
+        if snapshot.gnss_reasons.is_empty() {
+            tooltip_lines.push(i18n::t(Key::GnssNoReasons).to_string());
+        } else {
+            for reason in &snapshot.gnss_reasons {
+                tooltip_lines.push(format!("• {}", i18n::gnss_reason_text(reason)));
+            }
+        }
+    }
+    tooltip_lines.push(i18n::t(Key::GnssDisclaimer).to_string());
+    let tooltip = tooltip_lines.join("\n");
+
+    let row_resp = ui.horizontal(|ui| {
+        ui.set_width(inner_w);
+        ui.label(
+            RichText::new(i18n::t(Key::GnssIntegrityLabel))
+                .font(theme::font_body())
+                .color(colors.fg_muted),
+        );
+
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+            shared::status_badge(ui, colors, tone, badge_text);
+        });
+    });
+    row_resp.response.on_hover_text(tooltip);
 }
 
 fn render_health_row(

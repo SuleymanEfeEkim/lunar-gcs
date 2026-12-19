@@ -2053,5 +2053,11 @@ pub fn text(key: Key) -> &'static str {
         Key::SettingsWeatherLimitMaxKp => "Maks Kp",
         Key::SettingsWeatherLimitMinSats => "Min görünür uydu",
         Key::SettingsWeatherGroupSources => "Veri kaynakları ve atıflar",
+        Key::GnssIntegrityLabel => "GNSS bütünlüğü",
+        Key::GnssLevelNormal => "Normal",
+        Key::GnssLevelSuspicious => "Şüpheli",
+        Key::GnssLevelHigh => "Yüksek şüphe",
+        Key::GnssDisclaimer => "Bilgi amaçlıdır; kesin tespit değildir.",
+        Key::GnssNoReasons => "Aktif anomali belirtisi yok.",
     }
 }

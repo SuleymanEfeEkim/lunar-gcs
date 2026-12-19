@@ -10,6 +10,7 @@ use tokio::time::Instant;
 use mavlink::dialects::ardupilotmega::{MavAutopilot, MavMessage, MavType};
 
 use crate::link::{Frame, LinkStats};
+use crate::security::gnss::{GnssIntegrityConfig, GnssIntegrityMonitor, GnssReason, GnssSuspicion};
 
 pub const MSG_ID_SET_MODE: u32 = 11;
 pub const MSG_ID_PARAM_SET: u32 = 23;
@@ -119,6 +120,13 @@ pub enum SecurityEvent {
         remnoise: u8,
         reason: RadioReason,
     },
+    /// Possible GNSS jamming or spoofing indicators (informational only).
+    GnssAnomaly {
+        level: GnssSuspicion,
+        reasons: Vec<GnssReason>,
+    },
+    /// GNSS integrity suspicion returned to Normal.
+    GnssRecovered,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -221,6 +229,9 @@ pub struct SecurityMonitor {
     loss_samples: VecDeque<(Instant, u64, u64)>,
     link_degraded: bool,
     last_degraded_emit: Option<Instant>,
+    gnss: GnssIntegrityMonitor,
+    last_gnss_emit: Option<Instant>,
+    last_gnss_reasons: Vec<GnssReason>,
 }
 
 impl Default for SecurityMonitor {
@@ -243,6 +254,9 @@ impl SecurityMonitor {
             loss_samples: VecDeque::new(),
             link_degraded: false,
             last_degraded_emit: None,
+            gnss: GnssIntegrityMonitor::new(GnssIntegrityConfig::default()),
+            last_gnss_emit: None,
+            last_gnss_reasons: Vec::new(),
         }
     }
 
@@ -252,6 +266,9 @@ impl SecurityMonitor {
             self.vehicle_system_id = Some(system_id);
             self.last_custom_mode = None;
             self.own_mode_requests.clear();
+            self.gnss.reset();
+            self.last_gnss_emit = None;
+            self.last_gnss_reasons.clear();
         }
     }
 
@@ -264,6 +281,35 @@ impl SecurityMonitor {
         let mut events = Vec::new();
         let src_sysid = frame.header.system_id;
         let src_compid = frame.header.component_id;
+
+        if let Some(change) = self.gnss.tick(now) {
+            self.push_gnss_change(change, now, &mut events);
+        }
+
+        if let Some(veh_sysid) = self.vehicle_system_id
+            && src_sysid == u32::from(veh_sysid)
+            && src_compid == 1
+        {
+            if let Some(change) = self.gnss.on_message(&frame.message, now) {
+                self.push_gnss_change(change, now, &mut events);
+            } else {
+                let level = self.gnss.level();
+                if level != GnssSuspicion::Normal {
+                    let reasons = self.gnss.reasons();
+                    if reasons != self.last_gnss_reasons {
+                        let should_emit = match self.last_gnss_emit {
+                            None => true,
+                            Some(t) => now.saturating_duration_since(t) >= self.config.repeat,
+                        };
+                        if should_emit {
+                            self.last_gnss_emit = Some(now);
+                            self.last_gnss_reasons = reasons.clone();
+                            events.push(SecurityEvent::GnssAnomaly { level, reasons });
+                        }
+                    }
+                }
+            }
+        }
 
         match &frame.message {
             MavMessage::HEARTBEAT(hb) => {
@@ -487,6 +533,26 @@ impl SecurityMonitor {
         let grace_limit = self.config.mode_request_grace.saturating_mul(2);
         self.own_mode_requests
             .retain(|&(_, t)| now.saturating_duration_since(t) <= grace_limit);
+    }
+
+    fn push_gnss_change(
+        &mut self,
+        change: crate::security::gnss::GnssChange,
+        now: Instant,
+        events: &mut Vec<SecurityEvent>,
+    ) {
+        if change.level == GnssSuspicion::Normal {
+            self.last_gnss_emit = None;
+            self.last_gnss_reasons.clear();
+            events.push(SecurityEvent::GnssRecovered);
+        } else {
+            self.last_gnss_emit = Some(now);
+            self.last_gnss_reasons = change.reasons.clone();
+            events.push(SecurityEvent::GnssAnomaly {
+                level: change.level,
+                reasons: change.reasons,
+            });
+        }
     }
 }
 
@@ -960,5 +1026,63 @@ mod tests {
             mon.on_frame(&make_frame(1, 1, vehicle_hb(12)), t0)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn gnss_jump_from_vehicle_emits_anomaly_other_sysid_ignored() {
+        use mavlink::dialects::ardupilotmega::{GPS_RAW_INT_DATA, GpsFixType};
+
+        let make_gps = |lat_deg: f64| {
+            MavMessage::GPS_RAW_INT(GPS_RAW_INT_DATA {
+                time_usec: 0,
+                lat: (lat_deg * 1e7) as i32,
+                lon: (29.0 * 1e7) as i32,
+                alt: 100_000,
+                eph: 90,
+                epv: 100,
+                vel: 0,
+                cog: 0,
+                fix_type: GpsFixType::GPS_FIX_TYPE_3D_FIX,
+                satellites_visible: 12,
+                alt_ellipsoid: 100_000,
+                h_acc: 0,
+                v_acc: 0,
+                vel_acc: 0,
+                hdg_acc: 0,
+                yaw: 0,
+            })
+        };
+
+        let mut mon = SecurityMonitor::new(MonitorConfig::default());
+        mon.set_vehicle(1);
+        let t0 = Instant::now();
+
+        // Baseline fix from vehicle 1
+        assert!(
+            mon.on_frame(&make_frame(1, 1, make_gps(41.0)), t0)
+                .is_empty()
+        );
+
+        // Jump from another sysid (2) must be ignored
+        assert!(
+            mon.on_frame(
+                &make_frame(2, 1, make_gps(41.005)),
+                t0 + Duration::from_secs(1)
+            )
+            .is_empty()
+        );
+
+        // Jump from our vehicle (1, compid 1) must emit GnssAnomaly
+        let evs = mon.on_frame(
+            &make_frame(1, 1, make_gps(41.002)),
+            t0 + Duration::from_secs(1),
+        );
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            SecurityEvent::GnssAnomaly {
+                level: GnssSuspicion::Suspicious,
+                ..
+            }
+        )));
     }
 }

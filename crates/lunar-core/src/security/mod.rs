@@ -10,6 +10,7 @@
 //! traffic on a signed link means a foreign GCS or a vehicle without our key.
 
 pub mod arm_gate;
+pub mod gnss;
 pub mod keys;
 pub mod monitor;
 
@@ -20,6 +21,7 @@ use mavlink::dialects::ardupilotmega::{MavMessage, SETUP_SIGNING_DATA};
 use mavlink::{MAVLinkMessageRaw, SigningConfig, SigningData};
 
 pub use arm_gate::{ArmBlocker, ArmContext, arm_blockers};
+pub use gnss::{GnssChange, GnssIntegrityConfig, GnssIntegrityMonitor, GnssReason, GnssSuspicion};
 pub use keys::{KeyError, KeyStore, SigningKey};
 pub use monitor::{
     COMMAND_MESSAGE_IDS, MonitorConfig, RadioReason, SecurityEvent, SecurityMonitor,
