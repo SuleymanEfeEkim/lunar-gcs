@@ -55,6 +55,7 @@ crates/lunar-app/src/session.rs
 crates/lunar-app/src/settings.rs
 crates/lunar-app/src/setup.rs
 crates/lunar-app/src/share.rs
+crates/lunar-app/src/signing_ports.rs
 crates/lunar-app/src/sim.rs
 crates/lunar-app/src/sound.rs
 crates/lunar-app/src/survey.rs
@@ -201,6 +202,7 @@ crates/lunar-gcs/src/widgets/nav_rail.rs
 crates/lunar-gcs/src/widgets/remote_access.rs
 crates/lunar-gcs/src/widgets/replay_view.rs
 crates/lunar-gcs/src/widgets/shared.rs
+crates/lunar-gcs/src/widgets/signing_ports.rs
 crates/lunar-gcs/src/widgets/slide_to_confirm.rs
 crates/lunar-gcs/src/widgets/splash.rs
 crates/lunar-gcs/src/widgets/tools_strip.rs
@@ -498,5 +500,6 @@ scripts/macos/Info.plist
 scripts/macos/build-dmg.sh
 scripts/plugins/build-official.sh
 scripts/plugins/package-official.sh
-crates/lunar-app/src/signing_ports.rs (new - create it)
-crates/lunar-gcs/src/widgets/signing_ports.rs (new - create it)
+sdk/python/lunar_plugin.py (new - create it)
+sdk/python/examples/ (new - create the three template folders)
+crates/lunar-plugin-host/tests/python_templates.rs (new - create it)
