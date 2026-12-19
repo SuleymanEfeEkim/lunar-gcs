@@ -97,6 +97,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 - **Rust SDK:** [`crates/lunar-plugin-sdk`](crates/lunar-plugin-sdk), örnekler: [`plugins/`](plugins)
+- **Python SDK:** tek dosya, sadece standart kütüphane: [`sdk/python`](sdk/python) (hazır şablonlar: merhaba-python, pil-gunlugu, eve-uzaklik)
 - **Hazır eklentiler:** Uçuş Defteri (**Analiz → Uçuş defteri** sekmesinde toplamlar ve CSV dışa aktarımla görüntülenir), Uyarı Kuralları (örn. 120 m sınırı), Telemetri Kaydedici (CSV). Release sayfasındaki `LunarGCS-plugins-*.zip` paketini `~/.lunaruav/plugins/` altına açman yeterli — [`crates/lunar-plugins-official`](crates/lunar-plugins-official)
 - **Tam kılavuz:** [docs/PLUGINS.md](docs/PLUGINS.md) (`plugin.toml`, bağımlılıklar, izinler, tüm RPC metotları)
 - **Neler yapabilir:** telemetri okuma, veri yolu (bus) olayları, arayüze bildirim, izin verilirse araç komutu ve parametre yazma; isim ve yetenek (capability) bağımlılıkları, semver, döngü reddi.
@@ -239,6 +240,8 @@ Ayrı süreçte çalışan eklentiler, bağımlılık ağacı, izinler ve canlı
 - **MAVLink 2 imzalama:** anahtarlar `~/.lunaruav/keys` altında; arayüzde yalnızca parmak izi görünür.
 - **Yabancı GCS / komut tespiti:** güvenilmeyen sistemlerden gelen heartbeat ve komutlar anında bildirilir.
 - **Jamming ve link bozulması:** paket kaybı sıçramaları ve `RADIO_STATUS` SNR/RSSI düşüşleri izlenir.
+- **Araç tarafı imza durumu:** hangi telemetri portunun imza açıkken de imzasız komut kabul ettiği (`MAVn_OPTIONS`) gösterilir; imzalı bağlantıdan, onaylı olarak kapatılabilir.
+- **GNSS bütünlüğü:** konum sıçraması, EKF GPS glitch, GPS saat sıçraması, baro/GPS irtifa farkı gibi işaretlerle olası GPS karıştırma veya sahtecilik uyarısı (yalnızca bilgi, araca komut göndermez).
 - **Arm kapısı:** imzasız link, MAVLink 1, yabancı GCS, kapalı failsafe gibi durumlarda arm engellenir.
 - **Roller:** isteğe bağlı şifreli giriş (Seyirci / Moderatör / Yönetici).
 
@@ -324,7 +327,7 @@ flowchart LR
 - [x] Türkçe / English arayüz
 - [x] Windows kurulum dosyası (Inno Setup, STM32 DFU sürücüsü, LUNAR UAV ikonu)
 - [x] Gerçek kartta firmware yükleme ve sensör kalibrasyonu (Cube Orange+ + Here 3+)
-- [x] `.bin` log grafikleri ve `.tlog` kaydı / tekrar oynatma
+- [x] `.bin` log grafikleri ve `.tlog` kaydı / tekrar oynatma (otomatik olay işaretleri: mod, arm, titreşim, voltaj düşüşü, EKF, link kaybı, failsafe)
 - [x] CompassMot ve PID ayar ekranı
 - [x] Çevrimdışı harita indirme, joystick
 - [x] RTK (NTRIP / seri baz istasyonu), ADS-B trafik uyarısı, kamera ve gimbal kontrolü, alan tarama görevi
@@ -431,6 +434,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 - **Rust SDK:** [`crates/lunar-plugin-sdk`](crates/lunar-plugin-sdk), examples: [`plugins/`](plugins)
+- **Python SDK:** a single file, standard library only: [`sdk/python`](sdk/python) (ready templates: merhaba-python, pil-gunlugu, eve-uzaklik)
 - **Official plugins:** Flight Logbook (viewable in **Analysis → Logbook** with totals and CSV export), Alert Rules (Uyarı Kuralları, e.g. 120 m limit), Telemetry Recorder (Telemetri Kaydedici, CSV). Unzip `LunarGCS-plugins-*.zip` from the release page into `~/.lunaruav/plugins/` — [`crates/lunar-plugins-official`](crates/lunar-plugins-official)
 - **Full guide:** [docs/PLUGINS.md](docs/PLUGINS.md) (`plugin.toml`, dependencies, permissions, every RPC method; currently in Turkish)
 - **What plugins can do:** read telemetry, receive bus events, notify the UI, and with permission send vehicle commands and write parameters; name and capability dependencies, semver, cycle rejection.
@@ -573,6 +577,8 @@ Plugins run as separate processes with a dependency tree, permissions and live l
 - **MAVLink 2 signing:** keys live in `~/.lunaruav/keys`; the UI only shows fingerprints.
 - **Rogue GCS / command detection:** heartbeats and commands from untrusted systems are reported instantly.
 - **Jamming and link degradation:** packet loss spikes and `RADIO_STATUS` SNR/RSSI drops are monitored.
+- **Vehicle-side signing status:** shows which telemetry ports still accept unsigned commands with signing on (`MAVn_OPTIONS`); closable over a signed link after confirmation.
+- **GNSS integrity:** warns about possible GPS jamming or spoofing from position jumps, the EKF GPS-glitch flag, GPS time jumps and baro/GPS altitude mismatch (information only, never commands the vehicle).
 - **Arm gate:** arming is blocked on unsigned links, MAVLink 1, foreign GCS, disabled failsafes and more.
 - **Roles:** optional password login (Viewer / Moderator / Admin).
 
@@ -658,7 +664,7 @@ flowchart LR
 - [x] English / Türkçe UI
 - [x] Windows installer (Inno Setup, STM32 DFU driver, LUNAR UAV icon)
 - [x] Firmware flashing and sensor calibration on real hardware (Cube Orange+ + Here 3+)
-- [x] `.bin` log charts and `.tlog` recording / replay
+- [x] `.bin` log charts and `.tlog` recording / replay (automatic event markers: mode, arm, vibration, voltage drop, EKF, link loss, failsafe)
 - [x] CompassMot and PID tuning view
 - [x] Offline map download, joystick
 - [x] RTK (NTRIP / serial base), ADS-B traffic alerts, camera and gimbal control, area survey missions
