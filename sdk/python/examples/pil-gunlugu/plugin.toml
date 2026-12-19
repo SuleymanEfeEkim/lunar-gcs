@@ -1,0 +1,13 @@
+[plugin]
+id = "pil-gunlugu"
+name = "Pil Günlüğü"
+version = "0.1.0"
+description = "Her uçuş için pil verilerini CSV dosyasına kaydeder ve düşük hücre uyarısı verir."
+authors = ["LUNAR UAV"]
+permissions = ["telemetry_read"]
+
+[entrypoint]
+main_py = "main.py"
+
+[settings]
+files = ["pil.toml"]

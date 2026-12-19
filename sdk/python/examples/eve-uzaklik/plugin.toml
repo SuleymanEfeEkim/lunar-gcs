@@ -1,0 +1,13 @@
+[plugin]
+id = "eve-uzaklik"
+name = "Eve Uzaklık"
+version = "0.1.0"
+description = "Araç ev noktasından belirlenen mesafeyi aştığında uyarı verir."
+authors = ["LUNAR UAV"]
+permissions = ["telemetry_read"]
+
+[entrypoint]
+main_py = "main.py"
+
+[settings]
+files = ["uzaklik.toml"]

@@ -10,15 +10,13 @@ Bu belge, LunarUAV Yer Kontrol İstasyonu (GCS) için eklenti geliştirmek istey
 
 LunarUAV eklenti sistemi, ana yer kontrol istasyonu çekirdeğine dokunmadan yeni özellikler, özel telemetri analizleri, harici donanım entegrasyonları ve otonom görev yetenekleri eklemeyi sağlar.
 
-*(Not: Aşağıda açıklanan ayrı süreçler ve JSON-RPC iletişimi planlanan mimari tasarımdır; mevcut sürümde henüz eklenti süreci başlatılmamakta, yalnızca bildirimler taranıp bağımlılıklar çözülmektedir.)*
-
-### Temel Çalışma İlkeleri (Planlanan Tasarım)
-- **Ayrı İşletim Sistemi Süreci (Child Process - Planlanan):** Her eklentinin LunarUAV ana uygulamasından bağımsız bir işletim sistemi süreci (child process) olarak başlatılması planlanmıştır. Eklentide meydana gelen bir çökme (crash) veya bellek sızıntısı GCS uygulamasını etkilemez.
-- **Standart Girdi/Çıktı (stdin/stdout - Planlanan):** Ana uygulama (Host) ile eklenti arasındaki iletişimin, işletim sistemi boruları (pipes) üzerinden satır satır JSON-RPC 2.0 formatında gerçekleşmesi hedeflenmektedir. Her mesaj tek bir satırdan (`\n` ile sonlanan) oluşur.
-- **Standart Hata (stderr) Log Kanalı (Planlanan):** Eklentinin `stderr` çıktısı ana uygulama tarafından yakalanıp GCS loglama sistemine aktarılacaktır (Arayüzde Eklentiler sekmesinden incelenebilir).
+### Temel Çalışma İlkeleri
+- **Ayrı İşletim Sistemi Süreci (Child Process):** Her eklenti LunarUAV ana uygulamasından bağımsız bir işletim sistemi süreci (child process) olarak başlatılır. Eklentide meydana gelen bir çökme (crash) veya bellek sızıntısı GCS uygulamasını etkilemez.
+- **Standart Girdi/Çıktı (stdin/stdout):** Ana uygulama (Host) ile eklenti arasındaki iletişim, işletim sistemi boruları (pipes) üzerinden satır satır JSON-RPC 2.0 formatında gerçekleşir. Her mesaj tek bir satırdan (`\n` ile sonlanan) oluşur.
+- **Standart Hata (stderr) Log Kanalı:** Eklentinin `stderr` çıktısı ana uygulama tarafından yakalanıp GCS loglama sistemine aktarılır (arayüzde Eklentiler sekmesinden incelenebilir).
 - **Yüksek Hacimli Veri ve Akışlar:** Kamera görüntüleri, video akışları veya büyük ikili dosyalar JSON-RPC borusu üzerinden **aktarılmaz**. Video veya veri sağlayıcı eklentiler yerel bir akış adresi yayınlar (örneğin `rtsp://...`, `udp://...` veya paylaşılan bellek/dosya) ve istemciler doğrudan bu adrese bağlanır.
 
-### Güvenlik Sınırları ve Korumalı Parametreler (Planlanan)
+### Güvenlik Sınırları ve Korumalı Parametreler
 LunarUAV, uçuş güvenliğini her şeyin üstünde tutar. Eklentilerin yetkileri güvenlik mekanizmalarıyla sınırlandırılmıştır:
 - Eklentiler aracın kritik güvenlik ve yapılandırma parametrelerini **asla değiştiremez**.
 - Failsafe parametreleri (`FS_*`, `BATT_FS_*`), Coğrafi Çit (Geofence) parametreleri (`FENCE_*`), Başlatma/Arming güvenlik parametreleri (`ARMING_*`) ile sensör kalibrasyon ve firmware yazma parametreleri eklentilerin erişimine tamamen kapalıdır.
@@ -857,6 +855,24 @@ Kaynaktan derlemek için:
 # Ayrıca ~/.lunaruav/plugins/<id>/ (veya $LUNAR_HOME/plugins/<id>/) altına kur
 ./scripts/plugins/build-official.sh --install
 ```
+
+---
+
+## Python ile eklenti (5 dakikada)
+
+Derleme yapmadan, yalnızca Python standart kütüphanesiyle (Python >= 3.8, üçüncü parti paket yok) eklenti yazabilirsiniz. Tek dosyalık SDK: [`sdk/python/lunar_plugin.py`](../sdk/python/lunar_plugin.py).
+
+1. Şablon klasörlerinden birini `~/.lunaruav/plugins/<id>/` (Windows: `%USERPROFILE%\.lunaruav\plugins\<id>\`) altına kopyalayın.
+2. `sdk/python/lunar_plugin.py` dosyasını `main.py` dosyasının yanına kopyalayın.
+Windows'ta eklenti `py -3` başlatıcısıyla (python.org kurulumu), o yoksa `python` ile çalıştırılır; Linux/macOS'ta `python3`.
+
+3. Lunar GCS'yi yeniden başlatın veya **Eklentiler → Yenile** düğmesine tıklayın.
+
+Hazır şablonlar (tümü yalnızca `telemetry_read` izni kullanır):
+
+- [`merhaba-python`](../sdk/python/examples/merhaba-python/) — Arm/disarm ve mod değişikliklerini günlüğe yazar ve bildirim gönderir.
+- [`pil-gunlugu`](../sdk/python/examples/pil-gunlugu/) — Uçuş başına pil verilerini `<data_dir>/pil/<UTC>.csv` dosyasına kaydeder; `[settings]` `pil.toml` (`hucre_sayisi`, `min_hucre_v`) ile düşük hücre uyarısı verir.
+- [`eve-uzaklik`](../sdk/python/examples/eve-uzaklik/) — Ev noktasından `[settings]` `uzaklik.toml` (`uyari_m`, varsayılan `400`) sınırını aştığında uyarı verir.
 
 ---
 

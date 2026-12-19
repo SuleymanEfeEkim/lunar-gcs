@@ -69,7 +69,9 @@ fn validate_relative_path(path_str: &str) -> Result<(), ProcessError> {
 /// Resolves the executable program and arguments for a plugin entrypoint.
 ///
 /// - `entrypoint.bin`: `<plugin dir>/<bin>` (on Windows appends `.exe` if the file without it does not exist)
-/// - `entrypoint.main_py`: `python` on Windows / `python3` elsewhere, `[<plugin dir>/<main_py>]`
+/// - `entrypoint.main_py`: `python3` (non-Windows) or, on Windows, the `py -3` launcher when it is on
+///   `PATH` (python.org installs; plain `python` is often only the Microsoft Store stub) and
+///   `python` otherwise, with `[<plugin dir>/<main_py>]`
 /// - neither: `ProcessError::NoEntrypoint`
 /// - entrypoint containing `..` or absolute paths: `ProcessError::BadPath`
 pub fn resolve_command(plugin: &DiscoveredPlugin) -> Result<(PathBuf, Vec<String>), ProcessError> {
@@ -105,16 +107,26 @@ pub fn resolve_command(plugin: &DiscoveredPlugin) -> Result<(PathBuf, Vec<String
         validate_relative_path(py_rel)?;
         let script_path = plugin.path.join(py_rel);
 
-        let python_cmd = if cfg!(windows) {
-            PathBuf::from("python")
+        let script = script_path.to_string_lossy().to_string();
+        if cfg!(windows) {
+            if let Some(launcher) = find_on_path("py.exe") {
+                return Ok((launcher, vec!["-3".to_string(), script]));
+            }
+            Ok((PathBuf::from("python"), vec![script]))
         } else {
-            PathBuf::from("python3")
-        };
-
-        Ok((python_cmd, vec![script_path.to_string_lossy().to_string()]))
+            Ok((PathBuf::from("python3"), vec![script]))
+        }
     } else {
         Err(ProcessError::NoEntrypoint)
     }
+}
+
+/// Returns the first `PATH` entry that contains `file`.
+fn find_on_path(file: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(file))
+        .find(|candidate| candidate.is_file())
 }
 
 /// An active plugin child process communicating over JSON-RPC 2.0 lines.
@@ -556,12 +568,21 @@ mod tests {
         );
         let (cmd, args) = resolve_command(&plugin).expect("resolve python entrypoint");
         if cfg!(windows) {
-            assert_eq!(cmd, PathBuf::from("python"));
+            let is_launcher = cmd
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("py.exe"));
+            if is_launcher {
+                assert_eq!(args.len(), 2);
+                assert_eq!(args[0], "-3");
+            } else {
+                assert_eq!(cmd, PathBuf::from("python"));
+                assert_eq!(args.len(), 1);
+            }
         } else {
             assert_eq!(cmd, PathBuf::from("python3"));
+            assert_eq!(args.len(), 1);
         }
-        assert_eq!(args.len(), 1);
-        assert!(args[0].contains("main.py"));
+        assert!(args.last().is_some_and(|a| a.contains("main.py")));
     }
 
     fn echo_plugin_bin() -> PathBuf {

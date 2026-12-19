@@ -1,0 +1,10 @@
+[plugin]
+id = "merhaba-python"
+name = "Merhaba Python"
+version = "0.1.0"
+description = "Arm/disarm ve uçuş modu değişikliklerini günlüğe yazar ve bildirim gönderir."
+authors = ["LUNAR UAV"]
+permissions = ["telemetry_read"]
+
+[entrypoint]
+main_py = "main.py"
