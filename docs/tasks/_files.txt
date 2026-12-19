@@ -168,6 +168,7 @@ crates/lunar-gcs/src/offline_tiles.rs
 crates/lunar-gcs/src/pages/analysis.rs
 crates/lunar-gcs/src/pages/files.rs
 crates/lunar-gcs/src/pages/fly.rs
+crates/lunar-gcs/src/pages/logbook.rs
 crates/lunar-gcs/src/pages/mod.rs
 crates/lunar-gcs/src/pages/parameters.rs
 crates/lunar-gcs/src/pages/plan.rs
@@ -491,3 +492,4 @@ scripts/macos/Info.plist
 scripts/macos/build-dmg.sh
 scripts/plugins/build-official.sh
 scripts/plugins/package-official.sh
+docs/tasks/090-timeline-event-markers.md
