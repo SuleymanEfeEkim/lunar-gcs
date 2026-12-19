@@ -98,6 +98,7 @@ crates/lunar-core/src/link/transport.rs
 crates/lunar-core/src/link/usb_ids.rs
 crates/lunar-core/src/logs/assembler.rs
 crates/lunar-core/src/logs/dataflash.rs
+crates/lunar-core/src/logs/events.rs
 crates/lunar-core/src/logs/mod.rs
 crates/lunar-core/src/logs/tlog.rs
 crates/lunar-core/src/mission/geo.rs
@@ -464,6 +465,10 @@ docs/tasks/086-official-plugins.md
 docs/tasks/087-plugin-alerts-toast-voice.md
 docs/tasks/088-plugin-settings-editor.md
 docs/tasks/089-flight-logbook-screen.md
+docs/tasks/090-timeline-event-markers.md
+docs/tasks/091-gnss-spoofing-indicator.md
+docs/tasks/092-vehicle-signing-ports.md
+docs/tasks/093-python-plugin-templates.md
 docs/tasks/README.md
 docs/tasks/_files.txt
 docs/tasks/_run-native.md
@@ -492,4 +497,4 @@ scripts/macos/Info.plist
 scripts/macos/build-dmg.sh
 scripts/plugins/build-official.sh
 scripts/plugins/package-official.sh
-docs/tasks/090-timeline-event-markers.md
+crates/lunar-core/src/security/gnss.rs (new - create it)
