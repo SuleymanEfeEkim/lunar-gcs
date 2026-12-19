@@ -2031,5 +2031,39 @@ pub fn text(key: Key) -> &'static str {
         Key::GnssLevelHigh => "High suspicion",
         Key::GnssDisclaimer => "Informational; not a definitive detection.",
         Key::GnssNoReasons => "No active anomaly indicators.",
+        // Vehicle-side signing ports
+        Key::SigningPortsCardTitle => "Vehicle side",
+        Key::SigningPortsConnectPrompt => "Connect and load parameters",
+        Key::SigningPortsConnSigned => "This connection: signed",
+        Key::SigningPortsConnUnsigned => "This connection: unsigned",
+        Key::SigningPortsEmpty => "No telemetry port (MAVn / SERIALx) parameters found.",
+        Key::SigningPortsAcceptsUnsignedYes => "Yes",
+        Key::SigningPortsAcceptsUnsignedNo => "No",
+        Key::SigningPortsAcceptsUnsignedUnknown => "Unknown",
+        Key::SigningPortsAcceptsUnsignedDanger => {
+            "This port accepts unsigned commands even when signing is enabled"
+        }
+        Key::SigningPortsCloseBtn => "Disable",
+        Key::SigningPortsTagUnicast => "Unicast",
+        Key::SigningPortsTagNoForward => "No forward",
+        Key::SigningPortsOnlyGcsOn => "On",
+        Key::SigningPortsOnlyGcsOff => "Off",
+        Key::SigningPortsOnlyGcsUnknown => "Unknown",
+        Key::SigningPortsSysidUnknown => "GCS system ID: no data",
+        Key::SigningPortsMultiGcsHelp => {
+            "When using two team ground stations, assign different sysids inside the range so both count as GCS for failsafe."
+        }
+        Key::SigningPortsRebootNotice => "Changes take effect after rebooting the vehicle.",
+        Key::SigningPortsConfirmTitle => "Disable unsigned MAVLink2",
+        Key::SigningPortsRebootBanner => {
+            "Reboot required: changes take effect after rebooting the vehicle."
+        }
+        Key::SigningPortsWriting => "Verifying…",
+        Key::SigningPortsChannel0Note => {
+            "The first MAVLink channel (usually USB) always accepts unsigned packets, even with signing on; keep that cable physically secure."
+        }
+        Key::SigningPortsNeedSignedLink => {
+            "Make this connection signed first: closing it over an unsigned link could lock this station out after the reboot."
+        }
     }
 }

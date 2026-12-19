@@ -72,6 +72,7 @@ pub struct SettingsPageState {
     pub new_key_passphrase: String,
     pub key_form_open: bool,
     pub key_error: Option<String>,
+    pub signing_ports: crate::widgets::signing_ports::SigningPortsUiState,
 
     // Map Cache
     /// Map tile cache size, computed on a background thread (walking ~10k tiles on the UI
@@ -155,6 +156,7 @@ impl Default for SettingsPageState {
             new_key_passphrase: String::new(),
             key_form_open: false,
             key_error: None,
+            signing_ports: crate::widgets::signing_ports::SigningPortsUiState::default(),
             cache_size_bytes: std::sync::Arc::new(std::sync::Mutex::new(None)),
             cache_cleared_toast: None,
             offline_size_bytes: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -472,7 +474,7 @@ pub fn render_settings_page(
                                     render_profiles_tab(ui, state, settings, colors);
                                 }
                                 SettingsTab::Keys if !is_mod_or_viewer => {
-                                    render_keys_tab(ui, state, colors);
+                                    render_keys_tab(ui, state, session, current_role, colors);
                                 }
                                 SettingsTab::Map if !is_mod_or_viewer => {
                                     render_map_tab(ui, state, settings, session, colors);
@@ -585,6 +587,12 @@ pub fn render_settings_page(
                     toasts.push(true, err);
                 }
             }
+        }
+        DialogResult::Confirmed {
+            action_id: crate::widgets::signing_ports::ACTION_CLEAR_UNSIGNED,
+            ..
+        } => {
+            state.signing_ports.execute_pending_write(session, ui.ctx());
         }
         _ => {}
     }
@@ -1309,7 +1317,13 @@ fn render_profiles_tab(
 // Tab 3: Signing Keys
 // ---------------------------------------------------------------------------
 
-fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeColors) {
+fn render_keys_tab(
+    ui: &mut Ui,
+    state: &mut SettingsPageState,
+    session: &Session,
+    current_role: Option<Role>,
+    colors: &ThemeColors,
+) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.label(
@@ -1487,6 +1501,22 @@ fn render_keys_tab(ui: &mut Ui, state: &mut SettingsPageState, colors: &ThemeCol
             shared::hairline_divider(ui, colors);
         }
     }
+
+    ui.add_space(16.0);
+    let snapshot = session.snapshot();
+    let can_write_params = current_role
+        .map(|r| lunar_app::auth::allows(r, lunar_app::auth::Permission::VehicleConfig))
+        .unwrap_or(false)
+        && session.param_client().is_some();
+    crate::widgets::signing_ports::render_signing_ports_card(
+        ui,
+        &mut state.signing_ports,
+        &mut state.confirm_dialog,
+        session,
+        &snapshot,
+        can_write_params,
+        colors,
+    );
 }
 
 // ---------------------------------------------------------------------------

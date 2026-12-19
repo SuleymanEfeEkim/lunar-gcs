@@ -15,6 +15,7 @@ pub mod nav_rail;
 pub mod remote_access;
 pub mod replay_view;
 pub mod shared;
+pub mod signing_ports;
 pub mod slide_to_confirm;
 pub mod splash;
 pub mod tools_strip;

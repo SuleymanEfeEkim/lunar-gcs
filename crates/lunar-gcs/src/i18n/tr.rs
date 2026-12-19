@@ -2059,5 +2059,39 @@ pub fn text(key: Key) -> &'static str {
         Key::GnssLevelHigh => "Yüksek şüphe",
         Key::GnssDisclaimer => "Bilgi amaçlıdır; kesin tespit değildir.",
         Key::GnssNoReasons => "Aktif anomali belirtisi yok.",
+        // Vehicle-side signing ports
+        Key::SigningPortsCardTitle => "Araç tarafı",
+        Key::SigningPortsConnectPrompt => "Bağlanın ve parametreleri yükleyin",
+        Key::SigningPortsConnSigned => "Bu bağlantı: imzalı",
+        Key::SigningPortsConnUnsigned => "Bu bağlantı: imzasız",
+        Key::SigningPortsEmpty => "Telemetri portu (MAVn / SERIALx) parametresi bulunamadı.",
+        Key::SigningPortsAcceptsUnsignedYes => "Evet",
+        Key::SigningPortsAcceptsUnsignedNo => "Hayır",
+        Key::SigningPortsAcceptsUnsignedUnknown => "Bilinmiyor",
+        Key::SigningPortsAcceptsUnsignedDanger => {
+            "Bu port imza açıkken de imzasız komut kabul ediyor"
+        }
+        Key::SigningPortsCloseBtn => "Kapat",
+        Key::SigningPortsTagUnicast => "Unicast",
+        Key::SigningPortsTagNoForward => "İletim yok",
+        Key::SigningPortsOnlyGcsOn => "Açık",
+        Key::SigningPortsOnlyGcsOff => "Kapalı",
+        Key::SigningPortsOnlyGcsUnknown => "Bilinmiyor",
+        Key::SigningPortsSysidUnknown => "GCS sistem ID: veri yok",
+        Key::SigningPortsMultiGcsHelp => {
+            "İki ekip yer istasyonu kullanıyorsanız, ikisinin de failsafe için GCS sayılması adına aralık içinde farklı sysid kullanın."
+        }
+        Key::SigningPortsRebootNotice => "Değişiklikler araç yeniden başlatılınca geçerli olur.",
+        Key::SigningPortsConfirmTitle => "İmzasız MAVLink2 kabulünü kapat",
+        Key::SigningPortsRebootBanner => {
+            "Yeniden başlatma gerekli: değişiklik araç yeniden başlatılınca geçerli olur."
+        }
+        Key::SigningPortsWriting => "Doğrulanıyor…",
+        Key::SigningPortsChannel0Note => {
+            "İlk MAVLink kanalı (genelde USB) imza açıkken de imzasız paketleri her zaman kabul eder; bu kabloyu fiziksel olarak koruyun."
+        }
+        Key::SigningPortsNeedSignedLink => {
+            "Önce bu bağlantıyı imzalı yapın: imzasız bağlantıdayken kapatmak, yeniden başlatmadan sonra bu istasyonu araçtan kilitleyebilir."
+        }
     }
 }

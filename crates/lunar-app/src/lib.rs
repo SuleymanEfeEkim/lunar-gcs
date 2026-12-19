@@ -20,6 +20,7 @@ pub mod session;
 pub mod settings;
 pub mod setup;
 pub mod share;
+pub mod signing_ports;
 pub mod sim;
 pub mod sound;
 pub mod survey;

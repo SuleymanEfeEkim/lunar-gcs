@@ -1815,6 +1815,30 @@ define_keys!(
     GnssLevelHigh,
     GnssDisclaimer,
     GnssNoReasons,
+    // Vehicle-side signing ports
+    SigningPortsCardTitle,
+    SigningPortsConnectPrompt,
+    SigningPortsConnSigned,
+    SigningPortsConnUnsigned,
+    SigningPortsEmpty,
+    SigningPortsAcceptsUnsignedYes,
+    SigningPortsAcceptsUnsignedNo,
+    SigningPortsAcceptsUnsignedUnknown,
+    SigningPortsAcceptsUnsignedDanger,
+    SigningPortsCloseBtn,
+    SigningPortsTagUnicast,
+    SigningPortsTagNoForward,
+    SigningPortsOnlyGcsOn,
+    SigningPortsOnlyGcsOff,
+    SigningPortsOnlyGcsUnknown,
+    SigningPortsSysidUnknown,
+    SigningPortsMultiGcsHelp,
+    SigningPortsRebootNotice,
+    SigningPortsConfirmTitle,
+    SigningPortsRebootBanner,
+    SigningPortsWriting,
+    SigningPortsNeedSignedLink,
+    SigningPortsChannel0Note,
 );
 
 /// Localized label for a user role.
@@ -3853,6 +3877,106 @@ pub fn wx_zone_kind_label_for(kind: lunar_app::airspace::ZoneKind, lang: Lang) -
 /// Localized description of a single GNSS anomaly reason.
 pub fn gnss_reason_text(reason: &lunar_core::security::GnssReason) -> String {
     lunar_app::alerts::format_gnss_reason(reason, current_lang() == Lang::En)
+}
+
+/// Formats the `MAVn · SERIALx` label for a telemetry channel row.
+pub fn signing_ports_channel_label(channel: u8, serial: Option<u8>) -> String {
+    match serial {
+        Some(s) => format!("MAV{channel} · SERIAL{s}"),
+        None => match current_lang() {
+            Lang::Tr => format!("MAV{channel} · SERIAL?"),
+            Lang::En => format!("MAV{channel} · SERIAL?"),
+        },
+    }
+}
+
+/// Formats the `İmzasız kabul: ...` label for a row.
+pub fn signing_ports_accepts_label(accepts: Option<bool>) -> String {
+    let value = match accepts {
+        Some(true) => t(Key::SigningPortsAcceptsUnsignedYes),
+        Some(false) => t(Key::SigningPortsAcceptsUnsignedNo),
+        None => t(Key::SigningPortsAcceptsUnsignedUnknown),
+    };
+    match current_lang() {
+        Lang::Tr => format!("İmzasız kabul: {value}"),
+        Lang::En => format!("Accept unsigned: {value}"),
+    }
+}
+
+/// Formats the confirmation dialog consequence for clearing bit 0 of `MAVn_OPTIONS`.
+pub fn signing_ports_confirm_desc(param_name: &str, old_val: u32, new_val: u32) -> String {
+    match current_lang() {
+        Lang::Tr => format!(
+            "{param_name} bit 0 (imzasız MAVLink2 kabulü) kapatılacak ({old_val} → {new_val}, diğer bitler korunur). \
+             Değişikliğin geçerli olması için araç yeniden başlatılmalıdır. \
+             Bu porttaki imzasız cihazlar (ör. eski bir GCS veya OSD) çalışmayı durdurur."
+        ),
+        Lang::En => format!(
+            "{param_name} bit 0 (accept unsigned MAVLink2) will be cleared ({old_val} → {new_val}, other bits preserved). \
+             A vehicle reboot is required for the change to take effect. \
+             Unsigned devices on this port (e.g. an old GCS or OSD) will stop working."
+        ),
+    }
+}
+
+/// Formats the GCS system ID single value or range line.
+pub fn signing_ports_gcs_id_line(range: Option<(u32, u32)>) -> String {
+    match range {
+        Some((lo, hi)) if lo == hi => match current_lang() {
+            Lang::Tr => format!("GCS sistem ID: {lo}"),
+            Lang::En => format!("GCS system ID: {lo}"),
+        },
+        Some((lo, hi)) => match current_lang() {
+            Lang::Tr => format!("GCS sistem ID aralığı: {lo}–{hi}"),
+            Lang::En => format!("GCS system ID range: {lo}–{hi}"),
+        },
+        None => t(Key::SigningPortsSysidUnknown).to_string(),
+    }
+}
+
+/// Formats the `MAV_OPTIONS` bit 0 read-only status line.
+pub fn signing_ports_only_gcs_line(only: Option<bool>) -> String {
+    let val = match only {
+        Some(true) => t(Key::SigningPortsOnlyGcsOn),
+        Some(false) => t(Key::SigningPortsOnlyGcsOff),
+        None => t(Key::SigningPortsOnlyGcsUnknown),
+    };
+    match current_lang() {
+        Lang::Tr => format!("Sadece bu ID'lerden MAVLink kabul: {val}"),
+        Lang::En => format!("Accept MAVLink only from these IDs: {val}"),
+    }
+}
+
+/// Formats the danger lockout warning when our sysid is outside the allowed GCS range.
+pub fn signing_ports_lockout_warning(our_sysid: u8) -> String {
+    match current_lang() {
+        Lang::Tr => format!(
+            "Bu GCS (ID {our_sysid}) aralık dışında; MAV_OPTIONS açıkken araç bu istasyonu dinlemez."
+        ),
+        Lang::En => format!(
+            "This GCS (ID {our_sysid}) is outside the range; with MAV_OPTIONS enabled the vehicle will ignore this station."
+        ),
+    }
+}
+
+/// Formats the success message shown ONLY after a verified `PARAM_VALUE` echo.
+pub fn signing_ports_write_ok(channel: u8, echoed_value: u32) -> String {
+    match current_lang() {
+        Lang::Tr => format!(
+            "MAV{channel}_OPTIONS = {echoed_value} araç tarafından doğrulandı (PARAM_VALUE). Geçerli olması için aracı yeniden başlatın."
+        ),
+        Lang::En => format!(
+            "MAV{channel}_OPTIONS = {echoed_value} verified by vehicle (PARAM_VALUE). Reboot the vehicle to apply."
+        ),
+    }
+}
+
+/// Formats the error message when clearing bit 0 fails or times out.
+pub fn signing_ports_write_err(channel: u8, err: &str) -> String {
+    match current_lang() {
+        Lang::Tr => format!("MAV{channel}_OPTIONS yazılamadı: {err}"),
+        Lang::En => format!("Failed to write MAV{channel}_OPTIONS: {err}"),
+    }
 }
 
 #[cfg(test)]
