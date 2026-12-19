@@ -20,12 +20,15 @@ use lunar_app::{LogFtpError, LogFtpOutcome};
 use lunar_core::connection::MessageRateStat;
 use lunar_core::logs::LogEntry;
 use lunar_core::logs::dataflash::DfLog;
+use lunar_core::logs::events::{FlightEvent, FlightEventKind, events_from_dataflash};
 
 use crate::i18n::{self, Key};
 use crate::icons;
 use crate::theme::{self, ThemeColors};
 use crate::widgets::map_view::MapState;
-use crate::widgets::replay_view::{ReplayState, render_replay_tab};
+use crate::widgets::replay_view::{
+    ReplayState, event_color, event_count_summary, event_kind_label, render_replay_tab,
+};
 use crate::widgets::shared::{self, BadgeTone, non_neg};
 
 const INSPECTOR_LIST_WIDTH: f32 = 340.0;
@@ -230,7 +233,11 @@ pub struct AnalysisPageState {
     bin_cached_series: Vec<CachedBinSeries>,
     bin_cached_modes: Vec<(f64, String)>,
     bin_cached_texts: Vec<(f64, String)>,
+    bin_cached_events: Vec<FlightEvent>,
     pub bin_show_messages: bool,
+    pub bin_show_events: bool,
+    pub bin_events_expanded: bool,
+    bin_pending_x_center: Option<f64>,
     bin_reset_bounds: bool,
     pub bin_hover_x: Option<f64>,
 
@@ -295,7 +302,11 @@ impl Default for AnalysisPageState {
             bin_cached_series: Vec::new(),
             bin_cached_modes: Vec::new(),
             bin_cached_texts: Vec::new(),
+            bin_cached_events: Vec::new(),
             bin_show_messages: false,
+            bin_show_events: true,
+            bin_events_expanded: false,
+            bin_pending_x_center: None,
             bin_reset_bounds: false,
             bin_hover_x: None,
             logs: Vec::new(),
@@ -1703,6 +1714,8 @@ fn apply_parsed_df_log(state: &mut AnalysisPageState, path: PathBuf, log: DfLog)
         })
         .collect();
     state.bin_cached_texts = log.messages_text();
+    state.bin_cached_events = events_from_dataflash(&log);
+    state.bin_pending_x_center = None;
 
     state.bin_selected.clear();
     state.bin_cached_series.clear();
@@ -2275,9 +2288,16 @@ fn render_bin_sidebar(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Theme
         let mut selection_dirty = false;
         let mut pending_toggle: Option<(String, String, Option<u8>, bool)> = None;
         let mut pending_instance_change: Option<(String, u8)> = None;
+        let events_reserve_h = if state.bin_events_expanded {
+            190.0_f32.min(non_neg(ui.available_height() * 0.48))
+        } else {
+            34.0
+        };
+        let tree_max_h = non_neg(ui.available_height() - events_reserve_h - 6.0);
 
         egui::ScrollArea::vertical()
             .id_salt("df_bin_msg_list_scroll")
+            .max_height(tree_max_h)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
@@ -2513,6 +2533,126 @@ fn render_bin_sidebar(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Theme
         if selection_dirty {
             rebuild_bin_series_cache(state);
         }
+
+        // Collapsible detected events section at the bottom of the sidebar
+        ui.add_space(4.0);
+        ui.separator();
+        let caret = if state.bin_events_expanded {
+            icons::CARET_DOWN
+        } else {
+            icons::CARET_RIGHT
+        };
+        let ev_header_resp = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                ui.label(RichText::new(caret).size(11.0).color(colors.fg_muted));
+                ui.label(
+                    RichText::new(format!(
+                        "{} ({})",
+                        i18n::t(Key::EventsTitle),
+                        state.bin_cached_events.len()
+                    ))
+                    .font(theme::font_card_title())
+                    .color(colors.fg_muted),
+                );
+            })
+            .response
+            .interact(Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if ev_header_resp.clicked() {
+            state.bin_events_expanded = !state.bin_events_expanded;
+        }
+
+        if state.bin_events_expanded {
+            if state.bin_cached_events.is_empty() {
+                ui.label(
+                    RichText::new(i18n::t(Key::EventsEmpty))
+                        .font(theme::font_meta())
+                        .color(colors.fg_muted),
+                );
+            } else {
+                let summary = event_count_summary(&state.bin_cached_events);
+                if !summary.is_empty() {
+                    ui.label(
+                        RichText::new(summary)
+                            .font(theme::font_meta())
+                            .color(colors.fg_muted),
+                    );
+                }
+                let ev_scroll_h = non_neg(ui.available_height());
+                egui::ScrollArea::vertical()
+                    .id_salt("df_bin_events_scroll")
+                    .max_height(ev_scroll_h.max(60.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                        for ev in &state.bin_cached_events {
+                            let dot_color = event_color(ev.kind, colors);
+                            let name = event_kind_label(ev.kind);
+                            let row_w = non_neg(ui.available_width());
+                            let (row_rect, row_resp) =
+                                ui.allocate_exact_size(vec2(row_w, 22.0), Sense::click());
+                            let row_resp = row_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if ui.is_rect_visible(row_rect) {
+                                if row_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        row_rect,
+                                        CornerRadius::same(4),
+                                        colors.surface_hover,
+                                    );
+                                }
+                                let mut x = row_rect.min.x + 4.0;
+                                let cy = row_rect.center().y;
+                                let t_galley = ui.painter().layout_no_wrap(
+                                    format_duration_mm_ss(ev.t_s),
+                                    FontId::new(11.0, theme::mono()),
+                                    colors.fg_muted,
+                                );
+                                let t_w = t_galley.size().x;
+                                ui.painter().galley(
+                                    Pos2::new(x, cy - t_galley.size().y * 0.5),
+                                    t_galley,
+                                    colors.fg_muted,
+                                );
+                                x += t_w + 6.0;
+                                ui.painter()
+                                    .circle_filled(Pos2::new(x + 3.0, cy), 3.0, dot_color);
+                                x += 12.0;
+                                let label_txt = if ev.detail.is_empty() {
+                                    name.to_string()
+                                } else {
+                                    format!("{name}  {}", ev.detail)
+                                };
+                                let max_text_w = (row_rect.max.x - x - 4.0).max(0.0);
+                                let text_clip = Rect::from_min_max(
+                                    Pos2::new(x, row_rect.min.y),
+                                    Pos2::new(x + max_text_w, row_rect.max.y),
+                                );
+                                ui.painter().with_clip_rect(text_clip).text(
+                                    Pos2::new(x, cy),
+                                    Align2::LEFT_CENTER,
+                                    &label_txt,
+                                    theme::font_meta(),
+                                    colors.fg,
+                                );
+                            }
+                            if row_resp.clicked() {
+                                state.bin_pending_x_center = Some(ev.t_s);
+                            }
+                            let hover_txt = if ev.detail.is_empty() {
+                                format!("{} · {name}", format_duration_mm_ss(ev.t_s))
+                            } else {
+                                format!(
+                                    "{} · {name} — {}",
+                                    format_duration_mm_ss(ev.t_s),
+                                    ev.detail
+                                )
+                            };
+                            row_resp.on_hover_text(hover_txt);
+                        }
+                    });
+            }
+        }
     });
 }
 
@@ -2542,7 +2682,7 @@ fn render_bin_chart_area(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Th
         .show(ui, |ui| {
             ui.set_width(non_neg(ui.available_width()));
             ui.horizontal(|ui| {
-                let right_toggle_w = 135.0_f32;
+                let right_toggle_w = 240.0_f32;
                 let left_max_w = non_neg(ui.available_width() - right_toggle_w);
 
                 ui.allocate_ui_with_layout(
@@ -2643,6 +2783,44 @@ fn render_bin_chart_area(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Th
                     {
                         state.bin_show_messages = !state.bin_show_messages;
                     }
+
+                    ui.add_space(6.0);
+
+                    let ev_count = state
+                        .bin_cached_events
+                        .iter()
+                        .filter(|e| e.kind != FlightEventKind::ModeChange)
+                        .count();
+                    let ev_active = state.bin_show_events;
+                    let ev_label = format!("{} ({ev_count})", i18n::t(Key::EventsTitle));
+                    let ev_btn = egui::Button::new(
+                        RichText::new(ev_label)
+                            .font(if ev_active {
+                                theme::font_body_semibold()
+                            } else {
+                                theme::font_meta()
+                            })
+                            .color(if ev_active { colors.moon } else { colors.fg }),
+                    )
+                    .fill(if ev_active {
+                        colors.moon_soft
+                    } else {
+                        colors.surface2
+                    })
+                    .stroke(if ev_active {
+                        Stroke::new(1.0_f32, colors.moon)
+                    } else {
+                        Stroke::NONE
+                    })
+                    .corner_radius(CornerRadius::same(6))
+                    .min_size(vec2(0.0, 24.0));
+                    if ui
+                        .add(ev_btn)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        state.bin_show_events = !state.bin_show_events;
+                    }
                 });
             });
         });
@@ -2725,9 +2903,15 @@ fn render_bin_chart_area(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Th
                 }
 
                 let show_vibe_guides = state.bin_cached_series.iter().any(|s| s.is_vibe);
+                let pending_center = state.bin_pending_x_center.take();
                 let mut next_hover_x: Option<f64> = None;
 
                 plot.show(ui, |plot_ui| {
+                    if let Some(cx) = pending_center
+                        && cx.is_finite()
+                    {
+                        plot_ui.set_plot_bounds_x((cx - 15.0)..=(cx + 15.0));
+                    }
                     if plot_ui.response().hovered() {
                         next_hover_x = plot_ui.pointer_coordinate().map(|p| p.x);
                     }
@@ -2802,6 +2986,21 @@ fn render_bin_chart_area(ui: &mut Ui, state: &mut AnalysisPageState, colors: &Th
                                         .color(colors.moon),
                                 )
                                 .anchor(Align2::LEFT_TOP),
+                            );
+                        }
+                    }
+
+                    // Non-mode event vertical markers (mode changes already have labelled lines above)
+                    if state.bin_show_events {
+                        for ev in &state.bin_cached_events {
+                            if ev.kind == FlightEventKind::ModeChange {
+                                continue;
+                            }
+                            plot_ui.vline(
+                                VLine::new("", ev.t_s)
+                                    .color(event_color(ev.kind, colors).gamma_multiply(0.65))
+                                    .style(LineStyle::dashed_dense())
+                                    .width(1.0_f32),
                             );
                         }
                     }

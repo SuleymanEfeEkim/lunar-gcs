@@ -879,6 +879,17 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisReplayGpsLabel => "GPS",
         Key::AnalysisReplayMessagesTitle => "Vehicle messages",
         Key::AnalysisReplayNoMessages => "No messages up to this point",
+        Key::EventsTitle => "Events",
+        Key::EventsEmpty => "No events found",
+        Key::EventModeChange => "Mode change",
+        Key::EventArmed => "Armed",
+        Key::EventDisarmed => "Disarmed",
+        Key::EventVibration => "Vibration",
+        Key::EventVoltageDrop => "Voltage drop",
+        Key::EventEkfLaneSwitch => "EKF lane switch",
+        Key::EventEkfVariance => "EKF variance",
+        Key::EventLinkLoss => "Link loss",
+        Key::EventFailsafe => "Failsafe / error",
 
         // Simulation
         Key::SimErrLatNan => "Latitude must be a valid number",

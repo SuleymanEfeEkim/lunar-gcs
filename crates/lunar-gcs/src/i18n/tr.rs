@@ -897,6 +897,17 @@ pub fn text(key: Key) -> &'static str {
         Key::AnalysisReplayGpsLabel => "GPS",
         Key::AnalysisReplayMessagesTitle => "Araç mesajları",
         Key::AnalysisReplayNoMessages => "Bu ana kadar mesaj yok",
+        Key::EventsTitle => "Olaylar",
+        Key::EventsEmpty => "Olay bulunamadı",
+        Key::EventModeChange => "Mod değişimi",
+        Key::EventArmed => "Arm",
+        Key::EventDisarmed => "Disarm",
+        Key::EventVibration => "Titreşim",
+        Key::EventVoltageDrop => "Voltaj düşüşü",
+        Key::EventEkfLaneSwitch => "EKF şerit değişimi",
+        Key::EventEkfVariance => "EKF sapması",
+        Key::EventLinkLoss => "Bağlantı kopması",
+        Key::EventFailsafe => "Failsafe / hata",
 
         // Simulation
         Key::SimErrLatNan => "Enlem geçerli bir sayı olmalı",

@@ -2,6 +2,7 @@
 
 pub mod assembler;
 pub mod dataflash;
+pub mod events;
 pub mod tlog;
 
 pub use assembler::ChunkAssembler;

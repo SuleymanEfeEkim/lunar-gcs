@@ -14,6 +14,7 @@ use egui::{
 use lunar_app::session::{tlogs_dir, utc_ymdhms_from_unix_secs};
 use lunar_app::settings::AppSettings;
 use lunar_core::link::MavMessage;
+use lunar_core::logs::events::{FlightEvent, FlightEventKind, events_from_tlog};
 use lunar_core::logs::tlog::{TlogEntry, read_tlog};
 use lunar_core::vehicle::copter_mode_name;
 use walkers::{Map, MapMemory, Plugin, Position, Projector, lat_lon};
@@ -61,6 +62,7 @@ pub struct ReplayData {
     pub battery_pct: Vec<(f64, i8)>,
     pub gps: Vec<(f64, String, Option<u8>)>,
     pub statustexts: Vec<(f64, u8, String)>,
+    pub events: Vec<FlightEvent>,
 }
 
 /// Evaluated vehicle values at a single replay timestamp `t_s`.
@@ -291,6 +293,12 @@ impl ReplayData {
             bstat_batt_pct
         };
 
+        let events = events_from_tlog(
+            &entries,
+            vehicle_sysid.and_then(|id| u8::try_from(id).ok()),
+            t0_us,
+        );
+
         Self {
             duration_s,
             track,
@@ -306,6 +314,7 @@ impl ReplayData {
             battery_pct,
             gps,
             statustexts,
+            events,
         }
     }
 
@@ -457,6 +466,7 @@ pub struct ReplayState {
     pub center_pos: Position,
     pub fit_pending: bool,
     pub last_map_size: egui::Vec2,
+    pub events_expanded: bool,
 }
 
 impl Default for ReplayState {
@@ -481,8 +491,61 @@ impl Default for ReplayState {
             center_pos,
             fit_pending: false,
             last_map_size: vec2(600.0, 400.0),
+            events_expanded: true,
         }
     }
+}
+
+/// Returns the semantic color for a detected flight event kind.
+pub fn event_color(kind: FlightEventKind, colors: &ThemeColors) -> Color32 {
+    match kind {
+        FlightEventKind::ModeChange => colors.moon,
+        FlightEventKind::Armed | FlightEventKind::Disarmed => colors.fg_muted,
+        FlightEventKind::Vibration
+        | FlightEventKind::EkfVariance
+        | FlightEventKind::EkfLaneSwitch => colors.warn,
+        FlightEventKind::VoltageDrop | FlightEventKind::LinkLoss | FlightEventKind::Failsafe => {
+            colors.danger
+        }
+    }
+}
+
+/// Returns the localized display label for a flight event kind.
+pub fn event_kind_label(kind: FlightEventKind) -> &'static str {
+    match kind {
+        FlightEventKind::ModeChange => i18n::t(Key::EventModeChange),
+        FlightEventKind::Armed => i18n::t(Key::EventArmed),
+        FlightEventKind::Disarmed => i18n::t(Key::EventDisarmed),
+        FlightEventKind::Vibration => i18n::t(Key::EventVibration),
+        FlightEventKind::VoltageDrop => i18n::t(Key::EventVoltageDrop),
+        FlightEventKind::EkfLaneSwitch => i18n::t(Key::EventEkfLaneSwitch),
+        FlightEventKind::EkfVariance => i18n::t(Key::EventEkfVariance),
+        FlightEventKind::LinkLoss => i18n::t(Key::EventLinkLoss),
+        FlightEventKind::Failsafe => i18n::t(Key::EventFailsafe),
+    }
+}
+
+/// Builds a compact count summary string for non-mode/arm events (e.g. `"Titreşim 2 · Voltaj düşüşü 1"`).
+pub fn event_count_summary(events: &[FlightEvent]) -> String {
+    let order = [
+        FlightEventKind::Failsafe,
+        FlightEventKind::LinkLoss,
+        FlightEventKind::VoltageDrop,
+        FlightEventKind::Vibration,
+        FlightEventKind::EkfVariance,
+        FlightEventKind::EkfLaneSwitch,
+        FlightEventKind::ModeChange,
+        FlightEventKind::Armed,
+        FlightEventKind::Disarmed,
+    ];
+    let mut parts = Vec::new();
+    for kind in order {
+        let count = events.iter().filter(|e| e.kind == kind).count();
+        if count > 0 {
+            parts.push(format!("{} {count}", event_kind_label(kind)));
+        }
+    }
+    parts.join(" · ")
 }
 
 fn format_file_size(bytes: u64) -> String {
@@ -1031,14 +1094,17 @@ pub fn render_replay_tab(
                         .id_salt("replay_values_scroll")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            render_replay_values_panel(
+                            if let Some(seek_t) = render_replay_values_panel(
                                 ui,
                                 &data,
                                 &snap,
                                 state.current_time_s,
+                                &mut state.events_expanded,
                                 settings,
                                 colors,
-                            );
+                            ) {
+                                state.current_time_s = (seek_t - 3.0).max(0.0);
+                            }
                         });
                 });
             });
@@ -1214,9 +1280,10 @@ fn render_replay_values_panel(
     data: &ReplayData,
     snap: &ReplaySnapshot,
     current_time_s: f64,
+    events_expanded: &mut bool,
     settings: &AppSettings,
     colors: &ThemeColors,
-) {
+) -> Option<f64> {
     ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
 
     ui.label(
@@ -1419,6 +1486,127 @@ fn render_replay_values_panel(
             });
         }
     }
+
+    shared::hairline_divider(ui, colors);
+
+    // Collapsible detected events list
+    let mut seek_target: Option<f64> = None;
+    let caret = if *events_expanded {
+        icons::CARET_DOWN
+    } else {
+        icons::CARET_RIGHT
+    };
+    let header_resp = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+            ui.label(RichText::new(caret).size(11.0).color(colors.fg_muted));
+            ui.label(
+                RichText::new(format!(
+                    "{} ({})",
+                    i18n::t(Key::EventsTitle),
+                    data.events.len()
+                ))
+                .font(theme::font_card_title())
+                .color(colors.fg_muted),
+            );
+        })
+        .response
+        .interact(Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if header_resp.clicked() {
+        *events_expanded = !*events_expanded;
+    }
+
+    if !data.events.is_empty() {
+        let summary = event_count_summary(&data.events);
+        if !summary.is_empty() {
+            ui.label(
+                RichText::new(summary)
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            );
+        }
+    }
+
+    if *events_expanded {
+        if data.events.is_empty() {
+            ui.label(
+                RichText::new(i18n::t(Key::EventsEmpty))
+                    .font(theme::font_meta())
+                    .color(colors.fg_muted),
+            );
+        } else {
+            ScrollArea::vertical()
+                .id_salt("replay_events_scroll")
+                .max_height(176.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                    for ev in &data.events {
+                        let dot_color = event_color(ev.kind, colors);
+                        let name = event_kind_label(ev.kind);
+                        let row_w = non_neg(ui.available_width());
+                        let (row_rect, row_resp) =
+                            ui.allocate_exact_size(vec2(row_w, 22.0), Sense::click());
+                        let row_resp = row_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if ui.is_rect_visible(row_rect) {
+                            if row_resp.hovered() {
+                                ui.painter().rect_filled(
+                                    row_rect,
+                                    CornerRadius::same(4),
+                                    colors.surface_hover,
+                                );
+                            }
+                            let mut x = row_rect.min.x + 4.0;
+                            let cy = row_rect.center().y;
+                            let t_galley = ui.painter().layout_no_wrap(
+                                format_mm_ss(ev.t_s),
+                                FontId::new(11.0, theme::mono()),
+                                colors.fg_muted,
+                            );
+                            let t_w = t_galley.size().x;
+                            ui.painter().galley(
+                                Pos2::new(x, cy - t_galley.size().y * 0.5),
+                                t_galley,
+                                colors.fg_muted,
+                            );
+                            x += t_w + 6.0;
+                            ui.painter()
+                                .circle_filled(Pos2::new(x + 3.0, cy), 3.0, dot_color);
+                            x += 12.0;
+                            let label_txt = if ev.detail.is_empty() {
+                                name.to_string()
+                            } else {
+                                format!("{name}  {}", ev.detail)
+                            };
+                            let max_text_w = (row_rect.max.x - x - 4.0).max(0.0);
+                            let text_clip = Rect::from_min_max(
+                                Pos2::new(x, row_rect.min.y),
+                                Pos2::new(x + max_text_w, row_rect.max.y),
+                            );
+                            ui.painter().with_clip_rect(text_clip).text(
+                                Pos2::new(x, cy),
+                                Align2::LEFT_CENTER,
+                                &label_txt,
+                                theme::font_meta(),
+                                colors.fg,
+                            );
+                        }
+                        if row_resp.clicked() {
+                            seek_target = Some(ev.t_s);
+                        }
+                        let hover_txt = if ev.detail.is_empty() {
+                            format!("{} · {name}", format_mm_ss(ev.t_s))
+                        } else {
+                            format!("{} · {name} — {}", format_mm_ss(ev.t_s), ev.detail)
+                        };
+                        row_resp.on_hover_text(hover_txt);
+                    }
+                });
+        }
+    }
+
+    seek_target
 }
 
 fn value_cell(ui: &mut Ui, width: f32, label: &str, value: &str, colors: &ThemeColors) {
@@ -1599,17 +1787,30 @@ fn render_timeline_slider(
         );
         painter.rect_filled(filled_rect, CornerRadius::same(3), colors.accent);
 
-        // Mode-change ticks along the slider
+        // Event ticks along the slider (3 px de-clutter, keeping the higher severity color)
         if data.duration_s > 0.0 {
             let mut last_tick_x = f32::NEG_INFINITY;
-            for (t_mode, _) in &data.mode_changes {
-                let f = (*t_mode / data.duration_s).clamp(0.0, 1.0) as f32;
+            let mut last_tick_sev = 0u8;
+            for ev in &data.events {
+                let f = (ev.t_s / data.duration_s).clamp(0.0, 1.0) as f32;
                 let tx = track_min_x + track_w * f;
+                let sev = ev.kind.severity();
+                let col = event_color(ev.kind, colors);
                 if tx - last_tick_x >= 3.0 {
                     last_tick_x = tx;
+                    last_tick_sev = sev;
                     painter.line_segment(
                         [Pos2::new(tx, cy - 7.0), Pos2::new(tx, cy + 7.0)],
-                        Stroke::new(2.0_f32, colors.moon),
+                        Stroke::new(2.0_f32, col),
+                    );
+                } else if sev > last_tick_sev {
+                    last_tick_sev = sev;
+                    painter.line_segment(
+                        [
+                            Pos2::new(last_tick_x, cy - 7.0),
+                            Pos2::new(last_tick_x, cy + 7.0),
+                        ],
+                        Stroke::new(2.0_f32, col),
                     );
                 }
             }
@@ -1624,7 +1825,7 @@ fn render_timeline_slider(
         );
     }
 
-    // Hover tooltip showing hovered time and nearest mode change if close
+    // Hover tooltip showing hovered time, active mode, and nearby event (±4 px)
     if data.duration_s > 0.0
         && let Some(hover_pos) = resp.hover_pos()
     {
@@ -1636,10 +1837,27 @@ fn render_timeline_slider(
                 .and_then(|i| data.mode_changes.get(i))
                 .map(|(_, m)| m.as_str())
         };
-        let tip = match mode_at_hover {
+        let mut tip = match mode_at_hover {
             Some(m) => format!("{} · {m}", format_mm_ss(hover_t)),
             None => format_mm_ss(hover_t),
         };
+        let near_event = data
+            .events
+            .iter()
+            .filter_map(|ev| {
+                let ex = track_min_x + track_w * (ev.t_s / data.duration_s).clamp(0.0, 1.0) as f32;
+                let dist = (ex - hover_pos.x).abs();
+                (dist <= 4.0).then_some((ev.kind.severity(), dist, ev))
+            })
+            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
+        if let Some((_, _, ev)) = near_event {
+            let name = event_kind_label(ev.kind);
+            if ev.detail.is_empty() {
+                tip.push_str(&format!("\n{name}"));
+            } else {
+                tip.push_str(&format!("\n{name} — {}", ev.detail));
+            }
+        }
         resp.on_hover_text(tip);
     }
 }
@@ -1712,6 +1930,7 @@ mod tests {
                 (1.0, 6, "EKF OK".to_string()),
                 (2.5, 4, "PreArm: Ready".to_string()),
             ],
+            events: Vec::new(),
         };
 
         let s0 = data.sample_at(0.5);
