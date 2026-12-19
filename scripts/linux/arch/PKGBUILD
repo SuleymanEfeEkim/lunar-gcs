@@ -2,7 +2,7 @@
 # Builds the tagged release from source. In CI the source tarball is created
 # from the checkout (see .github/workflows/release.yml), so makepkg never downloads.
 pkgname=lunar-gcs
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="ArduPilot ground control station (pure Rust, egui)"
 arch=('x86_64')
