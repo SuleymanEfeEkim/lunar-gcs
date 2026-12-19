@@ -4,7 +4,7 @@ FIRST RULE: do NOT run any terminal command until you have finished editing file
 
 SECOND RULE: never read, open or list any file outside this repository (for example the cargo registry under the user profile) — that also ends your session. For library APIs (egui, egui_plot, walkers) copy the patterns already used in crates/lunar-gcs and fix mistakes from the compiler errors of the allowed cargo commands.
 
-Your task file: **docs/tasks/091-gnss-spoofing-indicator.md**. Implement every section. Compiling can take several minutes — run each command in the foreground and wait; never end your turn while a command is running.
+Your task file: **docs/tasks/092-vehicle-signing-ports.md**. Implement every section. Compiling can take several minutes — run each command in the foreground and wait; never end your turn while a command is running.
 
 Rules:
 - Read AGENTS.md first.

@@ -117,6 +117,7 @@ crates/lunar-core/src/rtk/ntrip.rs
 crates/lunar-core/src/rtk/rtcm.rs
 crates/lunar-core/src/rtk/source.rs
 crates/lunar-core/src/security/arm_gate.rs
+crates/lunar-core/src/security/gnss.rs
 crates/lunar-core/src/security/keys.rs
 crates/lunar-core/src/security/mod.rs
 crates/lunar-core/src/security/monitor.rs
@@ -497,4 +498,5 @@ scripts/macos/Info.plist
 scripts/macos/build-dmg.sh
 scripts/plugins/build-official.sh
 scripts/plugins/package-official.sh
-crates/lunar-core/src/security/gnss.rs (new - create it)
+crates/lunar-app/src/signing_ports.rs (new - create it)
+crates/lunar-gcs/src/widgets/signing_ports.rs (new - create it)
